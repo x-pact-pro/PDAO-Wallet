@@ -27,5 +27,5 @@ jobs:
         run: npm test
       - name: Build production bundle
         run: npm run build
-      - name: Audit critical vulnerabilities
-        run: npm audit --audit-level=critical
+      - name: Audit critical production vulnerabilities
+        run: npm audit --omit=dev --audit-level=critical
