@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+*.log
+node_modules/
+dist/
+.env
+.env.*
+*.log
+node_modules/
+dist/
+.env
+.env.*
+*.log

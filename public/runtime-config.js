@@ -1,0 +1,9 @@
+window.PDAO_CONFIG = {
+  auth0Domain: "dev-xojmajo443e15z7n.us.auth0.com",
+  auth0ClientId: "AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc",
+  auth0Enabled: true,
+  solanaRpc: "https://solana-rpc.publicnode.com",
+  ethereumRpc: "https://ethereum-rpc.publicnode.com",
+  agentExchangeUrl: "https://agents.privatedao.org/api/services",
+  walletUrl: "https://wallet.privatedao.org"
+}
