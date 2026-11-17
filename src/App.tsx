@@ -6,6 +6,7 @@ import {
   ArrowLeft, ArrowRight, Bot, Check, ChevronRight, Copy, CreditCard, Download,
   ExternalLink, Fingerprint, Globe2, KeyRound, LockKeyhole, LogIn, LogOut,
   Plus, QrCode, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, WalletCards, X,
+  House, ChartNoAxesCombined, ArrowLeftRight, MessageCircle,
 } from 'lucide-react'
 import {
   backupPasskeyWallet, createWallet, exportSecrets, getSigningKeys, parseBundle,
@@ -19,6 +20,9 @@ import AgentExchange, { PrivatePay } from './AgentExchange'
 import SolanaSwap from './SolanaSwap'
 import { pinnedWalletApi, pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
 import TradingBots from './TradingBots'
+import Markets from './Markets'
+import AskPDAO from './AskPDAO'
+import './ConsumerShell.css'
 
 type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | null
 type Network = 'solana' | 'ethereum'
@@ -90,7 +94,7 @@ export default function App() {
   return <div className="app-shell">
     <header>
       <a className="brand" href="#top"><img src="/pdao-logo.png"/><span><b>PDAO Wallet</b><small>PRIVATE BY DESIGN</small></span></a>
-      <nav><a href="#wallet">Wallet</a><a href="#ecosystem">Ecosystem</a><a href="#trading-bots">Trader Bots</a><a href="#card">PDAO Card</a><a href="#security">Security</a></nav>
+      <nav><a href="#wallet">Wallet</a><a href="#markets">Markets</a><a href="#trading-bots">Trade & Bots</a><a href="#agent-exchange">Agent Exchange</a><a href="#privatepay">PrivatePAY</a></nav>
       <div className="header-actions"><span className="network"><i/> MAINNET</span>{user
         ? <button className="ghost" onClick={() => logout()}><LogOut/> Sign out</button>
         : <button className="primary" disabled={!authReady} onClick={() => setModal('login')}><LogIn/> Sign in</button>}</div>
@@ -109,17 +113,27 @@ export default function App() {
       </section>
 
       <ConnectedWallets notify={setNotice}/>
+      <Markets onTrade={() => selected ? setModal('swap') : document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })}/>
 
       <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><div className="feature gold"><Bot/><span>TRADING AUTOMATION</span><h3>Policy before authority</h3><p>Solana swaps execute locally now. Persistent bots require a bounded session policy, explicit token allowlist, budget and kill switch.</p><b>Non-custodial control</b></div></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
 
       <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
       <PrivatePay payer={selected?.solanaAddress}/>
+      <div id="trade"/>
       <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
 
       <CardSection/>
 
       <section className="security" id="security"><div><span>SECURITY MODEL</span><h2>Identity is access.<br/>Keys are custody.</h2><p>Social login never receives your private key. Wallet creation, encryption and transaction signing happen in your browser. Passkey backup sends ciphertext only to AWS.</p></div><div className="security-grid"><article><b>01</b><h3>Biometric Passkey</h3><p>WebAuthn user verification with PRF-derived encryption. No typed recovery password.</p></article><article><b>02</b><h3>12-word recovery</h3><p>Standard BIP-39 phrase controlled only by the user. Loss means no recovery.</p></article><article><b>03</b><h3>Mainnet truth</h3><p>Balances and transaction hashes come from the configured public RPC endpoints.</p></article><article><b>04</b><h3>Explicit handoffs</h3><p>External apps open without leaking phrases or private keys in URLs.</p></article></div></section>
     </main>
+    <div className="pdao-bottom-nav" role="navigation" aria-label="Wallet navigation">
+      <a href="#wallet"><House/><span>Home</span></a>
+      <a href="#markets"><ChartNoAxesCombined/><span>Markets</span></a>
+      <button onClick={() => selected ? setModal('swap') : document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })}><ArrowLeftRight/><span>Trade</span></button>
+      <a href="#agent-exchange"><Bot/><span>Agents</span></a>
+      <button onClick={() => window.dispatchEvent(new Event('pdao:open-ask'))}><MessageCircle/><span>Ask PDAO</span></button>
+    </div>
+    <AskPDAO/>
     <footer><span>© 2026 PrivateDAO</span><b>PDAO Wallet · Mainnet Beta</b><span>Self-custody</span></footer>
 
     {modal === 'login' && <LoginModal close={() => setModal(null)}/>} 
