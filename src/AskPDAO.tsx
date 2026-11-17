@@ -12,12 +12,28 @@ const prompts = [
   { title: 'Portfolio help', text: 'How can I connect my wallet and check balances for Solana, Base, and Ethereum?', target: '#wallet' },
 ] as const
 
-export default function AskPDAO() {
+interface WalletSummary { sol?: number; eth?: number; estimatedUsd?: number }
+function RenderAnswer({ value }: { value: string }) {
+  return <div className="ask-answer">{value.split('\n').map((line, lineNumber) => {
+    const trimmed = line.trim()
+    if (!trimmed) return <div className="ask-answer-gap" key={lineNumber}/>
+    const heading = /^#{1,4}\s+/.test(trimmed)
+    const lineText = trimmed.replace(/^#{1,4}\s+/, '')
+    return <p className={heading ? 'ask-answer-heading' : ''} key={lineNumber}>
+      {lineText.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
+        part.startsWith('**') && part.endsWith('**')
+          ? <strong key={index}>{part.slice(2, -2)}</strong>
+          : <span key={index}>{part}</span>)}
+    </p>
+  })}</div>
+}
+export default function AskPDAO({ walletSummary }: { walletSummary?: WalletSummary }) {
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [shareContext, setShareContext] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (open) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, open])
@@ -38,13 +54,19 @@ export default function AskPDAO() {
     setInput('')
     try {
       // Catalog names are hints only. The backend independently protects its system prompt.
-      let services: string[] = []
+      let services: Array<{ title: string; category?: string; summary?: string; price?: number | null; currency?: string }> = []
       try {
         const catalog = await Promise.race([
           listAgentServices(12),
           new Promise<never>((_, reject) => setTimeout(() => reject(Error('Catalog timeout')), 2200)),
         ])
-        services = catalog.filter(x => x.status !== 'unavailable').slice(0, 12).map(x => x.title.slice(0, 80))
+        services = catalog.filter(x => x.status !== 'unavailable').slice(0, 12).map(x => ({
+          title: x.title.slice(0, 80),
+          category: x.category?.slice(0, 60),
+          summary: x.summary?.slice(0, 160),
+          price: x.price,
+          currency: x.currency?.slice(0, 12),
+        }))
       } catch { /* Assistant remains usable when the marketplace is unavailable. */ }
       const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) + '/v1/ai/ask', {
         method: 'POST',
@@ -53,6 +75,7 @@ export default function AskPDAO() {
           message: prompt,
           history: conversation.map(x => ({ role: x.role, content: x.content.slice(0, 700) })),
           services,
+          walletSummary: shareContext ? walletSummary : undefined,
         }),
       })
       const data = await response.json() as { answer?: string; error?: string }
@@ -92,7 +115,7 @@ export default function AskPDAO() {
           </div>}
           {messages.map((message, index) => <div key={index} className={'ask-msg '+message.role}>
             {message.role === 'assistant' && <span className="ask-msg-icon"><Sparkles size={13}/></span>}
-            <div>{message.content}</div>
+            <RenderAnswer value={message.content}/>
           </div>)}
           {busy && <div className="ask-typing"><LoaderCircle size={17} className="spin"/> PDAO is thinking with live AI…</div>}
           {error && <div className="ask-error" role="alert">{error}<button onClick={() => { if (messages.at(-1)?.role === 'user') setInput(messages.at(-1)!.content) }}>Retry text</button></div>}
@@ -104,6 +127,8 @@ export default function AskPDAO() {
           <a href="#agent-exchange" onClick={() => setOpen(false)}><MessageCircle size={14}/> Agents</a>
           <a href="#privatepay" onClick={() => setOpen(false)}><CreditCard size={14}/> PrivatePAY</a>
         </div>
+        {walletSummary && <label className="ask-context"><input type="checkbox" checked={shareContext}
+          onChange={e => setShareContext(e.target.checked)}/> Share read-only balance summary for personalized insight. Never share keys or addresses.</label>}
         <form className="ask-composer" onSubmit={e => { e.preventDefault(); void submit(input) }}>
           <textarea ref={composer} rows={2} maxLength={1200} value={input}
             onChange={e => setInput(e.target.value)} placeholder="Ask about markets, a strategy, agents or PrivatePAY…"
