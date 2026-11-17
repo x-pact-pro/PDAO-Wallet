@@ -1,5 +1,6 @@
 import { Connection, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
 import { getSigningKeys, unlockWallet } from './crypto'
+import { pinnedSolanaRpc } from './trustedEndpoints'
 import type { WalletRecord } from './types'
 
 const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
@@ -85,7 +86,7 @@ export async function signAndSettleJobUsdc(options: {
   const unlocked = await unlockWallet(wallet, options.secret || '')
   const signer = getSigningKeys(unlocked.mnemonic).solana
   if (signer.publicKey.toBase58() !== wallet.solanaAddress) throw new Error('Unlocked signer does not match this wallet')
-  const connection = new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed')
+  const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
   const senderAta = ata(signer.publicKey)
   const senderInfo = await connection.getParsedAccountInfo(senderAta, 'confirmed')
   const sender = parsedToken(senderInfo.value?.data)
