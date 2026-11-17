@@ -98,6 +98,10 @@ export default function App() {
     if (selected) setModal('swap')
     else document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })
   }
+  function openExternalSwap(address: string) {
+    setExternalSwapAddress(address)
+    setModal('swap')
+  }
 
   async function deleteSelected() {
     if (!selected || !confirm(`Remove ${selected.label} from this browser? Blockchain assets are not deleted.`)) return
@@ -125,7 +129,7 @@ export default function App() {
         <section className="panel portfolio"><div className="panel-head"><div><small>MAINNET PORTFOLIO</small><h2>{selected?.label || 'Your wallet'}</h2></div>{selected && <button className="icon" onClick={refreshBalances}><RefreshCw className={balance?.loading ? 'spin' : ''}/></button>}</div>{selected ? <><div className="total"><small>ESTIMATED VALUE</small><strong>${portfolio.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><span>Direct Mainnet reads · USD reference value</span></div>{balance?.error && <div className="warning">{balance.error}</div>}<div className="asset-list"><div className="asset"><span className="coin sol">S</span><div><b>Solana</b><small>{short(selected.solanaAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.sol ?? '—'} SOL`}</strong></div><div className="asset"><span className="coin eth">Ξ</span><div><b>Ethereum</b><small>{short(selected.ethereumAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.eth ?? '—'} ETH`}</strong></div></div><div className="wallet-actions"><button className="primary" onClick={() => setModal('send')}><Send/> Send</button><button className="secondary" onClick={() => setModal('receive')}><QrCode/> Receive</button><button className="secondary" onClick={launchSwap}><RefreshCw/> Swap</button><button className="secondary" onClick={() => setModal('export')}><KeyRound/> Export</button><button className="danger" onClick={deleteSelected}><Trash2/></button></div></> : <div className="empty big"><KeyRound/><b>Self-custody, without another password</b><span>Use your device passkey or keep a 12-word recovery phrase.</span><button className="primary" onClick={() => setModal('create')}>Create wallet</button></div>}</section>
       </section>
 
-      <ConnectedWallets notify={setNotice} onTradeSolana={address => { setExternalSwapAddress(address); setModal("swap") }}/>
+      <ConnectedWallets notify={setNotice} onTradeSolana={openExternalSwap}/>
       <Markets onTrade={launchSwap}/>
 
       <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><div className="feature gold"><Bot/><span>TRADING AUTOMATION</span><h3>Policy before authority</h3><p>Solana swaps execute locally now. Persistent bots require a bounded session policy, explicit token allowlist, budget and kill switch.</p><b>Non-custodial control</b></div></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
