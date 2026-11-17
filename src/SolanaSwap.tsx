@@ -4,6 +4,7 @@ import { ArrowDownUp, ShieldCheck, X } from 'lucide-react'
 import type { WalletRecord } from './types'
 import { getSigningKeys, unlockWallet } from './crypto'
 import { inspectJupiterSwap } from './solanaTransactionSecurity'
+import { pinnedSolanaRpc } from './trustedEndpoints'
 
 // Jupiter Swap V2 /order + /execute; no signing keys ever leave this browser.
 // Requests use public, rate-limited Jupiter access. Do not put server API keys here.
@@ -97,7 +98,7 @@ export default function SolanaSwap({ wallet, close, done }: { wallet: WalletReco
       const transaction = VersionedTransaction.deserialize(
         Uint8Array.from(atob(executable.transaction), (char) => char.charCodeAt(0)),
       )
-      const connection = new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed')
+      const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
       const payer = new PublicKey(wallet.solanaAddress)
       const inspected = await inspectJupiterSwap({
         connection,
