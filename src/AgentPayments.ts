@@ -5,7 +5,7 @@ import type { WalletRecord } from './types'
 const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const ASSOCIATED_TOKEN = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
-const MAINNET = new Set(['solana', 'solana-mainnet', 'solana-mainnet-beta', 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'])
+const MAINNET = new Set(['solana-mainnet', 'solana-mainnet-beta', 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'])
 
 type Data = Record<string, unknown>
 function asObject(x: unknown): Data { return x && typeof x === 'object' && !Array.isArray(x) ? x as Data : {} }
