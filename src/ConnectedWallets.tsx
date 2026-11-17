@@ -12,6 +12,8 @@ type ConnectedWallet = {
   chainId?: number
   balance?: string
   tokens?: { mint: string; amount: string; symbol: string }[]
+  updatedAt?: number
+  error?: string
 }
 const STORAGE_KEY = 'pdao-connected-wallets-v1'
 const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
@@ -73,6 +75,11 @@ function rpcUrl(chainId: number): string | undefined {
   if (chainId === 4663) return window.PDAO_CONFIG.robinhoodRpc
   return undefined
 }
+function describeError(e: unknown): string {
+  if (e instanceof Error && e.message) return e.message.slice(0, 160)
+  return 'The network request failed'
+}
+
 function readSaved(): ConnectedWallet[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
@@ -90,7 +97,7 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
   const [working, setWorking] = useState(false)
   const persist = useCallback((next: ConnectedWallet[]) => {
     setItems(next)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next.map(({ balance: _balance, ...item }) => item)))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next.map(({ balance: _balance, tokens: _tokens, updatedAt: _updatedAt, error: _error, ...item }) => item)))
   }, [])
 
   const refresh = useCallback(async () => {
@@ -101,8 +108,8 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
           const assets = item.family === 'solana'
             ? await solanaAssets(item.address)
             : await evmAssets(item.address, item.chainId || 1)
-          return { ...item, ...assets }
-        } catch { return { ...item, balance: 'Balance unavailable', tokens: [] } }
+          return { ...item, ...assets, updatedAt: Date.now(), error: undefined }
+        } catch (e) { return { ...item, balance: 'Balance unavailable', tokens: [], error: describeError(e) } }
       }))
       setItems(next)
     } finally { setWorking(false) }
@@ -116,8 +123,8 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
         const assets = item.family === 'solana'
           ? await solanaAssets(item.address)
           : await evmAssets(item.address, item.chainId || 1)
-        return { ...item, ...assets }
-      } catch { return { ...item, balance: 'Balance unavailable', tokens: [] } }
+        return { ...item, ...assets, updatedAt: Date.now(), error: undefined }
+      } catch (e) { return { ...item, balance: 'Balance unavailable', tokens: [], error: describeError(e) } }
     })).then((next) => { if (!cancelled) setItems(next) })
     return () => { cancelled = true }
     // Mount-only refresh; later refreshes are initiated by the user.
@@ -135,13 +142,13 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
         id: `evm:${chainId}:${address.toLowerCase()}`, family: 'evm', label, address, chainId,
       }))
       persist([...items.filter((existing) => !entries.some((next) => next.id === existing.id)), ...entries])
-      notify('Ethereum, Base, and Robinhood Chain addresses linked. Refresh to read Mainnet balances.')
+      notify('Ethereum, Base, and Robinhood Chain linked. Mainnet balance refresh is available below.')
     } catch (error) { notify(error instanceof Error ? error.message : 'EVM connection failed') }
     finally { setWorking(false) }
   }
 
   async function connectSolana() {
-    const provider = window.solana || window.phantom?.solana || window.solflare
+    const provider = window.phantom?.solana || window.solflare || window.solana
     if (!provider) { notify('Install Phantom or Solflare first.'); return }
     setWorking(true)
     try {
@@ -152,14 +159,14 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
         label: provider.isPhantom ? 'Phantom' : provider.isSolflare ? 'Solflare' : 'Solana wallet', address,
       }
       persist([...items.filter((value) => value.id !== item.id), item])
-      notify(`${item.label} connected. Refresh to read Mainnet balance.`)
+      notify(`${item.label} connected. Live Mainnet assets are loading.`)
     } catch (error) { notify(error instanceof Error ? error.message : 'Solana connection failed') }
     finally { setWorking(false) }
   }
 
   return <section className="connected-panel">
-    <div className="connected-head"><div><span>CONNECTED ACCOUNTS · MAINNET</span><h3>External wallets</h3>
-      <p>One wallet address can have separate balances on Ethereum, Base and Robinhood Chain. Balances are read independently from each Mainnet RPC.</p>
+    <div className="connected-head"><div><span>CONNECTED ACCOUNTS · MAINNET</span><h3>Your linked accounts</h3>
+      <p>Connect Phantom, Solflare, MetaMask or Rabby. See real network balances and detected Solana tokens without sharing your recovery phrase.</p>
     </div><button onClick={refresh} disabled={!items.length || working} title="Refresh all Mainnet balances"><RefreshCw className={working ? 'spin' : ''}/></button></div>
     <div className="connect-actions">
       <button onClick={connectSolana} disabled={working}><Link2/> Phantom / Solflare</button>
@@ -170,7 +177,16 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
       : <div className="connected-list">{items.map((item) => <article key={item.id}>
           <span className={`coin ${item.family === 'solana' ? 'sol' : 'eth'}`}>{item.family === 'solana' ? 'S' : 'Ξ'}</span>
           <div><b>{item.label}</b><small>{item.address.slice(0, 8)}…{item.address.slice(-6)}</small></div>
-          <div className="connected-assets"><strong>{item.balance || 'Refresh balance'}</strong>{item.tokens?.length ? <div className="token-list">{item.tokens.map((token) => <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>)}</div> : null}{item.family === 'solana' && onTradeSolana && <button className="connected-trade" onClick={() => onTradeSolana(item.address)}>Trade with {item.label}</button>}</div>
+          <div className="connected-assets">
+            <strong>{item.balance || 'Loading Mainnet balance…'}</strong>
+            {item.updatedAt && <small className="asset-updated">Updated {new Date(item.updatedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</small>}
+            {item.error && <small className="asset-error">RPC unavailable · refresh to retry</small>}
+            {item.tokens?.length ? <div className="token-list">{item.tokens.map((token) =>
+              <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>
+            )}</div> : null}
+            {item.family === 'solana' && onTradeSolana &&
+              <button className="connected-trade" onClick={() => onTradeSolana(item.address)}>Swap from {item.label}</button>}
+          </div>
           <button onClick={() => navigator.clipboard.writeText(item.address)} title="Copy address"><Copy/></button>
           <button onClick={() => persist(items.filter((value) => value.id !== item.id))} title="Unlink from this browser"><Unlink/></button>
         </article>)}</div>}
