@@ -9,11 +9,9 @@ const MAINNET = new Set(['solana', 'solana-mainnet', 'solana-mainnet-beta', 'sol
 
 type Data = Record<string, unknown>
 function asObject(x: unknown): Data { return x && typeof x === 'object' && !Array.isArray(x) ? x as Data : {} }
-function nonempty(x: unknown) { return typeof x === 'string' && x.trim() ? x.trim() : '' }
 function field(root: Data, names: string[]): string {
   for (const n of names) {
     const val = root[n]
-    if (typeof val === 'number' && Number.isSafeInteger(val)) return String(val)
     if (typeof val === 'string' && val.trim()) return val.trim()
   }
   return ''
