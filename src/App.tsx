@@ -87,6 +87,12 @@ export default function App() {
 
   const balance = selected ? balances[selected.id] : undefined
   const portfolio = Number(balance?.eth || 0) * prices.ethereum + Number(balance?.sol || 0) * prices.solana
+  const askWalletSummary = selected && balance && !balance.loading && !balance.error &&
+    (balance.sol !== undefined || balance.eth !== undefined) ? {
+      sol: Number(balance.sol || '0'),
+      eth: Number(balance.eth || '0'),
+      estimatedUsd: Number.isFinite(portfolio) ? portfolio : 0,
+    } : undefined
   function launchSwap() {
     setExternalSwapAddress('')
     if (selected) setModal('swap')
@@ -140,7 +146,7 @@ export default function App() {
       <a href="#agent-exchange"><Bot/><span>Agents</span></a>
       <button onClick={() => window.dispatchEvent(new Event('pdao:open-ask'))}><MessageCircle/><span>Ask PDAO</span></button>
     </div>
-    <AskPDAO/>
+    <AskPDAO walletSummary={askWalletSummary}/>
     <footer><span>© 2026 PrivateDAO</span><b>PDAO Wallet · Mainnet Beta</b><span>Self-custody</span></footer>
 
     {modal === 'login' && <LoginModal close={() => setModal(null)}/>} 
