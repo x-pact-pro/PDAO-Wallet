@@ -1,9 +1,42 @@
 {
   "manifest_version": 3,
-  "name": "PDAO Wallet Companion",
-  "version": "0.3.0",
-  "description": "Open PDAO Wallet Mainnet, Agent Exchange and PrivatePAY from a permission-free companion.",
-  "action": { "default_popup": "popup.html", "default_title": "PDAO Wallet" },
-  "icons": { "128": "icon-128.png" },
+  "name": "PDAO Wallet Developer Preview",
+  "version": "0.4.0",
+  "description": "PDAO Wallet dapp provider preview. Read-only chain identification; account access and signing disabled until secure approvals are complete.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PDAO Wallet"
+  },
+  "icons": {
+    "128": "icon-128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "inpage.js"
+      ],
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ]
+    }
+  ],
   "permissions": []
 }
