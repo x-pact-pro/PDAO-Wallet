@@ -12,3 +12,4 @@ window.PDAO_CONFIG = {
   xConnection: "twitter",
   telegramConnection: ""
 }
+Object.freeze(window.PDAO_CONFIG)
