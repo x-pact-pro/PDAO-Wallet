@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PDAO Wallet Developer Preview",
-  "version": "0.4.0",
-  "description": "PDAO Wallet dapp provider preview. Read-only chain identification; account access and signing disabled until secure approvals are complete.",
+  "version": "0.4.1",
+  "description": "PDAO Wallet security preview. Provider requests fail closed until an audited origin-bound connection, approval and chain-selection subsystem is available.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "PDAO Wallet"
@@ -16,9 +16,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*/*"
       ],
       "js": [
         "content.js"
@@ -32,9 +30,7 @@
         "inpage.js"
       ],
       "matches": [
-        "https://*/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*/*"
       ]
     }
   ],
