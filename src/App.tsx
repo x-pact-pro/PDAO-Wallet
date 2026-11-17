@@ -44,6 +44,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState('')
   const [balances, setBalances] = useState<Record<string, Balances>>({})
   const [modal, setModal] = useState<Modal>(null)
+  const [externalSwapAddress, setExternalSwapAddress] = useState('')
   const [notice, setNotice] = useState('')
   const [prices, setPrices] = useState({ ethereum: 0, solana: 0 })
   const selected = useMemo(() => wallets.find((wallet) => wallet.id === selectedId) || wallets[0], [wallets, selectedId])
@@ -86,6 +87,12 @@ export default function App() {
 
   const balance = selected ? balances[selected.id] : undefined
   const portfolio = Number(balance?.eth || 0) * prices.ethereum + Number(balance?.sol || 0) * prices.solana
+  function launchSwap() {
+    setExternalSwapAddress('')
+    if (selected) setModal('swap')
+    else document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
   async function deleteSelected() {
     if (!selected || !confirm(`Remove ${selected.label} from this browser? Blockchain assets are not deleted.`)) return
     await removeWallet(selected.id); setSelectedId(''); await reloadWallets()
@@ -109,18 +116,18 @@ export default function App() {
 
       <section className="wallet-center" id="wallet">
         <aside className="panel wallet-list"><div className="panel-head"><div><small>ACCOUNT CENTER</small><h2>Wallets</h2></div><button className="icon" onClick={() => setModal('create')}><Plus/></button></div>{wallets.length === 0 ? <div className="empty"><WalletCards/><b>No wallet on this device</b><span>Create with a passkey or 12-word recovery.</span></div> : wallets.map((wallet) => <button key={wallet.id} className={`wallet-row ${selected?.id === wallet.id ? 'active' : ''}`} onClick={() => setSelectedId(wallet.id)}><span className="wallet-avatar">{wallet.label[0]}</span><span><b>{wallet.label}</b><small>{wallet.protection === 'passkey' ? 'Passkey backup' : wallet.version === 2 ? '12-word recovery' : 'Legacy vault'}</small></span><ChevronRight/></button>)}<button className="add-account" onClick={() => setModal('create')}><Plus/> Add account</button></aside>
-        <section className="panel portfolio"><div className="panel-head"><div><small>MAINNET PORTFOLIO</small><h2>{selected?.label || 'Your wallet'}</h2></div>{selected && <button className="icon" onClick={refreshBalances}><RefreshCw className={balance?.loading ? 'spin' : ''}/></button>}</div>{selected ? <><div className="total"><small>ESTIMATED VALUE</small><strong>${portfolio.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><span>Direct Mainnet reads · USD reference value</span></div>{balance?.error && <div className="warning">{balance.error}</div>}<div className="asset-list"><div className="asset"><span className="coin sol">S</span><div><b>Solana</b><small>{short(selected.solanaAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.sol ?? '—'} SOL`}</strong></div><div className="asset"><span className="coin eth">Ξ</span><div><b>Ethereum</b><small>{short(selected.ethereumAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.eth ?? '—'} ETH`}</strong></div></div><div className="wallet-actions"><button className="primary" onClick={() => setModal('send')}><Send/> Send</button><button className="secondary" onClick={() => setModal('receive')}><QrCode/> Receive</button><button className="secondary" onClick={() => setModal('swap')}><RefreshCw/> Swap</button><button className="secondary" onClick={() => setModal('export')}><KeyRound/> Export</button><button className="danger" onClick={deleteSelected}><Trash2/></button></div></> : <div className="empty big"><KeyRound/><b>Self-custody, without another password</b><span>Use your device passkey or keep a 12-word recovery phrase.</span><button className="primary" onClick={() => setModal('create')}>Create wallet</button></div>}</section>
+        <section className="panel portfolio"><div className="panel-head"><div><small>MAINNET PORTFOLIO</small><h2>{selected?.label || 'Your wallet'}</h2></div>{selected && <button className="icon" onClick={refreshBalances}><RefreshCw className={balance?.loading ? 'spin' : ''}/></button>}</div>{selected ? <><div className="total"><small>ESTIMATED VALUE</small><strong>${portfolio.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><span>Direct Mainnet reads · USD reference value</span></div>{balance?.error && <div className="warning">{balance.error}</div>}<div className="asset-list"><div className="asset"><span className="coin sol">S</span><div><b>Solana</b><small>{short(selected.solanaAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.sol ?? '—'} SOL`}</strong></div><div className="asset"><span className="coin eth">Ξ</span><div><b>Ethereum</b><small>{short(selected.ethereumAddress)}</small></div><strong>{balance?.loading ? '—' : `${balance?.eth ?? '—'} ETH`}</strong></div></div><div className="wallet-actions"><button className="primary" onClick={() => setModal('send')}><Send/> Send</button><button className="secondary" onClick={() => setModal('receive')}><QrCode/> Receive</button><button className="secondary" onClick={launchSwap}><RefreshCw/> Swap</button><button className="secondary" onClick={() => setModal('export')}><KeyRound/> Export</button><button className="danger" onClick={deleteSelected}><Trash2/></button></div></> : <div className="empty big"><KeyRound/><b>Self-custody, without another password</b><span>Use your device passkey or keep a 12-word recovery phrase.</span><button className="primary" onClick={() => setModal('create')}>Create wallet</button></div>}</section>
       </section>
 
-      <ConnectedWallets notify={setNotice}/>
-      <Markets onTrade={() => selected ? setModal('swap') : document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })}/>
+      <ConnectedWallets notify={setNotice} onTradeSolana={address => { setExternalSwapAddress(address); setModal("swap") }}/>
+      <Markets onTrade={launchSwap}/>
 
       <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><div className="feature gold"><Bot/><span>TRADING AUTOMATION</span><h3>Policy before authority</h3><p>Solana swaps execute locally now. Persistent bots require a bounded session policy, explicit token allowlist, budget and kill switch.</p><b>Non-custodial control</b></div></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
 
       <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
       <PrivatePay payer={selected?.solanaAddress}/>
       <div id="trade"/>
-      <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
+      <TradingBots wallet={selected} onManualTrade={launchSwap}/>
 
       <CardSection/>
 
@@ -129,7 +136,7 @@ export default function App() {
     <div className="pdao-bottom-nav" role="navigation" aria-label="Wallet navigation">
       <a href="#wallet"><House/><span>Home</span></a>
       <a href="#markets"><ChartNoAxesCombined/><span>Markets</span></a>
-      <button onClick={() => selected ? setModal('swap') : document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })}><ArrowLeftRight/><span>Trade</span></button>
+      <button onClick={launchSwap}><ArrowLeftRight/><span>Trade</span></button>
       <a href="#agent-exchange"><Bot/><span>Agents</span></a>
       <button onClick={() => window.dispatchEvent(new Event('pdao:open-ask'))}><MessageCircle/><span>Ask PDAO</span></button>
     </div>
@@ -142,7 +149,10 @@ export default function App() {
     {modal === 'export' && selected && <ExportModal wallet={selected} close={() => setModal(null)}/>} 
     {modal === 'send' && selected && <SendModal wallet={selected} close={() => setModal(null)} done={(message) => { setModal(null); setNotice(message); refreshBalances() }}/>} 
     {modal === 'receive' && selected && <ReceiveModal wallet={selected} close={() => setModal(null)}/>} 
-    {modal === 'swap' && selected && <SolanaSwap wallet={selected} close={() => setModal(null)} done={(message) => { setModal(null); setNotice(message); refreshBalances() }}/>} 
+    {modal === 'swap' && (selected || externalSwapAddress) &&
+      <SolanaSwap wallet={externalSwapAddress ? undefined : selected} externalAddress={externalSwapAddress || undefined}
+        close={() => { setExternalSwapAddress(''); setModal(null) }}
+        done={(message) => { setExternalSwapAddress(''); setModal(null); setNotice(message); refreshBalances() }}/>} 
   </div>
 }
 
