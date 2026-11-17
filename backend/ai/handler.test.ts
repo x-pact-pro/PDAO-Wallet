@@ -119,3 +119,50 @@ describe('Bedrock AI hardened quotas and authorization', () => {
     expect(command.guardrailConfig?.guardrailVersion).toBe('1')
   })
 })
+
+
+function askEvent(ip = '203.0.113.10', message = 'Explain how Agent Exchange works', history: unknown[] = []) {
+  return {
+    rawPath: '/v1/ai/ask',
+    headers: { origin: 'https://wallet.privatedao.org' },
+    requestContext: { http: { method: 'POST', sourceIp: ip } },
+    body: JSON.stringify({ message, history, services: ['Agent Exchange service'] }),
+  }
+}
+describe('Ask PDAO real Bedrock consumer assistant API', () => {
+  it('answers a public wallet visitor without requiring broken social login', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    const response = await handler(askEvent())
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(response.body).assistant).toBe('Ask PDAO')
+    expect(JSON.parse(response.body).executable).toBe(false)
+    expect(bedrockCalls).toHaveLength(1)
+    const payload = bedrockCalls[0].input as { system: { text: string }[] }
+    expect(payload.system[0].text).toContain('PrivatePAY')
+    expect(payload.system[0].text).toContain('Trading Bots')
+  })
+  it('rejects untrusted origins and missing gateway identity without invoking the model', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    const wrongOrigin = askEvent()
+    wrongOrigin.headers.origin = 'https://evil.example'
+    expect((await handler(wrongOrigin)).statusCode).toBe(403)
+    const noSource = askEvent()
+    noSource.requestContext.http.sourceIp = ''
+    expect((await handler(noSource)).statusCode).toBe(403)
+    expect(bedrockCalls).toHaveLength(0)
+  })
+  it('enforces three public questions per IP per minute with an atomic quota', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    for (let i = 0; i < 3; i++) expect((await handler(askEvent())).statusCode).toBe(200)
+    expect((await handler(askEvent())).statusCode).toBe(429)
+    expect((await handler(askEvent('203.0.113.11'))).statusCode).toBe(200)
+    expect(bedrockCalls).toHaveLength(4)
+  })
+  it('does not accept oversized or malformed histories and blocks sensitive content', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    expect((await handler(askEvent('203.0.113.10', ''))).statusCode).toBe(400)
+    expect((await handler(askEvent('203.0.113.10', 'Hello', Array(9).fill({role:'user',content:'hi'})))).statusCode).toBe(400)
+    expect((await handler(askEvent('203.0.113.10', 'My seed phrase: neverevereverever'))).statusCode).toBe(400)
+    expect(bedrockCalls).toHaveLength(0)
+  })
+})
