@@ -15,9 +15,17 @@ export async function handler(event) {
   // API Gateway JWT authorizer claims, not user-supplied identity.
   const claims = event?.requestContext?.authorizer?.jwt?.claims;
   if (!claims?.sub) return reply(401, { error: 'Authenticated wallet account required' });
+  const raw = typeof event?.body === 'string' ? event.body : '';
+  if (!raw || raw.length > 4600) return reply(413, { error: 'Invalid or oversized request body' });
   let body;
-  try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
-  if (!ALLOWED.has(body.task) || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > MAX_INPUT)
+  try {
+    body = JSON.parse(raw, (key, value) => (
+      key === '__proto__' || key === 'prototype' || key === 'constructor' ? undefined : value
+    ));
+  } catch { return reply(400, { error: 'Invalid JSON' }); }
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.getPrototypeOf(body) !== Object.prototype ||
+      !ALLOWED.has(body.task) || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > MAX_INPUT)
     return reply(400, { error: 'Invalid task or prompt length' });
   // No secrets, private keys, mnemonic phrases, or transaction-signing payloads should be supplied.
   const system = [
