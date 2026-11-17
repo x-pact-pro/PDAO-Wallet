@@ -1,40 +1,204 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, CheckCircle2, CreditCard, LoaderCircle, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
+import { Bot, CheckCircle2, CreditCard, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { callAgentExchange, listAgentServices, type AgentService } from './marketplace'
+import { parseExactUsdcIntent, signAndSettleJobUsdc, type ExactUsdcIntent } from './AgentPayments'
+import type { WalletRecord } from './types'
 
+const API = 'https://agents.privatedao.org'
+type ObjectData = Record<string, unknown>
+function obj(x: unknown): ObjectData { return x && typeof x === 'object' && !Array.isArray(x) ? x as ObjectData : {} }
+function textField(x: unknown): string { return typeof x === 'string' ? x : '' }
+function jobIdOf(x: unknown): string {
+  const root = obj(x)
+  const nested = obj(root.job)
+  const id = textField(root.job_id) || textField(root.jobId) || textField(nested.job_id) || textField(nested.id)
+  if (id) return id
+  const payment = obj(root.payment_required)
+  const resource = obj(payment.resource)
+  const match = textField(resource.url).match(/\/api\/jobs\/([^/]+)\//)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+function receiptIdOf(x: unknown): string {
+  const root = obj(x)
+  return textField(root.receipt_id) || textField(obj(root.receipt).receipt_id)
+}
 function JsonResult({ value }: { value: unknown }) { return <pre className="result-json">{JSON.stringify(value, null, 2)}</pre> }
+async function exchangeApi(path: string, init?: RequestInit) {
+  const response = await fetch(API + path, { ...init, headers: { accept: 'application/json', ...(init?.body ? { 'content-type': 'application/json' } : {}), ...init?.headers } })
+  const value = await response.json().catch(() => ({})) as ObjectData
+  if (!response.ok && response.status !== 402) throw new Error(textField(value.message) || textField(value.error) || 'Exchange returned HTTP ' + response.status)
+  return { response, value }
+}
+function defaultInput(service: AgentService, wallet: string) {
+  const schema = obj(service.input_schema)
+  const props = obj(schema.properties)
+  const required = Array.isArray(schema.required) ? schema.required : []
+  const value: ObjectData = {}
+  for (const item of required) {
+    if (typeof item !== 'string') continue
+    if (item === 'wallet' || item === 'address' || item === 'payer') value[item] = wallet
+    else if (item === 'network') {
+      const allowed = obj(props[item]).enum
+      value[item] = Array.isArray(allowed) ? allowed[0] || 'solana-mainnet-beta' : 'solana-mainnet-beta'
+    } else value[item] = obj(props[item]).type === 'array' ? [] : ''
+  }
+  return JSON.stringify(value, null, 2)
+}
+function unitsFromPrice(service: AgentService): string | undefined {
+  if (service.currency !== 'USDC' || typeof service.price !== 'number' || !Number.isFinite(service.price) || service.price <= 0) return
+  return BigInt(Math.round(service.price * 1000000)).toString()
+}
 
-export default function AgentExchange({ payer }: { payer?: string }) {
+export default function AgentExchange({ payer, wallet }: { payer?: string; wallet?: WalletRecord }) {
   const [services, setServices] = useState<AgentService[]>([])
-  const [selectedId, setSelectedId] = useState('swap.quote')
-  const [input, setInput] = useState('{\n  "network": "solana-mainnet-beta",\n  "inputMint": "So11111111111111111111111111111111111111112",\n  "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",\n  "amount": "1000000",\n  "slippageBps": 50\n}')
+  const [selectedId, setSelectedId] = useState('')
+  const [query, setQuery] = useState('')
+  const [paymentMode, setPaymentMode] = useState<'direct' | 'privatepay'>('direct')
+  const [input, setInput] = useState('{}')
   const [result, setResult] = useState<unknown>()
-  const [error, setError] = useState('')
+  const [jobId, setJobId] = useState('')
+  const [job, setJob] = useState<unknown>()
+  const [intent, setIntent] = useState<unknown>()
+  const [privateChallenge, setPrivateChallenge] = useState<unknown>()
+  const [receipt, setReceipt] = useState<unknown>()
+  const [signature, setSignature] = useState('')
+  const [legacySecret, setLegacySecret] = useState('')
+  const [confirmTerms, setConfirmTerms] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
   const selected = useMemo(() => services.find((service) => service.id === selectedId), [services, selectedId])
+  const filtered = useMemo(() => services.filter((service) => (service.title + ' ' + service.category + ' ' + service.id).toLowerCase().includes(query.toLowerCase())), [services, query])
+  const exactIntent = useMemo(() => {
+    if (!intent || !jobId || paymentMode !== 'direct') return undefined
+    try { return parseExactUsdcIntent(intent, jobId) } catch { return undefined }
+  }, [intent, jobId, paymentMode])
 
   async function load() {
     setWorking(true); setError('')
-    try { setServices(await listAgentServices(30)) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Catalog failed') } finally { setWorking(false) }
-  }
-  useEffect(() => { load() }, [])
-
-  async function createJob() {
-    setWorking(true); setError(''); setResult(undefined)
     try {
-      if (!selected) throw new Error('Choose a service')
-      const parsed = JSON.parse(input) as Record<string, unknown>
-      if (payer && selected.privatepay_x402_available) parsed.payer = payer
-      const value = selected.free
-        ? await callAgentExchange('discover_agents', { query: `${selected.title}: ${JSON.stringify(parsed)}`, limit: 5 })
-        : await callAgentExchange('create_paid_job', { service_id: selected.id, input: parsed, payment_mode: selected.privatepay_x402_available ? 'privatepay' : 'direct' })
+      const found = await listAgentServices(100)
+      setServices(found)
+      if (!selectedId && found[0]) { setSelectedId(found[0].id); setInput(defaultInput(found[0], payer || '')) }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Catalog failed') }
+    finally { setWorking(false) }
+  }
+  useEffect(() => { void load() }, [])
+  function choose(service: AgentService) {
+    setSelectedId(service.id)
+    setInput(defaultInput(service, payer || ''))
+    setPaymentMode('direct')
+    setJobId(''); setJob(undefined); setResult(undefined); setIntent(undefined); setPrivateChallenge(undefined); setReceipt(undefined)
+    setSubmitted(false); setSignature(''); setConfirmTerms(false); setError('')
+  }
+  async function createJob() {
+    setWorking(true); setError(''); setResult(undefined); setJob(undefined); setIntent(undefined); setPrivateChallenge(undefined); setReceipt(undefined); setSubmitted(false); setSignature(''); setConfirmTerms(false)
+    try {
+      if (!selected) throw new Error('Select an Agent Exchange service')
+      const parsed = JSON.parse(input) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Service input must be a JSON object')
+      const args = { ...parsed as ObjectData }
+      if (payer && selected.input_schema) {
+        const fields = obj(obj(selected.input_schema).properties)
+        for (const key of ['payer', 'wallet', 'address']) if (fields[key] && !args[key]) args[key] = payer
+      }
+      const { response, value } = await exchangeApi('/api/jobs', { method: 'POST', body: JSON.stringify({ service_id: selected.id, input: args, ...(selected.free ? {} : { payment_mode: paymentMode, ...(payer ? { payer } : {}) }) }) })
       setResult(value)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Request failed') } finally { setWorking(false) }
+      const id = jobIdOf(value)
+      setJobId(id)
+      setJob(value)
+      if (selected.free) {
+        if (!response.ok) throw new Error('Free service did not return a successful response')
+      } else if (paymentMode === 'privatepay') {
+        if (response.status !== 402) throw new Error('PrivatePAY did not return an exact payment challenge; no transaction was signed')
+        const required = obj(value.payment_required)
+        const accepted = Array.isArray(required.accepts) ? obj(required.accepts[0]) : {}
+        const expected = unitsFromPrice(selected)
+        if (!expected || accepted.amount !== expected || accepted.scheme !== 'exact-magicblock' || accepted.network !== 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' || accepted.asset !== 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
+          throw new Error('PrivatePAY challenge does not match the verified USDC Mainnet service quote')
+        if (!id) throw new Error('PrivatePAY challenge is missing its job ID')
+        setPrivateChallenge(value.payment_required)
+      } else if (id) {
+        await readIntent(id)
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Quote failed') }
+    finally { setWorking(false) }
+  }
+
+  async function readJob(id = jobId) {
+    if (!id) { setError('Enter a job ID first'); return }
+    setWorking(true); setError('')
+    try {
+      const { value } = await exchangeApi('/api/jobs/' + encodeURIComponent(id))
+      setJob(value)
+      const rid = receiptIdOf(value)
+      if (rid) await readReceipt(rid)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Job status failed') }
+    finally { setWorking(false) }
+  }
+  async function readIntent(id = jobId) {
+    if (!id) { setError('Enter a job ID first'); return }
+    const { value } = await exchangeApi('/api/jobs/' + encodeURIComponent(id) + '/payment-intent')
+    setIntent(value)
+  }
+  async function readReceipt(id: string) {
+    const { value } = await exchangeApi('/api/receipts/' + encodeURIComponent(id))
+    setReceipt(value)
+  }
+  async function payDirect() {
+    setWorking(true); setError('')
+    try {
+      if (submitted) throw new Error('This payment proof was already submitted. Refresh the job status; never replay.')
+      if (!wallet || !exactIntent || !jobId || !confirmTerms) throw new Error('Review the exact payment intent and confirm the terms before signing')
+      const sig = await signAndSettleJobUsdc({ wallet, intent: exactIntent, secret: legacySecret, approve: (message) => window.confirm(message) })
+      setSignature(sig)
+      setSubmitted(true) // One attempt only; API errors may occur after successful acceptance.
+      const { response, value } = await exchangeApi('/api/jobs/' + encodeURIComponent(jobId) + '/payment', { method: 'POST', body: JSON.stringify({ signature: sig }) })
+      setResult(value)
+      if (!response.ok || value.recovery_required === true || value.status === 'recovery_required')
+        throw new Error('Payment was submitted. Recovery or confirmation may be pending. Do not pay again: ' + sig)
+      setJob(value)
+      const rid = receiptIdOf(value)
+      if (rid) await readReceipt(rid)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Payment did not complete') }
+    finally { setWorking(false) }
   }
 
   return <section className="exchange-workspace" id="agent-exchange">
-    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE CATALOG</span><h2>Hire and pay agents inside PDAO Wallet.</h2><p>The catalog, schemas, quote and job receipt are loaded from the live PrivateDAO exchange. No redirect and no simulated result.</p></div><button onClick={load} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
-    <div className="exchange-layout"><aside className="service-list">{services.map((service) => <button key={service.id} className={selectedId === service.id ? 'active' : ''} onClick={() => setSelectedId(service.id)}><span><b>{service.title}</b><small>{service.category} · {service.status}</small></span><strong>{service.free ? 'FREE' : `${service.price ?? 'Quote'} ${service.currency}`}</strong></button>)}</aside><div className="job-builder">{selected ? <><div className="job-title"><div><span>{selected.category}</span><h3>{selected.title}</h3><p>{selected.summary}</p></div>{selected.privatepay_x402_available && <i><ShieldCheck/> PrivatePAY</i>}</div><label>Service input JSON<textarea rows={10} value={input} onChange={(event) => setInput(event.target.value)} spellCheck={false}/></label><button className="primary full" onClick={createJob} disabled={working}><Play/> {working ? 'Contacting exchange…' : selected.free ? 'Discover matching agents' : 'Create exact quote'}</button>{error && <div className="form-error">{error}</div>}{result !== undefined && <div className="job-result"><b><CheckCircle2/> Exchange response</b><JsonResult value={result}/></div>}</> : <div className="workspace-loading"><LoaderCircle className="spin"/> Loading live catalog…</div>}</div></div>
+    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Hire, pay and verify agents inside PDAO Wallet.</h2><p>Run free services, obtain exact paid-job quotes, inspect payment terms and verify returned receipts without handing the service your wallet keys.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
+    <div className="exchange-layout">
+      <aside className="service-list">
+        <input aria-label="Search Agent Exchange" className="exchange-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search live services"/>
+        {filtered.map((service) => <button key={service.id} className={selectedId === service.id ? 'active' : ''} onClick={() => choose(service)}><span><b>{service.title}</b><small>{service.category} · {service.status}</small></span><strong>{service.free ? 'FREE' : String(service.price ?? 'Quote') + ' ' + service.currency}</strong></button>)}
+        {!filtered.length && <p className="exchange-hint">No matching services in the live catalog</p>}
+      </aside>
+      <div className="job-builder">
+        {selected ? <>
+          <div className="job-title"><div><span>{selected.category}</span><h3>{selected.title}</h3><p>{selected.summary}</p></div>{selected.privatepay_x402_available && <i><ShieldCheck/> PrivatePAY available</i>}</div>
+          <label>Service input JSON<textarea rows={7} spellCheck={false} value={input} onChange={(e) => setInput(e.target.value)}/></label>
+          {selected.input_schema && <details className="exchange-schema"><summary>View accepted input schema</summary><JsonResult value={selected.input_schema}/></details>}
+          {!selected.free && <label>Payment rail<select className="exchange-select" value={paymentMode} onChange={(e) => { setPaymentMode(e.target.value as 'direct' | 'privatepay'); setIntent(undefined); setPrivateChallenge(undefined) }}>
+            <option value="direct">Direct public USDC Mainnet settlement</option>
+            {selected.privatepay_x402_available && <option value="privatepay">PrivatePAY x402 · MagicBlock Mainnet private rail</option>}
+          </select></label>}
+          <button className="primary full" onClick={() => void createJob()} disabled={working}><Play/> {working ? 'Processing…' : selected.free ? 'Run free job' : 'Create exact job quote'}</button>
+          {jobId && <div className="exchange-job-status"><label>Current job ID<input value={jobId} onChange={(e) => setJobId(e.target.value)}/></label><button className="secondary" onClick={() => void readJob()} disabled={working}><RefreshCw/> Refresh job</button></div>}
+          {job && <div className="job-result"><b><FileCheck2/> Job status</b><JsonResult value={job}/></div>}
+          {paymentMode === 'direct' && intent && <div className="exchange-payment-box"><h3>Exact USDC payment intent</h3><JsonResult value={intent}/>
+            {exactIntent ? <><p>Network: Solana Mainnet · {(Number(BigInt(exactIntent.amountBaseUnits)) / 1000000).toFixed(6)} USDC · Recipient: {exactIntent.recipient} · Expires {exactIntent.expiresAt}</p>
+              {wallet?.version === 1 && <label>Legacy recovery password<input type="password" value={legacySecret} onChange={(e) => setLegacySecret(e.target.value)}/></label>}
+              <label className="exchange-confirm"><input type="checkbox" checked={confirmTerms} onChange={(e) => setConfirmTerms(e.target.checked)}/> I verified the recipient, exact amount and public-network visibility.</label>
+              <button className="primary full" onClick={() => void payDirect()} disabled={working || !confirmTerms || submitted || !wallet}><CreditCard/> Sign, submit and verify Mainnet USDC</button>
+            </> : <div className="warning">This payment intent does not have all required verified USDC Mainnet fields. Signing is disabled.</div>}
+            {signature && <p className="exchange-hint">Confirmed on-chain transaction: {signature} · Never pay it again if receipt recovery is pending.</p>}
+          </div>}
+          {privateChallenge && <div className="exchange-payment-box"><h3>PrivatePAY x402 challenge</h3><JsonResult value={privateChallenge}/><div className="warning">The private transaction must pass an independent MagicBlock transaction review and gasless sponsor check before local signing. No unsigned or unverified provider payload is broadcast automatically.</div><a className="secondary" href="#privatepay">Open embedded PrivatePAY review</a></div>}
+          {result !== undefined && !job && <JsonResult value={result}/>}
+          {receipt !== undefined && <div className="job-result"><b><CheckCircle2/> Verified receipt response</b><JsonResult value={receipt}/></div>}
+          {error && <div className="form-error">{error}</div>}
+        </> : <div className="workspace-loading"><LoaderCircle className="spin"/> Loading Agent Exchange…</div>}
+      </div>
+    </div>
   </section>
 }
 
@@ -47,26 +211,49 @@ export function PrivatePay({ payer }: { payer?: string }) {
   const [status, setStatus] = useState<Record<string, unknown>>()
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => { void callAgentExchange<Record<string, unknown>>('privatepay_status').then(setStatus).catch(() => {}) }, [])
 
-  useEffect(() => { callAgentExchange<Record<string, unknown>>('privatepay_status').then(setStatus).catch(() => {}) }, [])
   async function quote() {
-    setWorking(true); setError(''); setPrepared(undefined)
+    setWorking(true); setError(''); setPrepared(undefined); setChallenge(undefined)
     try {
-      if (!resource.startsWith('https://')) throw new Error('Recipient resource must use HTTPS')
-      const units = Math.round(Number(amount) * 1_000_000)
-      if (!Number.isSafeInteger(units) || units <= 0) throw new Error('Enter a valid USDC amount')
-      setChallenge(await callAgentExchange('privatepay_challenge', { resource, provider_id: provider, amount_base_units: String(units) }))
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Challenge failed') } finally { setWorking(false) }
+      const url = new URL(resource)
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Recipient x402 resource must be a secure HTTPS link')
+      if (!/^\d+(?:\.\d{1,6})?$/.test(amount)) throw new Error('Enter a valid USDC amount with up to six decimals')
+      const [whole, fraction = ''] = amount.split('.')
+      const units = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'))
+      if (units <= 0n) throw new Error('USDC amount must be greater than zero')
+      setChallenge(await callAgentExchange('privatepay_challenge', { resource, provider_id: provider, amount_base_units: units.toString() }))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Challenge failed') }
+    finally { setWorking(false) }
   }
   async function prepare() {
     setWorking(true); setError('')
     try {
       if (!payer) throw new Error('Create or recover a PDAO Solana wallet first')
       const requestId = challenge?.request_id
-      if (typeof requestId !== 'string') throw new Error('Create a fresh payment challenge first')
-      setPrepared(await callAgentExchange('privatepay_prepare', { phase: 'transfer', request_id: requestId, payer, amount_base_units: String(Math.round(Number(amount) * 1_000_000)), gasless: true }))
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Preparation failed') } finally { setWorking(false) }
+      if (typeof requestId !== 'string') throw new Error('Create a fresh challenge first')
+      setPrepared(await callAgentExchange('privatepay_prepare', {
+        phase: 'transfer', request_id: requestId, payer,
+        amount_base_units: (() => { const [a, b = ''] = amount.split('.'); return (BigInt(a) * 1000000n + BigInt(b.padEnd(6, '0'))).toString() })(),
+        gasless: true,
+      }))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Preparation failed') }
+    finally { setWorking(false) }
   }
-
-  return <section className="privatepay-workspace" id="privatepay"><div className="privatepay-copy"><span><Sparkles/> PRIVATEPAY x402</span><h2>Private payment, without leaving the wallet.</h2><p>Create the exact x402 v2 challenge for the recipient URL or service, inspect the provider-visible terms, then prepare the unsigned MagicBlock Mainnet operation for local authorization.</p><div className="rail-status"><i className={status?.operational ? 'live' : ''}/><b>{status?.operational ? 'Solana Mainnet private rail operational' : 'Checking Mainnet rail…'}</b><small>Base and Robinhood confidential rails are not represented as active until independently available.</small></div></div><div className="privatepay-form"><label>Recipient service or payment link<input value={resource} onChange={(event) => setResource(event.target.value)}/></label><label>Provider ID<input value={provider} onChange={(event) => setProvider(event.target.value)}/></label><label>Amount (USDC)<input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)}/></label><button className="primary full" onClick={quote} disabled={working}><CreditCard/> Create exact x402 challenge</button>{challenge && <><div className="challenge-summary"><b>Challenge ready</b><span>Request: {String(challenge.request_id)}</span><span>Expires: {String(challenge.expires_at)}</span></div><button className="secondary full" onClick={prepare} disabled={working}><ShieldCheck/> Prepare local wallet authorization</button></>}{error && <div className="form-error">{error}</div>}{prepared !== undefined && <JsonResult value={prepared}/>}</div></section>
+  return <section className="privatepay-workspace" id="privatepay">
+    <div className="privatepay-copy"><span><Sparkles/> PRIVATEPAY x402</span><h2>Private payment, from inside your wallet.</h2>
+      <p>Request a fresh x402 v2 challenge, inspect the MagicBlock private-rail terms, and prepare the unsigned transaction locally. This workflow does not claim a settled payment until an authenticated facilitator confirms it.</p>
+      <div className="rail-status"><i className={status?.operational ? 'live' : ''}/><b>{status?.operational ? 'Solana Mainnet private rail operational' : 'Checking the Mainnet rail…'}</b><small>Base and Robinhood private rails remain unavailable until separately verified. PrivatePAY is not equivalent to a public SPL USDC transfer.</small></div>
+    </div>
+    <div className="privatepay-form">
+      <label>Recipient x402 resource link<input type="url" value={resource} onChange={(e) => { setResource(e.target.value); setChallenge(undefined) }}/></label>
+      <label>Provider ID<input value={provider} onChange={(e) => { setProvider(e.target.value); setChallenge(undefined) }}/></label>
+      <label>Amount (USDC)<input inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setChallenge(undefined) }}/></label>
+      <button className="primary full" disabled={working} onClick={() => void quote()}><CreditCard/> {working ? 'Checking…' : 'Create exact x402 Mainnet challenge'}</button>
+      {challenge && <><div className="challenge-summary"><b>Quote received · no funds moved</b><span>Request: {String(challenge.request_id)}</span><span>Expires: {String(challenge.expires_at)}</span></div>
+        <button className="secondary full" disabled={working || !payer} onClick={() => void prepare()}><ShieldCheck/> Prepare private transfer for review</button></>}
+      {prepared !== undefined && <div className="exchange-payment-box"><b>Unsigned provider response — NOT SETTLED</b><JsonResult value={prepared}/><p className="exchange-hint">Local signature, facilitator verification and settlement evidence are still required before marking payment complete.</p></div>}
+      {error && <div className="form-error">{error}</div>}
+    </div>
+  </section>
 }
