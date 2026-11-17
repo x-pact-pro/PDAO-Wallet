@@ -38,8 +38,9 @@ async function reserveAIQuota(sub) {
     TransactItems: counters.map(([pk, max, expiresAt]) => ({ Update: {
       TableName: QUOTA_TABLE,
       Key: { pk: { S: String(pk) } },
-      UpdateExpression: 'ADD requests :one SET expiresAt = if_not_exists(expiresAt, :expires)',
-      ConditionExpression: 'attribute_not_exists(requests) OR requests < :limit',
+      UpdateExpression: 'SET #expires = if_not_exists(#expires, :expires) ADD #requests :one',
+      ConditionExpression: 'attribute_not_exists(#requests) OR #requests < :limit',
+      ExpressionAttributeNames: { '#requests': 'requests', '#expires': 'expiresAt' },
       ExpressionAttributeValues: {
         ':one': { N: '1' }, ':limit': { N: String(max) }, ':expires': { N: String(expiresAt) },
       },
@@ -82,8 +83,7 @@ export async function handler(event) {
   try {
     await reserveAIQuota(sub);
   } catch (e) {
-    if (e.name === 'TransactionCanceledException' && Array.isArray(e.CancellationReasons) &&
-        e.CancellationReasons.some((reason) => reason?.Code === 'ConditionalCheckFailed')) {
+    if (e.name === 'TransactionCanceledException') {
       return reply(429, { error: 'AI research limit reached. Try again after your quota resets.' });
     }
     console.error('PDAO_AI_QUOTA_ERROR', { name: e.name });
