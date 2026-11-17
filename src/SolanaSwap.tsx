@@ -4,53 +4,146 @@ import { ArrowDownUp, ShieldCheck, X } from 'lucide-react'
 import type { WalletRecord } from './types'
 import { getSigningKeys, unlockWallet } from './crypto'
 
+// Jupiter Swap V2 /order + /execute; no signing keys ever leave this browser.
+// Requests use public, rate-limited Jupiter access. Do not put server API keys here.
+const API = 'https://api.jup.ag/swap/v2'
 const SOL = 'So11111111111111111111111111111111111111112'
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 type Direction = 'SOL_USDC' | 'USDC_SOL'
-type Quote = { inputMint: string; outputMint: string; inAmount: string; outAmount: string; priceImpactPct: string; routePlan: unknown[]; [key: string]: unknown }
+type Order = {
+  transaction?: string | null
+  requestId?: string
+  outAmount?: string
+  router?: string
+  errorCode?: number
+  errorMessage?: string
+}
+type ExecuteResult = { status?: 'Success' | 'Failed'; signature?: string; code?: number; error?: string }
+
+function toUnits(value: string, decimals: number): string {
+  if (!/^\d+(?:\.\d+)?$/.test(value.trim())) throw new Error('Enter a valid positive amount')
+  const [whole, fraction = ''] = value.trim().split('.')
+  if (fraction.length > decimals) throw new Error(`Maximum ${decimals} decimal places`)
+  const raw = BigInt(whole) * 10n ** BigInt(decimals) + BigInt((fraction.padEnd(decimals, '0') || '0'))
+  if (raw <= 0n) throw new Error('Amount must be greater than zero')
+  return raw.toString()
+}
+
+function fromUnits(value: string, decimals: number): string {
+  const n = BigInt(value)
+  const whole = n / 10n ** BigInt(decimals)
+  const fraction = (n % 10n ** BigInt(decimals)).toString().padStart(decimals, '0').replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole.toString()
+}
+
+async function requestOrder(params: URLSearchParams): Promise<Order> {
+  const response = await fetch(`${API}/order?${params}`)
+  const payload = await response.json().catch(() => ({})) as Order
+  if (!response.ok) throw new Error(payload.errorMessage || `Jupiter returned HTTP ${response.status}`)
+  if (!payload.outAmount) throw new Error(payload.errorMessage || 'Jupiter returned no executable quote')
+  return payload
+}
 
 export default function SolanaSwap({ wallet, close, done }: { wallet: WalletRecord; close: () => void; done: (message: string) => void }) {
   const [direction, setDirection] = useState<Direction>('SOL_USDC')
   const [amount, setAmount] = useState('0.01')
   const [slippage, setSlippage] = useState('50')
-  const [quote, setQuote] = useState<Quote>()
+  const [quote, setQuote] = useState<Order>()
+  const [quotedAmount, setQuotedAmount] = useState('')
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const inputDecimals = direction === 'SOL_USDC' ? 9 : 6
   const outputDecimals = direction === 'SOL_USDC' ? 6 : 9
   const inputSymbol = direction === 'SOL_USDC' ? 'SOL' : 'USDC'
   const outputSymbol = direction === 'SOL_USDC' ? 'USDC' : 'SOL'
+  const inputMint = direction === 'SOL_USDC' ? SOL : USDC
+  const outputMint = direction === 'SOL_USDC' ? USDC : SOL
+
+  function parameters(taker?: string) {
+    const bps = Number(slippage)
+    if (!Number.isInteger(bps) || bps < 1 || bps > 500) throw new Error('Slippage must be between 1 and 500 basis points')
+    const query = new URLSearchParams({
+      inputMint, outputMint, amount: toUnits(amount, inputDecimals),
+      slippageBps: String(bps),
+    })
+    if (taker) query.set('taker', taker)
+    return query
+  }
 
   async function getQuote() {
     setWorking(true); setError(''); setQuote(undefined)
     try {
-      const units = Math.round(Number(amount) * 10 ** inputDecimals)
-      if (!Number.isSafeInteger(units) || units <= 0) throw new Error('Enter a valid amount')
-      const inputMint = direction === 'SOL_USDC' ? SOL : USDC; const outputMint = direction === 'SOL_USDC' ? USDC : SOL
-      const response = await fetch(`https://lite-api.jup.ag/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${units}&slippageBps=${Number(slippage)}&restrictIntermediateTokens=true`)
-      const value = await response.json()
-      if (!response.ok || value.error) throw new Error(value.error || 'Jupiter quote failed')
-      setQuote(value as Quote)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Quote failed') } finally { setWorking(false) }
+      const next = await requestOrder(parameters())
+      setQuote(next)
+      setQuotedAmount(amount)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Quote failed') }
+    finally { setWorking(false) }
   }
 
   async function execute() {
     setWorking(true); setError('')
     try {
-      if (!quote) throw new Error('Refresh the quote first')
-      const payload = await unlockWallet(wallet); const keys = getSigningKeys(payload.mnemonic)
-      const response = await fetch('https://lite-api.jup.ag/swap/v1/swap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quoteResponse: quote, userPublicKey: keys.solana.publicKey.toBase58(), dynamicComputeUnitLimit: true, dynamicSlippage: true, prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1_000_000, priorityLevel: 'high' } } }) })
-      const value = await response.json() as { swapTransaction?: string; lastValidBlockHeight?: number; error?: string }
-      if (!response.ok || !value.swapTransaction) throw new Error(value.error || 'Jupiter did not return a swap transaction')
-      const transaction = VersionedTransaction.deserialize(Uint8Array.from(atob(value.swapTransaction), (char) => char.charCodeAt(0)))
+      if (!quote?.outAmount || amount !== quotedAmount) throw new Error('Get a fresh quote before confirming')
+      // Fetch a fresh executable transaction after the user approves the displayed direction and amount.
+      const executable = await requestOrder(parameters(wallet.solanaAddress))
+      if (!executable.transaction || !executable.requestId) {
+        throw new Error(executable.errorMessage || 'Jupiter could not build an executable transaction')
+      }
+      const bps = BigInt(slippage)
+      const minimum = BigInt(quote.outAmount) * (10_000n - bps) / 10_000n
+      if (BigInt(executable.outAmount || '0') < minimum) {
+        throw new Error('Price moved beyond the selected slippage; refresh the quote')
+      }
+      const payload = await unlockWallet(wallet)
+      const keys = getSigningKeys(payload.mnemonic)
+      if (keys.solana.publicKey.toBase58() !== wallet.solanaAddress) throw new Error('Signing wallet mismatch')
+      const transaction = VersionedTransaction.deserialize(
+        Uint8Array.from(atob(executable.transaction), (char) => char.charCodeAt(0)),
+      )
       transaction.sign([keys.solana])
+      const serialized = transaction.serialize()
+      let binary = ''
+      serialized.forEach((byte) => { binary += String.fromCharCode(byte) })
+      const response = await fetch(`${API}/execute`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ signedTransaction: btoa(binary), requestId: executable.requestId }),
+      })
+      const result = await response.json().catch(() => ({})) as ExecuteResult
+      if (!response.ok || result.status !== 'Success' || result.code !== 0 || !result.signature) {
+        throw new Error(result.error || `Swap not confirmed (status ${result.status || response.status})`)
+      }
       const connection = new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed')
-      const signature = await connection.sendRawTransaction(transaction.serialize(), { maxRetries: 3, skipPreflight: false })
-      const latest = await connection.getLatestBlockhash('confirmed')
-      await connection.confirmTransaction({ signature, blockhash: latest.blockhash, lastValidBlockHeight: value.lastValidBlockHeight || latest.lastValidBlockHeight }, 'confirmed')
-      done(`Solana Mainnet swap confirmed: ${signature}`)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Swap failed') } finally { setWorking(false) }
+      const proof = await connection.getSignatureStatuses([result.signature], { searchTransactionHistory: true })
+      const status = proof.value[0]
+      if (status?.err) throw new Error(`On-chain swap failed: ${result.signature}`)
+      if (!status || (!status.confirmationStatus && status.confirmations !== null)) {
+        throw new Error(`Jupiter reported success but RPC has not confirmed it yet: ${result.signature}`)
+      }
+      done(`Solana Mainnet swap confirmed: ${result.signature}`)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Swap failed') }
+    finally { setWorking(false) }
   }
 
-  return <div className="modal-backdrop"><div className="modal"><button className="modal-x" onClick={close}><X/></button><h2>Swap on Solana Mainnet</h2><p>Jupiter supplies the executable route. PDAO Wallet signs locally and broadcasts only after your confirmation.</p><div className="swap-direction"><button className={direction === 'SOL_USDC' ? 'active' : ''} onClick={() => { setDirection('SOL_USDC'); setQuote(undefined) }}>SOL → USDC</button><button onClick={() => { setDirection(direction === 'SOL_USDC' ? 'USDC_SOL' : 'SOL_USDC'); setQuote(undefined) }}><ArrowDownUp/></button><button className={direction === 'USDC_SOL' ? 'active' : ''} onClick={() => { setDirection('USDC_SOL'); setQuote(undefined) }}>USDC → SOL</button></div><label>Amount ({inputSymbol})<input inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); setQuote(undefined) }}/></label><label>Maximum slippage (basis points)<input inputMode="numeric" value={slippage} onChange={(event) => { setSlippage(event.target.value); setQuote(undefined) }}/></label><button className="secondary full" onClick={getQuote} disabled={working}>Get live Mainnet quote</button>{quote && <div className="swap-quote"><small>YOU RECEIVE (ESTIMATED)</small><strong>{(Number(quote.outAmount) / 10 ** outputDecimals).toLocaleString(undefined, { maximumFractionDigits: 8 })} {outputSymbol}</strong><span>Price impact {quote.priceImpactPct || '0'}% · {quote.routePlan.length} route step(s)</span></div>}{error && <div className="form-error">{error}</div>}{quote && <button className="primary full" onClick={execute} disabled={working}><ShieldCheck/> {working ? 'Signing and confirming…' : 'Confirm and execute swap'}</button>}</div></div>
+  return <div className="modal-backdrop"><div className="modal"><button className="modal-x" onClick={close}><X/></button>
+    <h2>Swap on Solana Mainnet</h2>
+    <p>Jupiter Swap V2 provides a live quote and an executable order. PDAO Wallet signs locally and verifies the network receipt.</p>
+    <div className="swap-direction">
+      <button className={direction === 'SOL_USDC' ? 'active' : ''} onClick={() => { setDirection('SOL_USDC'); setQuote(undefined) }}>SOL → USDC</button>
+      <button onClick={() => { setDirection(direction === 'SOL_USDC' ? 'USDC_SOL' : 'SOL_USDC'); setQuote(undefined) }}><ArrowDownUp/></button>
+      <button className={direction === 'USDC_SOL' ? 'active' : ''} onClick={() => { setDirection('USDC_SOL'); setQuote(undefined) }}>USDC → SOL</button>
+    </div>
+    <label>Amount ({inputSymbol})<input inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); setQuote(undefined) }}/></label>
+    <label>Maximum slippage (basis points)<input inputMode="numeric" value={slippage} onChange={(event) => { setSlippage(event.target.value); setQuote(undefined) }}/></label>
+    <button className="secondary full" onClick={getQuote} disabled={working}>Get live Mainnet quote</button>
+    {quote?.outAmount && <div className="swap-quote">
+      <small>YOU RECEIVE (ESTIMATED)</small>
+      <strong>{fromUnits(quote.outAmount, outputDecimals)} {outputSymbol}</strong>
+      <span>Router: {quote.router || 'Jupiter'} · Maximum slippage {slippage} bps</span>
+    </div>}
+    {error && <div className="form-error">{error}</div>}
+    {quote?.outAmount && <button className="primary full" onClick={execute} disabled={working}>
+      <ShieldCheck/> {working ? 'Signing and confirming…' : 'Confirm and execute swap'}
+    </button>}
+  </div></div>
 }
