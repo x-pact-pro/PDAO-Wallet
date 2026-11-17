@@ -103,7 +103,7 @@ export async function signAndSettleJobUsdc(options: {
       { pubkey: destination, isSigner: false, isWritable: true },
       { pubkey: signer.publicKey, isSigner: true, isWritable: false },
     ],
-    data: Buffer.from(data),
+    data: data as TransactionInstruction['data'],
   })
   const blockhash = await connection.getLatestBlockhash('confirmed')
   const tx = new Transaction({ feePayer: signer.publicKey, recentBlockhash: blockhash.blockhash }).add(ix)
