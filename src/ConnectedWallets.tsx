@@ -95,6 +95,8 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
 }) {
   const [items, setItems] = useState<ConnectedWallet[]>(readSaved)
   const [working, setWorking] = useState(false)
+  const [tokenSearch, setTokenSearch] = useState('')
+  const [showAllTokens, setShowAllTokens] = useState(false)
   const persist = useCallback((next: ConnectedWallet[]) => {
     setItems(next)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next.map(({ balance: _balance, tokens: _tokens, updatedAt: _updatedAt, error: _error, ...item }) => item)))
@@ -168,6 +170,7 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
     <div className="connected-head"><div><span>CONNECTED ACCOUNTS · MAINNET</span><h3>Your linked accounts</h3>
       <p>Connect Phantom, Solflare, MetaMask or Rabby. See real network balances and detected Solana tokens without sharing your recovery phrase.</p>
     </div><button onClick={refresh} disabled={!items.length || working} title="Refresh all Mainnet balances"><RefreshCw className={working ? 'spin' : ''}/></button></div>
+    <div className="linked-toolbar"><label className="linked-search"><span>Find linked token</span><input type="search" value={tokenSearch} onChange={(event) => setTokenSearch(event.target.value)} placeholder="Search symbol or mint address" aria-label="Search linked tokens"/></label><label className="linked-toggle"><input type="checkbox" checked={showAllTokens} onChange={(event) => setShowAllTokens(event.target.checked)}/> Show all detected tokens</label></div>
     <div className="connect-actions">
       <button onClick={connectSolana} disabled={working}><Link2/> Phantom / Solflare</button>
       <button onClick={connectEvm} disabled={working}><Link2/> MetaMask / Rabby · ETH / Base / Robinhood</button>
@@ -181,9 +184,9 @@ export default function ConnectedWallets({ notify, onTradeSolana }: {
             <strong>{item.balance || 'Loading Mainnet balance…'}</strong>
             {item.updatedAt && <small className="asset-updated">Updated {new Date(item.updatedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</small>}
             {item.error && <small className="asset-error">RPC unavailable · refresh to retry</small>}
-            {item.tokens?.length ? <div className="token-list">{item.tokens.map((token) =>
+            {item.tokens?.length ? <div className="token-list">{item.tokens.filter((token) => !tokenSearch.trim() || (token.symbol + ' ' + token.mint).toLowerCase().includes(tokenSearch.trim().toLowerCase())).slice(0, showAllTokens ? undefined : 6).map((token) =>
               <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>
-            )}</div> : null}
+            )}{!showAllTokens && item.tokens.length > 6 && <button type="button" className="linked-more" onClick={() => setShowAllTokens(true)}>+{item.tokens.length - 6} more</button>}</div> : null}
             {item.family === 'solana' && onTradeSolana &&
               <button className="connected-trade" onClick={() => onTradeSolana(item.address)}>Swap from {item.label}</button>}
           </div>
