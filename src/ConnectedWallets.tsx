@@ -82,7 +82,10 @@ function readSaved(): ConnectedWallet[] {
   } catch { return [] }
 }
 
-export default function ConnectedWallets({ notify }: { notify: (message: string) => void }) {
+export default function ConnectedWallets({ notify, onTradeSolana }: {
+  notify: (message: string) => void
+  onTradeSolana?: (address: string) => void
+}) {
   const [items, setItems] = useState<ConnectedWallet[]>(readSaved)
   const [working, setWorking] = useState(false)
   const persist = useCallback((next: ConnectedWallet[]) => {
@@ -167,7 +170,7 @@ export default function ConnectedWallets({ notify }: { notify: (message: string)
       : <div className="connected-list">{items.map((item) => <article key={item.id}>
           <span className={`coin ${item.family === 'solana' ? 'sol' : 'eth'}`}>{item.family === 'solana' ? 'S' : 'Ξ'}</span>
           <div><b>{item.label}</b><small>{item.address.slice(0, 8)}…{item.address.slice(-6)}</small></div>
-          <div className="connected-assets"><strong>{item.balance || 'Refresh balance'}</strong>{item.tokens?.length ? <div className="token-list">{item.tokens.map((token) => <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>)}</div> : null}</div>
+          <div className="connected-assets"><strong>{item.balance || 'Refresh balance'}</strong>{item.tokens?.length ? <div className="token-list">{item.tokens.map((token) => <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>)}</div> : null}{item.family === 'solana' && onTradeSolana && <button className="connected-trade" onClick={() => onTradeSolana(item.address)}>Trade with {item.label}</button>}</div>
           <button onClick={() => navigator.clipboard.writeText(item.address)} title="Copy address"><Copy/></button>
           <button onClick={() => persist(items.filter((value) => value.id !== item.id))} title="Unlink from this browser"><Unlink/></button>
         </article>)}</div>}
