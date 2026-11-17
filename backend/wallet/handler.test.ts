@@ -118,4 +118,22 @@ describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traf
     event.requestContext.authorizer.jwt.claims.iss = 'https://attacker.example/'
     expect((await handler(event)).statusCode).toBe(401)
   })
+  it('returns HTTP 400, not 500, for malformed encoded vault paths', async () => {
+    const { handler } = loadHandler()
+    const response = await handler(makeEvent('GET', '/v1/vaults/%E0%A4%A', 'auth0|A'))
+    expect(response.statusCode).toBe(400)
+    expect(response.body).not.toContain('internal_error')
+  })
+  it('makes duplicate and new early-access responses identical', async () => {
+    const { handler } = loadHandler()
+    const request = makeEvent('POST', '/v1/early-access', undefined,
+      { email: 'synthetic@example.org', name: 'Demo <script>\nName' })
+    const first = await handler(request)
+    const second = await handler(request)
+    expect(first.statusCode).toBe(202)
+    expect(second.statusCode).toBe(202)
+    expect(first.body).toBe(second.body)
+    expect(first.body).not.toContain('synthetic@example.org')
+  })
+
 })
