@@ -45,7 +45,10 @@ async function requestOrder(params: URLSearchParams): Promise<Order> {
   return payload
 }
 
-export default function SolanaSwap({ wallet, close, done }: { wallet: WalletRecord; close: () => void; done: (message: string) => void }) {
+export default function SolanaSwap({ wallet, externalAddress, close, done }: {
+  wallet?: WalletRecord; externalAddress?: string; close: () => void; done: (message: string) => void
+}) {
+  const walletAddress = externalAddress || wallet?.solanaAddress || ''
   const [direction, setDirection] = useState<Direction>('SOL_USDC')
   const [amount, setAmount] = useState('0.01')
   const [slippage, setSlippage] = useState('50')
@@ -86,7 +89,7 @@ export default function SolanaSwap({ wallet, close, done }: { wallet: WalletReco
     try {
       if (!quote?.outAmount || amount !== quotedAmount) throw new Error('Get a fresh quote before confirming')
       // Fetch a fresh executable transaction after the user approves the displayed direction and amount.
-      const executable = await requestOrder(parameters(wallet.solanaAddress))
+      const executable = await requestOrder(parameters(walletAddress))
       if (!executable.transaction || !executable.requestId) {
         throw new Error(executable.errorMessage || 'Jupiter could not build an executable transaction')
       }
@@ -99,7 +102,7 @@ export default function SolanaSwap({ wallet, close, done }: { wallet: WalletReco
         Uint8Array.from(atob(executable.transaction), (char) => char.charCodeAt(0)),
       )
       const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
-      const payer = new PublicKey(wallet.solanaAddress)
+      const payer = new PublicKey(walletAddress)
       const inspected = await inspectJupiterSwap({
         connection,
         transaction,
@@ -112,19 +115,43 @@ export default function SolanaSwap({ wallet, close, done }: { wallet: WalletReco
         `Spend exactly: ${amount} ${inputSymbol}`,
         `Receive at least: ${fromUnits(minimum.toString(), outputDecimals)} ${outputSymbol}`,
         `Maximum slippage: ${slippage} bps`,
-        `Wallet: ${wallet.solanaAddress}`,
+        `Wallet: ${walletAddress}`,
         `Transaction fingerprint: ${inspected.messageHash}`,
         `Approved programs: ${inspected.programs.join(', ')}`,
         '',
         'Sign and broadcast this exact inspected transaction?',
       ].join('\n'))
       if (!approved) throw new Error('Swap cancelled before signing')
-      // Materialize the mnemonic/key only after inspection, simulation and exact user approval.
-      const payload = await unlockWallet(wallet)
-      const keys = getSigningKeys(payload.mnemonic)
-      if (keys.solana.publicKey.toBase58() !== wallet.solanaAddress) throw new Error('Signing wallet mismatch')
-      transaction.sign([keys.solana])
-      const signature = await connection.sendRawTransaction(transaction.serialize(), { skipPreflight: false, maxRetries: 3 })
+      let signed = transaction
+      if (externalAddress) {
+        // The injected provider is not a source of transaction instructions: it can only
+        // sign the exact inspected transaction. Any mutation is rejected before broadcast.
+        const provider = (window.solana || window.phantom?.solana || window.solflare) as unknown as {
+          publicKey?: { toString(): string }
+          connect?: () => Promise<{ publicKey: { toString(): string } }>
+          signTransaction?: (tx: VersionedTransaction) => Promise<VersionedTransaction>
+        } | undefined
+        if (!provider?.signTransaction) throw new Error('Connected wallet does not support Solana transaction signing')
+        const address = provider.publicKey?.toString() || (await provider.connect?.())?.publicKey.toString()
+        if (address !== externalAddress) throw new Error('Selected Phantom/Solflare wallet does not match the inspected payer')
+        const messageBytes = transaction.message.serialize()
+        const returned = await provider.signTransaction(transaction)
+        if (!(returned instanceof VersionedTransaction)) throw new Error('The connected wallet did not return a signed v0 transaction')
+        const signedMessage = returned.message.serialize()
+        if (messageBytes.length !== signedMessage.length ||
+          !messageBytes.every((value, i) => value === signedMessage[i]))
+          throw new Error('External wallet changed the inspected transaction; nothing was broadcast')
+        signed = returned
+      } else {
+        if (!wallet) throw new Error('Select a wallet to sign this transaction')
+        // Materialize the mnemonic only after simulation and exact approval.
+        const payload = await unlockWallet(wallet)
+        const keys = getSigningKeys(payload.mnemonic)
+        if (keys.solana.publicKey.toBase58() !== wallet.solanaAddress)
+          throw new Error('Signing wallet mismatch')
+        transaction.sign([keys.solana])
+      }
+      const signature = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false, maxRetries: 3 })
       const confirmation = await connection.confirmTransaction(signature, 'finalized')
       if (confirmation.value.err) throw new Error(`On-chain swap failed: ${signature}`)
       const proof = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })
