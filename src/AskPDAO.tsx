@@ -21,6 +21,11 @@ export default function AskPDAO() {
   const bottom = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (open) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, open])
+  useEffect(() => {
+    const openAssistant = () => setOpen(true)
+    window.addEventListener('pdao:open-ask', openAssistant)
+    return () => window.removeEventListener('pdao:open-ask', openAssistant)
+  }, [])
   useEffect(() => { if (open) composer.current?.focus() }, [open])
 
   async function submit(text: string) {
