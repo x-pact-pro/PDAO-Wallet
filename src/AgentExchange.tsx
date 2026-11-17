@@ -92,7 +92,7 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     setSubmitted(false); setSignature(''); setConfirmTerms(false); setError('')
   }
   async function createJob() {
-    setWorking(true); setError(''); setResult(undefined); setJob(undefined); setIntent(undefined); setPrivateChallenge(undefined); setReceipt(undefined); setSubmitted(false); setSignature(''); setConfirmTerms(false)
+    setWorking(true); setError(''); setResult(undefined); setJob(undefined); setJobId(''); setIntent(undefined); setPrivateChallenge(undefined); setReceipt(undefined); setSubmitted(false); setSignature(''); setConfirmTerms(false)
     try {
       if (!selected) throw new Error('Select an Agent Exchange service')
       const parsed = JSON.parse(input) as unknown
@@ -140,6 +140,9 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     if (!id) { setError('Enter a job ID first'); return }
     const { value } = await exchangeApi('/api/jobs/' + encodeURIComponent(id) + '/payment-intent')
     setIntent(value)
+    // Local replay barrier survives a tab restart: never resend a transfer after an uncertain RPC result.
+    const broadcast = localStorage.getItem('pdao-wallet-paid-job:' + id)
+    if (broadcast) { setSubmitted(true); setSignature(broadcast === 'initiated' ? '' : broadcast) }
   }
   async function readReceipt(id: string) {
     const { value } = await exchangeApi('/api/receipts/' + encodeURIComponent(id))
@@ -150,9 +153,19 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     try {
       if (submitted) throw new Error('This payment proof was already submitted. Refresh the job status; never replay.')
       if (!wallet || !exactIntent || !jobId || !confirmTerms) throw new Error('Review the exact payment intent and confirm the terms before signing')
-      const sig = await signAndSettleJobUsdc({ wallet, intent: exactIntent, secret: legacySecret, approve: (message) => window.confirm(message) })
+      if (selected && unitsFromPrice(selected) && unitsFromPrice(selected) !== exactIntent.amountBaseUnits)
+        throw new Error('Exact quoted payment does not match the selected service price')
+      const barrierKey = 'pdao-wallet-paid-job:' + jobId
+      if (localStorage.getItem(barrierKey)) throw new Error('This job already has a payment attempt. Refresh its status; do not pay twice.')
+      localStorage.setItem(barrierKey, 'initiated')
+      setSubmitted(true) // Fail closed on uncertain broadcast or confirmation errors.
+      const sig = await signAndSettleJobUsdc({
+        wallet, intent: exactIntent, secret: legacySecret,
+        approve: (message) => window.confirm(message),
+        onBroadcast: (value) => { setSignature(value); localStorage.setItem(barrierKey, value) }
+      })
       setSignature(sig)
-      setSubmitted(true) // One attempt only; API errors may occur after successful acceptance.
+      localStorage.setItem(barrierKey, sig)
       const { response, value } = await exchangeApi('/api/jobs/' + encodeURIComponent(jobId) + '/payment', { method: 'POST', body: JSON.stringify({ signature: sig }) })
       setResult(value)
       if (!response.ok || value.recovery_required === true || value.status === 'recovery_required')
@@ -190,7 +203,7 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
               <label className="exchange-confirm"><input type="checkbox" checked={confirmTerms} onChange={(e) => setConfirmTerms(e.target.checked)}/> I verified the recipient, exact amount and public-network visibility.</label>
               <button className="primary full" onClick={() => void payDirect()} disabled={working || !confirmTerms || submitted || !wallet}><CreditCard/> Sign, submit and verify Mainnet USDC</button>
             </> : <div className="warning">This payment intent does not have all required verified USDC Mainnet fields. Signing is disabled.</div>}
-            {signature && <p className="exchange-hint">Confirmed on-chain transaction: {signature} · Never pay it again if receipt recovery is pending.</p>}
+            {submitted && <p className="exchange-hint">Payment attempt locked against replays. {signature ? 'Broadcast signature: ' + signature : 'Signature not confirmed; check job status before further action.'} Never send another transfer to the same job.</p>}
           </div>}
           {privateChallenge && <div className="exchange-payment-box"><h3>PrivatePAY x402 challenge</h3><JsonResult value={privateChallenge}/><div className="warning">The private transaction must pass an independent MagicBlock transaction review and gasless sponsor check before local signing. No unsigned or unverified provider payload is broadcast automatically.</div><a className="secondary" href="#privatepay">Open embedded PrivatePAY review</a></div>}
           {result !== undefined && !job && <JsonResult value={result}/>}
