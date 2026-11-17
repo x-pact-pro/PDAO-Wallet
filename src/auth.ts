@@ -1,9 +1,11 @@
 import { createAuth0Client, type Auth0Client, type User } from '@auth0/auth0-spa-js'
+import { assertTrustedAuth0 } from './trustedEndpoints'
 
 let client: Auth0Client | undefined
 
 export async function initAuth() {
   const cfg = window.PDAO_CONFIG
+  assertTrustedAuth0(cfg.auth0Domain, cfg.auth0ClientId)
   client = await createAuth0Client({
     domain: cfg.auth0Domain,
     clientId: cfg.auth0ClientId,
