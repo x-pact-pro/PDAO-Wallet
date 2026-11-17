@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Activity, Bot, BrainCircuit, PauseCircle, Play, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { getAccessToken } from './auth'
+import { pinnedWalletApi } from './trustedEndpoints'
 import type { WalletRecord } from './types'
 import './TradingBots.css'
 
@@ -105,7 +106,7 @@ export default function TradingBots({ wallet, onManualTrade }: {
         'No fresh market prices or liquidity feeds have been provided.',
         'Explain the missing inputs and the downside scenarios.'
       ].join('\n')
-      const response = await fetch(window.PDAO_CONFIG.apiUrl + '/v1/ai/analysis', {
+      const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) + '/v1/ai/analysis', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
         body: JSON.stringify({ task: 'trade_plan_review', prompt }),
