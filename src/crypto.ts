@@ -4,6 +4,7 @@ import { HDNodeWallet } from 'ethers'
 import { Keypair } from '@solana/web3.js'
 import slip10 from 'micro-key-producer/slip10.js'
 import type { DerivedAccount, VaultPayload, WalletMode, WalletRecord } from './types'
+import { getAccessToken } from './auth'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -178,16 +179,20 @@ export async function unlockWallet(record: WalletRecord, secret = ''): Promise<V
 
 export async function backupPasskeyWallet(apiUrl: string, record: WalletRecord) {
   if (record.protection !== 'passkey' || !record.vaultId) throw new Error('This wallet is not passkey protected.')
-  const response = await fetch(`${apiUrl}/v1/vaults`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vaultId: record.vaultId, wallet: record }) })
+  const token = await getAccessToken()
+  if (!token) throw new Error('Secure passkey backup requires an authenticated PDAO account. Use 12-word recovery until sign-in is configured.')
+  const response = await fetch(`${apiUrl}/v1/vaults`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ vaultId: record.vaultId, wallet: record }) })
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Encrypted backup failed.')
 }
 
 export async function recoverPasskeyWallet(apiUrl: string) {
+  const token = await getAccessToken()
+  if (!token) throw new Error('Sign in to the same PDAO account before recovering a cloud passkey backup.')
   const { credential, key } = await passkeyAssertion()
   const responseData = credential.response as AuthenticatorAssertionResponse
   if (!responseData.userHandle) throw new Error('This passkey does not contain a wallet recovery identifier.')
   const vaultId = toBase64Url(new Uint8Array(responseData.userHandle))
-  const response = await fetch(`${apiUrl}/v1/vaults/${vaultId}`)
+  const response = await fetch(`${apiUrl}/v1/vaults/${vaultId}`, { headers: { authorization: 'Bearer ' + token } })
   if (!response.ok) throw new Error('No encrypted wallet backup was found for this passkey.')
   const data = await response.json() as { wallet: WalletRecord }
   await decryptPayload(data.wallet, key)
