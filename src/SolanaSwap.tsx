@@ -126,14 +126,30 @@ export default function SolanaSwap({ wallet, externalAddress, close, done }: {
       if (externalAddress) {
         // The injected provider is not a source of transaction instructions: it can only
         // sign the exact inspected transaction. Any mutation is rejected before broadcast.
-        const provider = (window.solana || window.phantom?.solana || window.solflare) as unknown as {
+        type SolanaProvider = {
           publicKey?: { toString(): string }
           connect?: () => Promise<{ publicKey: { toString(): string } }>
           signTransaction?: (tx: VersionedTransaction) => Promise<VersionedTransaction>
-        } | undefined
-        if (!provider?.signTransaction) throw new Error('Connected wallet does not support Solana transaction signing')
-        const address = provider.publicKey?.toString() || (await provider.connect?.())?.publicKey.toString()
-        if (address !== externalAddress) throw new Error('Selected Phantom/Solflare wallet does not match the inspected payer')
+        }
+        // Multiple extensions may coexist. Never assume the first injected wallet
+        // controls the selected account; resolve the exact public key first.
+        const candidates = [window.phantom?.solana, window.solflare, window.solana]
+          .filter((candidate, index, all) => !!candidate && all.indexOf(candidate) === index) as SolanaProvider[]
+        let provider = candidates.find(candidate => candidate.publicKey?.toString() === externalAddress)
+        if (!provider) {
+          for (const candidate of candidates) {
+            if (!candidate.connect) continue
+            try {
+              const connected = await candidate.connect()
+              if (connected.publicKey.toString() === externalAddress) {
+                provider = candidate
+                break
+              }
+            } catch { /* User can decline a different provider; no signing occurs. */ }
+          }
+        }
+        if (!provider?.signTransaction || provider.publicKey?.toString() !== externalAddress)
+          throw new Error('Connect the exact Phantom/Solflare account selected for this trade')
         const messageBytes = transaction.message.serialize()
         const returned = await provider.signTransaction(transaction)
         if (!(returned instanceof VersionedTransaction)) throw new Error('The connected wallet did not return a signed v0 transaction')
