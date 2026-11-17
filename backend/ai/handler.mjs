@@ -7,7 +7,8 @@ import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-r
 
 const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1' });
 const MODEL = process.env.PDAO_AI_MODEL_ID || 'qwen.qwen3-32b-v1:0';
-const GUARDRAIL = process.env.PDAO_AI_GUARDRAIL_ID || 'vig4cgkhvaan';
+const GUARDRAIL = process.env.PDAO_AI_GUARDRAIL_ID;
+const GUARDRAIL_VERSION = process.env.PDAO_AI_GUARDRAIL_VERSION;
 const MAX_INPUT = 4000;
 const ALLOWED = new Set(['market_summary', 'token_risk_explanation', 'portfolio_explanation', 'trade_plan_review']);
 
@@ -15,6 +16,7 @@ export async function handler(event) {
   // API Gateway JWT authorizer claims, not user-supplied identity.
   const claims = event?.requestContext?.authorizer?.jwt?.claims;
   if (!claims?.sub) return reply(401, { error: 'Authenticated wallet account required' });
+  if (!GUARDRAIL || !/^[0-9]+$/.test(GUARDRAIL_VERSION || '')) return reply(503, { error: 'AI safety policy is unavailable' });
   const raw = typeof event?.body === 'string' ? event.body : '';
   if (!raw || raw.length > 4600) return reply(413, { error: 'Invalid or oversized request body' });
   let body;
@@ -46,7 +48,7 @@ export async function handler(event) {
       system: [{ text: system }],
       messages: [{ role: 'user', content: [{ text: `Task: ${body.task}\n${body.prompt}` }] }],
       inferenceConfig: { maxTokens: 350, temperature: 0.2 },
-      guardrailConfig: { guardrailIdentifier: GUARDRAIL, guardrailVersion: 'DRAFT', trace: 'disabled' }
+      guardrailConfig: { guardrailIdentifier: GUARDRAIL, guardrailVersion: GUARDRAIL_VERSION, trace: 'disabled' }
     }));
     return reply(200, {
       task: body.task,
