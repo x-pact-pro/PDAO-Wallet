@@ -36,7 +36,7 @@ export function parseExactUsdcIntent(raw: unknown, jobId: string): ExactUsdcInte
   const network = field(root, ['network', 'chain', 'chainId', 'caip2'])
   if (!MAINNET.has(network)) throw new Error('Payment intent is not an explicitly supported Solana Mainnet USDC intent')
   const asset = field(root, ['mint', 'asset', 'tokenMint', 'token_mint', 'currency'])
-  if (!['USDC', USDC.toBase58()].includes(asset)) throw new Error('Only the verified Solana Mainnet USDC mint is supported')
+  if (asset !== USDC.toBase58()) throw new Error('Payment intent must specify the exact verified Solana Mainnet USDC mint')
   const amount = field(root, ['amount_base_units', 'amountBaseUnits', 'maxAmountRequired', 'amountAtomic'])
   if (!/^\d+$/.test(amount) || BigInt(amount) <= 0n || BigInt(amount) > 18446744073709551615n) throw new Error('Payment intent must include exact USDC base units')
   const recipient = field(root, ['recipient_token_account', 'recipientTokenAccount', 'payTo', 'pay_to', 'recipient'])
@@ -65,6 +65,7 @@ export async function signAndSettleJobUsdc(options: {
   secret?: string
   intent: ExactUsdcIntent
   approve: (humanReadableDetails: string) => boolean
+  onBroadcast?: (signature: string) => void
 }) {
   const { wallet, intent } = options
   if (Date.parse(intent.expiresAt) <= Date.now() + 15000) throw new Error('Payment intent is no longer fresh; obtain a new quote')
@@ -115,6 +116,8 @@ export async function signAndSettleJobUsdc(options: {
     '\nFee: Solana network fee applies\n\nThis payment is public, not PrivatePAY. Confirm broadcast?')) throw new Error('Payment canceled before broadcasting')
   if (Date.parse(intent.expiresAt) <= Date.now()) throw new Error('Quote expired before broadcast')
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false })
+  // Record the signature immediately: if confirmation times out, this payment must not be replayed.
+  options.onBroadcast?.(signature)
   const confirmation = await connection.confirmTransaction({ signature, ...blockhash }, 'finalized')
   if (confirmation.value.err) throw new Error('Transfer submitted but failed confirmation. Check signature: ' + signature)
   return signature
