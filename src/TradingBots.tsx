@@ -77,7 +77,7 @@ export default function TradingBots({ wallet, onManualTrade }: {
     setError('')
     if (invalid) { setError(invalid); return }
     if (!wallet) { setError('Create or recover a local wallet first'); return }
-    const safe = { ...policy, paused: true, manualApproval: true }
+    const safe: TradingPolicy = { ...policy, paused: true, manualApproval: true }
     localStorage.setItem(storageKey, JSON.stringify(safe))
     setPolicy(safe)
     setSaved(true)
