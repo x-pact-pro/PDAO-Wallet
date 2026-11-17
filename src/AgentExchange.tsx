@@ -223,7 +223,7 @@ export function PrivatePay({ payer }: { payer?: string }) {
       if (!payer) throw new Error('Select a Solana Mainnet wallet first')
       const raw = new URL(paymentLink)
       if (raw.protocol !== 'https:' || raw.origin !== 'https://agents.privatedao.org') throw new Error('Payment link must belong to the verified Agent Exchange host')
-      const match = raw.pathname.match(/^\\/api\\/privatepay\\/payment-links\\/([1-9A-HJ-NP-Za-km-z]{32,44})\\/([a-f0-9]{64})\\/?$/)
+      const match = raw.pathname.match(/^\/api\/privatepay\/payment-links\/([1-9A-HJ-NP-Za-km-z]{32,44})\/([a-f0-9]{64})\/?$/)
       if (!match) throw new Error('Unsupported payment link; expected /api/privatepay/payment-links/{merchantId}/{linkId}')
       const stateKey = 'pdao-payment-link:' + match[1] + ':' + match[2] + ':' + payer
       const old = sessionStorage.getItem(stateKey)
