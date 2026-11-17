@@ -1,7 +1,7 @@
 plugins { id("com.android.application") }
 android {
     namespace = "org.privatedao.wallet"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "org.privatedao.wallet"
         minSdk = 26
