@@ -111,7 +111,7 @@ export default function App() {
 
       <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><a className="feature gold" href="#trading-bots"><Bot/><span>TRADER BOT · QWEN3</span><h3>AI risk review, guarded execution</h3><p>Set spending policies, ask Qwen for analysis, and approve every Mainnet swap locally. Autonomous signing remains disabled until its safety controls are complete.</p><b>Open trading workspace <ChevronRight/></b></a></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
 
-      <AgentExchange payer={selected?.solanaAddress}/>
+      <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
       <PrivatePay payer={selected?.solanaAddress}/>
       <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
 
