@@ -5,5 +5,8 @@ window.PDAO_CONFIG = {
   solanaRpc: "https://solana-rpc.publicnode.com",
   ethereumRpc: "https://ethereum-rpc.publicnode.com",
   agentExchangeUrl: "https://agents.privatedao.org/api/services",
-  walletUrl: "https://wallet.privatedao.org"
+  walletUrl: "https://wallet.privatedao.org",
+  apiUrl: "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com",
+  xConnection: "twitter",
+  telegramConnection: ""
 }

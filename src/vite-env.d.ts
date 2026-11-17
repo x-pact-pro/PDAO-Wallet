@@ -9,5 +9,8 @@ interface Window {
     ethereumRpc: string
     agentExchangeUrl: string
     walletUrl: string
+    apiUrl: string
+    xConnection?: string
+    telegramConnection?: string
   }
 }

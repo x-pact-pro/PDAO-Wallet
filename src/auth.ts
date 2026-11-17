@@ -7,28 +7,26 @@ export async function initAuth() {
   client = await createAuth0Client({
     domain: cfg.auth0Domain,
     clientId: cfg.auth0ClientId,
-    authorizationParams: {
-      redirect_uri: `${window.location.origin}/callback`,
-      scope: 'openid profile email',
-    },
+    authorizationParams: { redirect_uri: `${window.location.origin}/callback`, scope: 'openid profile email offline_access' },
     cacheLocation: 'memory',
-    useRefreshTokens: false,
+    useRefreshTokens: true,
+    useRefreshTokensFallback: true,
   })
-  if (window.location.search.includes('code=') && window.location.search.includes('state=')) {
+  const query = new URLSearchParams(window.location.search)
+  if ((query.has('code') || query.has('error')) && query.has('state')) {
     await client.handleRedirectCallback()
     history.replaceState({}, document.title, '/')
   }
   return client
 }
 
-export function login() {
-  return client!.loginWithRedirect({ appState: { returnTo: '/' } })
+export function login(connection?: string, screenHint?: 'login' | 'signup') {
+  return client!.loginWithRedirect({
+    authorizationParams: { connection: connection || undefined, screen_hint: screenHint, redirect_uri: `${window.location.origin}/callback` },
+    appState: { returnTo: '/' },
+  })
 }
-
-export function logout() {
-  return client!.logout({ logoutParams: { returnTo: window.location.origin } })
-}
-
+export function logout() { return client!.logout({ logoutParams: { returnTo: window.location.origin } }) }
 export async function getIdentity(): Promise<{ authenticated: boolean; user?: User }> {
   if (!client) return { authenticated: false }
   const authenticated = await client.isAuthenticated()
