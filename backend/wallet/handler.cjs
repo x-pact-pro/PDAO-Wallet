@@ -3,6 +3,14 @@ const { DynamoDBClient, PutItemCommand, GetItemCommand } = require('@aws-sdk/cli
 const { createHash } = require('node:crypto')
 const db = new DynamoDBClient({})
 const TABLE = process.env.TABLE_NAME
+const AUDIT_ENABLED = process.env.PDAO_AUDIT_ENABLED !== 'false'
+function audit(action, outcome, sub) {
+  if (!AUDIT_ENABLED) return
+  const subjectTag = typeof sub === 'string' && sub.length
+    ? createHash('sha256').update(sub).digest('hex').slice(0, 16) : 'anonymous'
+  // Known event vocabulary only. Never log URLs, email, ciphertext, bearer tokens, mnemonic or vaultId.
+  console.info(JSON.stringify({ type: 'PDAO_WALLET_SECURITY_EVENT', action, outcome, subjectTag }))
+}
 const AUTH_ISSUER = String(process.env.AUTH_ISSUER || '').replace(/\/+$/, '')
 const AUTH_AUDIENCE = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api'
 const reply = (statusCode, data) => ({ statusCode,
@@ -46,12 +54,14 @@ exports.handler = async event => {
   try {
     if (method === 'POST' && path === '/v1/vaults') {
       const sub = authSubject(event)
-      if (!sub) return reply(401, { error: 'authentication_required' })
+      if (!sub) { audit('vault_write', 'denied', ''); return reply(401, { error: 'authentication_required' }) }
       const body = bodyOf(event)
       const vaultId = body?.vaultId
       const record = body?.wallet || body?.record
-      if (!validVault(vaultId) || !validEncryptedRecord(record, vaultId, sub))
+      if (!validVault(vaultId) || !validEncryptedRecord(record, vaultId, sub)) {
+        audit('vault_write', 'invalid', sub)
         return reply(400, { error: 'invalid_or_unowned_encrypted_vault' })
+      }
       try {
         await db.send(new PutItemCommand({ TableName: TABLE, Item: {
           pk: { S: vaultKey(sub, vaultId) }, ownerSub: { S: sub },
@@ -59,16 +69,19 @@ exports.handler = async event => {
           type: { S: 'PASSKEY_VAULT' }
         }, ConditionExpression: 'attribute_not_exists(pk)' }))
       } catch (error) {
-        if (error?.name === 'ConditionalCheckFailedException') return reply(409, { error: 'vault_exists' })
+        if (error?.name === 'ConditionalCheckFailedException') { audit('vault_write', 'conflict', sub); return reply(409, { error: 'vault_exists' }) }
         throw error
       }
+      audit('vault_write', 'success', sub)
       return reply(201, { stored: true })
     }
     if (method === 'GET' && path.startsWith('/v1/vaults/')) {
       const sub = authSubject(event)
-      if (!sub) return reply(401, { error: 'authentication_required' })
-      const vaultId = decodeURIComponent(path.slice('/v1/vaults/'.length))
-      if (!validVault(vaultId)) return reply(400, { error: 'invalid_vault' })
+      if (!sub) { audit('vault_read', 'denied', ''); return reply(401, { error: 'authentication_required' }) }
+      let vaultId
+      try { vaultId = decodeURIComponent(path.slice('/v1/vaults/'.length)) }
+      catch { audit('vault_read', 'invalid', sub); return reply(400, { error: 'invalid_vault' }) }
+      if (!validVault(vaultId)) { audit('vault_read', 'invalid', sub); return reply(400, { error: 'invalid_vault' }) }
       const key = vaultKey(sub, vaultId)
       let found = await db.send(new GetItemCommand({ TableName: TABLE,
         Key: { pk: { S: key } }, ConsistentRead: true }))
@@ -88,15 +101,16 @@ exports.handler = async event => {
         }
       }
       // Legacy records without an ownerSub must not be exposed to any authenticated user.
-      if (!found.Item?.record?.S || found.Item?.ownerSub?.S !== sub) return reply(404, { error: 'vault_not_found' })
+      if (!found.Item?.record?.S || found.Item?.ownerSub?.S !== sub) { audit('vault_read', 'not_found', sub); return reply(404, { error: 'vault_not_found' }) }
       const record = JSON.parse(found.Item.record.S)
-      if (!validEncryptedRecord(record, vaultId, sub)) return reply(404, { error: 'vault_not_found' })
+      if (!validEncryptedRecord(record, vaultId, sub)) { audit('vault_read', 'not_found', sub); return reply(404, { error: 'vault_not_found' }) }
+      audit('vault_read', 'success', sub)
       return reply(200, { wallet: record })
     }
     if (method === 'POST' && path === '/v1/early-access') {
       const body = bodyOf(event)
       const email = String(body?.email || '').trim().toLowerCase()
-      const name = String(body?.name || '').trim().slice(0, 100)
+      const name = String(body?.name || '').replace(/[<>\r\n\t]/g, ' ').trim().slice(0, 100)
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
         return reply(400, { error: 'invalid_email' })
       const id = createHash('sha256').update(email).digest('hex')
@@ -107,14 +121,16 @@ exports.handler = async event => {
           status: { S: 'EARLY_ACCESS' }, source: { S: 'wallet.privatedao.org' }
         }, ConditionExpression: 'attribute_not_exists(pk)' }))
       } catch (error) {
-        if (error?.name === 'ConditionalCheckFailedException') return reply(200, { registered: true, existing: true })
+        if (error?.name === 'ConditionalCheckFailedException') { audit('early_access', 'accepted', ''); return reply(202, { received: true }) }
         throw error
       }
-      return reply(201, { registered: true })
+      audit('early_access', 'accepted', '')
+      return reply(202, { received: true })
     }
     return reply(404, { error: 'not_found' })
   } catch (error) {
-    console.error('wallet_api_failure', { method, path, name: error?.name })
+    audit(method === 'GET' ? 'vault_read' : 'api_write', 'internal_error', '')
+    console.error('wallet_api_failure', { name: error?.name })
     return reply(500, { error: 'internal_error' })
   }
 }
