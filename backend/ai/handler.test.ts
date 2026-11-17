@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { createHash } from 'node:crypto'
+
+const issuer = 'https://issuer.example/'
+const audience = 'https://wallet.privatedao.org/api'
+type Counter = { requests: number; expiresAt: number }
+
+function testRuntime(env: Record<string, string> = {}) {
+  const counters = new Map<string, Counter>()
+  const bedrockCalls: { input: unknown }[] = []
+  class TransactWriteItemsCommand { constructor(public input: any) {} }
+  class ConverseCommand { constructor(public input: any) {} }
+  class DynamoDBClient {
+    async send(command: TransactWriteItemsCommand) {
+      const transactions = command.input.TransactItems.map((entry: any) => entry.Update)
+      const checks = transactions.map((value: any) => {
+        const key = value.Key.pk.S as string
+        const count = counters.get(key)?.requests ?? 0
+        return count < Number(value.ExpressionAttributeValues[':limit'].N)
+      })
+      if (checks.some((pass: boolean) => !pass)) {
+        const e = new Error('Quota exceeded') as Error & { CancellationReasons: { Code: string }[] }
+        e.name = 'TransactionCanceledException'
+        e.CancellationReasons = checks.map((pass: boolean) =>
+          ({ Code: pass ? 'None' : 'ConditionalCheckFailed' }))
+        throw e
+      }
+      for (const v of transactions) {
+        const key = v.Key.pk.S as string
+        counters.set(key, {
+          requests: (counters.get(key)?.requests ?? 0) + 1,
+          expiresAt: Number(v.ExpressionAttributeValues[':expires'].N),
+        })
+      }
+      return {}
+    }
+  }
+  class BedrockRuntimeClient {
+    async send(command: ConverseCommand) {
+      bedrockCalls.push({ input: command.input })
+      return { output: { message: { content: [{ text: 'Test answer only' }] } },
+        usage: { totalTokens: 12 } }
+    }
+  }
+  let source = readFileSync(new URL('./handler.mjs', import.meta.url), 'utf8')
+  source = source.replace(
+    "import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';",
+    "const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');")
+  source = source.replace(
+    "import { DynamoDBClient, TransactWriteItemsCommand } from '@aws-sdk/client-dynamodb';",
+    "const { DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb');")
+  source = source.replace(
+    "import { createHash } from 'node:crypto';",
+    "const { createHash } = require('node:crypto');")
+  source = source.replace('export async function handler(event) {',
+    'exports.handler = async function handler(event) {')
+  const exports: { handler?: (event: unknown) => Promise<{ statusCode: number; body: string }> } = {}
+  runInNewContext(source, {
+    exports,
+    process: { env: {
+      AWS_REGION: 'us-east-1',
+      AUTH_ISSUER: issuer,
+      AUTH_AUDIENCE: audience,
+      PDAO_AI_GUARDRAIL_ID: 'vig4cgkhvaan',
+      PDAO_AI_GUARDRAIL_VERSION: '1',
+      PDAO_AI_MODEL_ID: 'qwen.qwen3-32b-v1:0',
+      PDAO_AI_QUOTA_TABLE: 'synthetic-only',
+      ...env,
+    } },
+    Date,
+    console,
+    require: (name: string) => {
+      if (name === '@aws-sdk/client-bedrock-runtime') return { BedrockRuntimeClient, ConverseCommand }
+      if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, TransactWriteItemsCommand }
+      if (name === 'node:crypto') return { createHash }
+      throw new Error('Unexpected import: ' + name)
+    },
+  }, { filename: 'ai-handler.cjs' })
+  return { handler: exports.handler!, counters, bedrockCalls }
+}
+function event(sub: string, overrides: Record<string, unknown> = {}) {
+  return {
+    requestContext: { authorizer: { jwt: { claims: {
+      sub, iss: issuer, aud: audience,
+      exp: String(Math.floor(Date.now() / 1000) + 3600),
+      ...overrides,
+    } } } },
+    body: JSON.stringify({ task: 'trade_plan_review', prompt: 'Describe DCA risk, no live data' }),
+  }
+}
+describe('Bedrock AI hardened quotas and authorization', () => {
+  it('rejects incorrect issuer, audience and expired tokens before quota consumption', async () => {
+    const { handler, counters, bedrockCalls } = testRuntime()
+    expect((await handler(event('a', { iss: 'https://other.example/' }))).statusCode).toBe(401)
+    expect((await handler(event('a', { aud: 'https://other.example/' }))).statusCode).toBe(401)
+    expect((await handler(event('a', { exp: '1' }))).statusCode).toBe(401)
+    expect(counters.size).toBe(0)
+    expect(bedrockCalls).toHaveLength(0)
+  })
+  it('enforces six atomic requests per user per minute without blocking another user', async () => {
+    const { handler, counters, bedrockCalls } = testRuntime()
+    for (let i = 0; i < 6; i++) expect((await handler(event('auth0|A'))).statusCode).toBe(200)
+    expect((await handler(event('auth0|A'))).statusCode).toBe(429)
+    expect((await handler(event('auth0|B'))).statusCode).toBe(200)
+    expect(bedrockCalls).toHaveLength(7)
+    expect([...counters.keys()].some(key => key.includes('auth0|A'))).toBe(false)
+  })
+  it('fails closed without a quota table before invoking a model', async () => {
+    const { handler, bedrockCalls } = testRuntime({ PDAO_AI_QUOTA_TABLE: '' })
+    expect((await handler(event('auth0|A'))).statusCode).toBe(503)
+    expect(bedrockCalls).toHaveLength(0)
+  })
+  it('pins immutable Guardrail version 1 on all real model invocations', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    expect((await handler(event('auth0|A'))).statusCode).toBe(200)
+    const command = bedrockCalls[0].input as { guardrailConfig?: { guardrailVersion?: string } }
+    expect(command.guardrailConfig?.guardrailVersion).toBe('1')
+  })
+})
