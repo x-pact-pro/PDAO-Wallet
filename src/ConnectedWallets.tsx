@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { JsonRpcProvider, formatEther } from 'ethers'
+import { Contract, JsonRpcProvider, formatEther, formatUnits } from 'ethers'
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
+import { pinnedSolanaRpc } from './trustedEndpoints'
 import { Copy, Link2, RefreshCw, Unlink, WalletCards } from 'lucide-react'
 
 type ConnectedWallet = {
@@ -10,8 +11,56 @@ type ConnectedWallet = {
   address: string
   chainId?: number
   balance?: string
+  tokens?: { mint: string; amount: string; symbol: string }[]
 }
 const STORAGE_KEY = 'pdao-connected-wallets-v1'
+const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
+const TOKEN_2022_PROGRAM = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPF6P74j4y4Z5g5q9')
+const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+const EVM_USDC: Record<number, string> = {
+  1: '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+  8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+}
+const ERC20_BALANCE_ABI = ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)']
+
+async function solanaAssets(address: string) {
+  const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
+  const owner = new PublicKey(address)
+  const [native, classic, token2022] = await Promise.all([
+    connection.getBalance(owner),
+    connection.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM }),
+    connection.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM }),
+  ])
+  const tokens = [...classic.value, ...token2022.value].map(({ account }) => {
+    const info = account.data.parsed?.info
+    const balance = info?.tokenAmount
+    return {
+      mint: String(info?.mint || ''),
+      amount: String(balance?.uiAmountString || '0'),
+      symbol: String(info?.mint) === SOLANA_USDC ? 'USDC' : String(info?.mint || '').slice(0, 6) + '…',
+    }
+  }).filter((t) => t.mint && t.amount !== '0')
+  return { balance: `${(native / LAMPORTS_PER_SOL).toFixed(6)} SOL`, tokens }
+}
+
+async function evmAssets(address: string, chainId: number) {
+  const url = rpcUrl(chainId)
+  if (!url) throw new Error('Network RPC unavailable')
+  const provider = new JsonRpcProvider(url, chainId, { staticNetwork: true })
+  const native = await provider.getBalance(address)
+  const symbol = chainId === 4663 ? 'Native' : 'ETH'
+  const tokens: { mint: string; amount: string; symbol: string }[] = []
+  const usdc = EVM_USDC[chainId]
+  if (usdc) {
+    try {
+      const token = new Contract(usdc, ERC20_BALANCE_ABI, provider)
+      const [raw, decimals] = await Promise.all([token.balanceOf(address), token.decimals()])
+      if (raw > 0n) tokens.push({ mint: usdc, amount: formatUnits(raw, Number(decimals)), symbol: 'USDC' })
+    } catch { /* Preserve native balance if token contract RPC fails. */ }
+  }
+  return { balance: `${Number(formatEther(native)).toFixed(6)} ${symbol}`, tokens }
+}
+
 const supportedEvm = [
   { chainId: 1, label: 'Ethereum Mainnet' },
   { chainId: 8453, label: 'Base Mainnet' },
@@ -46,16 +95,11 @@ export default function ConnectedWallets({ notify }: { notify: (message: string)
     try {
       const next = await Promise.all(items.map(async (item) => {
         try {
-          if (item.family === 'solana') {
-            const lamports = await new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed').getBalance(new PublicKey(item.address))
-            return { ...item, balance: `${(lamports / LAMPORTS_PER_SOL).toFixed(6)} SOL` }
-          }
-          const url = rpcUrl(item.chainId || 1)
-          if (!url) throw new Error('Network RPC unavailable')
-          const provider = new JsonRpcProvider(url, item.chainId || 1, { staticNetwork: true })
-          const wei = await provider.getBalance(item.address)
-          return { ...item, balance: `${Number(formatEther(wei)).toFixed(6)} ETH` }
-        } catch { return { ...item, balance: 'Balance unavailable' } }
+          const assets = item.family === 'solana'
+            ? await solanaAssets(item.address)
+            : await evmAssets(item.address, item.chainId || 1)
+          return { ...item, ...assets }
+        } catch { return { ...item, balance: 'Balance unavailable', tokens: [] } }
       }))
       setItems(next)
     } finally { setWorking(false) }
@@ -63,22 +107,17 @@ export default function ConnectedWallets({ notify }: { notify: (message: string)
 
   useEffect(() => {
     if (!items.length) return
-    // Refresh on initial mount only; further refreshes are user initiated.
-    const initial = items
     let cancelled = false
-    Promise.all(initial.map(async (item) => {
+    Promise.all(items.map(async (item) => {
       try {
-        if (item.family === 'solana') {
-          const lamports = await new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed').getBalance(new PublicKey(item.address))
-          return { ...item, balance: `${(lamports / LAMPORTS_PER_SOL).toFixed(6)} SOL` }
-        }
-        const url = rpcUrl(item.chainId || 1)
-        if (!url) throw new Error('Network RPC unavailable')
-        const provider = new JsonRpcProvider(url, item.chainId || 1, { staticNetwork: true })
-        return { ...item, balance: `${Number(formatEther(await provider.getBalance(item.address))).toFixed(6)} ETH` }
-      } catch { return { ...item, balance: 'Balance unavailable' } }
+        const assets = item.family === 'solana'
+          ? await solanaAssets(item.address)
+          : await evmAssets(item.address, item.chainId || 1)
+        return { ...item, ...assets }
+      } catch { return { ...item, balance: 'Balance unavailable', tokens: [] } }
     })).then((next) => { if (!cancelled) setItems(next) })
     return () => { cancelled = true }
+    // Mount-only refresh; later refreshes are initiated by the user.
   }, [])
 
   async function connectEvm() {
@@ -128,7 +167,7 @@ export default function ConnectedWallets({ notify }: { notify: (message: string)
       : <div className="connected-list">{items.map((item) => <article key={item.id}>
           <span className={`coin ${item.family === 'solana' ? 'sol' : 'eth'}`}>{item.family === 'solana' ? 'S' : 'Ξ'}</span>
           <div><b>{item.label}</b><small>{item.address.slice(0, 8)}…{item.address.slice(-6)}</small></div>
-          <strong>{item.balance || 'Refresh balance'}</strong>
+          <div className="connected-assets"><strong>{item.balance || 'Refresh balance'}</strong>{item.tokens?.length ? <div className="token-list">{item.tokens.map((token) => <span key={token.mint} title={token.mint}>{token.amount} {token.symbol}</span>)}</div> : null}</div>
           <button onClick={() => navigator.clipboard.writeText(item.address)} title="Copy address"><Copy/></button>
           <button onClick={() => persist(items.filter((value) => value.id !== item.id))} title="Unlink from this browser"><Unlink/></button>
         </article>)}</div>}
