@@ -119,7 +119,8 @@ export async function signAndSettleJobUsdc(options: {
   })
   const blockhash = await connection.getLatestBlockhash('confirmed')
   const tx = new Transaction({ feePayer: signer.publicKey, recentBlockhash: blockhash.blockhash }).add(ix)
-  tx.sign(signer)
+  // Simulate the UNSIGNED transaction. A signed payload must not reach an RPC
+  // endpoint before the wallet owner explicitly approves its broadcast.
   const simulation = await connection.simulateTransaction(tx)
   if (simulation.value.err) throw new Error('Solana Mainnet simulation rejected this transfer; no funds were sent')
   if (!(await options.approve({
@@ -132,6 +133,8 @@ export async function signAndSettleJobUsdc(options: {
     visibility: 'PUBLIC',
   }))) throw new Error('Payment canceled before broadcasting')
   if (Date.parse(intent.expiresAt) <= Date.now()) throw new Error('Quote expired before broadcast')
+  // Sign the exact inspected and user-approved payload only after explicit consent.
+  tx.sign(signer)
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false })
   // Record the signature immediately: if confirmation times out, this payment must not be replayed.
   options.onBroadcast?.(signature)
