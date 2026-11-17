@@ -15,6 +15,17 @@ describe('encrypted wallet vault', () => {
     const created = await createEncryptedWallet({ label: 'Test', mode: 'independent', secret: 'a-correct-horse-secret' })
     expect(parseBundle(exportBundle(created.record)).ethereumAddress).toBe(created.record.ethereumAddress)
   }, 20_000)
+  it('rejects an empty recovery secret on every legacy unlock path', async () => {
+    const created = await createEncryptedWallet({ label: 'Test', mode: 'independent', secret: 'a-correct-horse-secret' })
+    await expect(unlockWallet(created.record)).rejects.toThrow('original recovery secret')
+  }, 20_000)
+  it('rejects attacker-controlled backup fields and oversized bundles', async () => {
+    const created = await createEncryptedWallet({ label: 'Test', mode: 'independent', secret: 'a-correct-horse-secret' })
+    const parsed = JSON.parse(exportBundle(created.record))
+    parsed.wallet.mnemonic = 'must never be accepted'
+    expect(() => parseBundle(JSON.stringify(parsed))).toThrow('malformed')
+    expect(() => parseBundle('x'.repeat(180001))).toThrow('size limit')
+  }, 20_000)
   it('derives multiple deterministic EVM and Solana accounts', async () => {
     const created = await createEncryptedWallet({ label: 'Test', mode: 'independent', secret: 'a-correct-horse-secret' })
     const accounts = deriveAccountSet(created.mnemonic, 3)

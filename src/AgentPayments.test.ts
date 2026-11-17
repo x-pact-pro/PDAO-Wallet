@@ -34,6 +34,10 @@ describe('Solana Mainnet USDC payment intent fail-closed validation', () => {
     expect(() => parseExactUsdcIntent(intent({ amount_base_units: '18446744073709551616' }), 'job-123')).toThrow()
     expect(() => parseExactUsdcIntent(intent({ expires_at: new Date(Date.now() - 1000).toISOString() }), 'job-123')).toThrow()
   })
+  it('rejects job identifiers that can forge an approval screen', () => {
+    expect(() => parseExactUsdcIntent(intent({ job_id: 'job-123\nAmount: 0' }), 'job-123\nAmount: 0')).toThrow('job ID')
+    expect(() => parseExactUsdcIntent(intent({ job_id: 'x'.repeat(65) }), 'x'.repeat(65))).toThrow('job ID')
+  })
   it('rejects missing valid recipient, asset and expiry', () => {
     expect(() => parseExactUsdcIntent(intent({ recipient: 'not-a-solana-address' }), 'job-123')).toThrow()
     expect(() => parseExactUsdcIntent(intent({ recipient: '' }), 'job-123')).toThrow()

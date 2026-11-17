@@ -168,11 +168,15 @@ export async function createEncryptedWallet(params: { label: string; mode: Walle
 
 export async function unlockWallet(record: WalletRecord, secret = ''): Promise<VaultPayload> {
   try {
-    if (record.version === 1) return await decryptPayload(record, await legacyKey(secret, base64ToBytes(record.salt)))
+    if (record.version === 1) {
+      if (record.protection !== 'legacy-secret' || secret.length < 12)
+        throw new Error('Legacy encrypted backups require their original recovery secret (minimum 12 characters).')
+      return await decryptPayload(record, await legacyKey(secret, base64ToBytes(record.salt)))
+    }
     if (record.protection === 'passkey') return await decryptPayload(record, (await passkeyAssertion(record.credentialId)).key)
     return await decryptPayload(record, await getDeviceKey(record.id))
   } catch (error) {
-    if (error instanceof Error && /Passkey|device|provider|cancelled|12 words/.test(error.message)) throw error
+    if (error instanceof Error && /Passkey|device|provider|cancelled|12 words|original recovery secret/.test(error.message)) throw error
     throw new Error('Unable to unlock this wallet.')
   }
 }
@@ -220,8 +224,29 @@ export function exportSecrets(mnemonic: string) {
   return { phrase: mnemonic, ethereumPrivateKey: keys.evm.privateKey, solanaPrivateKeyBase58: base58Encode(keys.solana.secretKey), accounts: deriveAccountSet(mnemonic) }
 }
 export function exportBundle(record: WalletRecord) { return JSON.stringify({ format: 'pdao-encrypted-wallet', exportedAt: new Date().toISOString(), wallet: record }, null, 2) }
+const RECORD_KEYS = new Set(['id','label','mode','ownerSub','ethereumAddress','solanaAddress',
+  'encrypted','salt','iv','createdAt','version','protection','credentialId','vaultId'])
+function validImportedRecord(value: unknown): value is WalletRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  if (Object.keys(record).some((key) => !RECORD_KEYS.has(key))) return false
+  if (record.version !== 1 && record.version !== 2) return false
+  if (record.version === 1 && record.protection !== 'legacy-secret') return false
+  if (record.version === 2 && record.protection !== 'passkey') return false
+  if (typeof record.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(record.id)) return false
+  if (typeof record.label !== 'string' || record.label.length > 100) return false
+  if (record.mode !== 'account' && record.mode !== 'independent') return false
+  if (typeof record.encrypted !== 'string' || !/^[A-Za-z0-9+/=]{32,150000}$/.test(record.encrypted)) return false
+  if (typeof record.iv !== 'string' || !/^[A-Za-z0-9+/=]{12,64}$/.test(record.iv)) return false
+  if (typeof record.ethereumAddress !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(record.ethereumAddress)) return false
+  if (typeof record.solanaAddress !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(record.solanaAddress)) return false
+  if (record.version === 1 && (typeof record.salt !== 'string' || !/^[A-Za-z0-9+/=]{16,128}$/.test(record.salt))) return false
+  if (record.version === 2 && (typeof record.credentialId !== 'string' || !/^[A-Za-z0-9_-]{16,512}$/.test(record.credentialId))) return false
+  return JSON.stringify(record).length <= 160000
+}
 export function parseBundle(input: string): WalletRecord {
+  if (input.length > 180000) throw new Error('Encrypted backup exceeds the supported size limit')
   const parsed = JSON.parse(input)
-  if (parsed?.format !== 'pdao-encrypted-wallet' || ![1, 2].includes(parsed?.wallet?.version)) throw new Error('Unsupported backup format')
-  return parsed.wallet as WalletRecord
+  if (parsed?.format !== 'pdao-encrypted-wallet' || !validImportedRecord(parsed?.wallet)) throw new Error('Unsupported or malformed encrypted backup')
+  return parsed.wallet
 }

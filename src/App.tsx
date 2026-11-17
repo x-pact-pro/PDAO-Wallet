@@ -17,7 +17,6 @@ import type { Balances, WalletRecord } from './types'
 import ConnectedWallets from './ConnectedWallets'
 import AgentExchange, { PrivatePay } from './AgentExchange'
 import SolanaSwap from './SolanaSwap'
-import TradingBots from './TradingBots'
 
 type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | null
 type Network = 'solana' | 'ethereum'
@@ -89,7 +88,7 @@ export default function App() {
   return <div className="app-shell">
     <header>
       <a className="brand" href="#top"><img src="/pdao-logo.png"/><span><b>PDAO Wallet</b><small>PRIVATE BY DESIGN</small></span></a>
-      <nav><a href="#wallet">Wallet</a><a href="#ecosystem">Ecosystem</a><a href="#trading-bots">Trader Bots</a><a href="#card">PDAO Card</a><a href="#security">Security</a></nav>
+      <nav><a href="#wallet">Wallet</a><a href="#ecosystem">Ecosystem</a><a href="#card">PDAO Card</a><a href="#security">Security</a></nav>
       <div className="header-actions"><span className="network"><i/> MAINNET</span>{user
         ? <button className="ghost" onClick={() => logout()}><LogOut/> Sign out</button>
         : <button className="primary" disabled={!authReady} onClick={() => setModal('login')}><LogIn/> Sign in</button>}</div>
@@ -109,11 +108,10 @@ export default function App() {
 
       <ConnectedWallets notify={setNotice}/>
 
-      <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><a className="feature gold" href="#trading-bots"><Bot/><span>TRADER BOT · QWEN3</span><h3>AI risk review, guarded execution</h3><p>Set spending policies, ask Qwen for analysis, and approve every Mainnet swap locally. Autonomous signing remains disabled until its safety controls are complete.</p><b>Open trading workspace <ChevronRight/></b></a></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
+      <section className="ecosystem" id="ecosystem"><div className="section-title"><span>CONNECTED ECOSYSTEM</span><h2>Built beyond a wallet.</h2><p>Mainnet balances and wallet connections execute here. External destinations are clearly marked and never receive keys through a URL.</p></div><div className="feature-grid"><a className="feature blue" href="#agent-exchange"><Bot/><span>AGENT EXCHANGE</span><h3>Hire specialist agents</h3><p>Use the live catalog, submit structured input and receive the exact job quote inside PDAO Wallet.</p><b>Use embedded exchange <ChevronRight/></b></a><a className="feature violet" href="#privatepay"><Sparkles/><span>PRIVATEPAY x402 · MAINNET LIVE</span><h3>Pay services privately</h3><p>Create an x402 challenge for a recipient service and prepare the MagicBlock operation inside the wallet.</p><b>Use embedded PrivatePAY <ChevronRight/></b></a><div className="feature gold"><Bot/><span>TRADING AUTOMATION</span><h3>Policy before authority</h3><p>Solana swaps execute locally now. Persistent bots require a bounded session policy, explicit token allowlist, budget and kill switch.</p><b>Non-custodial control</b></div></div><div className="integration-strip">{apps.map(([name, type, url]) => <a href={url} target="_blank" rel="noreferrer" key={name}><span>{name[0]}</span><div><b>{name}</b><small>{type}</small></div><ExternalLink/></a>)}</div></section>
 
-      <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
+      <AgentExchange payer={selected?.solanaAddress}/>
       <PrivatePay payer={selected?.solanaAddress}/>
-      <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
 
       <CardSection/>
 
@@ -138,7 +136,7 @@ function ModalShell({ title, subtitle, close, children }: { title: string; subti
 function LoginModal({ close }: { close: () => void }) {
   const telegram = window.PDAO_CONFIG.telegramConnection
   const enabled = window.PDAO_CONFIG.auth0Enabled
-  return <ModalShell title="Welcome" subtitle="Create or access your PDAO account. Social identity never controls your wallet keys." close={close}>{!enabled && <div className="warning">Social sign-in is paused pending verification of the Auth0 SPA client and OAuth callback. Self-custody and 12-word recovery remain available.</div>}<div className="social-stack"><button disabled={!enabled} onClick={() => login('google-oauth2', 'signup')}><b className="google">G</b> Continue with Google</button><button disabled={!enabled} onClick={() => login(undefined, 'signup')}><b>@</b> Continue with email</button><button disabled={!enabled} onClick={() => login(window.PDAO_CONFIG.xConnection, 'signup')}><b>𝕏</b> Continue with X</button><button disabled={!enabled || !telegram} onClick={() => telegram && login(telegram, 'signup')}><b>✈</b> {telegram ? 'Continue with Telegram' : 'Continue with Telegram'}</button></div><div className="divider"><i/> OR <i/></div><button className="passkey-login" onClick={async () => { close(); document.getElementById('wallet')?.scrollIntoView() }}><Fingerprint/> Use wallet without an account</button><small className="powered">Powered by Auth0</small></ModalShell>
+  return <ModalShell title="Welcome" subtitle="Create or access your PDAO account. Social identity never controls your wallet keys." close={close}>{!enabled && <div className="warning">Social sign-in is safely paused because the configured Auth0 client no longer exists. Self-custody remains fully available.</div>}<div className="social-stack"><button disabled={!enabled} onClick={() => login('google-oauth2', 'signup')}><b className="google">G</b> Continue with Google</button><button disabled={!enabled} onClick={() => login(undefined, 'signup')}><b>@</b> Continue with email</button><button disabled={!enabled} onClick={() => login(window.PDAO_CONFIG.xConnection, 'signup')}><b>𝕏</b> Continue with X</button><button disabled={!enabled || !telegram} onClick={() => telegram && login(telegram, 'signup')}><b>✈</b> {telegram ? 'Continue with Telegram' : 'Continue with Telegram'}</button></div><div className="divider"><i/> OR <i/></div><button className="passkey-login" onClick={async () => { close(); document.getElementById('wallet')?.scrollIntoView() }}><Fingerprint/> Use wallet without an account</button><small className="powered">Powered by Auth0</small></ModalShell>
 }
 
 function CreateModal({ user, close, done }: { user?: User; close: () => void; done: (message: string) => void }) {
@@ -151,7 +149,6 @@ function CreateModal({ user, close, done }: { user?: User; close: () => void; do
   async function create(protection: 'device' | 'passkey') {
     try {
       setWorking(true); setError('')
-      if (protection === 'passkey' && (!user || !window.PDAO_CONFIG.auth0Enabled)) throw new Error('Passkey cloud backup requires active account sign-in. Use a 12-word wallet until Auth0 SPA sign-in is configured.')
       const result = await createWallet({ label, mode: user ? 'account' : 'independent', ownerSub: user?.sub, protection })
       await saveWallet(result.record)
       if (protection === 'passkey') {
@@ -161,22 +158,29 @@ function CreateModal({ user, close, done }: { user?: User; close: () => void; do
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Wallet creation failed') } finally { setWorking(false) }
   }
   if (step === 'phrase') return <ModalShell title="Save your 12 words" subtitle="Write them down in order. PrivateDAO cannot restore them and will never ask for them." close={close}><div className="phrase-grid">{mnemonic.split(' ').map((word, index) => <span key={word + index}><i>{index + 1}</i>{word}</span>)}</div><label className="check"><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)}/> I understand that if I lose these words, there is no recovery.</label><button className="primary full" disabled={!accepted} onClick={() => done('12-word wallet created on this device')}>I saved my recovery phrase</button></ModalShell>
-  return <ModalShell title="Create your wallet" subtitle="No extra recovery password. Choose the protection that fits you." close={close}><label>Wallet name<input value={label} onChange={(event) => setLabel(event.target.value)}/></label><div className="protection-options"><button disabled={working || !user || !window.PDAO_CONFIG.auth0Enabled} onClick={() => create('passkey')}><Fingerprint/><div><b>Back up with a passkey</b><span>Encrypted cloud backup with device passkey. Requires authenticated account sign-in.</span></div><ChevronRight/></button><button disabled={working} onClick={() => create('device')}><KeyRound/><div><b>Use a 12-word phrase</b><span>Standard self-custody. You store the words; there is no recovery if they are lost.</span></div><ChevronRight/></button></div>{error && <div className="form-error">{error}</div>}<div className="privacy-note"><ShieldCheck/> Keys are generated locally and never sent in plaintext.</div></ModalShell>
+  return <ModalShell title="Create your wallet" subtitle="No extra recovery password. Choose the protection that fits you." close={close}><label>Wallet name<input value={label} onChange={(event) => setLabel(event.target.value)}/></label><div className="protection-options"><button disabled={working} onClick={() => create('passkey')}><Fingerprint/><div><b>Back up with a passkey</b><span>Unlock with face, fingerprint or device PIN. Encrypted recovery through your passkey provider.</span></div><ChevronRight/></button><button disabled={working} onClick={() => create('device')}><KeyRound/><div><b>Use a 12-word phrase</b><span>Standard self-custody. You store the words; there is no recovery if they are lost.</span></div><ChevronRight/></button></div>{error && <div className="form-error">{error}</div>}<div className="privacy-note"><ShieldCheck/> Keys are generated locally and never sent in plaintext.</div></ModalShell>
 }
 
 function ImportModal({ user, close, done }: { user?: User; close: () => void; done: () => void }) {
   const [tab, setTab] = useState<'passkey' | 'phrase' | 'legacy'>('passkey')
   const [phrase, setPhrase] = useState(''); const [label, setLabel] = useState('Recovered Wallet'); const [secret, setSecret] = useState(''); const [error, setError] = useState('')
+  const [verifiedImport, setVerifiedImport] = useState<WalletRecord>()
   async function recover() {
     try {
       let record: WalletRecord
       if (tab === 'passkey') record = await recoverPasskeyWallet(window.PDAO_CONFIG.apiUrl)
       else if (tab === 'phrase') record = (await createWallet({ label, mode: user ? 'account' : 'independent', ownerSub: user?.sub, protection: 'device', mnemonic: phrase })).record
-      else { record = parseBundle(phrase); await unlockWallet(record, secret) }
+      else {
+        record = parseBundle(phrase)
+        await unlockWallet(record, secret)
+        setVerifiedImport(record)
+        return
+      }
       await saveWallet(record); done()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Recovery failed') }
   }
-  return <ModalShell title="Recover a wallet" subtitle="Choose the recovery method originally used for this wallet." close={close}><div className="tabs"><button className={tab === 'passkey' ? 'active' : ''} onClick={() => setTab('passkey')}>Passkey</button><button className={tab === 'phrase' ? 'active' : ''} onClick={() => setTab('phrase')}>12 words</button><button className={tab === 'legacy' ? 'active' : ''} onClick={() => setTab('legacy')}>Legacy</button></div>{tab !== 'passkey' && <><label>Wallet name<input value={label} onChange={(event) => setLabel(event.target.value)}/></label><label>{tab === 'phrase' ? 'BIP-39 recovery phrase' : 'Encrypted backup JSON'}<textarea rows={5} value={phrase} onChange={(event) => setPhrase(event.target.value)} spellCheck={false}/></label>{tab === 'legacy' && <label>Legacy recovery secret<input type="password" value={secret} onChange={(event) => setSecret(event.target.value)}/></label>}</>}{tab === 'passkey' && <div className="passkey-recover"><Fingerprint/><b>Use a saved passkey</b><span>Sign in to the same account first. Your browser will require device verification.</span></div>}{error && <div className="form-error">{error}</div>}<button className="primary full" disabled={tab === 'passkey' && (!user || !window.PDAO_CONFIG.auth0Enabled)} onClick={recover}><ShieldCheck/> Recover wallet</button></ModalShell>
+  if (verifiedImport) return <ModalShell title="Confirm imported wallet" subtitle="The encrypted backup was authenticated and its addresses were re-derived locally. Verify them before activating it." close={close}><div className="receive-list"><article><div><b>Solana Mainnet</b><code>{verifiedImport.solanaAddress}</code></div></article><article><div><b>EVM account</b><code>{verifiedImport.ethereumAddress}</code></div></article></div><div className="warning">Only continue if these are the addresses you expected from your backup.</div><button className="primary full" onClick={async () => { await saveWallet(verifiedImport); done() }}><ShieldCheck/> Activate this verified wallet</button></ModalShell>
+  return <ModalShell title="Recover a wallet" subtitle="Choose the recovery method originally used for this wallet." close={close}><div className="tabs"><button className={tab === 'passkey' ? 'active' : ''} onClick={() => setTab('passkey')}>Passkey</button><button className={tab === 'phrase' ? 'active' : ''} onClick={() => setTab('phrase')}>12 words</button><button className={tab === 'legacy' ? 'active' : ''} onClick={() => setTab('legacy')}>Legacy</button></div>{tab !== 'passkey' && <><label>Wallet name<input value={label} onChange={(event) => setLabel(event.target.value)}/></label><label>{tab === 'phrase' ? 'BIP-39 recovery phrase' : 'Encrypted backup JSON'}<textarea rows={5} value={phrase} onChange={(event) => setPhrase(event.target.value)} spellCheck={false}/></label>{tab === 'legacy' && <label>Legacy recovery secret<input type="password" value={secret} onChange={(event) => setSecret(event.target.value)}/></label>}</>}{tab === 'passkey' && <div className="passkey-recover"><Fingerprint/><b>Use a saved passkey</b><span>Your browser will ask for biometric or device verification.</span></div>}{error && <div className="form-error">{error}</div>}<button className="primary full" onClick={recover}><ShieldCheck/> Recover wallet</button></ModalShell>
 }
 
 function ExportModal({ wallet, close }: { wallet: WalletRecord; close: () => void }) {

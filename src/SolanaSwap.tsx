@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Connection, VersionedTransaction } from '@solana/web3.js'
+import { Connection, PublicKey, VersionedTransaction } from '@solana/web3.js'
 import { ArrowDownUp, ShieldCheck, X } from 'lucide-react'
 import type { WalletRecord } from './types'
 import { getSigningKeys, unlockWallet } from './crypto'
+import { inspectJupiterSwap } from './solanaTransactionSecurity'
 
 // Jupiter Swap V2 /order + /execute; no signing keys ever leave this browser.
 // Requests use public, rate-limited Jupiter access. Do not put server API keys here.
@@ -18,7 +19,6 @@ type Order = {
   errorCode?: number
   errorMessage?: string
 }
-type ExecuteResult = { status?: 'Success' | 'Failed'; signature?: string; code?: number; error?: string }
 
 function toUnits(value: string, decimals: number): string {
   if (!/^\d+(?:\.\d+)?$/.test(value.trim())) throw new Error('Enter a valid positive amount')
@@ -94,33 +94,45 @@ export default function SolanaSwap({ wallet, close, done }: { wallet: WalletReco
       if (BigInt(executable.outAmount || '0') < minimum) {
         throw new Error('Price moved beyond the selected slippage; refresh the quote')
       }
-      const payload = await unlockWallet(wallet)
-      const keys = getSigningKeys(payload.mnemonic)
-      if (keys.solana.publicKey.toBase58() !== wallet.solanaAddress) throw new Error('Signing wallet mismatch')
       const transaction = VersionedTransaction.deserialize(
         Uint8Array.from(atob(executable.transaction), (char) => char.charCodeAt(0)),
       )
-      transaction.sign([keys.solana])
-      const serialized = transaction.serialize()
-      let binary = ''
-      serialized.forEach((byte) => { binary += String.fromCharCode(byte) })
-      const response = await fetch(`${API}/execute`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ signedTransaction: btoa(binary), requestId: executable.requestId }),
-      })
-      const result = await response.json().catch(() => ({})) as ExecuteResult
-      if (!response.ok || result.status !== 'Success' || result.code !== 0 || !result.signature) {
-        throw new Error(result.error || `Swap not confirmed (status ${result.status || response.status})`)
-      }
       const connection = new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed')
-      const proof = await connection.getSignatureStatuses([result.signature], { searchTransactionHistory: true })
+      const payer = new PublicKey(wallet.solanaAddress)
+      const inspected = await inspectJupiterSwap({
+        connection,
+        transaction,
+        payer,
+        inputMint,
+        inputAmount: BigInt(toUnits(amount, inputDecimals)),
+      })
+      const approved = window.confirm([
+        'PDAO Wallet · inspected Solana Mainnet swap',
+        `Spend exactly: ${amount} ${inputSymbol}`,
+        `Receive at least: ${fromUnits(minimum.toString(), outputDecimals)} ${outputSymbol}`,
+        `Maximum slippage: ${slippage} bps`,
+        `Wallet: ${wallet.solanaAddress}`,
+        `Transaction fingerprint: ${inspected.messageHash}`,
+        `Approved programs: ${inspected.programs.join(', ')}`,
+        '',
+        'Sign and broadcast this exact inspected transaction?',
+      ].join('\n'))
+      if (!approved) throw new Error('Swap cancelled before signing')
+      // Materialize the mnemonic/key only after inspection, simulation and exact user approval.
+      const payload = await unlockWallet(wallet)
+      const keys = getSigningKeys(payload.mnemonic)
+      if (keys.solana.publicKey.toBase58() !== wallet.solanaAddress) throw new Error('Signing wallet mismatch')
+      transaction.sign([keys.solana])
+      const signature = await connection.sendRawTransaction(transaction.serialize(), { skipPreflight: false, maxRetries: 3 })
+      const confirmation = await connection.confirmTransaction(signature, 'finalized')
+      if (confirmation.value.err) throw new Error(`On-chain swap failed: ${signature}`)
+      const proof = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })
       const status = proof.value[0]
-      if (status?.err) throw new Error(`On-chain swap failed: ${result.signature}`)
+      if (status?.err) throw new Error(`On-chain swap failed: ${signature}`)
       if (!status || (!status.confirmationStatus && status.confirmations !== null)) {
-        throw new Error(`Jupiter reported success but RPC has not confirmed it yet: ${result.signature}`)
+        throw new Error(`The trusted RPC has not confirmed the swap yet: ${signature}`)
       }
-      done(`Solana Mainnet swap confirmed: ${result.signature}`)
+      done(`Solana Mainnet swap confirmed: ${signature}`)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Swap failed') }
     finally { setWorking(false) }
   }

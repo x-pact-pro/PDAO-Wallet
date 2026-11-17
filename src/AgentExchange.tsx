@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, CheckCircle2, CreditCard, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { callAgentExchange, listAgentServices, type AgentService } from './marketplace'
-import { parseExactUsdcIntent, signAndSettleJobUsdc } from './AgentPayments'
+import { parseExactUsdcIntent, signAndSettleJobUsdc, validJobId, type PaymentApprovalDetails } from './AgentPayments'
 import { inspectPrivatePayChallenge } from './privatepayValidation'
 import type { WalletRecord } from './types'
 
@@ -13,11 +13,13 @@ function jobIdOf(x: unknown): string {
   const root = obj(x)
   const nested = obj(root.job)
   const id = textField(root.job_id) || textField(root.jobId) || textField(nested.job_id) || textField(nested.id)
-  if (id) return id
+  if (id) return validJobId(id) ? id : ''
   const payment = obj(root.payment_required)
   const resource = obj(payment.resource)
   const match = textField(resource.url).match(/\/api\/jobs\/([^/]+)\//)
-  return match ? decodeURIComponent(match[1]) : ''
+  if (!match) return ''
+  const decoded = decodeURIComponent(match[1])
+  return validJobId(decoded) ? decoded : ''
 }
 function receiptIdOf(x: unknown): string {
   const root = obj(x)
@@ -68,6 +70,8 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
   const [submitted, setSubmitted] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  const [approval, setApproval] = useState<PaymentApprovalDetails>()
+  const approvalResolver = useRef<((approved: boolean) => void) | null>(null)
   const selected = useMemo(() => services.find((service) => service.id === selectedId), [services, selectedId])
   const filtered = useMemo(() => services.filter((service) => (service.title + ' ' + service.category + ' ' + service.id).toLowerCase().includes(query.toLowerCase())), [services, query])
   const exactIntent = useMemo(() => {
@@ -125,7 +129,7 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
   }
 
   async function readJob(id = jobId) {
-    if (!id) { setError('Enter a job ID first'); return }
+    if (!validJobId(id)) { setError('Enter a valid job ID first'); return }
     setWorking(true); setError('')
     try {
       const { value } = await exchangeApi('/api/jobs/' + encodeURIComponent(id))
@@ -136,7 +140,7 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     finally { setWorking(false) }
   }
   async function readIntent(id = jobId) {
-    if (!id) { setError('Enter a job ID first'); return }
+    if (!validJobId(id)) { setError('Enter a valid job ID first'); return }
     const { value } = await exchangeApi('/api/jobs/' + encodeURIComponent(id) + '/payment-intent')
     setIntent(value)
     // Local replay barrier survives a tab restart: never resend a transfer after an uncertain RPC result.
@@ -152,7 +156,9 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     try {
       if (submitted) throw new Error('This payment proof was already submitted. Refresh the job status; never replay.')
       if (!wallet || !exactIntent || !jobId || !confirmTerms) throw new Error('Review the exact payment intent and confirm the terms before signing')
-      if (selected && unitsFromPrice(selected) && unitsFromPrice(selected) !== exactIntent.amountBaseUnits)
+      const expected = selected ? unitsFromPrice(selected) : undefined
+      if (!selected || !expected) throw new Error('This service does not publish an exact USDC price; direct settlement cannot proceed')
+      if (expected !== exactIntent.amountBaseUnits)
         throw new Error('Exact quoted payment does not match the selected service price')
       const barrierKey = 'pdao-wallet-paid-job:' + jobId
       if (localStorage.getItem(barrierKey)) throw new Error('This job already has a payment attempt. Refresh its status; do not pay twice.')
@@ -160,7 +166,10 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       setSubmitted(true) // Fail closed on uncertain broadcast or confirmation errors.
       const sig = await signAndSettleJobUsdc({
         wallet, intent: exactIntent, secret: legacySecret,
-        approve: (message) => window.confirm(message),
+        approve: (details) => new Promise<boolean>((resolve) => {
+          approvalResolver.current = resolve
+          setApproval(details)
+        }),
         onBroadcast: (value) => { setSignature(value); localStorage.setItem(barrierKey, value) }
       })
       setSignature(sig)
@@ -176,7 +185,26 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
     finally { setWorking(false) }
   }
 
+  function decidePayment(approved: boolean) {
+    approvalResolver.current?.(approved)
+    approvalResolver.current = null
+    setApproval(undefined)
+  }
+
   return <section className="exchange-workspace" id="agent-exchange">
+    {approval && <div className="modal-backdrop"><div className="modal payment-approval" role="dialog" aria-modal="true" aria-labelledby="payment-approval-title">
+      <h2 id="payment-approval-title">{approval.title}</h2>
+      <div className="approval-grid">
+        <span>Network</span><strong>{approval.network}</strong>
+        <span>Visibility</span><strong>{approval.visibility}</strong>
+        <span>Amount</span><strong>{approval.amount}</strong>
+        <span>Recipient</span><code>{approval.recipient}</code>
+        <span>Job</span><code>{approval.jobId}</code>
+        <span>Expires</span><strong>{approval.expiresAt}</strong>
+      </div>
+      <p className="warning">This structured screen is bound to the exact transaction. PDAO Wallet will not alter the recipient or amount.</p>
+      <div className="approval-actions"><button className="secondary" onClick={() => decidePayment(false)}>Cancel</button><button className="primary" onClick={() => decidePayment(true)}><ShieldCheck/> Approve exact payment</button></div>
+    </div></div>}
     <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Hire, pay and verify agents inside PDAO Wallet.</h2><p>Run free services, obtain exact paid-job quotes, inspect payment terms and verify returned receipts without handing the service your wallet keys.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
     <div className="exchange-layout">
       <aside className="service-list">

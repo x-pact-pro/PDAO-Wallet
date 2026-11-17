@@ -26,7 +26,20 @@ export interface ExactUsdcIntent {
   expiresAt: string
 }
 
+export interface PaymentApprovalDetails {
+  title: string
+  jobId: string
+  amount: string
+  recipient: string
+  expiresAt: string
+  network: 'Solana Mainnet'
+  visibility: 'PUBLIC'
+}
+
+export function validJobId(value: string) { return /^[A-Za-z0-9_-]{1,64}$/.test(value) }
+
 export function parseExactUsdcIntent(raw: unknown, jobId: string): ExactUsdcIntent {
+  if (!validJobId(jobId)) throw new Error('Payment job ID has an invalid format')
   const top = asObject(raw)
   const nested = [top.payment_intent, top.paymentIntent, top.intent, top.payment, top.requirement]
     .map(asObject).find((x) => Object.keys(x).length) || top
@@ -64,7 +77,7 @@ export async function signAndSettleJobUsdc(options: {
   wallet: WalletRecord
   secret?: string
   intent: ExactUsdcIntent
-  approve: (humanReadableDetails: string) => boolean
+  approve: (details: PaymentApprovalDetails) => boolean | Promise<boolean>
   onBroadcast?: (signature: string) => void
 }) {
   const { wallet, intent } = options
@@ -109,11 +122,15 @@ export async function signAndSettleJobUsdc(options: {
   tx.sign(signer)
   const simulation = await connection.simulateTransaction(tx)
   if (simulation.value.err) throw new Error('Solana Mainnet simulation rejected this transfer; no funds were sent')
-  if (!options.approve('PUBLIC Solana Mainnet USDC payment\nJob: ' + intent.jobId +
-    '\nAmount: ' + (Number(units) / 1000000).toFixed(6) + ' USDC' +
-    '\nRecipient token account: ' + destination.toBase58() +
-    '\nExpiry: ' + intent.expiresAt +
-    '\nFee: Solana network fee applies\n\nThis payment is public, not PrivatePAY. Confirm broadcast?')) throw new Error('Payment canceled before broadcasting')
+  if (!(await options.approve({
+    title: 'Approve exact Mainnet payment',
+    jobId: intent.jobId,
+    amount: (Number(units) / 1000000).toFixed(6) + ' USDC',
+    recipient: destination.toBase58(),
+    expiresAt: intent.expiresAt,
+    network: 'Solana Mainnet',
+    visibility: 'PUBLIC',
+  }))) throw new Error('Payment canceled before broadcasting')
   if (Date.parse(intent.expiresAt) <= Date.now()) throw new Error('Quote expired before broadcast')
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false })
   // Record the signature immediately: if confirmation times out, this payment must not be replayed.
