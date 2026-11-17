@@ -204,6 +204,10 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
 
 export function PrivatePay({ payer }: { payer?: string }) {
   const [resource, setResource] = useState('https://agents.privatedao.org/services/token-intelligence')
+  const [paymentLink, setPaymentLink] = useState('')
+  const [linkResponse, setLinkResponse] = useState<unknown>()
+  const [linkKey, setLinkKey] = useState('')
+  const [linkWorking, setLinkWorking] = useState(false)
   const [provider, setProvider] = useState('privatedao-agent-exchange')
   const [amount, setAmount] = useState('0.10')
   const [challenge, setChallenge] = useState<Record<string, unknown>>()
@@ -212,6 +216,31 @@ export function PrivatePay({ payer }: { payer?: string }) {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { void callAgentExchange<Record<string, unknown>>('privatepay_status').then(setStatus).catch(() => {}) }, [])
+
+  async function beginPaymentLink() {
+    setError(''); setLinkWorking(true)
+    try {
+      if (!payer) throw new Error('Select a Solana Mainnet wallet first')
+      const raw = new URL(paymentLink)
+      if (raw.protocol !== 'https:' || raw.origin !== 'https://agents.privatedao.org') throw new Error('Payment link must belong to the verified Agent Exchange host')
+      const match = raw.pathname.match(/^\\/api\\/privatepay\\/payment-links\\/([1-9A-HJ-NP-Za-km-z]{32,44})\\/([a-f0-9]{64})\\/?$/)
+      if (!match) throw new Error('Unsupported payment link; expected /api/privatepay/payment-links/{merchantId}/{linkId}')
+      const stateKey = 'pdao-payment-link:' + match[1] + ':' + match[2] + ':' + payer
+      const old = sessionStorage.getItem(stateKey)
+      const key = old || crypto.randomUUID()
+      if (!old) sessionStorage.setItem(stateKey, key)
+      setLinkKey(key)
+      const response = await fetch('https://agents.privatedao.org/api/privatepay/x402/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({ phase: 'buyer', merchant_id: match[1], link_id: match[2], payer }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      setLinkResponse(payload)
+      if (!response.ok && response.status !== 202) throw new Error('Checkout returned HTTP ' + response.status)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Payment link checkout failed') }
+    finally { setLinkWorking(false) }
+  }
 
   async function quote() {
     setWorking(true); setError(''); setPrepared(undefined); setChallenge(undefined)
@@ -252,6 +281,13 @@ export function PrivatePay({ payer }: { payer?: string }) {
       <button className="primary full" disabled={working} onClick={() => void quote()}><CreditCard/> {working ? 'Checking…' : 'Create exact x402 Mainnet challenge'}</button>
       {challenge && <><div className="challenge-summary"><b>Quote received · no funds moved</b><span>Request: {String(challenge.request_id)}</span><span>Expires: {String(challenge.expires_at)}</span></div>
         <button className="secondary full" disabled={working || !payer} onClick={() => void prepare()}><ShieldCheck/> Prepare private transfer for review</button></>}
+      <div className="exchange-payment-box">
+        <h3>Existing PrivatePAY payment link</h3>
+        <label>Agent Exchange payment link<input type="url" value={paymentLink} onChange={(e) => { setPaymentLink(e.target.value); setLinkResponse(undefined); setLinkKey('') }} placeholder="https://agents.privatedao.org/api/privatepay/payment-links/…"/></label>
+        <button className="secondary full" disabled={linkWorking || !payer} onClick={() => void beginPaymentLink()}><CreditCard/> {linkWorking ? 'Checking link…' : 'Check payment link with idempotency protection'}</button>
+        {linkResponse !== undefined && <><p className="exchange-hint">Provider checkout response. A pending or paid response does not prove that this wallet signed or sent money. Rechecks reuse the same Idempotency-Key for this tab.</p><JsonResult value={linkResponse}/></>}
+        {linkKey && <small className="exchange-hint">Idempotent checkout initiated; avoid creating new checkout IDs for a pending payment.</small>}
+      </div>
       {prepared !== undefined && <div className="exchange-payment-box"><b>Unsigned provider response — NOT SETTLED</b><JsonResult value={prepared}/><p className="exchange-hint">Local signature, facilitator verification and settlement evidence are still required before marking payment complete.</p></div>}
       {error && <div className="form-error">{error}</div>}
     </div>
