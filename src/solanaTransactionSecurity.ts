@@ -6,6 +6,9 @@ import {
   VersionedTransaction,
 } from '@solana/web3.js'
 
+const SPL_TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
+const ASSOCIATED_TOKEN = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+const SOL_WRAPPED = new PublicKey('So11111111111111111111111111111111111111112')
 const JUPITER_V6 = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
 const ALLOWED_PROGRAMS = new Set([
   '11111111111111111111111111111111',
@@ -39,6 +42,7 @@ async function messageHash(transaction: VersionedTransaction) {
 
 async function lookupTables(connection: Connection, transaction: VersionedTransaction) {
   const tables: AddressLookupTableAccount[] = []
+  if (transaction.message.addressTableLookups.length > 4) throw new Error('Swap has too many untrusted address lookup tables')
   for (const lookup of transaction.message.addressTableLookups) {
     const response = await connection.getAddressLookupTable(lookup.accountKey)
     if (!response.value) throw new Error('Swap uses an unavailable address lookup table')
@@ -70,6 +74,9 @@ export async function inspectJupiterSwap(options: {
   const programs = new Set<string>()
   const writable = new Set<string>()
   let sawJupiter = false
+  const wrappedSolAccount = PublicKey.findProgramAddressSync(
+    [payer.toBytes(), SPL_TOKEN.toBytes(), SOL_WRAPPED.toBytes()], ASSOCIATED_TOKEN,
+  )[0]
 
   for (const instruction of decompiled.instructions) {
     const program = instruction.programId.toBase58()
@@ -82,19 +89,27 @@ export async function inspectJupiterSwap(options: {
       const opcode = instruction.data[0]
       if (FORBIDDEN_TOKEN_OPCODES.has(opcode))
         throw new Error('Swap attempted to approve a delegate or change token authority')
-      if (opcode === 9) { // CloseAccount is safe only when all lamports return to this payer.
-        if (!instruction.keys[1]?.pubkey.equals(payer) || !instruction.keys[2]?.pubkey.equals(payer))
-          throw new Error('Swap attempted to close a token account to an external destination')
+      // Jupiter routes perform token movement inside the verified route CPI.
+      // Independent top-level transfers can steal funds while a Jupiter instruction is appended.
+      if (opcode === 3 || opcode === 12)
+        throw new Error('Swap contains an unapproved direct token transfer outside the Jupiter route')
+      if (opcode === 9) { // CloseAccount can unwrap only the selected wallet's WSOL ATA.
+        if (!instruction.keys[0]?.pubkey.equals(wrappedSolAccount) ||
+            !instruction.keys[1]?.pubkey.equals(payer) || !instruction.keys[2]?.pubkey.equals(payer))
+          throw new Error('Swap attempted to close or drain an unexpected token account')
       }
+      if (opcode === 17 && !instruction.keys[0]?.pubkey.equals(wrappedSolAccount))
+        throw new Error('Swap tried to sync an unexpected wrapped-SOL account')
     }
 
     if (program === '11111111111111111111111111111111' && instruction.data.length >= 12) {
       const opcode = new DataView(instruction.data.buffer, instruction.data.byteOffset, instruction.data.byteLength).getUint32(0, true)
       if (opcode === 2 && instruction.keys[0]?.pubkey.equals(payer)) {
         const lamports = readU64LE(instruction.data, 4)
-        const isSolInput = options.inputMint === 'So11111111111111111111111111111111111111112'
-        const ceiling = isSolInput ? options.inputAmount : 5_000_000n
-        if (lamports > ceiling) throw new Error('Swap attempted an unexpected SOL transfer from the payer')
+        if (options.inputMint !== SOL_WRAPPED.toBase58() ||
+            !instruction.keys[1]?.pubkey.equals(wrappedSolAccount) ||
+            lamports > options.inputAmount)
+          throw new Error('Swap attempted an unexpected SOL transfer from the payer')
       }
     }
   }
