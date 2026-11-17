@@ -25,6 +25,11 @@ jobs:
         run: npm ci
       - name: Test encrypted vault
         run: npm test
+      - name: Test browser extension security boundary
+        run: node --test extension/background.test.mjs
+      - name: Validate browser extension manifest
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const m=JSON.parse(fs.readFileSync('extension/manifest.json','utf8')); if(m.manifest_version!==3 || m.permissions.length!==0) process.exit(1)"
       - name: Build production bundle
         run: npm run build
       - name: Audit critical production vulnerabilities
