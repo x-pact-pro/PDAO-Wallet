@@ -5,6 +5,7 @@ import { Keypair } from '@solana/web3.js'
 import slip10 from 'micro-key-producer/slip10.js'
 import type { DerivedAccount, VaultPayload, WalletMode, WalletRecord } from './types'
 import { getAccessToken } from './auth'
+import { pinnedWalletApi } from './trustedEndpoints'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -185,7 +186,7 @@ export async function backupPasskeyWallet(apiUrl: string, record: WalletRecord) 
   if (record.protection !== 'passkey' || !record.vaultId) throw new Error('This wallet is not passkey protected.')
   const token = await getAccessToken()
   if (!token) throw new Error('Secure passkey backup requires an authenticated PDAO account. Use 12-word recovery until sign-in is configured.')
-  const response = await fetch(`${apiUrl}/v1/vaults`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ vaultId: record.vaultId, wallet: record }) })
+  const response = await fetch(`${pinnedWalletApi(apiUrl)}/v1/vaults`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ vaultId: record.vaultId, wallet: record }) })
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Encrypted backup failed.')
 }
 
@@ -196,7 +197,7 @@ export async function recoverPasskeyWallet(apiUrl: string) {
   const responseData = credential.response as AuthenticatorAssertionResponse
   if (!responseData.userHandle) throw new Error('This passkey does not contain a wallet recovery identifier.')
   const vaultId = toBase64Url(new Uint8Array(responseData.userHandle))
-  const response = await fetch(`${apiUrl}/v1/vaults/${vaultId}`, { headers: { authorization: 'Bearer ' + token } })
+  const response = await fetch(`${pinnedWalletApi(apiUrl)}/v1/vaults/${vaultId}`, { headers: { authorization: 'Bearer ' + token } })
   if (!response.ok) throw new Error('No encrypted wallet backup was found for this passkey.')
   const data = await response.json() as { wallet: WalletRecord }
   await decryptPayload(data.wallet, key)
