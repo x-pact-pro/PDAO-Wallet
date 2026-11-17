@@ -17,6 +17,7 @@ import type { Balances, WalletRecord } from './types'
 import ConnectedWallets from './ConnectedWallets'
 import AgentExchange, { PrivatePay } from './AgentExchange'
 import SolanaSwap from './SolanaSwap'
+import { pinnedWalletApi, pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
 import TradingBots from './TradingBots'
 
 type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | null
@@ -66,8 +67,8 @@ export default function App() {
     if (!selected) return
     setBalances((current) => ({ ...current, [selected.id]: { loading: true } }))
     const [solana, ethereum] = await Promise.allSettled([
-      new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed').getBalance(new PublicKey(selected.solanaAddress)),
-      new JsonRpcProvider(window.PDAO_CONFIG.ethereumRpc).getBalance(selected.ethereumAddress),
+      new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed').getBalance(new PublicKey(selected.solanaAddress)),
+      new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc)).getBalance(selected.ethereumAddress),
     ])
     const errors = [solana, ethereum].filter((item) => item.status === 'rejected')
     setBalances((current) => ({ ...current, [selected.id]: {
@@ -205,12 +206,12 @@ function SendModal({ wallet, close, done }: { wallet: WalletRecord; close: () =>
       if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) throw new Error('Enter a valid amount.')
       const payload = await unlockWallet(wallet, secret); const keys = getSigningKeys(payload.mnemonic)
       if (network === 'solana') {
-        const connection = new Connection(window.PDAO_CONFIG.solanaRpc, 'confirmed'); const destination = new PublicKey(to)
+        const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed'); const destination = new PublicKey(to)
         const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed')
         const transaction = new Transaction({ feePayer: keys.solana.publicKey, recentBlockhash: blockhash }).add(SystemProgram.transfer({ fromPubkey: keys.solana.publicKey, toPubkey: destination, lamports: Math.round(Number(amount) * LAMPORTS_PER_SOL) }))
         transaction.sign(keys.solana); const signature = await connection.sendRawTransaction(transaction.serialize()); await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, 'confirmed'); done(`Solana Mainnet transaction confirmed: ${signature}`)
       } else {
-        const signer = keys.evm.connect(new JsonRpcProvider(window.PDAO_CONFIG.ethereumRpc)); const transaction = await signer.sendTransaction({ to, value: parseEther(amount) }); await transaction.wait(); done(`Ethereum Mainnet transaction confirmed: ${transaction.hash}`)
+        const signer = keys.evm.connect(new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))); const transaction = await signer.sendTransaction({ to, value: parseEther(amount) }); await transaction.wait(); done(`Ethereum Mainnet transaction confirmed: ${transaction.hash}`)
       }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Transaction failed') } finally { setWorking(false) }
   }
@@ -222,7 +223,7 @@ function CardSection() {
   async function join(event: React.FormEvent) {
     event.preventDefault(); setWorking(true); setMessage('')
     try {
-      const response = await fetch(`${window.PDAO_CONFIG.apiUrl}/v1/early-access`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, name, source: 'pdao-wallet-card' }) })
+      const response = await fetch(`${pinnedWalletApi(window.PDAO_CONFIG.apiUrl)}/v1/early-access`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, name, source: 'pdao-wallet-card' }) })
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Registration failed')
       setMessage('You are registered for PDAO Card early access.'); setEmail(''); setName('')
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Registration failed') } finally { setWorking(false) }
