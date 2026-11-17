@@ -95,3 +95,67 @@ nav a{transition:color .18s}nav a:hover{color:#b8f290}
   .connected-panel .token-list span{font-size:9px}
   .connected-panel .connected-trade{min-height:32px}
 }
+
+/* Consumer UX pass: responsive, accessible, consistent across web, TWA and extension. */
+:root{color-scheme:dark}
+.app-shell{overflow-x:clip}
+.app-shell button,.app-shell a,.app-shell input,.app-shell select,.app-shell textarea{font-family:inherit}
+.app-shell button{cursor:pointer;transition:background-color .18s,border-color .18s,transform .18s,box-shadow .18s}
+.app-shell button:disabled{cursor:not-allowed;opacity:.52;transform:none!important}
+.app-shell button:active:not(:disabled){transform:scale(.985)}
+.app-shell :is(button,a,input,select,textarea):focus-visible{outline:2px solid #b9f197;outline-offset:3px}
+.app-shell :is(input,textarea,select){font-size:max(16px,1em)}
+.app-shell :is(.panel,.connected-panel,.job-builder,.privatepay-form,.trading-form,.trading-insights){box-shadow:0 16px 44px #00000025}
+.app-shell :is(.panel,.feature,.service-list,.job-builder,.privatepay-form){transition:border-color .2s,box-shadow .2s}
+.app-shell :is(.panel,.feature,.service-list,.job-builder,.privatepay-form):hover{border-color:#43574a}
+.app-shell :is(.total strong,.hero-balance strong,.connected-assets strong,.market-price b){font-variant-numeric:tabular-nums}
+.app-shell :is(.wallet-row,.asset,.connected-list article){min-width:0}
+.app-shell :is(.wallet-row small,.asset small,.connected-list small){overflow-wrap:anywhere}
+.app-shell .wallet-actions button{min-height:44px}
+.app-shell .asset-list{min-width:0}
+.app-shell .connected-panel .connected-list article{min-width:0}
+.app-shell .connected-panel .connected-list article>div{min-width:0}
+.app-shell .connected-panel .connected-list article small{line-height:1.45}
+.app-shell .notice{position:relative;z-index:12}
+.app-shell .network{white-space:nowrap}
+@media (max-width:1100px){
+  .app-shell header nav{gap:12px}
+  .app-shell header nav a{white-space:nowrap}
+}
+@media (max-width:700px){
+  .app-shell header{position:sticky;top:0;z-index:55;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  .app-shell header .header-actions{gap:7px}
+  .app-shell header .header-actions button{min-height:38px;padding:8px 10px;font-size:11px}
+  .app-shell header .network{font-size:9px}
+  .app-shell .wallet-center{display:flex;flex-direction:column}
+  .app-shell .wallet-center .portfolio{order:0}
+  .app-shell .wallet-center .wallet-list{order:1}
+  .app-shell .portfolio .total{border-radius:14px}
+  .app-shell .wallet-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .app-shell .wallet-actions button{min-width:0;min-height:54px}
+  .app-shell .wallet-actions button svg{flex-shrink:0}
+  .app-shell .pdao-bottom-nav{isolation:isolate}
+  .app-shell .pdao-bottom-nav :is(a,button){min-height:52px;touch-action:manipulation}
+  .app-shell .pdao-bottom-nav :is(a,button):focus-visible{outline-offset:-3px}
+  .app-shell .pdao-markets,.app-shell .trading-workspace,.app-shell .exchange-workspace,.app-shell .privatepay-workspace{min-width:0}
+  .app-shell .market-toolbar{gap:10px}
+  .app-shell .market-search input{min-width:0}
+  .app-shell .connected-panel .connected-list article{grid-template-columns:32px minmax(0,1fr) minmax(0,1fr) 30px}
+  .app-shell .connected-panel .connected-list article .connected-assets{min-width:0;overflow-wrap:anywhere}
+  .app-shell .connected-panel .token-list{justify-content:flex-end}
+  .app-shell .connected-panel .token-list span{white-space:normal;overflow-wrap:anywhere}
+  .app-shell .service-list button{min-height:48px}
+  .app-shell .privatepay-form input,.app-shell .job-builder textarea{width:100%;min-width:0}
+}
+@media (max-width:390px){
+  .app-shell header .brand small{display:none}
+  .app-shell header .network{font-size:8px;padding:5px}
+  .app-shell .panel{padding:13px}
+  .app-shell .wallet-actions{gap:5px}
+  .app-shell .wallet-actions button{font-size:9px}
+  .app-shell .connected-panel .connected-list article{grid-template-columns:30px minmax(0,1fr) minmax(0,1fr)}
+  .app-shell .connected-panel .connected-list article>button{grid-column:3;justify-self:end}
+}
+@media (prefers-reduced-motion:reduce){
+  .app-shell *, .app-shell *::before,.app-shell *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
