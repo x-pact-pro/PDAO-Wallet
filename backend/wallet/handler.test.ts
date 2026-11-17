@@ -31,7 +31,7 @@ function loadHandler() {
   const source = readFileSync(new URL('./handler.cjs', import.meta.url), 'utf8')
   runInNewContext(source, {
     exports,
-    process: { env: { TABLE_NAME: 'synthetic-test-only' } },
+    process: { env: { TABLE_NAME: 'synthetic-test-only', AUTH_ISSUER: 'https://issuer.example/', AUTH_AUDIENCE: 'https://wallet.privatedao.org/api' } },
     console,
     require: (name: string) => {
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, PutItemCommand, GetItemCommand }
@@ -46,7 +46,14 @@ function makeEvent(method: string, path: string, sub?: string, body?: object) {
     rawPath: path,
     requestContext: {
       http: { method },
-      ...(sub ? { authorizer: { jwt: { claims: { sub } } } } : {}),
+      ...(sub ? {
+        authorizer: { jwt: { claims: {
+          sub,
+          iss: 'https://issuer.example/',
+          aud: 'https://wallet.privatedao.org/api',
+          exp: String(Math.floor(Date.now() / 1000) + 300),
+        } } },
+      } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {})
   }
@@ -72,7 +79,9 @@ describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traf
     const { handler, stored } = loadHandler()
     const record = syntheticWallet('auth0|A')
     expect((await handler(makeEvent('POST', '/v1/vaults', 'auth0|A', { vaultId: record.vaultId, wallet: record }))).statusCode).toBe(201)
-    expect(stored.get('VAULT#' + record.vaultId)?.ownerSub.S).toBe('auth0|A')
+    const scopedKey = [...stored.keys()].find((key) => key.endsWith('#' + record.vaultId))
+    expect(scopedKey).toBeTruthy()
+    expect(stored.get(scopedKey!)?.ownerSub.S).toBe('auth0|A')
     expect((await handler(makeEvent('GET', '/v1/vaults/' + record.vaultId, 'auth0|A'))).statusCode).toBe(200)
     expect((await handler(makeEvent('GET', '/v1/vaults/' + record.vaultId, 'auth0|B'))).statusCode).toBe(404)
   })
@@ -89,5 +98,24 @@ describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traf
     const record = syntheticWallet('auth0|A')
     stored.set('VAULT#' + record.vaultId, { pk: { S: 'VAULT#' + record.vaultId }, record: { S: JSON.stringify(record) } })
     expect((await handler(makeEvent('GET', '/v1/vaults/' + record.vaultId, 'auth0|A'))).statusCode).toBe(404)
+  })
+  it('uses independent tenant namespaces so another account cannot squat the same vault id', async () => {
+    const { handler, stored } = loadHandler()
+    const a = syntheticWallet('auth0|A')
+    const b = syntheticWallet('auth0|B', a.vaultId)
+    expect((await handler(makeEvent('POST', '/v1/vaults', 'auth0|A', { vaultId: a.vaultId, wallet: a }))).statusCode).toBe(201)
+    expect((await handler(makeEvent('POST', '/v1/vaults', 'auth0|B', { vaultId: b.vaultId, wallet: b }))).statusCode).toBe(201)
+    expect([...stored.keys()].filter((key) => key.endsWith('#' + a.vaultId))).toHaveLength(2)
+    expect((await handler(makeEvent('GET', '/v1/vaults/' + a.vaultId, 'auth0|A'))).statusCode).toBe(200)
+    expect((await handler(makeEvent('GET', '/v1/vaults/' + b.vaultId, 'auth0|B'))).statusCode).toBe(200)
+  })
+  it('rejects expired or wrong-issuer authorizer claims even when sub is present', async () => {
+    const { handler } = loadHandler()
+    const event = makeEvent('GET', '/v1/vaults/' + 'v'.repeat(48), 'auth0|A') as any
+    event.requestContext.authorizer.jwt.claims.exp = '1'
+    expect((await handler(event)).statusCode).toBe(401)
+    event.requestContext.authorizer.jwt.claims.exp = String(Math.floor(Date.now() / 1000) + 300)
+    event.requestContext.authorizer.jwt.claims.iss = 'https://attacker.example/'
+    expect((await handler(event)).statusCode).toBe(401)
   })
 })

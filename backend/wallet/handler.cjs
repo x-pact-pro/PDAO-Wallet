@@ -3,6 +3,8 @@ const { DynamoDBClient, PutItemCommand, GetItemCommand } = require('@aws-sdk/cli
 const { createHash } = require('node:crypto')
 const db = new DynamoDBClient({})
 const TABLE = process.env.TABLE_NAME
+const AUTH_ISSUER = String(process.env.AUTH_ISSUER || '').replace(/\/+$/, '')
+const AUTH_AUDIENCE = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api'
 const reply = (statusCode, data) => ({ statusCode,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' },
@@ -10,9 +12,16 @@ const reply = (statusCode, data) => ({ statusCode,
 const validVault = x => typeof x === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(x)
 const safeObject = x => x && typeof x === 'object' && !Array.isArray(x)
 const authSubject = event => {
-  const sub = event?.requestContext?.authorizer?.jwt?.claims?.sub
+  const claims = event?.requestContext?.authorizer?.jwt?.claims
+  const sub = claims?.sub
+  const issuer = typeof claims?.iss === 'string' ? claims.iss.replace(/\/+$/, '') : ''
+  const audience = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
+  const expiry = Number(claims?.exp)
+  if (!AUTH_ISSUER || issuer !== AUTH_ISSUER || !audience.includes(AUTH_AUDIENCE) || !Number.isFinite(expiry) || expiry <= Date.now() / 1000) return ''
   return typeof sub === 'string' && sub.length > 0 && sub.length <= 256 ? sub : ''
 }
+const vaultKey = (sub, vaultId) => 'VAULT#' + createHash('sha256').update(sub).digest('hex') + '#' + vaultId
+const legacyVaultKey = vaultId => 'VAULT#' + vaultId
 const bodyOf = event => {
   if (typeof event.body !== 'string' || event.body.length > 160000) return null
   try { const value = JSON.parse(event.body); return safeObject(value) ? value : null }
@@ -45,7 +54,7 @@ exports.handler = async event => {
         return reply(400, { error: 'invalid_or_unowned_encrypted_vault' })
       try {
         await db.send(new PutItemCommand({ TableName: TABLE, Item: {
-          pk: { S: 'VAULT#' + vaultId }, ownerSub: { S: sub },
+          pk: { S: vaultKey(sub, vaultId) }, ownerSub: { S: sub },
           record: { S: JSON.stringify(record) }, createdAt: { S: new Date().toISOString() },
           type: { S: 'PASSKEY_VAULT' }
         }, ConditionExpression: 'attribute_not_exists(pk)' }))
@@ -60,8 +69,24 @@ exports.handler = async event => {
       if (!sub) return reply(401, { error: 'authentication_required' })
       const vaultId = decodeURIComponent(path.slice('/v1/vaults/'.length))
       if (!validVault(vaultId)) return reply(400, { error: 'invalid_vault' })
-      const found = await db.send(new GetItemCommand({ TableName: TABLE,
-        Key: { pk: { S: 'VAULT#' + vaultId } }, ConsistentRead: true }))
+      const key = vaultKey(sub, vaultId)
+      let found = await db.send(new GetItemCommand({ TableName: TABLE,
+        Key: { pk: { S: key } }, ConsistentRead: true }))
+      // One-way, owner-verified migration preserves existing backups without retaining the global namespace.
+      if (!found.Item?.record?.S) {
+        const legacy = await db.send(new GetItemCommand({ TableName: TABLE,
+          Key: { pk: { S: legacyVaultKey(vaultId) } }, ConsistentRead: true }))
+        if (legacy.Item?.record?.S && legacy.Item?.ownerSub?.S === sub) {
+          const migrated = { ...legacy.Item, pk: { S: key }, migratedAt: { S: new Date().toISOString() } }
+          try {
+            await db.send(new PutItemCommand({ TableName: TABLE, Item: migrated,
+              ConditionExpression: 'attribute_not_exists(pk)' }))
+          } catch (error) {
+            if (error?.name !== 'ConditionalCheckFailedException') throw error
+          }
+          found = { Item: migrated }
+        }
+      }
       // Legacy records without an ownerSub must not be exposed to any authenticated user.
       if (!found.Item?.record?.S || found.Item?.ownerSub?.S !== sub) return reply(404, { error: 'vault_not_found' })
       const record = JSON.parse(found.Item.record.S)
