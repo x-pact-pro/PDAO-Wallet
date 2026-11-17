@@ -19,9 +19,12 @@ export async function handler(event) {
   if (!raw || raw.length > 4600) return reply(413, { error: 'Invalid or oversized request body' });
   let body;
   try {
-    body = JSON.parse(raw, (key, value) => (
-      key === '__proto__' || key === 'prototype' || key === 'constructor' ? undefined : value
-    ));
+    body = JSON.parse(raw, (key, value) => {
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor') {
+        throw new Error('Unsafe object key')
+      }
+      return value
+    });
   } catch { return reply(400, { error: 'Invalid JSON' }); }
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
       Object.getPrototypeOf(body) !== Object.prototype ||
