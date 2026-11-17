@@ -7,7 +7,7 @@ export async function initAuth() {
   client = await createAuth0Client({
     domain: cfg.auth0Domain,
     clientId: cfg.auth0ClientId,
-    authorizationParams: { redirect_uri: `${window.location.origin}/callback`, scope: 'openid profile email offline_access' },
+    authorizationParams: { redirect_uri: `${window.location.origin}/callback`, scope: 'openid profile email offline_access', audience: 'https://wallet.privatedao.org/api' },
     cacheLocation: 'memory',
     useRefreshTokens: true,
     useRefreshTokensFallback: true,
@@ -31,4 +31,10 @@ export async function getIdentity(): Promise<{ authenticated: boolean; user?: Us
   if (!client) return { authenticated: false }
   const authenticated = await client.isAuthenticated()
   return { authenticated, user: authenticated ? await client.getUser() : undefined }
+}
+
+/** Access token for the dedicated PDAO Wallet API audience; never expose the Auth0 client secret. */
+export async function getAccessToken(): Promise<string | undefined> {
+  if (!window.PDAO_CONFIG.auth0Enabled || !client || !(await client.isAuthenticated())) return undefined
+  return client.getTokenSilently({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
 }
