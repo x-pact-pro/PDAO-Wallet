@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bot, CheckCircle2, CreditCard, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { callAgentExchange, listAgentServices, type AgentService } from './marketplace'
-import { parseExactUsdcIntent, signAndSettleJobUsdc, type ExactUsdcIntent } from './AgentPayments'
+import { parseExactUsdcIntent, signAndSettleJobUsdc } from './AgentPayments'
+import { inspectPrivatePayChallenge } from './privatepayValidation'
 import type { WalletRecord } from './types'
 
 const API = 'https://agents.privatedao.org'
@@ -112,11 +113,9 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       } else if (paymentMode === 'privatepay') {
         if (response.status !== 402) throw new Error('PrivatePAY did not return an exact payment challenge; no transaction was signed')
         const required = obj(value.payment_required)
-        const accepted = Array.isArray(required.accepts) ? obj(required.accepts[0]) : {}
         const expected = unitsFromPrice(selected)
-        if (!expected || accepted.amount !== expected || accepted.scheme !== 'exact-magicblock' || accepted.network !== 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' || accepted.asset !== 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
-          throw new Error('PrivatePAY challenge does not match the verified USDC Mainnet service quote')
-        if (!id) throw new Error('PrivatePAY challenge is missing its job ID')
+        if (!id || !expected) throw new Error('PrivatePAY challenge is missing job ID or exact USDC service price')
+        inspectPrivatePayChallenge(required, expected, id)
         setPrivateChallenge(value.payment_required)
       } else if (id) {
         await readIntent(id)
