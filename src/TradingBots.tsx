@@ -88,11 +88,8 @@ export default function TradingBots({ wallet, onManualTrade }: {
     setError('')
     setAnalysis('')
     if (invalid) { setError(invalid); return }
-    if (!window.PDAO_CONFIG.auth0Enabled) { setError('Authenticated AI access is not configured yet. Your bot policy can still be saved locally.'); return }
     setWorking(true)
     try {
-      const token = await getAccessToken()
-      if (!token) throw new Error('Sign in before requesting a model analysis')
       const prompt = [
         'Review this trading policy for risks only, not as a command to trade.',
         'Network: ' + policy.chain,
@@ -106,14 +103,24 @@ export default function TradingBots({ wallet, onManualTrade }: {
         'No fresh market prices or liquidity feeds have been provided.',
         'Explain the missing inputs and the downside scenarios.'
       ].join('\n')
-      const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) + '/v1/ai/analysis', {
+      // Anonymous B2C visitors can use the same real Qwen3 analysis without
+      // relying on a currently unavailable social sign-in flow.
+      const token = window.PDAO_CONFIG.auth0Enabled ? await getAccessToken().catch(() => undefined) : undefined
+      const authenticated = Boolean(token)
+      const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) +
+        (authenticated ? '/v1/ai/analysis' : '/v1/ai/ask'), {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-        body: JSON.stringify({ task: 'trade_plan_review', prompt }),
+        headers: authenticated
+          ? { 'content-type': 'application/json', authorization: 'Bearer ' + token! }
+          : { 'content-type': 'application/json' },
+        body: authenticated
+          ? JSON.stringify({ task: 'trade_plan_review', prompt })
+          : JSON.stringify({ message: prompt }),
       })
-      const data = await response.json() as { analysis?: string; error?: string; executable?: boolean }
-      if (!response.ok || !data.analysis) throw new Error(data.error || 'AI analysis is unavailable')
-      setAnalysis(data.analysis)
+      const data = await response.json() as { analysis?: string; answer?: string; error?: string; executable?: boolean }
+      const answer = authenticated ? data.analysis : data.answer
+      if (!response.ok || !answer) throw new Error(data.error || 'Ask PDAO analysis is unavailable')
+      setAnalysis(answer)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'AI analysis failed') }
     finally { setWorking(false) }
   }
@@ -148,16 +155,16 @@ export default function TradingBots({ wallet, onManualTrade }: {
         <div className="trading-policy-note"><ShieldCheck/> Mandatory local approval · No seed phrases sent to AWS · Policy saved on this device</div>
         <div className="trading-buttons">
           <button className="secondary" onClick={save}><Save/> {saved ? 'Saved locally' : 'Save safety policy'}</button>
-          <button className="primary" onClick={research} disabled={working}><BrainCircuit/> {working ? 'Analyzing…' : 'Ask Qwen3 for risk review'}</button>
+          <button className="primary" onClick={research} disabled={working}><BrainCircuit/> {working ? 'Analyzing…' : 'Ask PDAO to review strategy'}</button>
         </div>
         {invalid && <div className="warning">{invalid}</div>}
         {error && <div className="form-error">{error}</div>}
       </div>
       <div className="trading-insights">
         <span className="eyebrow"><Activity/> RESEARCH & EXECUTION</span>
-        <h3>Qwen3 32B · Bedrock</h3>
+        <h3>Ask PDAO · live Bedrock intelligence</h3>
         <p>The model analyzes policy and risk. It does not have custody, wallet keys, a live trading price feed, or permission to place trades.</p>
-        {analysis ? <div className="trading-analysis">{analysis}</div> : <div className="trading-empty"><BrainCircuit/><b>No analysis requested</b><span>Sign in and submit a valid policy to request analysis from your AWS model.</span></div>}
+        {analysis ? <div className="trading-analysis">{analysis}</div> : <div className="trading-empty"><BrainCircuit/><b>No analysis requested</b><span>Submit a strategy and get an actual Bedrock Qwen3 risk review. No sign-in required.</span></div>}
         <div className="trading-actions">
           <button className="primary full" disabled={!wallet || policy.chain !== 'solana' || Boolean(invalid)} onClick={onManualTrade}><Play/> Open Mainnet swap for local signing</button>
           <small>{policy.chain === 'solana' ? 'Manual quote and confirmation via the existing Solana swap.' : 'This network requires a verified exchange executor before trading can be enabled.'}</small>
