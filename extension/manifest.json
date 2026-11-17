@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PDAO Wallet Companion",
-  "version": "0.2.0",
-  "description": "Open the verified PDAO Wallet Mainnet beta.",
+  "version": "0.3.0",
+  "description": "Open PDAO Wallet Mainnet, Agent Exchange and PrivatePAY from a permission-free companion.",
   "action": { "default_popup": "popup.html", "default_title": "PDAO Wallet" },
   "icons": { "128": "icon-128.png" },
   "permissions": []

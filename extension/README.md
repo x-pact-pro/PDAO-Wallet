@@ -1,8 +1,10 @@
 # Chrome Web Store release
 
-1. Replace `https://wallet.privatedao.org` only if the final verified domain differs.
-2. Zip the files inside this directory, not the directory itself.
-3. In the Chrome Web Store Developer Dashboard, choose **New item** and upload the ZIP.
-4. Complete the store listing, privacy disclosure, screenshots, support URL, and single-purpose statement.
-5. The current companion requests no permissions and never accesses wallet keys.
-6. After the hosted wallet and independent security review are complete, a signing-capable extension should be a separate reviewed release with a stable extension ID and an Auth0 callback of `https://<EXTENSION_ID>.chromiumapp.org/auth0`.
+This companion requests no Chrome permissions, never reads wallet keys and opens the verified PDAO Wallet domain.
+
+1. Keep `https://wallet.privatedao.org` as the only launch destination.
+2. Put `icon-128.png` beside the manifest.
+3. Zip the contents of this directory, not the directory itself.
+4. Upload the first version manually in Chrome Web Store Developer Dashboard.
+5. Declare the single purpose as: “Open the verified PDAO Wallet Mainnet web application.”
+6. Disclose that the extension itself collects no data and requests no permissions. The hosted wallet privacy policy remains linked in the listing.
