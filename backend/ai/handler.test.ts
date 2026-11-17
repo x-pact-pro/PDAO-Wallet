@@ -158,6 +158,24 @@ describe('Ask PDAO real Bedrock consumer assistant API', () => {
     expect((await handler(askEvent('203.0.113.11'))).statusCode).toBe(200)
     expect(bedrockCalls).toHaveLength(4)
   })
+  it('uses priced live catalog hints and requires explicit validated wallet context', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    const event = askEvent('203.0.113.79', 'What PDAO service could help me?')
+    event.body = JSON.stringify({
+      message: 'Which agent service is useful for token research?',
+      services: [{ title: 'Token Intelligence', category: 'Research', price: 0.2, currency: 'USDC', summary: 'Token screening and reports' }],
+      walletSummary: { sol: 1.25, eth: 0, estimatedUsd: 100 },
+    })
+    expect((await handler(event)).statusCode).toBe(200)
+    const prompt = (bedrockCalls[0].input as { system: {text:string}[] }).system[0].text
+    expect(prompt).toContain('Token Intelligence')
+    expect(prompt).toContain('0.2 USDC')
+    expect(prompt).toContain('browser-provided unverified holdings')
+    expect(prompt).not.toContain('privateKey')
+    const bad = askEvent('203.0.113.80', 'Hello')
+    bad.body = JSON.stringify({ message: 'Hello', walletSummary: { privateKey: 'never', sol: 2 } })
+    expect((await handler(bad)).statusCode).toBe(400)
+  })
   it('does not accept oversized or malformed histories and blocks sensitive content', async () => {
     const { handler, bedrockCalls } = testRuntime()
     expect((await handler(askEvent('203.0.113.10', ''))).statusCode).toBe(400)
