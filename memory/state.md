@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 0be60a6
+
+**Commit:** `0be60a6` — Improve wallet startup and load feature bundles on demand
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — ea9353c
 
 **Commit:** `ea9353c` — Record wallet release verification
