@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — e3ac5bd
+
+**Commit:** `e3ac5bd` — Fix: dark theme for all inputs/textareas globally
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — b99fcb0
 
 **Commit:** `b99fcb0` — Fix: override legacy styles.css to unblock institutional design system
