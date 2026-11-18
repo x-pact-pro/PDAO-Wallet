@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 6606eb7
+
+**Commit:** `6606eb7` — Exchange: animated bot hero + insight card in portfolio overview
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 9606127
 
 **Commit:** `9606127` — Match PrivateDAO Core reference: navy bg + proper overview + reference service cards
