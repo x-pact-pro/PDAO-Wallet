@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 54170ed
+
+**Commit:** `54170ed` — Fix: remove stray </div> after markets section (caused TS1005)
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 90dd777
 
 **Commit:** `90dd777` — Clean up section layout: remove redundant wallet-mini-panel, exchange/bots/markets use own padding
