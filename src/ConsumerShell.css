@@ -2,14 +2,15 @@
 /* Kept for backwards compatibility only */
 
 /* Connected wallets panel — existing component styles */
-.connected-panel { margin: 16px 24px 0; padding: 16px; background: var(--black-2, #121214); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; }
+.connected-panel { margin: 0 24px 24px; padding: 18px 20px; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; }
 .connected-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 14px; }
 .connected-head > div > span { font-family: 'JetBrains Mono', monospace; font-size: 9px; color: rgba(255,255,255,.3); text-transform: uppercase; letter-spacing: .1em; display: block; margin-bottom: 4px; }
-.connected-head > div > h3 { font-size: 16px; font-weight: 500; color: #fff; }
+.connected-head > div > h3 { font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 400; color: #F1F5F9; letter-spacing: -.1px; }
 .connected-head > div > p { font-size: 11px; color: rgba(255,255,255,.4); margin-top: 4px; }
 .connected-head > button { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); border-radius: 8px; padding: 6px; color: rgba(255,255,255,.4); cursor: pointer; }
 .connect-actions { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.connect-actions button { display: flex; align-items: center; gap: 7px; padding: 8px 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; color: rgba(255,255,255,.7); font-size: 12px; cursor: pointer; }
+.connect-actions button { display: flex; align-items: center; gap: 7px; padding: 8px 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); border-radius: 7px; color: rgba(255,255,255,.65); font-size: 12px; cursor: pointer; transition: all .1s; }
+.connect-actions button:hover { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); color: #fff; }
 .connect-actions button:hover { border-color: rgba(255,255,255,.15); }
 .connected-empty { text-align: center; padding: 24px; color: rgba(255,255,255,.25); font-size: 12px; border: 1px dashed rgba(255,255,255,.08); border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .connected-list { display: flex; flex-direction: column; gap: 8px; }
