@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 1e4ef86
+
+**Commit:** `1e4ef86` — Fix Auth0 client ID mismatch + app type + GitHub Actions deploy
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 03d51b5
 
 **Commit:** `03d51b5` — Fix truncated Token-2022 program address crashing React on mount

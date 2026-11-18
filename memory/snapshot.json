@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T02:37:40Z",
+    "generated": "2026-11-18T05:45:14Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "03d51b55adbe61a2e91dc9e3086d3dcf88557d38",
-    "short": "03d51b5",
-    "message": "Fix truncated Token-2022 program address crashing React on mount",
-    "date": "2026-11-18T04:37:29+02:00",
+    "sha": "1e4ef864c75e7ea17629e6d6fcac5e85ada5ffd6",
+    "short": "1e4ef86",
+    "message": "Fix Auth0 client ID mismatch + app type + GitHub Actions deploy",
+    "date": "2026-11-18T07:45:03+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 4
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -35,8 +35,8 @@
     "ethereum_rpc": "https://ethereum-rpc.publicnode.com"
   },
   "file_hashes": {
-    "public/runtime-config.js": "fda944464708f5f152a4c22d79d8e3bc55902b952968decee905c59f246fe8a1",
-    "src/trustedEndpoints.ts": "b17a35a9bd0dd7ebfc5b0ff70edcbf1fe2ce325d2557f94079a4f153bea8c02b",
+    "public/runtime-config.js": "721844f9347190c13a5d636d66b072219fb2cf6815b6b062d56a5a4e8f063ed1",
+    "src/trustedEndpoints.ts": "cf2c9225408e6aaed99290d0a71deec1bf58c8ab027a77af3d4fd0ee92d787f3",
     "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
     "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
     "AGENTS.md": "missing",
