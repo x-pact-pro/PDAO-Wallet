@@ -8,7 +8,7 @@
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .disclosure-box {
-  background: #12141a; border: 1px solid rgba(239,68,68,.3);
+  background: #0d1225; border: 1px solid rgba(239,68,68,.3);
   border-radius: 20px; padding: 32px; max-width: 500px; width: 100%;
 }
 .disclosure-icon { text-align: center; margin-bottom: 16px; color: #f59e0b; }
@@ -20,14 +20,14 @@
 .disclosure-legal { font-size: 11px; color: rgba(255,255,255,.4); text-align: center; margin-bottom: 20px; }
 .disclosure-accept {
   width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
-  background: #7c3aed; color: #fff; border: none; border-radius: 12px;
+  background: #0066FF; color: #fff; border: none; border-radius: 12px;
   padding: 14px; font-size: 15px; cursor: pointer; font-weight: 500;
 }
 .disclosure-accept:hover { opacity: .9; }
 
 /* ─── Header ─── */
 .bots-header {
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 16px; padding: 16px 20px; margin-bottom: 12px;
   display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
 }
@@ -40,13 +40,13 @@
   border: none; border-radius: 10px; background: transparent;
   color: rgba(255,255,255,.5); font-size: 12px; cursor: pointer; white-space: nowrap;
 }
-.bot-tab.active { background: rgba(124,58,237,.2); color: #fff; }
+.bot-tab.active { background: rgba(0,102,255,.15); color: #fff; }
 @media(max-width:600px) { .bot-tab span { display: none; } .bots-header { flex-direction: column; } }
 
 /* ─── Bot name bar ─── */
 .bot-name-bar {
   display: flex; align-items: center; gap: 10px;
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 12px; padding: 10px 16px; margin-bottom: 12px;
   color: rgba(255,255,255,.4);
 }
@@ -64,7 +64,7 @@
 .trading-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media(max-width:700px) { .trading-layout { grid-template-columns: 1fr; } }
 .trading-form, .trading-insights {
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 16px; padding: 20px;
 }
 .trading-form h3, .insights-head {
@@ -89,7 +89,7 @@
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
   padding: 10px; border-radius: 10px; border: none; font-size: 13px; cursor: pointer;
 }
-.trading-buttons .primary { background: #7c3aed; color: #fff; }
+.trading-buttons .primary { background: #0066FF; color: #fff; }
 .trading-buttons .primary:disabled { opacity: .4; }
 .trading-buttons .secondary { background: rgba(255,255,255,.08); color: rgba(255,255,255,.8); }
 .bot-warning { color: #f59e0b; font-size: 12px; margin-top: 8px; }
@@ -104,7 +104,7 @@
 .trading-analysis { font-size: 13px; line-height: 1.7; color: rgba(255,255,255,.8); white-space: pre-wrap; }
 .trading-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .trading-actions small { font-size: 11px; color: rgba(255,255,255,.3); }
-.trading-actions button.full { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 10px; border: none; background: #7c3aed; color: #fff; font-size: 14px; cursor: pointer; }
+.trading-actions button.full { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 10px; border: none; background: #0066FF; color: #fff; font-size: 14px; cursor: pointer; }
 .trading-actions button.full:disabled { opacity: .3; cursor: not-allowed; }
 
 /* ─── Vault ─── */
@@ -121,10 +121,10 @@
 .vault-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px; color: rgba(255,255,255,.2); }
 .vault-entry {
   display: flex; align-items: center; gap: 10px;
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 10px; padding: 10px 12px;
 }
-.vault-key { font-family: monospace; font-size: 12px; color: #a78bfa; min-width: 120px; }
+.vault-key { font-family: monospace; font-size: 12px; color: #60A5FA; min-width: 120px; }
 .vault-value { flex: 1; display: flex; align-items: center; gap: 8px; }
 .vault-value span { font-family: monospace; font-size: 13px; color: rgba(255,255,255,.5); }
 .vault-value code { font-family: monospace; font-size: 12px; color: #fff; word-break: break-all; }
@@ -138,7 +138,7 @@
 }
 .vault-add button {
   display: flex; align-items: center; gap: 5px; padding: 8px 14px;
-  background: #7c3aed; color: #fff; border: none; border-radius: 8px;
+  background: #0066FF; color: #fff; border: none; border-radius: 8px;
   font-size: 13px; cursor: pointer; white-space: nowrap;
 }
 .vault-add button:disabled { opacity: .4; }
@@ -154,11 +154,11 @@
 .team-leader { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .leader-label { font-size: 10px; color: rgba(255,255,255,.3); text-transform: uppercase; }
 .team-node {
-  background: rgba(124,58,237,.1); border: 1px solid rgba(124,58,237,.3);
+  background: rgba(0,102,255,.08); border: 1px solid rgba(124,58,237,.3);
   border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column;
   align-items: center; gap: 4px; min-width: 120px;
 }
-.team-node.leader { background: rgba(124,58,237,.2); border-color: rgba(124,58,237,.5); min-width: 160px; }
+.team-node.leader { background: rgba(0,102,255,.15); border-color: rgba(124,58,237,.5); min-width: 160px; }
 .team-node.bot { min-width: 110px; cursor: default; }
 .team-node.active { border-color: #4ade80; background: rgba(74,222,128,.08); }
 .leader-name-input { background: transparent; border: none; color: #fff; font-size: 14px; font-weight: 500; outline: none; text-align: center; width: 100%; }
@@ -174,14 +174,14 @@
 .team-connector-line { width: 2px; height: 20px; background: rgba(124,58,237,.3); border-radius: 1px; }
 .team-bots-row { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
 .team-add-bot {
-  width: 110px; height: 110px; background: rgba(255,255,255,.04);
+  width: 110px; height: 110px; background: rgba(255,255,255,.03);
   border: 2px dashed rgba(255,255,255,.1); border-radius: 12px;
   color: rgba(255,255,255,.3); cursor: pointer; display: flex; align-items: center; justify-content: center;
 }
-.team-add-bot:hover { border-color: rgba(124,58,237,.4); color: #a78bfa; }
+.team-add-bot:hover { border-color: rgba(124,58,237,.4); color: #60A5FA; }
 .team-add-form {
   display: flex; gap: 8px; flex-wrap: wrap; padding: 14px;
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 12px; margin-bottom: 14px;
 }
 .team-add-form input, .team-add-form select {
@@ -191,7 +191,7 @@
 }
 .team-add-actions { display: flex; gap: 6px; align-items: center; }
 .team-add-actions button { padding: 8px 14px; border: none; border-radius: 8px; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
-.team-add-actions .primary { background: #7c3aed; color: #fff; }
+.team-add-actions .primary { background: #0066FF; color: #fff; }
 .team-add-actions .secondary { background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); }
 .team-note { font-size: 11px; color: rgba(255,255,255,.3); display: flex; align-items: center; gap: 6px; }
 
@@ -203,7 +203,7 @@
 .browser-apps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
 @media(max-width:500px) { .browser-apps-grid { grid-template-columns: repeat(2, 1fr); } }
 .browser-app-card {
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08);
   border-radius: 14px; padding: 16px 12px; display: flex; flex-direction: column;
   align-items: center; gap: 6px; cursor: pointer; transition: all .2s; text-align: center;
   color: #fff;
@@ -216,7 +216,7 @@
 .browser-note { display: flex; align-items: center; gap: 6px; font-size: 11px; color: rgba(255,255,255,.3); }
 
 .browser-view { display: flex; flex-direction: column; gap: 12px; }
-.browser-topbar { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.04); border-radius: 10px; padding: 8px 12px; }
+.browser-topbar { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.03); border-radius: 10px; padding: 8px 12px; }
 .browser-back { background: none; border: none; color: rgba(255,255,255,.5); cursor: pointer; transform: rotate(180deg); }
 .browser-url { flex: 1; font-size: 12px; color: rgba(255,255,255,.4); font-family: monospace; }
 .browser-external { background: none; border: none; color: rgba(255,255,255,.4); cursor: pointer; }
@@ -228,12 +228,12 @@
 .browser-instruction b { display: block; font-size: 14px; color: #4ade80; margin-bottom: 6px; }
 .browser-instruction p { font-size: 12px; color: rgba(255,255,255,.6); margin-bottom: 4px; }
 .browser-launch-area { display: flex; flex-direction: column; gap: 10px; }
-.browser-app-preview { display: flex; align-items: center; gap: 12px; padding: 14px; background: rgba(255,255,255,.04); border-radius: 12px; }
+.browser-app-preview { display: flex; align-items: center; gap: 12px; padding: 14px; background: rgba(255,255,255,.03); border-radius: 12px; }
 .browser-app-preview b { display: block; }
 .browser-app-preview span { font-size: 12px; color: rgba(255,255,255,.4); }
 .browser-open-btn {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 12px; background: #7c3aed; color: #fff; border-radius: 12px;
+  padding: 12px; background: #0066FF; color: #fff; border-radius: 12px;
   text-decoration: none; font-size: 14px;
 }
 .browser-open-btn:hover { opacity: .9; }
