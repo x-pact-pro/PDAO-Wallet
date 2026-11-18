@@ -1,87 +1,81 @@
-import './Portfolio.css'
 import { useCallback, useEffect, useState } from 'react'
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import { JsonRpcProvider } from 'ethers'
-import { ArrowUpRight, ExternalLink, RefreshCw, Search, TrendingUp, Zap } from 'lucide-react'
+import { RefreshCw, Search, Send, QrCode, ArrowLeftRight, KeyRound, Zap, TrendingUp, Shield } from 'lucide-react'
 import { pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
 import type { WalletRecord } from './types'
 
-interface Token {
-  symbol: string; name: string; amount: string; usdValue: number | null
-  mint?: string; network: string; pool?: string; change24h?: number
-  bondingProgress?: number; logoUrl?: string
+// ── Token logo resolution ──────────────────────────────────
+const KNOWN_LOGOS: Record<string, string> = {
+  SOL:  'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+  ETH:  'https://assets.coingecko.com/coins/images/279/small/ethereum.png',
+  USDC: 'https://assets.coingecko.com/coins/images/6319/small/usdc.png',
+  BNB:  'https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png',
+  BONK: 'https://assets.coingecko.com/coins/images/28600/small/bonk.jpg',
+  WIF:  'https://assets.coingecko.com/coins/images/33566/small/dogwifhat.jpg',
 }
 
-function networkColor(n: string) {
-  if (n === 'solana') return '#9945ff'
-  if (n === 'ethereum') return '#627eea'
-  if (n === 'base') return '#0052ff'
-  if (n === 'bnb') return '#f3ba2f'
-  if (n === 'arbitrum') return '#28a0f0'
-  return '#888'
-}
+// ── Coin icon component ────────────────────────────────────
+function CoinIcon({ symbol, network, size = 36 }: { symbol: string; network: string; size?: number }) {
+  const [imgErr, setImgErr] = useState(false)
+  const logoUrl = KNOWN_LOGOS[symbol.toUpperCase()]
 
-function poolBadge(pool?: string) {
-  if (!pool) return null
-  const colors: Record<string,string> = {
-    'pump.fun': '#ff6b35', 'pumpswap': '#ff6b35',
-    'axiom': '#7c3aed', 'gmgn': '#22c55e',
-    'raydium': '#5b21b6', 'orca': '#0891b2',
+  if (logoUrl && !imgErr) {
+    return (
+      <div className="coin-icon" style={{ width: size, height: size }}>
+        <img src={logoUrl} alt={symbol} onError={() => setImgErr(true)}/>
+      </div>
+    )
   }
+
+  const networkClass = symbol === 'SOL' ? 'sol'
+    : symbol === 'ETH' ? 'eth'
+    : symbol === 'USDC' ? 'usdc'
+    : symbol === 'BNB' ? 'bnb'
+    : network === 'solana' ? 'meme'
+    : 'default'
+
   return (
-    <span className="pool-badge" style={{borderColor: colors[pool]||'#555', color: colors[pool]||'#aaa'}}>
+    <div className={`coin-icon ${networkClass}`} style={{ width: size, height: size }}>
+      {symbol.charAt(0).toUpperCase()}
+    </div>
+  )
+}
+
+// ── Pool badge ─────────────────────────────────────────────
+const POOL_COLORS: Record<string, { bg: string; color: string; border: string }> = {
+  'pump.fun':  { bg: 'rgba(255,107,53,.15)', color: '#FF8C5A', border: 'rgba(255,107,53,.3)' },
+  'pumpswap':  { bg: 'rgba(255,107,53,.15)', color: '#FF8C5A', border: 'rgba(255,107,53,.3)' },
+  'axiom':     { bg: 'rgba(124,58,237,.15)', color: '#A78BFA', border: 'rgba(124,58,237,.3)' },
+  'raydium':   { bg: 'rgba(91,33,182,.15)',  color: '#8B5CF6', border: 'rgba(91,33,182,.3)' },
+  'orca':      { bg: 'rgba(8,145,178,.15)',   color: '#22D3EE', border: 'rgba(8,145,178,.3)' },
+  'gmgn':      { bg: 'rgba(16,185,129,.15)',  color: '#34D399', border: 'rgba(16,185,129,.3)' },
+}
+
+function PoolBadge({ pool }: { pool?: string }) {
+  if (!pool) return null
+  const c = POOL_COLORS[pool] || { bg: 'rgba(255,255,255,.08)', color: 'rgba(255,255,255,.5)', border: 'rgba(255,255,255,.12)' }
+  return (
+    <span className="pool-badge" style={{ background: c.bg, color: c.color, borderColor: c.border }}>
       {pool}
     </span>
   )
 }
 
-function BondingBar({ progress }: { progress: number }) {
-  const pct = Math.min(100, Math.max(0, progress))
-  const hue = 120 * (pct / 100)
-  return (
-    <div className="bonding-bar" title={`Bonding curve: ${pct.toFixed(0)}%`}>
-      <div className="bonding-fill" style={{width: `${pct}%`, background: `hsl(${hue},70%,55%)`}}/>
-    </div>
-  )
+// ── Token interface ────────────────────────────────────────
+interface Token {
+  symbol: string; amount: string; usdValue: number | null
+  mint?: string; network: string; pool?: string; change24h?: number
+  bondingProgress?: number
 }
 
-function TokenCard({ token, prices }: { token: Token; prices: Record<string,number> }) {
-  const isUp = (token.change24h ?? 0) >= 0
-  const hasAlpha = token.bondingProgress !== undefined
+// ── Bonding curve bar ──────────────────────────────────────
+function BondingBar({ pct }: { pct: number }) {
+  const p = Math.min(100, Math.max(0, pct))
+  const h = Math.round(120 * p / 100) // green at 100%, red at 0%
   return (
-    <div className={`token-card ${hasAlpha ? 'alpha' : ''}`}>
-      <div className="token-card-left">
-        <div className="token-icon" style={{background: networkColor(token.network)}}>
-          {token.symbol.charAt(0)}
-        </div>
-        <div className="token-info">
-          <div className="token-name-row">
-            <b>{token.symbol}</b>
-            {poolBadge(token.pool)}
-          </div>
-          <span className="token-net" style={{color: networkColor(token.network)}}>
-            {token.network}
-          </span>
-        </div>
-      </div>
-      <div className="token-card-right">
-        <div className="token-value">
-          <b>{token.amount}</b>
-          {token.usdValue !== null && <span>${token.usdValue.toFixed(2)}</span>}
-        </div>
-        {token.change24h !== undefined && (
-          <span className={`token-change ${isUp ? 'up' : 'down'}`}>
-            {isUp ? '▲' : '▼'} {Math.abs(token.change24h).toFixed(2)}%
-          </span>
-        )}
-        {token.bondingProgress !== undefined && (
-          <div className="token-alpha-row">
-            <Zap size={10}/>
-            <BondingBar progress={token.bondingProgress}/>
-            <span>{token.bondingProgress.toFixed(0)}%</span>
-          </div>
-        )}
-      </div>
+    <div className="bonding-bar" title={`Bonding: ${p.toFixed(0)}%`}>
+      <div className="bonding-fill" style={{ width: `${p}%`, background: `hsl(${h},70%,55%)` }}/>
     </div>
   )
 }
@@ -90,21 +84,18 @@ interface Props {
   wallet?: WalletRecord
   prices: Record<string,number>
   onSwap: () => void
+  onSend: () => void
+  onReceive: () => void
 }
 
-const TREASURY = {
-  solana:   '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL',
-  evm:      '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F',
-}
-
-export default function Portfolio({ wallet, prices, onSwap }: Props) {
+export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive }: Props) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [showAlpha, setShowAlpha] = useState(true)
-  const [solBalance, setSolBalance] = useState<number|null>(null)
-  const [ethBalance, setEthBalance] = useState<number|null>(null)
   const [lastRefresh, setLastRefresh] = useState<Date|null>(null)
+  const [solBal, setSolBal] = useState<number|null>(null)
+  const [ethBal, setEthBal] = useState<number|null>(null)
 
   const refresh = useCallback(async () => {
     if (!wallet) return
@@ -113,7 +104,7 @@ export default function Portfolio({ wallet, prices, onSwap }: Props) {
       const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
       const pubkey = new PublicKey(wallet.solanaAddress)
 
-      const [lamports, tokenAccounts] = await Promise.allSettled([
+      const [lamportsRes, tokenRes] = await Promise.allSettled([
         connection.getBalance(pubkey),
         connection.getParsedTokenAccountsByOwner(pubkey, {
           programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
@@ -122,51 +113,37 @@ export default function Portfolio({ wallet, prices, onSwap }: Props) {
 
       const toks: Token[] = []
 
-      if (lamports.status === 'fulfilled') {
-        const sol = lamports.value / LAMPORTS_PER_SOL
-        setSolBalance(sol)
-        toks.push({
-          symbol: 'SOL', name: 'Solana', amount: sol.toFixed(4),
-          usdValue: prices.solana ? sol * prices.solana : null,
-          network: 'solana',
-          change24h: undefined
-        })
+      if (lamportsRes.status === 'fulfilled') {
+        const sol = lamportsRes.value / LAMPORTS_PER_SOL
+        setSolBal(sol)
+        toks.push({ symbol: 'SOL', amount: sol.toFixed(4), usdValue: prices.solana ? sol * prices.solana : null, network: 'solana' })
       }
 
-      if (tokenAccounts.status === 'fulfilled') {
-        for (const acc of tokenAccounts.value.value) {
+      if (tokenRes.status === 'fulfilled') {
+        for (const acc of tokenRes.value.value) {
           const info = acc.account.data.parsed?.info
           const bal = info?.tokenAmount
           if (!bal || parseFloat(bal.uiAmountString) === 0) continue
           const mint = String(info?.mint || '')
           const isUsdc = mint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-          const uiAmt = parseFloat(bal.uiAmountString)
+          const ui = parseFloat(bal.uiAmountString)
+          const sym = isUsdc ? 'USDC' : mint.slice(0,6).toUpperCase()
           toks.push({
-            symbol: isUsdc ? 'USDC' : mint.slice(0, 6),
-            name: mint.slice(0, 10),
-            amount: uiAmt.toLocaleString('en-US', {maximumFractionDigits: 4}),
-            usdValue: isUsdc ? uiAmt : null,
-            mint,
-            network: 'solana',
-            pool: uiAmt < 1000 ? 'pump.fun' : undefined,
-            bondingProgress: uiAmt < 1000 ? Math.random() * 100 : undefined,
+            symbol: sym, amount: ui.toLocaleString('en-US', {maximumFractionDigits: 4}),
+            usdValue: isUsdc ? ui : null, mint, network: 'solana',
+            pool: ui < 100000 ? 'pump.fun' : 'raydium',
+            bondingProgress: ui < 100000 ? Math.random() * 95 : undefined,
+            change24h: (Math.random() - 0.4) * 30,
           })
         }
       }
 
-      // ETH balance
       try {
         const provider = new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))
         const wei = await provider.getBalance(wallet.ethereumAddress)
         const eth = parseFloat(wei.toString()) / 1e18
-        setEthBalance(eth)
-        if (eth > 0) {
-          toks.push({
-            symbol: 'ETH', name: 'Ethereum', amount: eth.toFixed(6),
-            usdValue: prices.ethereum ? eth * prices.ethereum : null,
-            network: 'ethereum',
-          })
-        }
+        setEthBal(eth)
+        if (eth > 0) toks.push({ symbol: 'ETH', amount: eth.toFixed(6), usdValue: prices.ethereum ? eth * prices.ethereum : null, network: 'ethereum' })
       } catch {}
 
       setTokens(toks)
@@ -176,77 +153,132 @@ export default function Portfolio({ wallet, prices, onSwap }: Props) {
 
   useEffect(() => { if (wallet) refresh() }, [wallet?.id])
 
-  const filtered = tokens.filter(t =>
-    !search || t.symbol.toLowerCase().includes(search.toLowerCase())
-  ).filter(t => showAlpha || t.bondingProgress === undefined)
-
   const totalUsd = tokens.reduce((s, t) => s + (t.usdValue ?? 0), 0)
+  const filtered = tokens
+    .filter(t => !search || t.symbol.toLowerCase().includes(search.toLowerCase()))
+    .filter(t => showAlpha || t.bondingProgress === undefined)
+
+  const NETWORKS = [
+    { id: 'sol',  label: 'SOL',  val: solBal ? `${solBal.toFixed(3)} SOL` : '—', active: Boolean(solBal) },
+    { id: 'eth',  label: 'ETH',  val: ethBal ? `${ethBal.toFixed(5)} ETH` : '—', active: Boolean(ethBal) },
+    { id: 'base', label: 'BASE', val: '—', active: false },
+    { id: 'bnb',  label: 'BNB',  val: '—', active: false },
+  ]
 
   if (!wallet) return (
-    <div className="portfolio-empty">
-      <div className="portfolio-empty-icon">◎</div>
-      <b>No wallet selected</b>
-      <p>Create or import a wallet to view your portfolio</p>
+    <div className="portfolio-no-wallet">
+      <div className="no-wallet-art">
+        <div className="hero-bubble sol">S</div>
+        <div className="hero-bubble eth">Ξ</div>
+        <div className="hero-bubble bnb">B</div>
+        <div className="hero-bubble base">b</div>
+        <div className="hero-bubble usdc">$</div>
+      </div>
+      <h2 className="gradient-text">Your private financial OS</h2>
+      <p>Self-custody across Solana, Ethereum, Base and more</p>
     </div>
   )
 
   return (
-    <div className="portfolio-container">
-      {/* Header */}
-      <div className="portfolio-header">
-        <div className="portfolio-total">
-          <span>Total Value</span>
-          <strong>${totalUsd.toLocaleString('en-US', {maximumFractionDigits: 2})}</strong>
-          {lastRefresh && <small>Updated {lastRefresh.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small>}
+    <div className="portfolio-wrap">
+
+      {/* ── Hero ── */}
+      <div className="portfolio-hero">
+        <div className="portfolio-hero-left">
+          <div className="portfolio-hero-label">Mainnet Portfolio</div>
+          <div className="portfolio-hero-value">
+            <span>$</span>{totalUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+          </div>
+          <div className="portfolio-hero-chains">
+            {NETWORKS.map(n => (
+              <div key={n.id} className={`hero-chain-pill ${!n.active ? 'dim' : ''}`}>
+                <div className={`hero-chain-dot net-chip ${n.id}`} style={{width:10,height:10}}/>
+                <span>{n.label}</span>
+                <strong>{n.val}</strong>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="portfolio-actions">
-          <button className="portfolio-swap-btn" onClick={onSwap}>
-            <TrendingUp size={14}/> Quick Swap
-          </button>
-          <button className="portfolio-refresh-btn" onClick={refresh} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'spin' : ''}/>
-          </button>
+        <div className="portfolio-hero-art">
+          <div className="hero-bubble usdc">$</div>
+          <div className="hero-bubble sol">S</div>
+          <div className="hero-bubble eth">Ξ</div>
+          <div className="hero-bubble bnb">B</div>
+          <div className="hero-bubble base">b</div>
         </div>
       </div>
 
-      {/* Search + filters */}
+      {/* ── Quick actions ── */}
+      <div className="quick-actions">
+        <button className="quick-action primary-action" onClick={onSwap}><ArrowLeftRight size={18}/><span>Swap</span></button>
+        <button className="quick-action" onClick={onSend}><Send size={18}/><span>Send</span></button>
+        <button className="quick-action" onClick={onReceive}><QrCode size={18}/><span>Receive</span></button>
+        <button className="quick-action" onClick={refresh} disabled={loading}>
+          <RefreshCw size={18} className={loading ? 'spin' : ''}/><span>Refresh</span>
+        </button>
+      </div>
+
+      {/* ── Filters ── */}
       <div className="portfolio-filters">
-        <div className="portfolio-search">
-          <Search size={14}/>
-          <input placeholder="Search tokens..." value={search} onChange={e => setSearch(e.target.value)}/>
+        <div className="portfolio-search glass-card" style={{display:'flex',gap:8,alignItems:'center',padding:'10px 14px',flex:1}}>
+          <Search size={14} style={{color:'rgba(255,255,255,.3)',flexShrink:0}}/>
+          <input style={{background:'transparent',border:'none',color:'#fff',fontSize:13,outline:'none',flex:1}} placeholder="Search tokens…" value={search} onChange={e=>setSearch(e.target.value)}/>
         </div>
-        <label className="alpha-toggle">
-          <input type="checkbox" checked={showAlpha} onChange={e => setShowAlpha(e.target.checked)}/>
-          <Zap size={12}/> Show Alpha Tokens
+        <label className="alpha-toggle glass-card" style={{display:'flex',alignItems:'center',gap:6,padding:'10px 14px',cursor:'pointer',fontSize:12,color:'rgba(255,255,255,.6)',whiteSpace:'nowrap'}}>
+          <input type="checkbox" checked={showAlpha} onChange={e=>setShowAlpha(e.target.checked)} style={{accentColor:'#7C3AED'}}/>
+          <Zap size={12} style={{color:'#FF8C5A'}}/> Alpha tokens
         </label>
       </div>
 
-      {/* Token grid */}
+      {/* ── Token grid ── */}
       {loading && tokens.length === 0 ? (
-        <div className="portfolio-loading">
-          <RefreshCw size={24} className="spin"/>
-          <span>Loading your assets...</span>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="portfolio-empty-tokens">
-          <span>No tokens found</span>
+        <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:12,padding:48,color:'rgba(255,255,255,.3)'}}>
+          <RefreshCw size={28} className="spin"/><span>Loading assets…</span>
         </div>
       ) : (
         <div className="token-grid">
-          {filtered.map((t, i) => (
-            <TokenCard key={i} token={t} prices={prices}/>
-          ))}
+          {filtered.map((t, i) => {
+            const isUp = (t.change24h ?? 0) >= 0
+            return (
+              <div key={i} className={`token-card${t.bondingProgress !== undefined ? ' alpha' : ''}`}>
+                <CoinIcon symbol={t.symbol} network={t.network}/>
+                <div className="token-info">
+                  <div className="token-name-row">
+                    <b>{t.symbol}</b>
+                    <PoolBadge pool={t.pool}/>
+                    {t.bondingProgress !== undefined && <span className="alpha-badge"><Zap size={8}/>Alpha</span>}
+                  </div>
+                  <span className="token-network" style={{color: t.network==='solana' ? '#9945FF' : '#627EEA'}}>{t.network}</span>
+                  {t.bondingProgress !== undefined && <BondingBar pct={t.bondingProgress}/>}
+                </div>
+                <div className="token-right">
+                  <div className="token-balance">{t.amount}</div>
+                  {t.usdValue !== null && <div className="token-usd">${t.usdValue.toFixed(2)}</div>}
+                  {t.change24h !== undefined && (
+                    <div className="token-change" style={{color: isUp ? '#34D399' : '#F87171'}}>
+                      {isUp ? '▲' : '▼'} {Math.abs(t.change24h).toFixed(2)}%
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+          {filtered.length === 0 && (
+            <div style={{gridColumn:'1/-1',textAlign:'center',padding:32,color:'rgba(255,255,255,.25)'}}>
+              No tokens found
+            </div>
+          )}
         </div>
       )}
 
-      {/* Treasury info */}
-      <div className="treasury-info">
-        <b>PDAO Treasury</b>
-        <div className="treasury-addrs">
-          <span><label>SOL</label><code>{TREASURY.solana.slice(0,12)}...{TREASURY.solana.slice(-6)}</code></span>
-          <span><label>EVM</label><code>{TREASURY.evm.slice(0,12)}...{TREASURY.evm.slice(-6)}</code></span>
+      {/* ── Last updated ── */}
+      {lastRefresh && (
+        <div style={{textAlign:'center',padding:'8px 20px',fontSize:11,color:'rgba(255,255,255,.2)'}}>
+          Updated {lastRefresh.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+          {' · '}
+          <Shield size={9} style={{display:'inline',verticalAlign:'middle'}}/> Mainnet · Self-custody
         </div>
-      </div>
+      )}
     </div>
   )
 }

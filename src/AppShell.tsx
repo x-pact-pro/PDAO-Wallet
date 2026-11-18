@@ -25,6 +25,7 @@ import AskPDAO from './AskPDAO'
 import ConnectedWallets from './ConnectedWallets'
 import SolanaSwap from './SolanaSwap'
 import { pinnedWalletApi, pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
+import './design-system.css'
 import './NavStyles.css'
 import './Payments.css'
 import './Portfolio.css'
@@ -275,11 +276,7 @@ export default function AppShell() {
                 </div>
               )}
             </div>
-            <Portfolio
-              wallet={selected}
-              prices={prices}
-              onSwap={() => setModal('swap')}
-            />
+            <Portfolio wallet={selected} prices={prices} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')}/>
             <ConnectedWallets
               notify={setNotice}
               onTradeSolana={addr => { setExternalSwapAddress(addr); setModal('swap') }}
