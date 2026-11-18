@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:02:46Z",
+    "generated": "2026-11-18T12:07:08Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "6606eb77d2607ee81f2f6219c36e5f41f1b3cfbc",
-    "short": "6606eb7",
-    "message": "Exchange: animated bot hero + insight card in portfolio overview",
-    "date": "2026-11-18T14:02:28+02:00",
+    "sha": "90dd77711378a1fb95cf512af85a0572de788397",
+    "short": "90dd777",
+    "message": "Clean up section layout: remove redundant wallet-mini-panel, exchange/bots/markets use own padding",
+    "date": "2026-11-18T14:06:57+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 3
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
