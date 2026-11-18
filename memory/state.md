@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 9e36f3e
+
+**Commit:** `9e36f3e` — Sidebar: 'Demo guide' button + 'Your decisions to make' tagline (matches reference)
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 57646e8
 
 **Commit:** `57646e8` — Section titles match reference + connected wallets panel polish

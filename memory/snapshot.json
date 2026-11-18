@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:34:50Z",
+    "generated": "2026-11-18T12:37:40Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "57646e8259a3a6d14fffb3d497b0d2c0cd698df8",
-    "short": "57646e8",
-    "message": "Section titles match reference + connected wallets panel polish",
-    "date": "2026-11-18T14:34:32+02:00",
+    "sha": "9e36f3e107259f2ce6beaadd297b8d3db86c753a",
+    "short": "9e36f3e",
+    "message": "Sidebar: 'Demo guide' button + 'Your decisions to make' tagline (matches reference)",
+    "date": "2026-11-18T14:37:27+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
