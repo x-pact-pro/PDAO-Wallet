@@ -1,0 +1,16 @@
+{
+  "AUTH0_DOMAIN": "dev-xojmajo443e15z7n.us.auth0.com",
+  "AUTH0_CLIENT_ID": "cmxvwRC9QMU50on6absFZbELn3RwegCV",
+  "AUTH0_ALLOW_DELETE": false,
+  "AUTH0_EXCLUDED_PROPS": {
+    "clients": ["client_secret"],
+    "connections": ["options.client_secret"]
+  },
+  "AUTH0_KEYWORD_REPLACE_MAPPINGS": {
+    "WALLET_CALLBACK": "https://wallet.privatedao.org/callback",
+    "WALLET_LOGOUT": "https://wallet.privatedao.org",
+    "AMPLIFY_CALLBACK": "https://main.d1yr54h1b2l04l.amplifyapp.com/callback",
+    "AMPLIFY_LOGOUT": "https://main.d1yr54h1b2l04l.amplifyapp.com",
+    "WALLET_CLIENT_ID": "AA7B5GNSIJiqYlgnzVbTrMIZcK3VYzbc"
+  }
+}

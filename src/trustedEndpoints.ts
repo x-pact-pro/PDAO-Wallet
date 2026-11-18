@@ -8,7 +8,7 @@ const TRUSTED = Object.freeze({
   solana: 'https://solana-rpc.publicnode.com',
   ethereum: 'https://ethereum-rpc.publicnode.com',
   auth0Domain: 'dev-xojmajo443e15z7n.us.auth0.com',
-  auth0ClientId: 'AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc',
+  auth0ClientId: 'AA7B5GNSIJiqYlgnzVbTrMIZcK3VYzbc',
 })
 
 function pinned(value: string, expected: string, context: string): string {
