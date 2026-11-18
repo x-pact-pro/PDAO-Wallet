@@ -1,4 +1,4 @@
-import { Bot, ChartNoAxesCombined, CreditCard, LayoutDashboard, MessageCircle, Wallet } from 'lucide-react'
+import { Bot, ChartNoAxesCombined, CreditCard, Fingerprint, LayoutDashboard, MessageCircle, Wallet } from 'lucide-react'
 export type Section = 'portfolio' | 'exchange' | 'payments' | 'bots' | 'markets' | 'ask'
 
 const items: { id: Section; icon: React.ReactNode; label: string; badge?: string }[] = [
@@ -54,7 +54,11 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
         </div>
 
         <div className="sidebar-footer">
-          <span className="sidebar-version">Private by design</span>
+          <Fingerprint size={12} style={{color:'rgba(255,255,255,.2)',flexShrink:0}}/>
+          <div>
+            <div className="sidebar-version">Private by design</div>
+            <div style={{fontSize:8,color:'rgba(255,255,255,.12)',fontFamily:"'JetBrains Mono',monospace",letterSpacing:'.06em',marginTop:2}}>Your world of finance</div>
+          </div>
         </div>
       </aside>
 

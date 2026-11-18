@@ -28,6 +28,7 @@ function Sparkline({ prices, rising }: { prices?: number[]; rising: boolean }) {
   if (values.length < 3) return <span className="market-spark-placeholder">—</span>
   const low = Math.min(...values), hi = Math.max(...values)
   const points = values.map((v, i) => `${i * 100 / (values.length - 1)},${29 - ((v - low) / (hi - low || 1)) * 27}`).join(' ')
+  const color = rising ? '#22C55E' : '#EF4444'
   return <svg className={rising ? 'market-spark up' : 'market-spark down'} width="100" height="32" viewBox="0 0 100 32" aria-label="Seven-day price trend"><polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={points}/></svg>
 }
 
@@ -115,7 +116,7 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
           </span>
           <Sparkline prices={coin.sparkline_in_7d?.price} rising={rising}/>
           <span className="market-price"><b>{price(coin.current_price)}</b><small className={rising ? 'rise' : 'fall'}>{rising ? '+' : ''}{coin.price_change_percentage_24h?.toFixed(2) ?? '—'}%</small></span>
-          <span className="market-vol">{compact(coin.total_volume)}<small>24h volume</small></span>
+          <span className="market-vol"><b>{compact(coin.total_volume)}</b><small>24H VOL</small></span>
           <button className="market-row-trade" onClick={onTrade} title="Open wallet trade"><ArrowDownUp size={15}/><span>Trade</span></button>
         </div>
       }) : <div className="market-feedback">No assets match your current search or watchlist.</div>}
