@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — fe299b8
+
+**Commit:** `fe299b8` — Fix Auth0 client ID in trustedEndpoints test suite
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 1e4ef86
 
 **Commit:** `1e4ef86` — Fix Auth0 client ID mismatch + app type + GitHub Actions deploy

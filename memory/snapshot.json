@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T05:45:14Z",
+    "generated": "2026-11-18T05:47:21Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "1e4ef864c75e7ea17629e6d6fcac5e85ada5ffd6",
-    "short": "1e4ef86",
-    "message": "Fix Auth0 client ID mismatch + app type + GitHub Actions deploy",
-    "date": "2026-11-18T07:45:03+02:00",
+    "sha": "fe299b89c6cfbae72a7f577f2bb34faa18ae6edb",
+    "short": "fe299b8",
+    "message": "Fix Auth0 client ID in trustedEndpoints test suite",
+    "date": "2026-11-18T07:47:07+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 4
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
