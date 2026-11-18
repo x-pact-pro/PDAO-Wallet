@@ -265,7 +265,6 @@ export default function AppShell() {
 
         {section === 'markets' && (
           <Markets onTrade={() => setModal('swap')}/>
-          </div>
         )}
 
         {section === 'ask' && (
