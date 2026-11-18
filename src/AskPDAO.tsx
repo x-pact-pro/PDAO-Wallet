@@ -93,7 +93,11 @@ export default function AskPDAO({ walletSummary }: { walletSummary?: WalletSumma
     return () => clearInterval(id)
   }, [quota.cooldownStart])
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
+  useEffect(() => {
+    if (!messages.length) return
+    const chat = endRef.current?.parentElement
+    if (chat) chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' })
+  }, [messages])
 
   const exhausted = quotaExhausted(quota)
   const cooling   = inCooldown(quota)

@@ -72,6 +72,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .welcome-seal { position: absolute; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 14px 22px; border-radius: 50px; background: #101c2c; border: 1px solid #334157; color: #c9b786; font-size: 12px; }
 .welcome-footer { display: flex; justify-content: space-between; gap: 20px; border-top: 1px solid #233149; padding-top: 24px; color: #8f9aab; font-size: 12px; }
 .app-shell .pdao-sidebar { background: #0c1422; width: 236px; }
+.app-shell .payments-header { display: flex; flex-direction: column; gap: 12px; }
+.app-shell .payments-title { display: flex; align-items: center; gap: 9px; color: #edf0f5; font: 500 clamp(18px,2vw,24px)/1.25 var(--font-d); }
+.app-shell .payments-title svg { flex: 0 0 auto; color: #c9b786; }
+.app-shell .payments-tabs { margin: 0; padding: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.app-shell .payments-tabs::-webkit-scrollbar { display: none; }
+.app-shell .pay-tab { flex: 0 0 auto; padding: 11px 14px; white-space: nowrap; }
+.app-shell .ask-prompt-btn > div { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px; }
+.app-shell .ask-prompt-btn b { display: block; font-size: 12px; line-height: 1.35; }
+.app-shell .ask-prompt-btn span { display: block; color: #929dad; font-size: 11px; line-height: 1.4; }
+.app-shell .payments-container, .app-shell .payments-main, .app-shell .pay-form, .app-shell .pay-card { min-width: 0; max-width: 100%; }
+.app-shell .pay-token-row, .app-shell .pay-recipient-row { min-width: 0; }
+.app-shell .pay-amount-input, .app-shell .pay-recipient-row input { min-width: 0; width: 100%; }
+.app-shell .shielded-row { gap: 12px; flex-wrap: wrap; }
+.app-shell .app-topbar { min-width: 0; }
+.app-shell .topbar-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-shell .topbar-actions { min-width: 0; flex-shrink: 0; gap: 6px; }
+.app-shell .topbar-sign-in { white-space: nowrap; }
+.app-shell .market-tickers { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.app-shell .market-tickers::-webkit-scrollbar { display: none; }
+.app-shell .market-tickers .ticker-item { flex: 0 0 auto; }
+.app-shell .exchange-catalog-error { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; white-space: normal; }
+.app-shell .exchange-catalog-error p { margin: 0; color: #d4a6a2; }
+.app-shell .exchange-catalog-error button { display: inline-flex; align-items: center; gap: 8px; }
+.app-shell .bots-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.app-shell .bots-tabs::-webkit-scrollbar { display: none; }
+.app-shell .bot-tab { flex: 0 0 auto; }
 .app-shell .sidebar-brand { padding: 30px 22px; }
 .app-shell .sidebar-nav { padding: 26px 14px; gap: 8px; }
 .app-shell .sidebar-item { padding: 14px; font-size: 13px; border-radius: 10px; color: #a4afbf; }
@@ -89,5 +115,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .legal-copy .legal-updated { color: #8894a4; font-size: 11px; margin-top: 20px; }
 .app-shell .market-tabs button.active { color: #70e5cf; border-color: #70e5cf44; background: #70e5cf12; }
 .section-loading { min-height: 30vh; display: grid; place-items: center; color: #a4afbf; font-size: 13px; }
-@media(max-width:760px) { .welcome-screen { padding: 24px; } .welcome-layout { grid-template-columns: 1fr; padding: 40px 0; gap: 30px; } .welcome-object { min-height: 260px; grid-row: 1; } .welcome-sculpture { width: 190px; } .welcome-sculpture img { width: 60px; height: 70px; margin-bottom: 15px; } .welcome-sculpture span { font-size: 20px; } .welcome-sculpture small { font-size: 9px; } .welcome-orbit { width: 240px; } .welcome-copy h1 { font-size: 44px; } .welcome-copy p { min-height: 0; } .welcome-footer { flex-direction: column; gap: 8px; } .app-shell .pdao-sidebar { display: none; } .app-shell .topbar-legal span { display: none; } .app-shell .topbar-legal { padding: 7px; } }
+@media(max-width:760px) { .welcome-screen { padding: 24px; } .welcome-layout { grid-template-columns: 1fr; padding: 40px 0; gap: 30px; } .welcome-object { min-height: 260px; grid-row: 1; } .welcome-sculpture { width: 190px; } .welcome-sculpture img { width: 60px; height: 70px; margin-bottom: 15px; } .welcome-sculpture span { font-size: 20px; } .welcome-sculpture small { font-size: 9px; } .welcome-orbit { width: 240px; } .welcome-copy h1 { font-size: 44px; } .welcome-copy p { min-height: 0; } .welcome-footer { flex-direction: column; gap: 8px; } .app-shell .pdao-sidebar { display: none; } .app-shell .app-topbar { height: 60px; padding: 0 12px; gap: 8px; } .app-shell .topbar-title { font-size: 13px; } .app-shell .topbar-actions { gap: 4px; } .app-shell .topbar-wallet-select select { max-width: 92px; } .app-shell .topbar-network { font-size: 8px; padding: 3px 5px; } .app-shell .topbar-sign-in { padding: 6px; font-size: 0; } .app-shell .topbar-sign-in svg { width: 16px; height: 16px; } .app-shell .topbar-legal span { display: none; } .app-shell .topbar-legal { padding: 7px; } .app-shell .payments-main { padding: 16px 12px; } .app-shell .pay-dest-toggle:not(.full-width) button { padding: 5px 7px; font-size: 10px; } .app-shell .shielded-row-right { gap: 6px; } .app-shell .shielded-splits span { width: 18px; height: 18px; } .app-shell .bot-tab span { display: inline; } .app-shell .bots-tabs { max-width: 100%; } .app-shell .market-bar { flex-wrap: nowrap; height: 38px; padding: 0 10px; gap: 8px; } .app-shell .market-bar-status { max-width: 54px; padding-right: 8px; overflow: hidden; } .app-shell .market-tickers { flex-wrap: nowrap; gap: 14px; } .app-shell .ticker-item:nth-child(n+3) { display: flex; } .app-shell .ticker-refresh { width: 25px; overflow: hidden; padding-left: 7px; font-size: 0; } .app-shell .ticker-refresh svg { flex: 0 0 auto; } }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }

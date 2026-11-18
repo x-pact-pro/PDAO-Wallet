@@ -361,10 +361,9 @@
   /* Bots — full width */
   .bots-container { padding: 12px !important; }
   .bots-tabs { flex-wrap: wrap !important; gap: 4px !important; }
-  .bot-tab span { display: none; }
 
   /* Market bar — fewer tickers */
-  .market-bar { padding: 0 12px !important; height: 32px !important; }
+  .market-bar { padding: 0 12px !important; height: 38px !important; flex-wrap: nowrap !important; }
 
   /* Portfolio header stack */
   .portfolio-header { padding: 16px 12px 0 !important; }

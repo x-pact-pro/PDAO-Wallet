@@ -255,7 +255,9 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
             {service.free ? '✦ FREE' : `${service.price} ${service.currency}`}
           </strong>
         </button>)}
-        {!filtered.length && <p className="exchange-hint">No matching services in the live catalog</p>}
+        {!filtered.length && !working && !error && <p className="exchange-hint">{services.length ? 'No services match this filter' : 'No live services are available yet'}</p>}
+        {!filtered.length && working && <p className="exchange-hint"><LoaderCircle className="spin" size={14}/> Loading live services…</p>}
+        {!filtered.length && error && <div className="exchange-catalog-error" role="alert"><p>{error}</p><button className="secondary" onClick={() => void load()} disabled={working}><RefreshCw size={14}/> Retry</button></div>}
       </aside>
       <div className="job-builder">
         {!selected ? (
@@ -348,7 +350,9 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
           {receipt !== undefined && <div className="job-result"><b><CheckCircle2/> Verified receipt response</b><JsonResult value={receipt}/></div>}
           {error && <div className="form-error">{error}</div>}
         </>)}
-        {!services.length && !selected && <div className="workspace-loading"><LoaderCircle className="spin"/> Loading Agent Exchange catalog…</div>}
+        {!services.length && !selected && working && !error && <div className="workspace-loading"><LoaderCircle className="spin"/> Loading Agent Exchange catalog…</div>}
+        {!services.length && !selected && error && <div className="workspace-loading exchange-catalog-error" role="alert"><p>Could not load the live catalog. {error}</p><button className="secondary" onClick={() => void load()} disabled={working}><RefreshCw size={14}/> Try again</button></div>}
+        {!services.length && !selected && !working && !error && <div className="workspace-loading">The live catalog is currently empty.</div>}
       </div>
     </div>
   </section>

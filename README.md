@@ -1,71 +1,61 @@
-# PDAO Wallet — Dual-Mode Mainnet Beta
+# PDAO Wallet
 
-Production-oriented beta source for PDAO Wallet. It separates Auth0 identity from blockchain custody.
+PrivateDAO Wallet is a self-custody wallet interface for desktop browsers,
+Chrome, and Android. The project is licensed under MIT; third-party code and
+assets retain their own licenses.
 
-## Security boundary
+## Applications
 
-| Layer | Responsibility | Does not receive |
-|---|---|---|
-| Auth0 | Registration, Google/social login, passkeys, sessions, account recovery authentication | Mnemonic, private key, recovery secret |
-| Browser vault | Local BIP-39 generation, AES-GCM encryption, local signing | Auth0 password or social credentials |
-| AWS Amplify | Static web delivery over HTTPS | Plaintext wallet secrets |
-| Mainnet RPC | Balance reads and signed transaction broadcast | Mnemonic or encryption key |
+- **Web:** React + TypeScript + Vite, deployed at
+  [wallet.privatedao.org](https://wallet.privatedao.org).
+- **Chrome:** a minimal Manifest V3 companion that opens the verified wallet
+  site. See [`extension/README.md`](extension/README.md).
+- **Android:** a WebView app that bundles the built interface locally. Native
+  code serves only packaged assets, protects the screen from screenshots,
+  handles the Auth0 return link, and opens external HTTPS links in the system
+  browser. It does not expose wallet keys through a JavaScript bridge. See
+  [`platforms/android/README.md`](platforms/android/README.md).
 
-Account-linked recovery requires both the correct Auth0 identity and the user's separate recovery secret plus encrypted backup. Auth0 login alone cannot decrypt a wallet. Independent wallets require no Auth0 account.
+## Local development
 
-## Run locally
+Requirements: Node.js 26 recommended (Node 22+ supported), npm 10+, and JDK 17+
+for Android.
 
-```bash
+```sh
 npm ci
 npm run dev
 ```
 
-`public/runtime-config.js` contains public identifiers and endpoints only. Never add an Auth0 client secret to a browser app.
+## Build and verify
 
-Set the current SPA Client ID in `public/runtime-config.js`, then set `auth0Enabled: true`. The previously supplied `AA7B5GNSIJiqY1gnzVbTrMIZcK3VYzbc` was tested against the supplied tenant on 2026-11-16 and Auth0 returned `invalid_request: Unknown client`, so it is intentionally not presented as active in this release.
-
-## Auth0 dashboard configuration
-
-Use a **Single Page Application**, not WS-Fed/SAML.
-
-- Token endpoint authentication method: `None`
-- Application type: `Single Page Application`
-- Allowed callback URLs:
-  - `http://localhost:5173/callback`
-  - `https://<amplify-domain>/callback`
-  - `https://wallet.privatedao.org/callback`
-- Allowed logout URLs:
-  - `http://localhost:5173`
-  - `https://<amplify-domain>`
-  - `https://wallet.privatedao.org`
-- Allowed web origins: the same origins without `/callback`
-- Grant type: Authorization Code
-- Rotation: not required because the beta keeps the Auth0 session token in memory and does not request refresh tokens
-
-Enable Google and X connections and attach them to this application. Enable passkeys in Universal Login. The browser uses Authorization Code + PKCE via the official Auth0 SPA SDK.
-
-## Mainnet behavior
-
-- Ethereum and Solana addresses are derived locally from a BIP-39 phrase.
-- Ethereum and Solana balances are fetched from configured Mainnet RPC endpoints.
-- Send flow creates, signs and broadcasts real Mainnet transactions only after explicit confirmation.
-- RPC failure is shown as unavailable; the app never invents a balance or confirmation.
-- Cross-network swaps and x402 settlement are identified as handoffs until their production providers return verifiable quotes and receipts.
-
-## Build
-
-```bash
-npm ci
+```sh
+npm run typecheck
 npm test
 npm run build
+npm run build:chrome
+npm run build:android-ui
+cd platforms/android && ./gradlew assembleDebug
 ```
 
-Deploy the contents of `dist/` to AWS Amplify Hosting. The `_redirects` file preserves SPA callback routing.
+Chrome and Android build instructions are in their platform READMEs. Android
+debug APKs are for device testing; they are not release-signed. F-Droid
+distribution requires a public source repository and a successful source build
+and maintainer review. This repository is currently private; no F-Droid listing
+or approval is claimed.
 
-## Chrome extension
+## Runtime and security boundaries
 
-See `extension/README.md`. The extension is a minimal companion that opens the verified hosted wallet. Keeping signing inside the audited hosted build avoids silently creating a second vault implementation during beta.
+- `public/runtime-config.js` contains public client identifiers and public
+  endpoints. Never add an Auth0 client secret or wallet key there.
+- Auth0 is enabled for the configured SPA, with platform callbacks registered
+  separately. Access tokens are held in memory.
+- Wallet private keys remain in the client. Do not send keys or seed phrases to
+  Auth0, Agent Exchange, or other APIs.
+- Prices and balances come from configured external APIs/RPCs. When a source is
+  unavailable the interface should show that state; it must not invent prices,
+  balances, or transaction results.
+- PrivatePAY uses the public Agent Exchange contract. This UI does not claim a
+  payment is settled until authenticated settlement evidence is returned.
 
-## F-Droid
-
-The web beta is not itself an F-Droid package. Publish a reproducible Android client from a dedicated Android repository after security review. Do not wrap the site and describe the wrapper as a native audited wallet.
+See [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for store and F-Droid
+distribution notes.

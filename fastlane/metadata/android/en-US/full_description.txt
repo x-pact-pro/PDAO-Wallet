@@ -1,0 +1,12 @@
+PrivateDAO Wallet is a self-custody wallet interface for managing supported crypto assets and exploring market data and agent services.
+
+Features:
+• Create or import wallet accounts in the client.
+• Review supported network balances and prepare transactions for explicit user confirmation.
+• Browse live market prices and watchlists when the selected data providers are available.
+• Explore Agent Exchange services and PrivatePAY payment requests.
+• Store wallet data locally; private keys are not sent to Auth0 or Agent Exchange.
+
+The Android app bundles its interface locally and uses Android WebView. It needs an internet connection for blockchain RPCs, market data, identity login, swaps, and agent services. Those features depend on external providers and may be unavailable independently of the wallet.
+
+PrivateDAO Wallet does not claim that a payment or transaction is complete until it receives verifiable confirmation from the relevant network or service. Always review transaction details before signing.

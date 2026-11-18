@@ -38,23 +38,43 @@ unzip -t ../PDAO-Wallet-Chrome-0.3.0.zip
 
 ## F-Droid
 
-The current repository is a React web application and Chrome companion, not a reproducible Android application. F-Droid cannot accept it until the Android source exists in a public repository.
+The Android application is at `platforms/android` and has application ID
+`org.privatedao.wallet.mobile`. It packages the React interface locally in a
+WebView; native code applies `FLAG_SECURE`, routes the Auth0 callback, and
+opens external HTTPS links in the system browser. The root `LICENSE` is MIT.
 
-### Required engineering work
+An unsigned Android release APK builds locally with:
 
-1. Create a native Android wrapper with a unique application ID such as `org.privatedao.wallet`.
-2. Add native passkey/WebAuthn support, verified HTTPS App Links for `wallet.privatedao.org`, secure screen flags for secret views and an external-browser boundary for third-party sites.
-3. Provide a FLOSS-only build flavor with no Google Play Services, Firebase, proprietary analytics or closed-source SDKs.
-4. Commit Gradle wrapper, lock dependency versions and ensure `./gradlew assembleFdroidRelease` succeeds from a clean checkout.
-5. Publish the complete source, MIT/Apache-compatible license, privacy policy, changelog and tagged release in a public repository.
-6. Produce a reproducible APK and compare the clean rebuild with `diffoscope`.
+```sh
+npm ci
+npm run build:android-ui
+cd platforms/android
+ANDROID_HOME=/usr/lib/android-sdk ./gradlew assembleRelease
+```
 
-### F-Droid submission
+F-Droid readiness is not established by this local build. The Gradle release
+build passed, but the app has not yet been built through `fdroidserver` in an
+isolated environment, and no device QA or maintainer review has occurred. The
+official repository requires publicly accessible current source, FOSS code and
+assets, a buildable source package, and metadata; reviewers also evaluate
+privacy, service dependencies, and native value for apps that wrap websites.
+The project source repository is currently private. The official F-Droid
+inclusion policy permits WebView apps only when they provide native features
+or enhancements and otherwise meet review requirements; inclusion is decided
+by maintainers.
 
-1. Fork `fdroid/fdroiddata` on GitLab.
-2. Run `fdroid import` against the public source repository.
-3. Create `metadata/org.privatedao.wallet.yml` with license, source, issue tracker, website, categories and a pinned build block.
-4. Run `fdroid lint org.privatedao.wallet` and `fdroid build -v -l org.privatedao.wallet`.
-5. Submit a merge request to `fdroiddata`, address scanner/reproducibility feedback, and tag every future release.
+Before submission:
 
-Do not submit a WebView-only shell: F-Droid expects meaningful native value and a fully reproducible FLOSS build.
+1. Make the source repository public and tag a release matching Android's
+   `versionName` and `versionCode` (`1.0.0`, `1`).
+2. Add F-Droid upstream listing metadata and screenshots, and document all
+   third-party services and assets.
+3. Add and validate a `fdroiddata` build recipe that runs the web UI build from
+   the npm lockfile and then builds the Android package. Confirm that it works
+   in the official isolated build environment.
+4. Run `fdroid lint` and `fdroid build`, submit a merge request to `fdroiddata`,
+   and address reviewer feedback.
+
+F-Droid builds and signs the APK it distributes. The debug APK in the desktop
+release folder is for local installation and is not a store submission. No
+F-Droid listing or approval is claimed.

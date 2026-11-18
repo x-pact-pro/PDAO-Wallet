@@ -46,6 +46,12 @@ states.
 - `./gradlew assembleDebug --offline` — passed with Gradle 8.13 and Android
   SDK Platform 35. APK signature verified with `apksigner`; package metadata
   verified with `aapt`.
+- `./gradlew assembleRelease` — passed after allowing Gradle to fetch the
+  missing Android Lint dependency. It produced `app-release-unsigned.apk`;
+  this is not a user-installable signed release. F-Droid builds and signs its
+  own APK from reviewed source.
+- Added upstream Android listing text, changelog, icon, and a phone screenshot
+  under `fastlane/metadata/android/en-US/`.
 - Captured desktop and 390 × 844 mobile welcome-screen screenshots in
   headless Chrome. No Android emulator or device was connected, so native
   runtime and interactive sign-in remain unverified.
@@ -69,8 +75,9 @@ Local artifacts are in `~/Desktop/PDAO-WALLET-RELEASE/`:
   not release signed. Interactive Android behavior needs device or emulator
   verification.
 
-F-Droid submission is not complete. The source repository is private and no
-project license has been selected. F-Droid's main repository requires free and
-open-source software and reviews the source/build recipe before inclusion.
-The debug APK is a device-testing artifact, not an F-Droid submission. A public
-source decision, license, metadata/build recipe, and F-Droid review remain.
+F-Droid submission is not complete. The source repository is private; the
+project already has an MIT license. The Gradle release task passes, but the
+fdroidserver isolated build recipe, Android device QA, and maintainer review
+remain. F-Droid also evaluates third-party services and native value for apps
+that wrap websites. The debug APK is a device-testing artifact, not an F-Droid
+submission.

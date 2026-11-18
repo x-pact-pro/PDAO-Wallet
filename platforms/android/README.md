@@ -34,9 +34,19 @@ still require verification on a physical Android device or emulator.
 
 ## F-Droid release status
 
-This repository is private and currently has no declared project license.
-F-Droid distribution requires a public source repository, an appropriate
-license, release signing, dependency/license review, reproducible build
-metadata, device QA, and F-Droid's own inclusion review. None of those steps is
-implied by producing the debug APK. Do not describe this project as listed or
-approved by F-Droid until its review and publication are complete.
+The repository has an MIT license at its root. The Android app is a WebView
+container around the locally bundled wallet UI, with native screen protection,
+an Auth0 return link, and an external-browser boundary. The complete upstream
+source must be publicly accessible before an official F-Droid submission.
+
+An F-Droid build must reproduce the UI bundle from the checked-in React source
+and the pinned npm lockfile, then build the Android package from source. The
+current Gradle `assembleRelease` task succeeds locally, but the F-Droid build
+recipe has not yet been run in fdroidserver's isolated build environment. The
+app also depends on external wallet, market, identity, and agent services; list
+those dependencies clearly and expect F-Droid maintainers to review the app's
+native value and privacy behavior. No F-Droid listing or approval is claimed.
+
+F-Droid builds and signs the APK it distributes. Keep the `applicationId`
+stable after the first listing; this project uses
+`org.privatedao.wallet.mobile`.
