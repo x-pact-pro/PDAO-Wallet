@@ -76,8 +76,9 @@ function PaymentForm({ wallet, wallets, onSelectWallet }: {
       })
       if (r.status === 402) {
         const ch = await r.json()
-        const result = inspectPrivatePayChallenge(ch)
-        setStatus(result.valid ? '✓ Challenge ready — sign in wallet to complete' : `✗ ${result.issues.join(', ')}`)
+        const amount_units = String(Math.round(parseFloat(amount) * 1_000_000))
+        const result = inspectPrivatePayChallenge(ch, amount_units, '')
+        setStatus(result.paymentId ? '✓ Challenge ready — sign in wallet to complete' : '✗ Invalid challenge response')
       } else if (r.ok) {
         const data = await r.json()
         setStatus(`✓ Paid — receipt: ${String(data.receipt_id || '').slice(0,16)}...`)
@@ -146,7 +147,7 @@ function PaymentForm({ wallet, wallets, onSelectWallet }: {
         </div>
         <div className="pay-dest-toggle full-width">
           <button className={dest==='wallet'?'active':''} onClick={()=>setDest('wallet')}>
-            <Wallet size={12}/> Wallet
+            Wallet
           </button>
           <button className={dest==='shielded'?'active':''} onClick={()=>setDest('shielded')}>
             <Shield size={12}/> Shielded balance
@@ -346,7 +347,4 @@ export default function Payments({ wallets, selected, onSelectWallet, user }: Pr
   )
 }
 
-// Keep Wallet import in scope
-function Wallet({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M20 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z"/><path d="M16 14h.01"/></svg>
-}
+

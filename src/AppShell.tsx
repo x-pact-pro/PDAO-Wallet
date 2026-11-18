@@ -11,7 +11,7 @@ import {
   ArrowLeft, Check, Copy, Download, Fingerprint,
   KeyRound, LogIn, LogOut, Plus, QrCode, RefreshCw, Send, Trash2, X
 } from 'lucide-react'
-import { backupPasskeyWallet, createWallet, exportSecrets, parseBundle, recoverPasskeyWallet, unlockWallet } from './crypto'
+import { backupPasskeyWallet, createEncryptedWallet, exportSecrets, getSigningKeys, parseBundle, recoverPasskeyWallet, unlockWallet } from './crypto'
 import { listWallets, removeWallet, saveWallet } from './db'
 import { getIdentity, initAuth, login, logout } from './auth'
 import type { Balances, WalletRecord } from './types'
@@ -121,7 +121,7 @@ export default function AppShell() {
     const pp = (form.elements.namedItem('pp') as HTMLInputElement).value
     if (!pp) { setPassphraseError('Enter a passphrase'); return }
     setPassphraseError('')
-    const result = await createWallet(label, pp, user?.sub)
+    const result = await createEncryptedWallet({ label, mode: 'independent', secret: pp, ownerSub: user?.sub })
     await saveWallet(result.record)
     await reloadWallets()
     setSelectedId(result.record.id)
@@ -139,17 +139,18 @@ export default function AppShell() {
     setPassphraseError('')
     try {
       const parsed = parseBundle(bundle)
-      const record = await unlockWallet(parsed, pp)
-      await saveWallet(record)
+      await unlockWallet(parsed, pp) // just verify password
+      await saveWallet(parsed)
       await reloadWallets()
-      setSelectedId(record.id)
+      setSelectedId(parsed.id)
       setModal(null)
     } catch { setPassphraseError('Invalid bundle or passphrase') }
   }
 
   async function doSend() {
     if (!selected) return
-    const keys = await unlockWallet(selected, passphrase)
+    const vault = await unlockWallet(selected, passphrase)
+    const keys = getSigningKeys(vault.mnemonic)
     if (sendNetwork === 'solana') {
       const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
       const destination = new PublicKey(sendTo)
@@ -390,9 +391,9 @@ export default function AppShell() {
           <div className="wallet-form">
             <label>Passphrase<input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)} placeholder="Wallet passphrase"/></label>
             <button className="primary" onClick={async () => {
-              const keys = await unlockWallet(selected, passphrase)
-              const secrets = exportSecrets(keys)
-              const lines = [`Solana: ${secrets.solanaMnemonic}`, `Ethereum private key: ${secrets.ethereumPrivateKey}`]
+              const vault = await unlockWallet(selected, passphrase)
+              const secrets = exportSecrets(vault.mnemonic)
+              const lines = [`Phrase: ${secrets.phrase}`, `ETH key: ${secrets.ethereumPrivateKey}`]
               setNotice(lines.join('\n'))
               setModal(null)
             }}>Reveal secrets</button>
@@ -402,7 +403,7 @@ export default function AppShell() {
 
       {modal === 'swap' && (
         <ModalShell title="Swap" close={() => { setModal(null); setExternalSwapAddress('') }}>
-          <SolanaSwap externalWalletAddress={externalSwapAddress} notify={setNotice}/>
+          <SolanaSwap externalAddress={externalSwapAddress} wallet={selected} close={() => setModal(null)} done={msg => { setNotice(msg); setModal(null) }}/>
         </ModalShell>
       )}
     </div>
