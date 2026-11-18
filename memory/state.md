@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 57646e8
+
+**Commit:** `57646e8` — Section titles match reference + connected wallets panel polish
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 9064cb5
 
 **Commit:** `9064cb5` — Exchange: working category filter + CSS polish (payments tabs, selection, focus, shimmer)
