@@ -7,7 +7,7 @@ const experiences = [
   { title: 'Control stays with you.', description: 'Review every transaction. Keep your wallet keys under your control.', icon: ShieldCheck },
 ]
 
-export default function Welcome({ onEnter }: { onEnter: () => void }) {
+export default function Welcome({ onEnter, onWarmup }: { onEnter: () => void; onWarmup?: () => void }) {
   const [experience, setExperience] = useState(0)
   const current = experiences[experience]
   const Icon = current.icon
@@ -18,7 +18,7 @@ export default function Welcome({ onEnter }: { onEnter: () => void }) {
         <span className="welcome-label">Private by design</span>
         <h1>{current.title}</h1>
         <p>{current.description}</p>
-        <button className="welcome-enter" onClick={onEnter}>Enter your wallet <ArrowUpRight size={20}/></button>
+        <button className="welcome-enter" onClick={onEnter} onPointerEnter={onWarmup} onFocus={onWarmup}>Enter your wallet <ArrowUpRight size={20}/></button>
         <div className="welcome-choices" role="tablist" aria-label="Welcome stories">
           {experiences.map((item, index) => <button key={item.title} id={`welcome-story-${index}`} role="tab" aria-label={item.title} aria-selected={experience === index} tabIndex={experience === index ? 0 : -1} onClick={() => setExperience(index)} onKeyDown={event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

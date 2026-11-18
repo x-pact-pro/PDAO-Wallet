@@ -3,27 +3,24 @@
  * Wraps existing components (AgentExchange, TradingBots, Markets, AskPDAO)
  * and adds new sections (Portfolio, Payments).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Connection, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
-import { JsonRpcProvider, parseEther } from 'ethers'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import type { User } from '@auth0/auth0-spa-js'
 import {
   ArrowLeft, Check, Copy, Download, Fingerprint,
   KeyRound, LogIn, LogOut, Plus, QrCode, RefreshCw, Send, Shield, Trash2, X
 } from 'lucide-react'
-import { backupPasskeyWallet, createEncryptedWallet, exportSecrets, getSigningKeys, parseBundle, recoverPasskeyWallet, unlockWallet } from './crypto'
 import { listWallets, removeWallet, saveWallet } from './db'
 import { getIdentity, initAuth, login, logout } from './auth'
 import type { Balances, WalletRecord } from './types'
 import Nav, { type Section } from './Nav'
 import Portfolio from './Portfolio'
-import Payments from './Payments'
-import AgentExchange from './AgentExchange'
-import TradingBots from './TradingBots'
-import Markets from './Markets'
-import AskPDAO from './AskPDAO'
-import ConnectedWallets from './ConnectedWallets'
-import SolanaSwap from './SolanaSwap'
+const Payments = lazy(() => import('./Payments'))
+const AgentExchange = lazy(() => import('./AgentExchange'))
+const TradingBots = lazy(() => import('./TradingBots'))
+const Markets = lazy(() => import('./Markets'))
+const AskPDAO = lazy(() => import('./AskPDAO'))
+const ConnectedWallets = lazy(() => import('./ConnectedWallets'))
+const SolanaSwap = lazy(() => import('./SolanaSwap'))
 import { pinnedWalletApi, pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
 import './design-system.css'
 import './NavStyles.css'
@@ -32,8 +29,8 @@ import './Portfolio.css'
 import './ConsumerShell.css'
 import './styles.css'
 import './extra.css'
-import Welcome from './Welcome'
 import './atelier.css'
+import './AppShell.css'
 
 type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | 'legal' | null
 
@@ -50,7 +47,6 @@ const SECTION_TITLES: Record<Section, string> = {
 }
 
 export default function AppShell() {
-  const [entered, setEntered] = useState(false)
   const [section, setSection] = useState<Section>('portfolio')
   const [authReady, setAuthReady] = useState(false)
   const [user, setUser] = useState<User>()
@@ -100,19 +96,24 @@ export default function AppShell() {
   const refreshBalances = useCallback(async () => {
     if (!selected) return
     setBalances(c => ({ ...c, [selected.id]: { loading: true } }))
-    const [solana, ethereum] = await Promise.allSettled([
-      new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
-        .getBalance(new PublicKey(selected.solanaAddress)),
-      new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))
-        .getBalance(selected.ethereumAddress),
-    ])
-    const errors = [solana, ethereum].filter(x => x.status === 'rejected')
-    setBalances(c => ({ ...c, [selected.id]: {
-      loading: false,
-      sol: solana.status === 'fulfilled' ? (solana.value / LAMPORTS_PER_SOL).toFixed(4) : undefined,
-      eth: ethereum.status === 'fulfilled' ? (parseFloat(ethereum.value.toString()) / 1e18).toFixed(6) : undefined,
-      error: errors.length ? 'Some RPC calls failed — check connection' : undefined,
-    }}))
+    try {
+      const [solanaLib, ethersLib] = await Promise.all([import('@solana/web3.js'), import('ethers')])
+      const [solana, ethereum] = await Promise.allSettled([
+        new solanaLib.Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
+          .getBalance(new solanaLib.PublicKey(selected.solanaAddress)),
+        new ethersLib.JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))
+          .getBalance(selected.ethereumAddress),
+      ])
+      const errors = [solana, ethereum].filter(x => x.status === 'rejected')
+      setBalances(c => ({ ...c, [selected.id]: {
+        loading: false,
+        sol: solana.status === 'fulfilled' ? (solana.value / solanaLib.LAMPORTS_PER_SOL).toFixed(4) : undefined,
+        eth: ethereum.status === 'fulfilled' ? (parseFloat(ethereum.value.toString()) / 1e18).toFixed(6) : undefined,
+        error: errors.length ? 'Some RPC calls failed — check connection' : undefined,
+      }}))
+    } catch {
+      setBalances(c => ({ ...c, [selected.id]: { loading: false, error: 'Wallet network tools could not load. Check your connection and retry.' } }))
+    }
   }, [selected])
 
   useEffect(() => { if (selected) refreshBalances() }, [selected?.id])
@@ -138,6 +139,7 @@ export default function AppShell() {
     const pp = (form.elements.namedItem('pp') as HTMLInputElement).value
     if (!pp) { setPassphraseError('Enter a passphrase'); return }
     setPassphraseError('')
+    const { createEncryptedWallet, backupPasskeyWallet } = await import('./crypto')
     const result = await createEncryptedWallet({ label, mode: 'independent', secret: pp, ownerSub: user?.sub })
     await saveWallet(result.record)
     await reloadWallets()
@@ -155,6 +157,7 @@ export default function AppShell() {
     const pp = (form.elements.namedItem('pp') as HTMLInputElement).value
     setPassphraseError('')
     try {
+      const { parseBundle, unlockWallet } = await import('./crypto')
       const parsed = parseBundle(bundle)
       await unlockWallet(parsed, pp) // just verify password
       await saveWallet(parsed)
@@ -166,25 +169,28 @@ export default function AppShell() {
 
   async function doSend() {
     if (!selected) return
+    const { unlockWallet, getSigningKeys } = await import('./crypto')
     const vault = await unlockWallet(selected, passphrase)
     const keys = getSigningKeys(vault.mnemonic)
     if (sendNetwork === 'solana') {
-      const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
-      const destination = new PublicKey(sendTo)
-      const tx = new Transaction().add(SystemProgram.transfer({
-        fromPubkey: new PublicKey(selected.solanaAddress),
+      const solanaLib = await import('@solana/web3.js')
+      const connection = new solanaLib.Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
+      const destination = new solanaLib.PublicKey(sendTo)
+      const tx = new solanaLib.Transaction().add(solanaLib.SystemProgram.transfer({
+        fromPubkey: new solanaLib.PublicKey(selected.solanaAddress),
         toPubkey: destination,
-        lamports: parseFloat(sendAmount) * LAMPORTS_PER_SOL,
+        lamports: parseFloat(sendAmount) * solanaLib.LAMPORTS_PER_SOL,
       }))
-      tx.feePayer = new PublicKey(selected.solanaAddress)
+      tx.feePayer = new solanaLib.PublicKey(selected.solanaAddress)
       tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash
       tx.sign(keys.solana)
       const sig = await connection.sendRawTransaction(tx.serialize())
       await connection.confirmTransaction(sig, 'confirmed')
       setSendDone(`Confirmed: ${sig}`)
     } else {
-      const signer = keys.evm.connect(new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc)))
-      const tx = await signer.sendTransaction({ to: sendTo, value: parseEther(sendAmount) })
+      const ethersLib = await import('ethers')
+      const signer = keys.evm.connect(new ethersLib.JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc)))
+      const tx = await signer.sendTransaction({ to: sendTo, value: ethersLib.parseEther(sendAmount) })
       await tx.wait()
       setSendDone(`Confirmed: ${tx.hash}`)
     }
@@ -213,8 +219,6 @@ export default function AppShell() {
   }
 
   const walletSummary = { sol: balance?.sol ? parseFloat(balance.sol) : undefined, eth: balance?.eth ? parseFloat(balance.eth) : undefined, estimatedUsd: portfolio }
-
-  if (!entered && !selected && !window.location.search.includes('code=')) return <Welcome onEnter={() => setEntered(true)}/>
 
   return (
     <div className="app-shell">
@@ -256,6 +260,7 @@ export default function AppShell() {
         )}
 
         {/* Section routing */}
+        <Suspense fallback={<div className="section-loading" role="status">Preparing your workspace…</div>}>
         {section === 'portfolio' && (
           <>
             <Portfolio wallet={selected} prices={prices} onExplore={setSection} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')} onCreateWallet={() => setModal('create')} onImportWallet={() => setModal('import')}/>
@@ -289,6 +294,7 @@ export default function AppShell() {
             <AskPDAO walletSummary={walletSummary}/>
           </div>
         )}
+        </Suspense>
       </div>
 
       {/* Modals */}
@@ -363,6 +369,7 @@ export default function AppShell() {
           <div className="wallet-form">
             <label>Passphrase<input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)} placeholder="Wallet passphrase"/></label>
             <button className="primary" onClick={async () => {
+              const { unlockWallet, exportSecrets } = await import('./crypto')
               const vault = await unlockWallet(selected, passphrase)
               const secrets = exportSecrets(vault.mnemonic)
               const lines = [`Phrase: ${secrets.phrase}`, `ETH key: ${secrets.ethereumPrivateKey}`]
@@ -375,7 +382,9 @@ export default function AppShell() {
 
       {modal === 'swap' && (
         <ModalShell title="Swap" close={() => { setModal(null); setExternalSwapAddress('') }}>
-          <SolanaSwap externalAddress={externalSwapAddress} wallet={selected} close={() => setModal(null)} done={msg => { setNotice(msg); setModal(null) }}/>
+          <Suspense fallback={<div className="section-loading" role="status">Preparing a quote…</div>}>
+            <SolanaSwap externalAddress={externalSwapAddress} wallet={selected} close={() => setModal(null)} done={msg => { setNotice(msg); setModal(null)}}/>
+          </Suspense>
         </ModalShell>
       )}
 

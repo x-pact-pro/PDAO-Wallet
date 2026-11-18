@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
-import { JsonRpcProvider } from 'ethers'
 import {
   ArrowLeftRight, Download, QrCode, RefreshCw,
   Send, Shield, TrendingUp, Zap
@@ -166,14 +164,15 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
     setLoading(true)
     setLoadError('')
     try {
+      const [solanaLib, ethersLib] = await Promise.all([import('@solana/web3.js'), import('ethers')])
       const rows: Asset[] = []
-      const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
-      const pubkey = new PublicKey(wallet.solanaAddress)
+      const connection = new solanaLib.Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
+      const pubkey = new solanaLib.PublicKey(wallet.solanaAddress)
 
       const [lamportsRes, tokenRes] = await Promise.allSettled([
         connection.getBalance(pubkey),
         connection.getParsedTokenAccountsByOwner(pubkey, {
-          programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
+          programId: new solanaLib.PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
         }),
       ])
       if (lamportsRes.status === 'rejected' && tokenRes.status === 'rejected') {
@@ -183,7 +182,7 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
       }
 
       if (lamportsRes.status === 'fulfilled') {
-        const sol = lamportsRes.value / LAMPORTS_PER_SOL
+        const sol = lamportsRes.value / solanaLib.LAMPORTS_PER_SOL
         rows.push({
           symbol: 'SOL', name: 'Solana', network: 'Solana', networkClass: 'sol',
           price: prices.solana ? `$${prices.solana.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : null,
@@ -216,7 +215,7 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
       }
 
       try {
-        const provider = new JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))
+        const provider = new ethersLib.JsonRpcProvider(pinnedEthereumRpc(window.PDAO_CONFIG.ethereumRpc))
         const wei = await provider.getBalance(wallet.ethereumAddress)
         const eth = parseFloat(wei.toString()) / 1e18
         if (eth > 0.000001) {
@@ -344,8 +343,8 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
       <div style={{ padding: '0 24px 24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid rgba(255,255,255,.06)' }}>
           <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 9, color: 'rgba(255,255,255,.35)', textTransform: 'uppercase', letterSpacing: '.1em' }}>YOUR ASSETS</span>
-          <button onClick={() => {}} style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', color: 'rgba(255,255,255,.35)', fontSize: 11, cursor: 'pointer' }}>
-            <Zap size={11} /> Show Alpha
+          <button onClick={() => onExplore('markets')} style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', color: 'rgba(255,255,255,.55)', fontSize: 11, cursor: 'pointer' }}>
+            <Zap size={11} /> Explore market signals
           </button>
         </div>
 

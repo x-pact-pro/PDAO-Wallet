@@ -88,5 +88,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .legal-copy p { margin: 0 0 12px; }
 .legal-copy .legal-updated { color: #8894a4; font-size: 11px; margin-top: 20px; }
 .app-shell .market-tabs button.active { color: #70e5cf; border-color: #70e5cf44; background: #70e5cf12; }
+.section-loading { min-height: 30vh; display: grid; place-items: center; color: #a4afbf; font-size: 13px; }
 @media(max-width:760px) { .welcome-screen { padding: 24px; } .welcome-layout { grid-template-columns: 1fr; padding: 40px 0; gap: 30px; } .welcome-object { min-height: 260px; grid-row: 1; } .welcome-sculpture { width: 190px; } .welcome-sculpture img { width: 60px; height: 70px; margin-bottom: 15px; } .welcome-sculpture span { font-size: 20px; } .welcome-sculpture small { font-size: 9px; } .welcome-orbit { width: 240px; } .welcome-copy h1 { font-size: 44px; } .welcome-copy p { min-height: 0; } .welcome-footer { flex-direction: column; gap: 8px; } .app-shell .pdao-sidebar { display: none; } .app-shell .topbar-legal span { display: none; } .app-shell .topbar-legal { padding: 7px; } }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
