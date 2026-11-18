@@ -291,6 +291,18 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive }:
           <div className="qt-note"><Shield size={10}/> Live price reference · simulated trade</div>
         </div>
       </div>
+      {/* Insight card */}
+      <div className="overview-insight" style={{margin:'16px 20px 0'}}>
+        <div className="oi-left">
+          <div className="oi-icon"><Shield size={15}/></div>
+          <div className="oi-text">
+            <b>A little more insight. A better next move.</b>
+            <span>Review contract controls and risk signals before you trade.</span>
+          </div>
+        </div>
+        <div className="oi-action">Explore verification ↗</div>
+      </div>
+
       {/* Asset table */}
       <div style={{padding:'16px 20px 0'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>

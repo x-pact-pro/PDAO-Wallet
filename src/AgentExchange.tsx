@@ -205,7 +205,34 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       <p className="warning">This structured screen is bound to the exact transaction. PDAO Wallet will not alter the recipient or amount.</p>
       <div className="approval-actions"><button className="secondary" onClick={() => decidePayment(false)}>Cancel</button><button className="primary" onClick={() => decidePayment(true)}><ShieldCheck/> Approve exact payment</button></div>
     </div></div>}
-    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Real services. Inside your wallet.</h2><p className="exchange-hero-sub">Discover live capabilities and prices or run a free record verification through PrivateDAO.</p><p>Run free services, get exact paid-job quotes, inspect payment terms and verify receipts without sharing wallet keys. Prices shown are set by the service — PDAO adds no markup.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
+    <div className="exchange-hero-banner">
+      <div className="exchange-hero-left">
+        <div className="ehb-label"><span className="ehb-dot"/><span>CONNECTED TO AGENT EXCHANGE</span></div>
+        <h2 className="ehb-heading">Intelligence at your service</h2>
+        <p className="ehb-sub">Specialized services that turn questions into actionable insights.</p>
+        <div className="ehb-meta">
+          <span className="ehb-meta-item"><span className="ehb-meta-dot"/><span>Live MCP connection</span></span>
+          <span className="ehb-sep">·</span>
+          <span className="ehb-meta-item">Free read-only tools</span>
+          <span className="ehb-sep">·</span>
+          <span className="ehb-meta-item">PrivatePAY x402 access</span>
+        </div>
+      </div>
+      <div className="exchange-hero-art">
+        <div className="eha-circle">
+          <div className="eha-bot"><Bot size={28}/></div>
+          <div className="eha-orbit eha-orbit-1">
+            <div className="eha-orb-item"><ShieldCheck size={12}/></div>
+          </div>
+          <div className="eha-orbit eha-orbit-2">
+            <div className="eha-orb-item"><RefreshCw size={10}/></div>
+          </div>
+        </div>
+      </div>
+      <button className="ehb-refresh" onClick={() => void load()} disabled={working} title="Refresh catalog">
+        <RefreshCw size={14} className={working ? 'spin' : ''}/>
+      </button>
+    </div>
     <div className="exchange-layout">
       <aside className="service-list">
         <input aria-label="Search Agent Exchange" className="exchange-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search live services…"/>
