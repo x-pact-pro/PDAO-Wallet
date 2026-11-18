@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-18T09:55:14Z",
+    "generated": "2026-11-18T09:59:59Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "469435ffc8d52158a9ad2a536c507e42417fab56",
-    "short": "469435f",
-    "message": "Fix: reset ConsumerShell.css — remove grey panel conflicts with black design",
-    "date": "2026-11-18T11:55:03+02:00",
+    "sha": "b99fcb0b0b95f603f9ddda164c993896e6537fe7",
+    "short": "b99fcb0",
+    "message": "Fix: override legacy styles.css to unblock institutional design system",
+    "date": "2026-11-18T11:59:43+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
     "files_changed": 1
