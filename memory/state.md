@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 03d51b5
+
+**Commit:** `03d51b5` — Fix truncated Token-2022 program address crashing React on mount
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — ba00bdd
 
 **Commit:** `ba00bdd` — chore: record job 82 SUCCEED — auth0Enabled: true live in production
