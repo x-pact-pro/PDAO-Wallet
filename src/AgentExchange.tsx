@@ -205,15 +205,46 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       <p className="warning">This structured screen is bound to the exact transaction. PDAO Wallet will not alter the recipient or amount.</p>
       <div className="approval-actions"><button className="secondary" onClick={() => decidePayment(false)}>Cancel</button><button className="primary" onClick={() => decidePayment(true)}><ShieldCheck/> Approve exact payment</button></div>
     </div></div>}
-    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Hire, pay and verify agents inside PDAO Wallet.</h2><p>Run free services, obtain exact paid-job quotes, inspect payment terms and verify returned receipts without handing the service your wallet keys.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
+    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Hire specialist AI agents. Prices are live from the catalog.</h2><p>Run free services, get exact paid-job quotes, inspect payment terms and verify receipts without sharing wallet keys. Prices shown are set by the service — PDAO adds no markup.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
     <div className="exchange-layout">
       <aside className="service-list">
-        <input aria-label="Search Agent Exchange" className="exchange-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search live services"/>
-        {filtered.map((service) => <button key={service.id} className={selectedId === service.id ? 'active' : ''} onClick={() => choose(service)}><span><b>{service.title}</b><small>{service.category} · {service.status}</small></span><strong>{service.free ? 'FREE' : String(service.price ?? 'Quote') + ' ' + service.currency}</strong></button>)}
+        <input aria-label="Search Agent Exchange" className="exchange-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search live services…"/>
+        {filtered.map((service) => <button key={service.id} className={selectedId === service.id ? 'active' : ''} onClick={() => choose(service)}>
+          <span>
+            <b>{service.title}</b>
+            <small>{service.category} · {service.status}</small>
+          </span>
+          <strong className={service.free ? 'price-free' : 'price-paid'}>
+            {service.free ? '✦ FREE' : `${service.price} ${service.currency}`}
+          </strong>
+        </button>)}
         {!filtered.length && <p className="exchange-hint">No matching services in the live catalog</p>}
       </aside>
       <div className="job-builder">
-        {selected ? <>
+        {!selected ? (
+          <div className="service-cards-grid">
+            <div className="service-cards-head">
+              <span>Live catalog — {filtered.length} services</span>
+              <small>Prices are set by each service. Tap a card to run or pay.</small>
+            </div>
+            {filtered.map(service => (
+              <button key={service.id} className="service-card" onClick={() => choose(service)}>
+                <div className="service-card-top">
+                  <span className="service-card-cat">{service.category}</span>
+                  <span className={`service-card-price ${service.free ? 'free' : 'paid'}`}>
+                    {service.free ? '✦ FREE' : `${service.price} ${service.currency}`}
+                  </span>
+                </div>
+                <b>{service.title}</b>
+                <p>{service.summary}</p>
+                <div className="service-card-footer">
+                  <span className={`service-status ${service.status}`}>{service.status}</span>
+                  {service.privatepay_x402_available && <span className="privatepay-badge"><ShieldCheck size={10}/> PrivatePAY</span>}
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (<>
           <div className="job-title"><div><span>{selected.category}</span><h3>{selected.title}</h3><p>{selected.summary}</p></div>{selected.privatepay_x402_available && <i><ShieldCheck/> PrivatePAY available</i>}</div>
           <label>Service input JSON<textarea rows={7} spellCheck={false} value={input} onChange={(e) => setInput(e.target.value)}/></label>
           {selected.input_schema && <details className="exchange-schema"><summary>View accepted input schema</summary><JsonResult value={selected.input_schema}/></details>}
@@ -236,7 +267,8 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
           {result !== undefined && !job && <JsonResult value={result}/>}
           {receipt !== undefined && <div className="job-result"><b><CheckCircle2/> Verified receipt response</b><JsonResult value={receipt}/></div>}
           {error && <div className="form-error">{error}</div>}
-        </> : <div className="workspace-loading"><LoaderCircle className="spin"/> Loading Agent Exchange…</div>}
+        </>)}
+        {!services.length && !selected && <div className="workspace-loading"><LoaderCircle className="spin"/> Loading Agent Exchange catalog…</div>}
       </div>
     </div>
   </section>

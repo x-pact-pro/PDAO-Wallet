@@ -6,3 +6,31 @@
 @media(max-width:1000px){.privatepay-workspace{grid-template-columns:1fr}.exchange-layout{grid-template-columns:1fr}.service-list{max-height:300px}}
 @media(max-width:620px){.connected-head,.workspace-head{align-items:flex-start}.connect-actions{flex-direction:column}.connected-list article{grid-template-columns:38px 1fr auto}.connected-list article>strong{grid-column:2}.workspace-head h2,.privatepay-copy h2{font-size:31px}.receive-list article{grid-template-columns:38px 1fr}.receive-list button{grid-column:2}.exchange-workspace{padding:70px 0}}
 .payment-approval{max-width:680px}.approval-grid{display:grid;grid-template-columns:120px 1fr;gap:12px 18px;margin:22px 0}.approval-grid span{color:var(--muted)}.approval-grid code{overflow-wrap:anywhere;color:#b8f7ff}.approval-actions{display:flex;justify-content:flex-end;gap:12px}.approval-actions button{min-width:150px}
+
+/* ─── Agent Exchange service cards ─── */
+.service-cards-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px; padding: 4px;
+}
+.service-cards-head { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.service-cards-head span { font-size: 13px; color: rgba(255,255,255,.7); }
+.service-cards-head small { font-size: 11px; color: rgba(255,255,255,.3); }
+.service-card {
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px; padding: 14px 16px; text-align: left; cursor: pointer;
+  transition: all .2s; display: flex; flex-direction: column; gap: 6px; color: #fff;
+}
+.service-card:hover { border-color: rgba(124,58,237,.4); background: rgba(124,58,237,.06); transform: translateY(-1px); }
+.service-card-top { display: flex; justify-content: space-between; align-items: center; }
+.service-card-cat { font-size: 10px; color: rgba(255,255,255,.4); text-transform: uppercase; letter-spacing: .06em; }
+.service-card-price { font-size: 12px; font-weight: 600; }
+.service-card-price.free { color: #4ade80; }
+.service-card-price.paid { color: #60a5fa; }
+.service-card b { font-size: 13px; line-height: 1.3; }
+.service-card p { font-size: 11px; color: rgba(255,255,255,.4); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.service-card-footer { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.service-status { font-size: 10px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.5); }
+.service-status.active { background: rgba(34,197,94,.12); color: #4ade80; }
+.privatepay-badge { display: flex; align-items: center; gap: 3px; font-size: 10px; color: #a78bfa; }
+.price-free { color: #4ade80 !important; }
+.price-paid { color: #60a5fa !important; }
