@@ -522,7 +522,7 @@ Provide:
                   : getBotTrial().active
                     ? `AI Analysis (${Math.ceil(getBotTrial().remaining/60000)}m left)`
                     : getBotTrial().nextAt
-                      ? `Trial resets in ${Math.ceil((getBotTrial().nextAt - Date.now())/3600000)}h`
+                      ? `Trial resets in ${Math.ceil(((getBotTrial().nextAt ?? 0) - Date.now())/3600000)}h`
                       : 'Start 1h Free AI Analysis'
                 }
               </button>
