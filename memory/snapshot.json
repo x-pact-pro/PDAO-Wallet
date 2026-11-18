@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T10:04:15Z",
+    "generated": "2026-11-18T10:20:01Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "e3ac5bdaaac7d59a84c42581a666bd5a6b6eb585",
-    "short": "e3ac5bd",
-    "message": "Fix: dark theme for all inputs/textareas globally",
-    "date": "2026-11-18T12:04:04+02:00",
+    "sha": "96061277292cc11eaf3a2059fa63a149ad39892a",
+    "short": "9606127",
+    "message": "Match PrivateDAO Core reference: navy bg + proper overview + reference service cards",
+    "date": "2026-11-18T12:19:50+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 5
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
