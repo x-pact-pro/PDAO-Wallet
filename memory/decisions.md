@@ -77,3 +77,19 @@
   - `</^[^.]+$|.../>` → `/index.html` 200 (regex for non-asset paths)
   - `/<*>` → `/index.html` 404-200 (catch-all fallback)
 - **Note:** `public/_redirects` is Netlify format — Amplify ignores it
+
+## ADR-010 — PrivateDAO P logo + visual identity (2026-11-18)
+- **Status:** ACTIVE
+- **Logo source:** public/pdao-logo.svg — blue isometric P with silver highlight (SVG provided by owner)
+- **Sidebar:** Shows real SVG logo in blue-glow halo container + "PrivateDAO · WALLET · MAINNET"
+- **Favicon:** public/favicon.svg = same real P logo
+- **Card:** Dark metal (#090d1a) + blue edge glow + circuit line art + NFC + VISA text
+- **Brand tagline:** "Private by design"
+
+## ADR-011 — Design system v3.0 (2026-11-18)
+- **Status:** ACTIVE
+- **Files:** src/design-system.css (global), src/extra.css (component overrides)
+- **Typography:** Space Grotesk (display) + Inter (body)
+- **Mesh background:** Radial gradients (blue/cyan/purple) on body::before
+- **Network chips:** SOL=purple-green, ETH=blue, BNB=yellow, BASE=blue, TRX=red
+- **Exchange catalog:** Service ID + emoji icon + category color + x402 badge + "Published price X USDC"
