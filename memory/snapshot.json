@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T13:20:14Z",
+    "generated": "2026-11-18T21:04:28Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "69ad8f94dea3ff94c2e54e2bd35d97fe6326f1f5",
-    "short": "69ad8f9",
-    "message": "Fix: null safety on getBotTrial().nextAt",
-    "date": "2026-11-18T15:20:03+02:00",
+    "sha": "c702c71738f4e5a427d8297b6577bc199eca5391",
+    "short": "c702c71",
+    "message": "Redesign wallet and add Chrome and Android apps",
+    "date": "2026-11-18T23:04:14+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 39
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

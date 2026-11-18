@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — c702c71
+
+**Commit:** `c702c71` — Redesign wallet and add Chrome and Android apps
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 69ad8f9
 
 **Commit:** `69ad8f9` — Fix: null safety on getBotTrial().nextAt
