@@ -1,142 +1,324 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bot, ChevronRight, Compass, CreditCard, LoaderCircle, MessageCircle, Send, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Bot, ChevronRight, Clock, CreditCard, LoaderCircle,
+  MessageCircle, Send, ShieldCheck, Sparkles, Timer, X,
+} from 'lucide-react'
 import { pinnedWalletApi } from './trustedEndpoints'
 import { listAgentServices } from './marketplace'
 import './AskPDAO.css'
 
 type Message = { role: 'user' | 'assistant'; content: string }
-const prompts = [
-  { title: 'Trading strategy', text: 'Compare DCA, grid and momentum strategies for a beginner and explain their risks', target: '#trading-bots' },
-  { title: 'Agent Exchange', text: 'Explain what I can accomplish with PrivateDAO Agent Exchange and how to select a service', target: '#agent-exchange' },
-  { title: 'PrivatePAY x402', text: 'Explain PrivatePAY x402 and how to pay safely using a link or recipient', target: '#privatepay' },
-  { title: 'Portfolio help', text: 'How can I connect my wallet and check balances for Solana, Base, and Ethereum?', target: '#wallet' },
+
+// ─── Quota system ────────────────────────────────────────────────────────────
+const QUOTA_KEY = 'pdao-ai-quota'
+const COOLDOWN_MS = 30 * 60 * 1000   // 30 min cooldown
+const WINDOW_MS   = 3 * 60 * 60 * 1000 // 3-hour window
+const MAX_QUESTIONS = 5
+const MAX_MINUTES   = 5
+
+interface QuotaState {
+  windowStart: number    // timestamp of window start
+  questions: number      // questions used in window
+  minutesUsed: number    // minutes used in window
+  cooldownStart?: number // when cooldown started
+}
+
+function loadQuota(): QuotaState {
+  try {
+    const raw = localStorage.getItem(QUOTA_KEY)
+    if (!raw) return { windowStart: Date.now(), questions: 0, minutesUsed: 0 }
+    const q = JSON.parse(raw) as QuotaState
+    // Reset window if expired
+    if (Date.now() - q.windowStart > WINDOW_MS) {
+      return { windowStart: Date.now(), questions: 0, minutesUsed: 0 }
+    }
+    // Clear cooldown if expired
+    if (q.cooldownStart && Date.now() - q.cooldownStart > COOLDOWN_MS) {
+      return { ...q, cooldownStart: undefined }
+    }
+    return q
+  } catch { return { windowStart: Date.now(), questions: 0, minutesUsed: 0 } }
+}
+
+function saveQuota(q: QuotaState) {
+  localStorage.setItem(QUOTA_KEY, JSON.stringify(q))
+}
+
+function quotaExhausted(q: QuotaState): boolean {
+  return q.questions >= MAX_QUESTIONS || q.minutesUsed >= MAX_MINUTES
+}
+
+function inCooldown(q: QuotaState): boolean {
+  if (!q.cooldownStart) return false
+  return Date.now() - q.cooldownStart < COOLDOWN_MS
+}
+
+function cooldownRemaining(q: QuotaState): number {
+  if (!q.cooldownStart) return 0
+  return Math.max(0, COOLDOWN_MS - (Date.now() - q.cooldownStart))
+}
+
+function formatMs(ms: number): string {
+  const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000)
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+// ─── Suggested prompts ───────────────────────────────────────────────────────
+const QUICK_PROMPTS = [
+  { title: 'Trading strategy', text: 'Compare DCA, grid and momentum strategies for a beginner — risks and rewards' },
+  { title: 'PrivatePAY x402', text: 'How does PrivatePAY x402 work and what makes it private?' },
+  { title: 'Agent Exchange', text: 'What can I do with the PDAO Agent Exchange? Show me the best services' },
+  { title: 'Portfolio tracking', text: 'How do I track my Solana and EVM tokens in PDAO wallet without seed phrase?' },
 ] as const
 
-interface WalletSummary { sol?: number; eth?: number; estimatedUsd?: number }
 function RenderAnswer({ value }: { value: string }) {
-  return <div className="ask-answer">{value.split('\n').map((line, lineNumber) => {
-    const trimmed = line.trim()
-    if (!trimmed) return <div className="ask-answer-gap" key={lineNumber}/>
-    const heading = /^#{1,4}\s+/.test(trimmed)
-    const lineText = trimmed.replace(/^#{1,4}\s+/, '')
-    return <p className={heading ? 'ask-answer-heading' : ''} key={lineNumber}>
-      {lineText.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-        part.startsWith('**') && part.endsWith('**')
-          ? <strong key={index}>{part.slice(2, -2)}</strong>
-          : <span key={index}>{part}</span>)}
-    </p>
-  })}</div>
+  return (
+    <div className="ask-answer">
+      {value.split('\n').map((line, i) => {
+        const t = line.trim()
+        if (!t) return <div className="ask-answer-gap" key={i}/>
+        const isH = /^#{1,4}\s+/.test(t)
+        const text = t.replace(/^#{1,4}\s+/, '')
+        return <p className={isH ? 'ask-answer-heading' : ''} key={i}>
+          {text.split(/(\*\*[^*]+\*\*)/g).map((p, j) =>
+            p.startsWith('**') ? <strong key={j}>{p.slice(2,-2)}</strong> : <span key={j}>{p}</span>)}
+        </p>
+      })}
+    </div>
+  )
 }
+
+interface WalletSummary { sol?: number; eth?: number; estimatedUsd?: number }
+
 export default function AskPDAO({ walletSummary }: { walletSummary?: WalletSummary }) {
-  const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [shareContext, setShareContext] = useState(false)
-  const bottom = useRef<HTMLDivElement>(null)
-  const composer = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (open) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, open])
-  useEffect(() => {
-    const openAssistant = () => setOpen(true)
-    window.addEventListener('pdao:open-ask', openAssistant)
-    return () => window.removeEventListener('pdao:open-ask', openAssistant)
-  }, [])
-  useEffect(() => { if (open) composer.current?.focus() }, [open])
+  const [quota, setQuota] = useState<QuotaState>(loadQuota)
+  const [cooldownTick, setCooldownTick] = useState(0)
+  const [sessionStart, setSessionStart] = useState<number | null>(null)
+  const endRef = useRef<HTMLDivElement>(null)
 
-  async function submit(text: string) {
-    const prompt = text.trim()
-    if (!prompt || busy || prompt.length > 1200) return
-    setBusy(true)
-    setError('')
-    const conversation = messages.slice(-6)
-    setMessages(current => [...current, { role: 'user', content: prompt }])
+  // Cooldown countdown ticker
+  useEffect(() => {
+    if (!inCooldown(quota)) return
+    const id = setInterval(() => {
+      setCooldownTick(t => t + 1)
+      const q = loadQuota()
+      setQuota(q)
+      if (!inCooldown(q)) clearInterval(id)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [quota.cooldownStart])
+
+  // Track session time
+  useEffect(() => {
+    if (!loading || !sessionStart) return
+    const id = setInterval(() => {
+      const elapsed = (Date.now() - sessionStart) / 60000
+      setQuota(q => {
+        const updated = { ...q, minutesUsed: q.minutesUsed + elapsed / 60 }
+        saveQuota(updated)
+        return updated
+      })
+    }, 10000)
+    return () => clearInterval(id)
+  }, [loading, sessionStart])
+
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
+
+  const exhausted = quotaExhausted(quota)
+  const cooling   = inCooldown(quota)
+  const remaining = cooldownRemaining(quota)
+  const questionsLeft = Math.max(0, MAX_QUESTIONS - quota.questions)
+  const minutesLeft   = Math.max(0, MAX_MINUTES - quota.minutesUsed)
+
+  const isCryptoQuestion = useCallback((text: string): boolean => {
+    const kw = /solana|ethereum|bitcoin|crypto|defi|nft|token|wallet|swap|trade|pdao|agent|privatepay|x402|usdc|sol|eth|bnb|meme|pump|dex|yield|staking|blockchain|web3|magicblock/i
+    return kw.test(text)
+  }, [])
+
+  const send = useCallback(async (text?: string) => {
+    const msg = (text || input).trim()
+    if (!msg) return
+    if (cooling) return
+
+    // Quota check
+    if (exhausted && !cooling) {
+      const q = loadQuota()
+      const updated = { ...q, cooldownStart: Date.now() }
+      saveQuota(updated)
+      setQuota(updated)
+      return
+    }
+
+    // Crypto topic check (cooldown mode: only PDAO questions)
+    const isPdaoQ = /pdao|privatepay|agent exchange|wallet|magicblock|x402/i.test(msg)
+    if (exhausted && !isPdaoQ) {
+      setError('Cooldown mode: only PDAO-specific questions are answered. Ask about PrivatePAY, Agent Exchange, or PDAO Wallet.')
+      return
+    }
+
+    if (!isCryptoQuestion(msg) && !exhausted) {
+      setError('PDAO focuses on crypto topics. Ask about trading, DeFi, wallets, or PDAO services.')
+      return
+    }
+
     setInput('')
+    setError('')
+    setMessages(m => [...m, { role: 'user', content: msg }])
+    setLoading(true)
+    setSessionStart(Date.now())
+
+    // Update quota
+    const q = loadQuota()
+    const updated = { ...q, questions: q.questions + 1 }
+    saveQuota(updated)
+    setQuota(updated)
+
     try {
-      // Catalog names are hints only. The backend independently protects its system prompt.
-      let services: Array<{ title: string; category?: string; summary?: string; price?: number | null; currency?: string }> = []
-      try {
-        const catalog = await Promise.race([
-          listAgentServices(12),
-          new Promise<never>((_, reject) => setTimeout(() => reject(Error('Catalog timeout')), 2200)),
-        ])
-        services = catalog.filter(x => x.status !== 'unavailable').slice(0, 12).map(x => ({
-          title: x.title.slice(0, 80),
-          category: x.category?.slice(0, 60),
-          summary: x.summary?.slice(0, 160),
-          price: x.price,
-          currency: x.currency?.slice(0, 12),
-        }))
-      } catch { /* Assistant remains usable when the marketplace is unavailable. */ }
+      const context = walletSummary?.estimatedUsd
+        ? `User portfolio: ~$${walletSummary.estimatedUsd.toFixed(0)} (${walletSummary.sol?.toFixed(2)} SOL + ${walletSummary.eth?.toFixed(4)} ETH). `
+        : ''
+      const systemNote = isPdaoQ
+        ? 'You are PDAO AI — expert on PDAO Wallet, PrivatePAY x402, Agent Exchange, and crypto. Be helpful, concise, and promotional of PDAO services.'
+        : 'You are PDAO AI — a crypto trading assistant. Focus on crypto, DeFi, trading, and PDAO services. Keep responses under 300 words.'
+
       const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) + '/v1/ai/ask', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          message: prompt,
-          history: conversation.map(x => ({ role: x.role, content: x.content.slice(0, 700) })),
-          services,
-          walletSummary: shareContext ? walletSummary : undefined,
-        }),
+        body: JSON.stringify({ message: context + msg, system: systemNote }),
       })
       const data = await response.json() as { answer?: string; error?: string }
-      if (!response.ok || !data.answer) throw Error(data.error || 'Ask PDAO is unavailable')
-      setMessages(current => [...current, { role: 'assistant', content: data.answer! }])
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Ask PDAO cannot connect right now')
-    } finally {
-      setBusy(false)
-    }
-  }
+      if (!response.ok || !data.answer) throw new Error(data.error || 'AI unavailable')
+      setMessages(m => [...m, { role: 'assistant', content: data.answer! }])
 
-  return <>
-    <button className="ask-pdao-launch" onClick={() => setOpen(value => !value)}
-      aria-label={open ? 'Close Ask PDAO' : 'Open Ask PDAO'} aria-expanded={open}>
-      <Sparkles size={19}/><span>Ask PDAO</span><span className="ask-live-dot"/>
-    </button>
-    {open && <div className="ask-pdao-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
-      <section className="ask-pdao-window" role="dialog" aria-modal="true" aria-label="Ask PDAO intelligent assistant">
-        <header className="ask-pdao-header">
-          <div className="ask-avatar"><Sparkles size={23}/></div>
-          <div><b>Ask PDAO</b><small>Wallet · Markets · Bots · Agents · PrivatePAY</small></div>
-          <span className="ask-status"><i/> AWS Bedrock AI</span>
-          <button className="ask-close" onClick={() => setOpen(false)} title="Close"><X size={19}/></button>
-        </header>
-        <div className="ask-pdao-messages" aria-live="polite">
-          {messages.length === 0 && <div className="ask-welcome">
-            <div className="ask-welcome-icon"><Bot size={31}/></div>
-            <p className="ask-eyebrow">YOUR FINANCIAL COPILOT</p>
-            <h2>Think bigger.<br/><span>Ask PDAO.</span></h2>
-            <p>Understand your wallet, compare trading approaches, discover real agent services and navigate PrivatePAY — all in one conversation.</p>
-            <div className="ask-suggestions">
-              {prompts.map(p => <button key={p.title} onClick={() => void submit(p.text)}>
-                <Sparkles size={16}/><span>{p.title}</span><ChevronRight size={14}/>
-              </button>)}
+      // Check if quota exhausted after this question
+      const qAfter = loadQuota()
+      if (quotaExhausted(qAfter)) {
+        const withCooldown = { ...qAfter, cooldownStart: Date.now() }
+        saveQuota(withCooldown)
+        setQuota(withCooldown)
+      } else {
+        setQuota(qAfter)
+      }
+    } catch (e) {
+      setMessages(m => [...m, { role: 'assistant', content: e instanceof Error ? e.message : 'Something went wrong' }])
+    } finally {
+      setLoading(false)
+      setSessionStart(null)
+    }
+  }, [input, cooling, exhausted, isCryptoQuestion, walletSummary])
+
+  return (
+    <section id="ask-pdao" className="ask-pdao">
+      {/* Header */}
+      <div className="ask-header">
+        <div className="ask-header-left">
+          <div className="ask-avatar"><Sparkles size={16}/></div>
+          <div>
+            <b>PDAO AI</b>
+            <span>Crypto expert · promotes PDAO services</span>
+          </div>
+        </div>
+        <div className="ask-quota-display">
+          {!exhausted && !cooling ? (
+            <>
+              <span className="quota-pill"><MessageCircle size={11}/> {questionsLeft} questions</span>
+              <span className="quota-pill"><Timer size={11}/> {minutesLeft.toFixed(1)}m left</span>
+            </>
+          ) : cooling ? (
+            <span className="quota-pill cooldown"><Clock size={11}/> Cooldown: {formatMs(remaining)}</span>
+          ) : (
+            <span className="quota-pill exhausted"><Clock size={11}/> Cooldown active</span>
+          )}
+        </div>
+      </div>
+
+      {/* Cooldown mode banner */}
+      {cooling && (
+        <div className="ask-cooldown-banner">
+          <Clock size={14}/>
+          <div>
+            <b>Free quota used — Cooldown mode</b>
+            <p>PDAO answers only PDAO-specific questions during cooldown. Ask about PrivatePAY, Agent Exchange, Trading Bots, or Wallet. Full chat resumes in {formatMs(remaining)}.</p>
+          </div>
+          <button className="ask-upgrade-btn" onClick={() => {}}>
+            <CreditCard size={12}/> Upgrade quota
+          </button>
+        </div>
+      )}
+
+      {/* Chat */}
+      <div className="ask-chat">
+        {messages.length === 0 && (
+          <div className="ask-welcome">
+            <div className="ask-welcome-icon"><Bot size={32}/></div>
+            <b>Ask PDAO anything about crypto</b>
+            <p>Trading strategies, DeFi, PrivatePAY x402, Agent Exchange, wallet security...</p>
+            <div className="ask-quick-prompts">
+              {QUICK_PROMPTS.map((p, i) => (
+                <button key={i} className="ask-prompt-btn" onClick={() => send(p.text)}>
+                  <ChevronRight size={12}/>
+                  <span><b>{p.title}</b> — {p.text.slice(0, 50)}…</span>
+                </button>
+              ))}
             </div>
-          </div>}
-          {messages.map((message, index) => <div key={index} className={'ask-msg '+message.role}>
-            {message.role === 'assistant' && <span className="ask-msg-icon"><Sparkles size={13}/></span>}
-            <RenderAnswer value={message.content}/>
-          </div>)}
-          {busy && <div className="ask-typing"><LoaderCircle size={17} className="spin"/> PDAO is thinking with live AI…</div>}
-          {error && <div className="ask-error" role="alert">{error}<button onClick={() => { if (messages.at(-1)?.role === 'user') setInput(messages.at(-1)!.content) }}>Retry text</button></div>}
-          <div ref={bottom}/>
+          </div>
+        )}
+
+        {messages.map((m, i) => (
+          <div key={i} className={`ask-message ${m.role}`}>
+            {m.role === 'assistant' && <div className="ask-msg-avatar"><Sparkles size={12}/></div>}
+            <div className="ask-msg-bubble">
+              {m.role === 'assistant' ? <RenderAnswer value={m.content}/> : <p>{m.content}</p>}
+            </div>
+          </div>
+        ))}
+
+        {loading && (
+          <div className="ask-message assistant">
+            <div className="ask-msg-avatar"><Sparkles size={12}/></div>
+            <div className="ask-msg-bubble ask-typing">
+              <LoaderCircle size={14} className="spin"/> Thinking…
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="ask-error">
+            <X size={12}/> {error}
+            <button onClick={() => setError('')}><X size={10}/></button>
+          </div>
+        )}
+
+        <div ref={endRef}/>
+      </div>
+
+      {/* Input */}
+      <div className="ask-input-area">
+        <div className="ask-input-box">
+          <input
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
+            placeholder={cooling ? 'Ask about PDAO services only…' : 'Ask about crypto, trading, or PDAO…'}
+            disabled={loading}
+          />
+          <button
+            className="ask-send-btn"
+            onClick={() => send()}
+            disabled={loading || !input.trim()}
+          >
+            {loading ? <LoaderCircle size={16} className="spin"/> : <Send size={16}/>}
+          </button>
         </div>
-        <div className="ask-fast-actions">
-          <a href="#markets" onClick={() => setOpen(false)}><Compass size={14}/> Markets</a>
-          <a href="#trading-bots" onClick={() => setOpen(false)}><Bot size={14}/> Bots</a>
-          <a href="#agent-exchange" onClick={() => setOpen(false)}><MessageCircle size={14}/> Agents</a>
-          <a href="#privatepay" onClick={() => setOpen(false)}><CreditCard size={14}/> PrivatePAY</a>
+        <div className="ask-input-meta">
+          <span><ShieldCheck size={11}/> Crypto & PDAO topics only</span>
+          <span>{MAX_QUESTIONS} questions / {MAX_MINUTES} min free per 3 hours · <button className="ask-link">Upgrade for unlimited</button></span>
         </div>
-        {walletSummary && <label className="ask-context"><input type="checkbox" checked={shareContext}
-          onChange={e => setShareContext(e.target.checked)}/> Share read-only balance summary for personalized insight. Never share keys or addresses.</label>}
-        <form className="ask-composer" onSubmit={e => { e.preventDefault(); void submit(input) }}>
-          <textarea ref={composer} rows={2} maxLength={1200} value={input}
-            onChange={e => setInput(e.target.value)} placeholder="Ask about markets, a strategy, agents or PrivatePAY…"
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(input) } }}/>
-          <button type="submit" disabled={busy || !input.trim()} aria-label="Send to Ask PDAO"><Send size={18}/></button>
-        </form>
-        <p className="ask-privacy"><ShieldCheck size={12}/> Private keys never enter the chat. AI suggestions are not trade orders.</p>
-      </section>
-    </div>}
-  </>
+      </div>
+    </section>
+  )
 }
