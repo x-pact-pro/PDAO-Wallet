@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — a17b71c
+
+**Commit:** `a17b71c` — Agent Exchange: card grid overview + live price display (no markup)
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 9bc519c
 
 **Commit:** `9bc519c` — Trading Bots v2 + Ask PDAO quota system + favicon
