@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 0844d75
+
+**Commit:** `0844d75` — chore: force CSS rebuild to include sidebar-guide-btn styles
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 9e36f3e
 
 **Commit:** `9e36f3e` — Sidebar: 'Demo guide' button + 'Your decisions to make' tagline (matches reference)

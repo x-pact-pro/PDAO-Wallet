@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:37:40Z",
+    "generated": "2026-11-18T12:40:40Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "9e36f3e107259f2ce6beaadd297b8d3db86c753a",
-    "short": "9e36f3e",
-    "message": "Sidebar: 'Demo guide' button + 'Your decisions to make' tagline (matches reference)",
-    "date": "2026-11-18T14:37:27+02:00",
+    "sha": "0844d7591d27e8255d19db41a30afb8e4bb5e2fe",
+    "short": "0844d75",
+    "message": "chore: force CSS rebuild to include sidebar-guide-btn styles",
+    "date": "2026-11-18T14:40:28+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 2
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
