@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 69918fa
+
+**Commit:** `69918fa` — Institutional luxury design system v5 — black+gold+platinum
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 90775e0
 
 **Commit:** `90775e0` — Visual identity v4: asset table + market bar + PrivateDAO Core app standard
