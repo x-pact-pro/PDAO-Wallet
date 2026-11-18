@@ -1,0 +1,2700 @@
+rules:
+  - name: auth0-account-link-extension
+    script: ./rules/auth0-account-link-extension.js
+    stage: login_success
+    enabled: true
+    order: 1
+rulesConfigs: []
+pages:
+  - name: guardian_multifactor
+    enabled: true
+    html: ./pages/guardian_multifactor.html
+  - name: password_reset
+    enabled: true
+    html: ./pages/password_reset.html
+resourceServers:
+  - name: Auth0 My Account API
+    identifier: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    authorization_policy:
+      policy_id: 019b76da-a800-73c9-b656-b349ae415c17
+    is_system: true
+    proof_of_possession:
+      mechanism: dpop
+      required: false
+    skip_consent_for_verifiable_first_party_clients: true
+    token_lifetime: 600
+  - name: Auth0 My Organization API
+    identifier: https://dev-xojmajo443e15z7n.us.auth0.com/my-org/
+    is_system: true
+    proof_of_possession:
+      mechanism: dpop
+      required: false
+    skip_consent_for_verifiable_first_party_clients: true
+    token_lifetime: 600
+  - name: Okta OIN Express Configuration API
+    identifier: urn:auth0:express-configure
+    is_system: true
+    skip_consent_for_verifiable_first_party_clients: false
+    token_lifetime: 300
+  - name: PDAO  Enterprise API
+    identifier: https://api.privatedao.org
+    allow_offline_access: false
+    signing_alg: RS256
+    skip_consent_for_verifiable_first_party_clients: true
+    subject_type_authorization:
+      user:
+        policy: require_client_grant
+      client:
+        policy: require_client_grant
+    token_dialect: access_token
+    token_lifetime: 86400
+    token_lifetime_for_web: 7200
+  - name: PDAO Wallet API
+    identifier: https://wallet.privatedao.org/api
+    allow_offline_access: true
+    enforce_policies: false
+    scopes:
+      - value: read:wallet
+        description: Read wallet data
+      - value: write:wallet
+        description: Write wallet data
+      - value: backup:wallet
+        description: Backup passkey vault
+    signing_alg: RS256
+    skip_consent_for_verifiable_first_party_clients: true
+    subject_type_authorization:
+      client:
+        policy: require_client_grant
+      user:
+        policy: allow_all
+    token_lifetime: 36000
+    token_lifetime_for_web: 7200
+  - name: auth0-authorization-extension-api
+    identifier: urn:auth0-authz-api
+    allow_offline_access: false
+    enforce_policies: false
+    scopes:
+      - value: read:users
+      - value: read:applications
+      - value: read:connections
+      - value: read:configuration
+      - value: update:configuration
+      - value: read:groups
+      - value: create:groups
+      - value: update:groups
+      - value: delete:groups
+      - value: read:roles
+      - value: create:roles
+      - value: update:roles
+      - value: delete:roles
+      - value: read:permissions
+      - value: create:permissions
+      - value: update:permissions
+      - value: delete:permissions
+      - value: read:resource-server
+      - value: create:resource-server
+      - value: update:resource-server
+      - value: delete:resource-server
+    signing_alg: RS256
+    skip_consent_for_verifiable_first_party_clients: false
+    subject_type_authorization:
+      user:
+        policy: require_client_grant
+      client:
+        policy: require_client_grant
+    token_lifetime: 86397
+    token_lifetime_for_web: 7200
+clients:
+  - name: API Explorer Application
+    app_type: non_interactive
+    created_at: '2026-11-17T05:51:22.697Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-17T10:26:52.335Z'
+  - name: Default App
+    callbacks: []
+    created_at: '2026-11-12T10:46:45.121Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - authorization_code
+      - implicit
+      - refresh_token
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 2592000
+      idle_token_lifetime: 1296000
+      rotation_type: non-rotating
+    sso_disabled: false
+    updated_at: '2026-11-12T10:46:45.121Z'
+  - name: PDAO  Enterprise API (Test Application)
+    app_type: non_interactive
+    created_at: '2026-11-13T17:05:01.175Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-13T17:05:01.175Z'
+  - name: PDAO Wallet
+    addons:
+      samlp: {}
+    allowed_clients: []
+    allowed_logout_urls:
+      - https://main.d1yr54h1b2l04l.amplifyapp.com
+      - https://wallet.privatedao.org
+      - http://localhost:5173
+    allowed_origins:
+      - https://wallet.privatedao.org
+      - https://main.d1yr54h1b2l04l.amplifyapp.com
+    app_type: spa
+    callbacks:
+      - https://wallet.privatedao.org/callback
+      - https://main.d1yr54h1b2l04l.amplifyapp.com/callback
+      - http://localhost:5173/callback
+      - http://localhost:5173/auth/callback
+    client_aliases: []
+    client_metadata: {}
+    created_at: '2026-11-12T19:41:16.107Z'
+    cross_origin_authentication: true
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    fedcm_login:
+      google:
+        is_enabled: true
+    grant_types:
+      - authorization_code
+      - refresh_token
+    identity_assertion_authorization_grant:
+      active: true
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    logo_uri: ''
+    my_organization_configuration:
+      allowed_strategies:
+        - pingfederate
+        - adfs
+        - waad
+        - google-apps
+        - okta
+        - oidc
+        - samlp
+      connection_deletion_behavior: allow
+      connection_profile_id: Default Connection Profile
+      user_attribute_profile_id: Default User Attribute Profile
+      third_party_client_access:
+        default_value: block
+        allowed_values:
+          - allow
+          - block
+    native_social_login:
+      apple:
+        enabled: false
+      facebook:
+        enabled: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    organization_discovery_methods:
+      - email
+      - organization_name
+    organization_require_behavior: pre_login_prompt
+    organization_usage: deny
+    refresh_token:
+      expiration_type: expiring
+      leeway: 0
+      infinite_token_lifetime: false
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      policies:
+        - audience: https://api.privatedao.org
+          scope: []
+        - audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+          scope:
+            - create:me:connected_accounts
+            - read:me:connected_accounts
+            - delete:me:connected_accounts
+            - read:me:authentication_methods
+            - delete:me:authentication_methods
+            - update:me:authentication_methods
+            - read:me:factors
+            - create:me:authentication_methods
+        - audience: https://dev-xojmajo443e15z7n.us.auth0.com/my-org/
+          scope:
+            - read:my_org:configuration
+            - read:my_org:details
+            - update:my_org:details
+            - create:my_org:identity_providers
+            - read:my_org:identity_providers
+            - update:my_org:identity_providers
+            - delete:my_org:identity_providers
+            - update:my_org:identity_providers_detach
+            - create:my_org:identity_providers_domains
+            - delete:my_org:identity_providers_domains
+            - read:my_org:identity_providers_scim_tokens
+            - create:my_org:identity_providers_scim_tokens
+            - delete:my_org:identity_providers_scim_tokens
+            - create:my_org:identity_providers_provisioning
+            - read:my_org:identity_providers_provisioning
+            - update:my_org:identity_providers_provisioning
+            - delete:my_org:identity_providers_provisioning
+            - read:my_org:domains
+            - delete:my_org:domains
+            - create:my_org:domains
+            - update:my_org:domains
+            - read:my_org:member_invitations
+            - create:my_org:member_invitations
+            - delete:my_org:member_invitations
+            - read:my_org:member_roles
+            - delete:my_org:member_roles
+            - create:my_org:member_roles
+            - read:my_org:members
+            - delete:my_org:memberships
+            - read:my_org:user_stores
+      rotation_type: rotating
+    session_transfer:
+      allow_refresh_token: false
+      allowed_authentication_methods:
+        - cookie
+        - query
+      can_create_session_transfer_token: false
+      enforce_cascade_revocation: true
+      enforce_device_binding: ip
+      enforce_online_refresh_tokens: true
+    skip_non_verifiable_callback_uri_confirmation_prompt: true
+    sso_disabled: false
+    token_endpoint_auth_method: none
+    updated_at: '2026-11-18T05:57:00.059Z'
+    web_origins:
+      - https://main.d1yr54h1b2l04l.amplifyapp.com
+      - https://wallet.privatedao.org
+  - name: PDAO-Deploy
+    app_type: non_interactive
+    created_at: '2026-11-18T05:38:21.801Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-18T05:38:21.801Z'
+  - name: auth0-account-link
+    created_at: '2026-11-13T17:58:35.527Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - authorization_code
+      - implicit
+      - refresh_token
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-13T17:58:35.527Z'
+  - name: auth0-authz
+    created_at: '2026-11-13T17:58:02.079Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - authorization_code
+      - implicit
+      - refresh_token
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    organization_require_behavior: no_prompt
+    organization_usage: allow
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-18T06:11:15.136Z'
+  - name: auth0-ldap-conector-health-monitor
+    created_at: '2026-11-18T01:46:01.593Z'
+    cross_origin_authentication: false
+    custom_login_page_on: true
+    enforce_anon_session_transfer_network_binding: ip
+    grant_types:
+      - authorization_code
+      - implicit
+      - refresh_token
+      - client_credentials
+    is_first_party: true
+    is_token_endpoint_ip_header_trusted: false
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    oidc_conformant: true
+    oidc_support:
+      is_allowed: true
+      allow_all_scopes: true
+    refresh_token:
+      expiration_type: non-expiring
+      leeway: 0
+      infinite_token_lifetime: true
+      infinite_idle_token_lifetime: true
+      token_lifetime: 31557600
+      idle_token_lifetime: 2592000
+      rotation_type: non-rotating
+    sso_disabled: false
+    token_endpoint_auth_method: client_secret_post
+    updated_at: '2026-11-18T01:46:01.593Z'
+databases:
+  - name: Username-Password-Authentication
+    strategy: auth0
+    authentication:
+      active: true
+    connected_accounts:
+      active: false
+    enabled_clients:
+      - API Explorer Application
+      - auth0-account-link
+      - auth0-authz
+      - auth0-ldap-conector-health-monitor
+      - Default App
+      - PDAO  Enterprise API (Test Application)
+      - PDAO Wallet
+      - PDAO-Deploy
+    is_domain_connection: false
+    options:
+      mfa:
+        active: true
+        return_enroll_settings: true
+      attributes:
+        email:
+          signup:
+            status: required
+            verification:
+              active: true
+          unique: true
+          identifier:
+            active: true
+          profile_required: true
+          verification_method: link
+      import_mode: false
+      passkey_options:
+        challenge_ui: both
+        local_enrollment_enabled: true
+        progressive_enrollment_enabled: true
+      password_options:
+        history:
+          size: 3
+          active: false
+        complexity:
+          min_length: 15
+          character_types: []
+          character_type_rule: all
+          max_length_exceeded: error
+          identical_characters: allow
+          sequential_characters: allow
+        dictionary:
+          active: false
+          custom: []
+          default: en_100k
+        profile_data:
+          active: false
+          blocked_fields:
+            - name
+            - username
+            - nickname
+            - email
+            - phone_number
+            - user_metadata.name
+            - user_metadata.first
+            - user_metadata.last
+      strategy_version: 2
+      authentication_methods:
+        passkey:
+          enabled: false
+        password:
+          enabled: true
+          api_behavior: required
+          signup_behavior: allow
+      brute_force_protection: true
+      enabledDatabaseCustomization: false
+    realms:
+      - Username-Password-Authentication
+connections:
+  - name: email
+    strategy: email
+    authentication:
+      active: true
+    connected_accounts:
+      active: false
+    enabled_clients:
+      - API Explorer Application
+      - auth0-ldap-conector-health-monitor
+      - PDAO Wallet
+      - PDAO-Deploy
+    is_domain_connection: false
+    options:
+      name: email
+      totp:
+        length: 6
+        time_step: 180
+      email:
+        body: ./email.html
+        from: '{{ application.name }} <root@auth0.com>'
+        syntax: liquid
+        subject: Welcome to {{ application.name }}
+      disable_signup: false
+      brute_force_protection: true
+  - name: google-oauth2
+    strategy: google-oauth2
+    authentication:
+      active: true
+    connected_accounts:
+      active: false
+    enabled_clients:
+      - API Explorer Application
+      - auth0-account-link
+      - auth0-authz
+      - auth0-ldap-conector-health-monitor
+      - Default App
+      - PDAO  Enterprise API (Test Application)
+      - PDAO Wallet
+      - PDAO-Deploy
+    is_domain_connection: false
+    options:
+      email: true
+      scope:
+        - email
+        - profile
+      profile: true
+  - name: twitter
+    strategy: twitter
+    authentication:
+      active: true
+    connected_accounts:
+      active: false
+    enabled_clients:
+      - API Explorer Application
+      - auth0-account-link
+      - auth0-authz
+      - auth0-ldap-conector-health-monitor
+      - Default App
+      - PDAO  Enterprise API (Test Application)
+      - PDAO Wallet
+      - PDAO-Deploy
+    is_domain_connection: false
+    options:
+      scope:
+        - tweet.read
+        - users.read
+      profile: true
+      protocol: oauth2
+      client_id: ajhtODVnSWlwV21OQkJQc1VpOGw6MTpjaQ
+      tweet_read: true
+      users_read: true
+      offline_access: false
+tenant:
+  authorization_response_iss_parameter_supported: true
+  client_id_metadata_document_dynamic_registration_supported: false
+  client_id_metadata_document_supported: false
+  dpop_strict_refresh_token_binding: true
+  enabled_locales:
+    - en
+  flags:
+    revoke_refresh_token_grant: false
+    mfa_show_factor_list_on_enrollment: true
+    improved_signup_bot_detection_in_classic: false
+    disable_clickjack_protection_headers: false
+  friendly_name: PrivateDAO
+  oidc_logout:
+    rp_logout_end_session_endpoint_discovery: true
+  resource_parameter_profile: compatibility
+  sandbox_version: '22'
+  support_email: support@privatedao.org
+  support_url: https://privatedao.org/contact
+  universal_login:
+    colors:
+      page_background: '#000000'
+      primary: '#635dff'
+emailProvider: {}
+emailTemplates: []
+clientGrants:
+  - client_id: API Explorer Application
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: user
+  - client_id: API Explorer Application
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: API Explorer Application
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:client_grants
+      - create:client_grants
+      - delete:client_grants
+      - update:client_grants
+      - read:users
+      - update:users
+      - delete:users
+      - create:users
+      - read:users_app_metadata
+      - update:users_app_metadata
+      - delete:users_app_metadata
+      - create:users_app_metadata
+      - read:user_custom_blocks
+      - create:user_custom_blocks
+      - delete:user_custom_blocks
+      - create:user_tickets
+      - read:clients
+      - update:clients
+      - delete:clients
+      - create:clients
+      - read:client_keys
+      - update:client_keys
+      - delete:client_keys
+      - create:client_keys
+      - read:client_credentials
+      - update:client_credentials
+      - delete:client_credentials
+      - create:client_credentials
+      - read:connections
+      - update:connections
+      - delete:connections
+      - create:connections
+      - read:resource_servers
+      - update:resource_servers
+      - delete:resource_servers
+      - create:resource_servers
+      - read:device_credentials
+      - update:device_credentials
+      - delete:device_credentials
+      - create:device_credentials
+      - read:rules
+      - update:rules
+      - delete:rules
+      - create:rules
+      - read:rules_configs
+      - update:rules_configs
+      - delete:rules_configs
+      - read:hooks
+      - update:hooks
+      - delete:hooks
+      - create:hooks
+      - read:actions
+      - update:actions
+      - delete:actions
+      - create:actions
+      - read:email_provider
+      - update:email_provider
+      - delete:email_provider
+      - create:email_provider
+      - blacklist:tokens
+      - read:stats
+      - read:insights
+      - read:tenant_settings
+      - update:tenant_settings
+      - read:logs
+      - read:logs_users
+      - read:shields
+      - create:shields
+      - update:shields
+      - delete:shields
+      - read:anomaly_blocks
+      - delete:anomaly_blocks
+      - update:triggers
+      - read:triggers
+      - read:grants
+      - delete:grants
+      - read:guardian_factors
+      - update:guardian_factors
+      - read:guardian_enrollments
+      - delete:guardian_enrollments
+      - create:guardian_enrollment_tickets
+      - read:user_idp_tokens
+      - create:passwords_checking_job
+      - delete:passwords_checking_job
+      - read:custom_domains
+      - delete:custom_domains
+      - create:custom_domains
+      - update:custom_domains
+      - read:email_templates
+      - create:email_templates
+      - update:email_templates
+      - read:mfa_policies
+      - update:mfa_policies
+      - read:roles
+      - create:roles
+      - delete:roles
+      - update:roles
+      - read:prompts
+      - update:prompts
+      - read:branding
+      - update:branding
+      - delete:branding
+      - read:log_streams
+      - create:log_streams
+      - delete:log_streams
+      - update:log_streams
+      - create:signing_keys
+      - read:signing_keys
+      - update:signing_keys
+      - read:limits
+      - update:limits
+      - create:role_members
+      - read:role_members
+      - delete:role_members
+      - read:entitlements
+      - read:attack_protection
+      - update:attack_protection
+      - read:organizations_summary
+      - create:authentication_methods
+      - read:authentication_methods
+      - update:authentication_methods
+      - delete:authentication_methods
+      - read:organizations
+      - update:organizations
+      - create:organizations
+      - delete:organizations
+      - read:organization_discovery_domains
+      - update:organization_discovery_domains
+      - create:organization_discovery_domains
+      - delete:organization_discovery_domains
+      - create:organization_members
+      - read:organization_members
+      - delete:organization_members
+      - create:organization_connections
+      - read:organization_connections
+      - update:organization_connections
+      - delete:organization_connections
+      - create:organization_member_roles
+      - read:organization_member_roles
+      - delete:organization_member_roles
+      - create:organization_invitations
+      - read:organization_invitations
+      - delete:organization_invitations
+      - read:scim_config
+      - create:scim_config
+      - update:scim_config
+      - delete:scim_config
+      - create:scim_token
+      - read:scim_token
+      - delete:scim_token
+      - read:directory_provisionings
+      - create:directory_provisionings
+      - update:directory_provisionings
+      - delete:directory_provisionings
+      - delete:phone_providers
+      - create:phone_providers
+      - read:phone_providers
+      - update:phone_providers
+      - delete:phone_templates
+      - create:phone_templates
+      - read:phone_templates
+      - update:phone_templates
+      - create:encryption_keys
+      - read:encryption_keys
+      - update:encryption_keys
+      - delete:encryption_keys
+      - read:sessions
+      - update:sessions
+      - delete:sessions
+      - read:refresh_tokens
+      - update:refresh_tokens
+      - delete:refresh_tokens
+      - create:self_service_profiles
+      - read:self_service_profiles
+      - update:self_service_profiles
+      - delete:self_service_profiles
+      - create:sso_access_tickets
+      - delete:sso_access_tickets
+      - read:forms
+      - update:forms
+      - delete:forms
+      - create:forms
+      - read:flows
+      - update:flows
+      - delete:flows
+      - create:flows
+      - read:flows_vault
+      - read:flows_vault_connections
+      - update:flows_vault_connections
+      - delete:flows_vault_connections
+      - create:flows_vault_connections
+      - read:flows_executions
+      - delete:flows_executions
+      - read:connections_options
+      - update:connections_options
+      - read:self_service_profile_custom_texts
+      - update:self_service_profile_custom_texts
+      - create:network_acls
+      - update:network_acls
+      - read:network_acls
+      - delete:network_acls
+      - delete:vdcs_templates
+      - read:vdcs_templates
+      - create:vdcs_templates
+      - update:vdcs_templates
+      - create:custom_signing_keys
+      - read:custom_signing_keys
+      - update:custom_signing_keys
+      - delete:custom_signing_keys
+      - read:federated_connections_tokens
+      - delete:federated_connections_tokens
+      - create:user_attribute_profiles
+      - read:user_attribute_profiles
+      - update:user_attribute_profiles
+      - delete:user_attribute_profiles
+      - read:event_streams
+      - create:event_streams
+      - delete:event_streams
+      - update:event_streams
+      - read:event_deliveries
+      - update:event_deliveries
+      - create:connection_profiles
+      - read:connection_profiles
+      - update:connection_profiles
+      - delete:connection_profiles
+      - create:groups
+      - read:groups
+      - update:groups
+      - delete:groups
+      - read:group_members
+      - create:group_roles
+      - delete:group_roles
+      - read:user_effective_permissions
+      - read:user_effective_roles
+      - read:organization_member_effective_roles
+      - read:user_role_source_groups
+      - read:organization_member_role_source_groups
+      - read:user_permission_source_roles
+      - read:group_roles
+      - read:organization_groups
+      - create:organization_groups
+      - delete:organization_groups
+      - read:organization_group_roles
+      - create:organization_group_roles
+      - delete:organization_group_roles
+      - create:token_exchange_profiles
+      - read:token_exchange_profiles
+      - update:token_exchange_profiles
+      - delete:token_exchange_profiles
+      - read:organization_client_grants
+      - create:organization_client_grants
+      - delete:organization_client_grants
+      - read:organization_clients
+      - create:organization_clients
+      - update:organization_clients
+      - delete:organization_clients
+      - read:events
+      - create:rate_limit_policies
+      - read:rate_limit_policies
+      - update:rate_limit_policies
+      - delete:rate_limit_policies
+      - create:portals
+      - read:portals
+      - update:portals
+      - delete:portals
+      - create:network_acl_keys
+      - update:network_acl_keys
+      - read:network_acl_keys
+      - delete:network_acl_keys
+      - read:security_metrics
+      - read:connections_keys
+      - update:connections_keys
+      - create:connections_keys
+      - create:experimentation
+      - read:experimentation
+      - update:experimentation
+      - delete:experimentation
+      - create:client_profiles
+      - read:client_profiles
+      - update:client_profiles
+      - delete:client_profiles
+    subject_type: client
+  - client_id: Default App
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:current_user
+      - update:current_user_metadata
+      - delete:current_user_metadata
+      - create:current_user_metadata
+      - create:current_user_device_credentials
+      - delete:current_user_device_credentials
+      - update:current_user_identities
+    subject_type: user
+  - client_id: Default App
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: client
+  - client_id: Default App
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: PDAO  Enterprise API (Test Application)
+    audience: https://api.privatedao.org
+    scope: []
+    subject_type: client
+  - client_id: PDAO  Enterprise API (Test Application)
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: user
+  - client_id: PDAO  Enterprise API (Test Application)
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: client
+  - client_id: PDAO  Enterprise API (Test Application)
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: urn:auth0-authz-api
+    allow_all_scopes: true
+    subject_type: client
+  - client_id: PDAO Wallet
+    audience: urn:auth0-authz-api
+    allow_all_scopes: true
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:current_user
+      - update:current_user_metadata
+      - delete:current_user_metadata
+      - create:current_user_metadata
+      - create:current_user_device_credentials
+      - delete:current_user_device_credentials
+      - update:current_user_identities
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/my-org/
+    allow_any_organization: false
+    organization_usage: require
+    scope:
+      - read:my_org:configuration
+      - read:my_org:details
+      - update:my_org:details
+      - create:my_org:identity_providers
+      - read:my_org:identity_providers
+      - update:my_org:identity_providers
+      - delete:my_org:identity_providers
+      - update:my_org:identity_providers_detach
+      - create:my_org:identity_providers_domains
+      - delete:my_org:identity_providers_domains
+      - read:my_org:identity_providers_scim_tokens
+      - create:my_org:identity_providers_scim_tokens
+      - delete:my_org:identity_providers_scim_tokens
+      - create:my_org:identity_providers_provisioning
+      - read:my_org:identity_providers_provisioning
+      - update:my_org:identity_providers_provisioning
+      - delete:my_org:identity_providers_provisioning
+      - read:my_org:domains
+      - delete:my_org:domains
+      - create:my_org:domains
+      - update:my_org:domains
+      - read:my_org:member_invitations
+      - create:my_org:member_invitations
+      - delete:my_org:member_invitations
+      - read:my_org:member_roles
+      - delete:my_org:member_roles
+      - create:my_org:member_roles
+      - read:my_org:members
+      - delete:my_org:memberships
+      - read:my_org:user_stores
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: https://api.privatedao.org
+    allow_all_scopes: true
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: PDAO Wallet
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/my-org/
+    allow_any_organization: false
+    organization_usage: require
+    scope:
+      - read:my_org:configuration
+      - read:my_org:details
+      - update:my_org:details
+      - create:my_org:identity_providers
+      - read:my_org:identity_providers
+      - update:my_org:identity_providers
+      - delete:my_org:identity_providers
+      - update:my_org:identity_providers_detach
+      - create:my_org:identity_providers_domains
+      - delete:my_org:identity_providers_domains
+      - read:my_org:identity_providers_scim_tokens
+      - create:my_org:identity_providers_scim_tokens
+      - delete:my_org:identity_providers_scim_tokens
+      - create:my_org:identity_providers_provisioning
+      - read:my_org:identity_providers_provisioning
+      - update:my_org:identity_providers_provisioning
+      - delete:my_org:identity_providers_provisioning
+      - read:my_org:domains
+      - delete:my_org:domains
+      - create:my_org:domains
+      - update:my_org:domains
+      - read:my_org:member_invitations
+      - create:my_org:member_invitations
+      - delete:my_org:member_invitations
+      - read:my_org:member_roles
+      - delete:my_org:member_roles
+      - create:my_org:member_roles
+      - read:my_org:members
+      - delete:my_org:memberships
+      - read:my_org:user_stores
+    subject_type: client
+  - client_id: PDAO Wallet
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:client_grants
+      - create:client_grants
+      - delete:client_grants
+      - update:client_grants
+      - read:users
+      - update:users
+      - delete:users
+      - create:users
+      - read:users_app_metadata
+      - update:users_app_metadata
+      - delete:users_app_metadata
+      - create:users_app_metadata
+      - read:user_custom_blocks
+      - create:user_custom_blocks
+      - delete:user_custom_blocks
+      - create:user_tickets
+      - read:clients
+      - update:clients
+      - delete:clients
+      - create:clients
+      - read:client_keys
+      - update:client_keys
+      - delete:client_keys
+      - create:client_keys
+      - read:client_credentials
+      - update:client_credentials
+      - delete:client_credentials
+      - create:client_credentials
+      - read:connections
+      - update:connections
+      - delete:connections
+      - create:connections
+      - read:resource_servers
+      - update:resource_servers
+      - delete:resource_servers
+      - create:resource_servers
+      - read:device_credentials
+      - update:device_credentials
+      - delete:device_credentials
+      - create:device_credentials
+      - read:rules
+      - update:rules
+      - delete:rules
+      - create:rules
+      - read:rules_configs
+      - update:rules_configs
+      - delete:rules_configs
+      - read:hooks
+      - update:hooks
+      - delete:hooks
+      - create:hooks
+      - read:actions
+      - update:actions
+      - delete:actions
+      - create:actions
+      - read:email_provider
+      - update:email_provider
+      - delete:email_provider
+      - create:email_provider
+      - blacklist:tokens
+      - read:stats
+      - read:insights
+      - read:tenant_settings
+      - update:tenant_settings
+      - read:logs
+      - read:logs_users
+      - read:shields
+      - create:shields
+      - update:shields
+      - delete:shields
+      - read:anomaly_blocks
+      - delete:anomaly_blocks
+      - update:triggers
+      - read:triggers
+      - read:grants
+      - delete:grants
+      - read:guardian_factors
+      - update:guardian_factors
+      - read:guardian_enrollments
+      - delete:guardian_enrollments
+      - create:guardian_enrollment_tickets
+      - read:user_idp_tokens
+      - create:passwords_checking_job
+      - delete:passwords_checking_job
+      - read:custom_domains
+      - delete:custom_domains
+      - create:custom_domains
+      - update:custom_domains
+      - read:email_templates
+      - create:email_templates
+      - update:email_templates
+      - read:mfa_policies
+      - update:mfa_policies
+      - read:roles
+      - create:roles
+      - delete:roles
+      - update:roles
+      - read:prompts
+      - update:prompts
+      - read:branding
+      - update:branding
+      - delete:branding
+      - read:log_streams
+      - create:log_streams
+      - delete:log_streams
+      - update:log_streams
+      - create:signing_keys
+      - read:signing_keys
+      - update:signing_keys
+      - read:limits
+      - update:limits
+      - create:role_members
+      - read:role_members
+      - delete:role_members
+      - read:entitlements
+      - read:attack_protection
+      - update:attack_protection
+      - read:organizations_summary
+      - create:authentication_methods
+      - read:authentication_methods
+      - update:authentication_methods
+      - delete:authentication_methods
+      - read:organizations
+      - update:organizations
+      - create:organizations
+      - delete:organizations
+      - read:organization_discovery_domains
+      - update:organization_discovery_domains
+      - create:organization_discovery_domains
+      - delete:organization_discovery_domains
+      - create:organization_members
+      - read:organization_members
+      - delete:organization_members
+      - create:organization_connections
+      - read:organization_connections
+      - update:organization_connections
+      - delete:organization_connections
+      - create:organization_member_roles
+      - read:organization_member_roles
+      - delete:organization_member_roles
+      - create:organization_invitations
+      - read:organization_invitations
+      - delete:organization_invitations
+      - read:scim_config
+      - create:scim_config
+      - update:scim_config
+      - delete:scim_config
+      - create:scim_token
+      - read:scim_token
+      - delete:scim_token
+      - read:directory_provisionings
+      - create:directory_provisionings
+      - update:directory_provisionings
+      - delete:directory_provisionings
+      - delete:phone_providers
+      - create:phone_providers
+      - read:phone_providers
+      - update:phone_providers
+      - delete:phone_templates
+      - create:phone_templates
+      - read:phone_templates
+      - update:phone_templates
+      - create:encryption_keys
+      - read:encryption_keys
+      - update:encryption_keys
+      - delete:encryption_keys
+      - read:sessions
+      - update:sessions
+      - delete:sessions
+      - read:refresh_tokens
+      - update:refresh_tokens
+      - delete:refresh_tokens
+      - create:self_service_profiles
+      - read:self_service_profiles
+      - update:self_service_profiles
+      - delete:self_service_profiles
+      - create:sso_access_tickets
+      - delete:sso_access_tickets
+      - read:forms
+      - update:forms
+      - delete:forms
+      - create:forms
+      - read:flows
+      - update:flows
+      - delete:flows
+      - create:flows
+      - read:flows_vault
+      - read:flows_vault_connections
+      - update:flows_vault_connections
+      - delete:flows_vault_connections
+      - create:flows_vault_connections
+      - read:flows_executions
+      - delete:flows_executions
+      - read:connections_options
+      - update:connections_options
+      - read:self_service_profile_custom_texts
+      - update:self_service_profile_custom_texts
+      - create:network_acls
+      - update:network_acls
+      - read:network_acls
+      - delete:network_acls
+      - delete:vdcs_templates
+      - read:vdcs_templates
+      - create:vdcs_templates
+      - update:vdcs_templates
+      - create:custom_signing_keys
+      - read:custom_signing_keys
+      - update:custom_signing_keys
+      - delete:custom_signing_keys
+      - read:federated_connections_tokens
+      - delete:federated_connections_tokens
+      - create:user_attribute_profiles
+      - read:user_attribute_profiles
+      - update:user_attribute_profiles
+      - delete:user_attribute_profiles
+      - read:event_streams
+      - create:event_streams
+      - delete:event_streams
+      - update:event_streams
+      - read:event_deliveries
+      - update:event_deliveries
+      - create:connection_profiles
+      - read:connection_profiles
+      - update:connection_profiles
+      - delete:connection_profiles
+      - create:groups
+      - read:groups
+      - update:groups
+      - delete:groups
+      - read:group_members
+      - create:group_roles
+      - delete:group_roles
+      - read:user_effective_permissions
+      - read:user_effective_roles
+      - read:organization_member_effective_roles
+      - read:user_role_source_groups
+      - read:organization_member_role_source_groups
+      - read:user_permission_source_roles
+      - read:group_roles
+      - read:organization_groups
+      - create:organization_groups
+      - delete:organization_groups
+      - read:organization_group_roles
+      - create:organization_group_roles
+      - delete:organization_group_roles
+      - create:token_exchange_profiles
+      - read:token_exchange_profiles
+      - update:token_exchange_profiles
+      - delete:token_exchange_profiles
+      - read:organization_client_grants
+      - create:organization_client_grants
+      - delete:organization_client_grants
+      - read:organization_clients
+      - create:organization_clients
+      - update:organization_clients
+      - delete:organization_clients
+      - read:events
+      - create:rate_limit_policies
+      - read:rate_limit_policies
+      - update:rate_limit_policies
+      - delete:rate_limit_policies
+      - create:portals
+      - read:portals
+      - update:portals
+      - delete:portals
+      - create:network_acl_keys
+      - update:network_acl_keys
+      - read:network_acl_keys
+      - delete:network_acl_keys
+      - read:security_metrics
+      - read:connections_keys
+      - update:connections_keys
+      - create:connections_keys
+      - create:experimentation
+      - read:experimentation
+      - update:experimentation
+      - delete:experimentation
+      - create:client_profiles
+      - read:client_profiles
+      - update:client_profiles
+      - delete:client_profiles
+    subject_type: client
+  - client_id: PDAO Wallet
+    audience: https://wallet.privatedao.org/api
+    scope:
+      - read:wallet
+      - write:wallet
+      - backup:wallet
+    subject_type: client
+  - client_id: PDAO Wallet
+    audience: https://api.privatedao.org
+    allow_all_scopes: true
+    allow_any_organization: true
+    organization_usage: require
+    subject_type: client
+  - client_id: auth0-account-link
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:client_grants
+      - create:client_grants
+      - delete:client_grants
+      - update:client_grants
+      - read:users
+      - update:users
+      - delete:users
+      - create:users
+      - read:users_app_metadata
+      - update:users_app_metadata
+      - delete:users_app_metadata
+      - create:users_app_metadata
+      - read:user_custom_blocks
+      - create:user_custom_blocks
+      - delete:user_custom_blocks
+      - create:user_tickets
+      - read:clients
+      - update:clients
+      - delete:clients
+      - create:clients
+      - read:client_keys
+      - update:client_keys
+      - delete:client_keys
+      - create:client_keys
+      - read:client_credentials
+      - update:client_credentials
+      - delete:client_credentials
+      - create:client_credentials
+      - read:connections
+      - update:connections
+      - delete:connections
+      - create:connections
+      - read:resource_servers
+      - update:resource_servers
+      - delete:resource_servers
+      - create:resource_servers
+      - read:device_credentials
+      - update:device_credentials
+      - delete:device_credentials
+      - create:device_credentials
+      - read:rules
+      - update:rules
+      - delete:rules
+      - create:rules
+      - read:rules_configs
+      - update:rules_configs
+      - delete:rules_configs
+      - read:hooks
+      - update:hooks
+      - delete:hooks
+      - create:hooks
+      - read:actions
+      - update:actions
+      - delete:actions
+      - create:actions
+      - read:email_provider
+      - update:email_provider
+      - delete:email_provider
+      - create:email_provider
+      - blacklist:tokens
+      - read:stats
+      - read:insights
+      - read:tenant_settings
+      - update:tenant_settings
+      - read:logs
+      - read:logs_users
+      - read:shields
+      - create:shields
+      - update:shields
+      - delete:shields
+      - read:anomaly_blocks
+      - delete:anomaly_blocks
+      - update:triggers
+      - read:triggers
+      - read:grants
+      - delete:grants
+      - read:guardian_factors
+      - update:guardian_factors
+      - read:guardian_enrollments
+      - delete:guardian_enrollments
+      - create:guardian_enrollment_tickets
+      - read:user_idp_tokens
+      - create:passwords_checking_job
+      - delete:passwords_checking_job
+      - read:custom_domains
+      - delete:custom_domains
+      - create:custom_domains
+      - update:custom_domains
+      - read:email_templates
+      - create:email_templates
+      - update:email_templates
+      - read:mfa_policies
+      - update:mfa_policies
+      - read:roles
+      - create:roles
+      - delete:roles
+      - update:roles
+      - read:prompts
+      - update:prompts
+      - read:branding
+      - update:branding
+      - delete:branding
+      - read:log_streams
+      - create:log_streams
+      - delete:log_streams
+      - update:log_streams
+      - create:signing_keys
+      - read:signing_keys
+      - update:signing_keys
+      - read:limits
+      - update:limits
+      - create:role_members
+      - read:role_members
+      - delete:role_members
+      - read:entitlements
+      - read:attack_protection
+      - update:attack_protection
+      - read:organizations_summary
+      - create:authentication_methods
+      - read:authentication_methods
+      - update:authentication_methods
+      - delete:authentication_methods
+      - read:organizations
+      - update:organizations
+      - create:organizations
+      - delete:organizations
+      - read:organization_discovery_domains
+      - update:organization_discovery_domains
+      - create:organization_discovery_domains
+      - delete:organization_discovery_domains
+      - create:organization_members
+      - read:organization_members
+      - delete:organization_members
+      - create:organization_connections
+      - read:organization_connections
+      - update:organization_connections
+      - delete:organization_connections
+      - create:organization_member_roles
+      - read:organization_member_roles
+      - delete:organization_member_roles
+      - create:organization_invitations
+      - read:organization_invitations
+      - delete:organization_invitations
+      - read:scim_config
+      - create:scim_config
+      - update:scim_config
+      - delete:scim_config
+      - create:scim_token
+      - read:scim_token
+      - delete:scim_token
+      - read:directory_provisionings
+      - create:directory_provisionings
+      - update:directory_provisionings
+      - delete:directory_provisionings
+      - delete:phone_providers
+      - create:phone_providers
+      - read:phone_providers
+      - update:phone_providers
+      - delete:phone_templates
+      - create:phone_templates
+      - read:phone_templates
+      - update:phone_templates
+      - create:encryption_keys
+      - read:encryption_keys
+      - update:encryption_keys
+      - delete:encryption_keys
+      - read:sessions
+      - update:sessions
+      - delete:sessions
+      - read:refresh_tokens
+      - update:refresh_tokens
+      - delete:refresh_tokens
+      - create:self_service_profiles
+      - read:self_service_profiles
+      - update:self_service_profiles
+      - delete:self_service_profiles
+      - create:sso_access_tickets
+      - delete:sso_access_tickets
+      - read:forms
+      - update:forms
+      - delete:forms
+      - create:forms
+      - read:flows
+      - update:flows
+      - delete:flows
+      - create:flows
+      - read:flows_vault
+      - read:flows_vault_connections
+      - update:flows_vault_connections
+      - delete:flows_vault_connections
+      - create:flows_vault_connections
+      - read:flows_executions
+      - delete:flows_executions
+      - read:connections_options
+      - update:connections_options
+      - read:self_service_profile_custom_texts
+      - update:self_service_profile_custom_texts
+      - create:network_acls
+      - update:network_acls
+      - read:network_acls
+      - delete:network_acls
+      - delete:vdcs_templates
+      - read:vdcs_templates
+      - create:vdcs_templates
+      - update:vdcs_templates
+      - create:custom_signing_keys
+      - read:custom_signing_keys
+      - update:custom_signing_keys
+      - delete:custom_signing_keys
+      - read:federated_connections_tokens
+      - delete:federated_connections_tokens
+      - create:user_attribute_profiles
+      - read:user_attribute_profiles
+      - update:user_attribute_profiles
+      - delete:user_attribute_profiles
+      - read:event_streams
+      - create:event_streams
+      - delete:event_streams
+      - update:event_streams
+      - read:event_deliveries
+      - update:event_deliveries
+      - create:connection_profiles
+      - read:connection_profiles
+      - update:connection_profiles
+      - delete:connection_profiles
+      - create:groups
+      - read:groups
+      - update:groups
+      - delete:groups
+      - read:group_members
+      - create:group_roles
+      - delete:group_roles
+      - read:user_effective_permissions
+      - read:user_effective_roles
+      - read:organization_member_effective_roles
+      - read:user_role_source_groups
+      - read:organization_member_role_source_groups
+      - read:user_permission_source_roles
+      - read:group_roles
+      - read:organization_groups
+      - create:organization_groups
+      - delete:organization_groups
+      - read:organization_group_roles
+      - create:organization_group_roles
+      - delete:organization_group_roles
+      - create:token_exchange_profiles
+      - read:token_exchange_profiles
+      - update:token_exchange_profiles
+      - delete:token_exchange_profiles
+      - read:organization_client_grants
+      - create:organization_client_grants
+      - delete:organization_client_grants
+      - read:organization_clients
+      - create:organization_clients
+      - update:organization_clients
+      - delete:organization_clients
+      - read:events
+      - create:rate_limit_policies
+      - read:rate_limit_policies
+      - update:rate_limit_policies
+      - delete:rate_limit_policies
+      - create:portals
+      - read:portals
+      - update:portals
+      - delete:portals
+      - create:network_acl_keys
+      - update:network_acl_keys
+      - read:network_acl_keys
+      - delete:network_acl_keys
+      - read:security_metrics
+      - read:connections_keys
+      - update:connections_keys
+      - create:connections_keys
+      - create:experimentation
+      - read:experimentation
+      - update:experimentation
+      - delete:experimentation
+      - create:client_profiles
+      - read:client_profiles
+      - update:client_profiles
+      - delete:client_profiles
+    subject_type: client
+  - client_id: auth0-account-link
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: user
+  - client_id: auth0-account-link
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: auth0-authz
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope: []
+    subject_type: user
+  - client_id: auth0-authz
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:client_grants
+      - create:client_grants
+      - delete:client_grants
+      - update:client_grants
+      - read:users
+      - update:users
+      - delete:users
+      - create:users
+      - read:users_app_metadata
+      - update:users_app_metadata
+      - delete:users_app_metadata
+      - create:users_app_metadata
+      - read:user_custom_blocks
+      - create:user_custom_blocks
+      - delete:user_custom_blocks
+      - create:user_tickets
+      - read:clients
+      - update:clients
+      - delete:clients
+      - create:clients
+      - read:client_keys
+      - update:client_keys
+      - delete:client_keys
+      - create:client_keys
+      - read:client_credentials
+      - update:client_credentials
+      - delete:client_credentials
+      - create:client_credentials
+      - read:connections
+      - update:connections
+      - delete:connections
+      - create:connections
+      - read:resource_servers
+      - update:resource_servers
+      - delete:resource_servers
+      - create:resource_servers
+      - read:device_credentials
+      - update:device_credentials
+      - delete:device_credentials
+      - create:device_credentials
+      - read:rules
+      - update:rules
+      - delete:rules
+      - create:rules
+      - read:rules_configs
+      - update:rules_configs
+      - delete:rules_configs
+      - read:hooks
+      - update:hooks
+      - delete:hooks
+      - create:hooks
+      - read:actions
+      - update:actions
+      - delete:actions
+      - create:actions
+      - read:email_provider
+      - update:email_provider
+      - delete:email_provider
+      - create:email_provider
+      - blacklist:tokens
+      - read:stats
+      - read:insights
+      - read:tenant_settings
+      - update:tenant_settings
+      - read:logs
+      - read:logs_users
+      - read:shields
+      - create:shields
+      - update:shields
+      - delete:shields
+      - read:anomaly_blocks
+      - delete:anomaly_blocks
+      - update:triggers
+      - read:triggers
+      - read:grants
+      - delete:grants
+      - read:guardian_factors
+      - update:guardian_factors
+      - read:guardian_enrollments
+      - delete:guardian_enrollments
+      - create:guardian_enrollment_tickets
+      - read:user_idp_tokens
+      - create:passwords_checking_job
+      - delete:passwords_checking_job
+      - read:custom_domains
+      - delete:custom_domains
+      - create:custom_domains
+      - update:custom_domains
+      - read:email_templates
+      - create:email_templates
+      - update:email_templates
+      - read:mfa_policies
+      - update:mfa_policies
+      - read:roles
+      - create:roles
+      - delete:roles
+      - update:roles
+      - read:prompts
+      - update:prompts
+      - read:branding
+      - update:branding
+      - delete:branding
+      - read:log_streams
+      - create:log_streams
+      - delete:log_streams
+      - update:log_streams
+      - create:signing_keys
+      - read:signing_keys
+      - update:signing_keys
+      - read:limits
+      - update:limits
+      - create:role_members
+      - read:role_members
+      - delete:role_members
+      - read:entitlements
+      - read:attack_protection
+      - update:attack_protection
+      - read:organizations_summary
+      - create:authentication_methods
+      - read:authentication_methods
+      - update:authentication_methods
+      - delete:authentication_methods
+      - read:organizations
+      - update:organizations
+      - create:organizations
+      - delete:organizations
+      - read:organization_discovery_domains
+      - update:organization_discovery_domains
+      - create:organization_discovery_domains
+      - delete:organization_discovery_domains
+      - create:organization_members
+      - read:organization_members
+      - delete:organization_members
+      - create:organization_connections
+      - read:organization_connections
+      - update:organization_connections
+      - delete:organization_connections
+      - create:organization_member_roles
+      - read:organization_member_roles
+      - delete:organization_member_roles
+      - create:organization_invitations
+      - read:organization_invitations
+      - delete:organization_invitations
+      - read:scim_config
+      - create:scim_config
+      - update:scim_config
+      - delete:scim_config
+      - create:scim_token
+      - read:scim_token
+      - delete:scim_token
+      - read:directory_provisionings
+      - create:directory_provisionings
+      - update:directory_provisionings
+      - delete:directory_provisionings
+      - delete:phone_providers
+      - create:phone_providers
+      - read:phone_providers
+      - update:phone_providers
+      - delete:phone_templates
+      - create:phone_templates
+      - read:phone_templates
+      - update:phone_templates
+      - create:encryption_keys
+      - read:encryption_keys
+      - update:encryption_keys
+      - delete:encryption_keys
+      - read:sessions
+      - update:sessions
+      - delete:sessions
+      - read:refresh_tokens
+      - update:refresh_tokens
+      - delete:refresh_tokens
+      - create:self_service_profiles
+      - read:self_service_profiles
+      - update:self_service_profiles
+      - delete:self_service_profiles
+      - create:sso_access_tickets
+      - delete:sso_access_tickets
+      - read:forms
+      - update:forms
+      - delete:forms
+      - create:forms
+      - read:flows
+      - update:flows
+      - delete:flows
+      - create:flows
+      - read:flows_vault
+      - read:flows_vault_connections
+      - update:flows_vault_connections
+      - delete:flows_vault_connections
+      - create:flows_vault_connections
+      - read:flows_executions
+      - delete:flows_executions
+      - read:connections_options
+      - update:connections_options
+      - read:self_service_profile_custom_texts
+      - update:self_service_profile_custom_texts
+      - create:network_acls
+      - update:network_acls
+      - read:network_acls
+      - delete:network_acls
+      - delete:vdcs_templates
+      - read:vdcs_templates
+      - create:vdcs_templates
+      - update:vdcs_templates
+      - create:custom_signing_keys
+      - read:custom_signing_keys
+      - update:custom_signing_keys
+      - delete:custom_signing_keys
+      - read:federated_connections_tokens
+      - delete:federated_connections_tokens
+      - create:user_attribute_profiles
+      - read:user_attribute_profiles
+      - update:user_attribute_profiles
+      - delete:user_attribute_profiles
+      - read:event_streams
+      - create:event_streams
+      - delete:event_streams
+      - update:event_streams
+      - read:event_deliveries
+      - update:event_deliveries
+      - create:connection_profiles
+      - read:connection_profiles
+      - update:connection_profiles
+      - delete:connection_profiles
+      - create:groups
+      - read:groups
+      - update:groups
+      - delete:groups
+      - read:group_members
+      - create:group_roles
+      - delete:group_roles
+      - read:user_effective_permissions
+      - read:user_effective_roles
+      - read:organization_member_effective_roles
+      - read:user_role_source_groups
+      - read:organization_member_role_source_groups
+      - read:user_permission_source_roles
+      - read:group_roles
+      - read:organization_groups
+      - create:organization_groups
+      - delete:organization_groups
+      - read:organization_group_roles
+      - create:organization_group_roles
+      - delete:organization_group_roles
+      - create:token_exchange_profiles
+      - read:token_exchange_profiles
+      - update:token_exchange_profiles
+      - delete:token_exchange_profiles
+      - read:organization_client_grants
+      - create:organization_client_grants
+      - delete:organization_client_grants
+      - read:organization_clients
+      - create:organization_clients
+      - update:organization_clients
+      - delete:organization_clients
+      - read:events
+      - create:rate_limit_policies
+      - read:rate_limit_policies
+      - update:rate_limit_policies
+      - delete:rate_limit_policies
+      - create:portals
+      - read:portals
+      - update:portals
+      - delete:portals
+      - create:network_acl_keys
+      - update:network_acl_keys
+      - read:network_acl_keys
+      - delete:network_acl_keys
+      - read:security_metrics
+      - read:connections_keys
+      - update:connections_keys
+      - create:connections_keys
+      - create:experimentation
+      - read:experimentation
+      - update:experimentation
+      - delete:experimentation
+      - create:client_profiles
+      - read:client_profiles
+      - update:client_profiles
+      - delete:client_profiles
+    subject_type: client
+  - client_id: auth0-authz
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/me/
+    scope:
+      - create:me:connected_accounts
+      - read:me:connected_accounts
+      - delete:me:connected_accounts
+      - read:me:authentication_methods
+      - delete:me:authentication_methods
+      - update:me:authentication_methods
+      - read:me:factors
+      - create:me:authentication_methods
+    subject_type: user
+  - client_id: auth0-ldap-conector-health-monitor
+    audience: https://dev-xojmajo443e15z7n.us.auth0.com/api/v2/
+    scope:
+      - read:connections
+    subject_type: client
+  - client_id: undefined_clientId
+    audience: urn:auth0-authz-api
+    allow_all_scopes: true
+    default_for: third_party_clients
+    subject_type: user
+  - client_id: undefined_clientId
+    audience: urn:auth0-authz-api
+    allow_all_scopes: true
+    default_for: third_party_clients
+    subject_type: client
+guardianFactors:
+  - name: duo
+    enabled: false
+  - name: email
+    enabled: true
+  - name: otp
+    enabled: true
+  - name: push-notification
+    enabled: true
+  - name: recovery-code
+    enabled: true
+  - name: sms
+    enabled: false
+  - name: webauthn-platform
+    enabled: true
+  - name: webauthn-roaming
+    enabled: true
+guardianPolicies:
+  policies:
+    - all-applications
+guardianPhoneFactorMessageTypes:
+  message_types: []
+guardianPhoneFactorSettings:
+  otp_expiration_time: 300
+  otp_length: 6
+guardianEmailFactorSettings:
+  otp_expiration_time: 300
+  otp_length: 6
+guardianSettings:
+  display_remember_me_checkbox: true
+  mfa_session_inactivity_timeout: 604800
+  mfa_session_overall_timeout: 2592000
+  remember_me_default_value: false
+roles: []
+branding:
+  colors:
+    page_background: '#000000'
+    primary: '#635dff'
+  templates: []
+phoneProviders: []
+phoneTemplates:
+  - content:
+      syntax: liquid
+      body:
+        text: >-
+          We detected suspicious activity on your account from the ip
+          {{user.source_ip}}{% if user.city %} from {{user.city}},
+          {{user.country}}{% elsif user.country %} from {{user.country}}{% endif
+          %}. Logins from this IP have been blocked on your account. If this is
+          your IP, please reset your password to unblock your account.
+          Otherwise, disregard this message.
+        voice: >-
+          We detected suspicious activity on your account from the ip
+          {{user.source_ip}}{% if user.city %} from {{user.city}},
+          {{user.country}}{% elsif user.country %} from {{user.country}}{% endif
+          %}. Logins from this IP have been blocked on your account. If this is
+          your IP, please reset your password to unblock your account.
+          Otherwise, disregard this message.
+      from: ''
+    disabled: false
+    type: blocked_account
+  - content:
+      syntax: liquid
+      body:
+        text: >-
+          {{ code | escape }} is your password change code for {{ friendly_name
+          | escape }}
+        voice: >-
+          Hello. Your password change code for {{ friendly_name | escape }} is
+          {{ pause }} {{ code | escape }}. I repeat, your password change code
+          is {{ pause }} {{ code | escape }}
+      from: ''
+    disabled: false
+    type: change_password
+  - content:
+      syntax: liquid
+      body:
+        text: >-
+          {{ code | escape }} is your verification code for {{ friendly_name |
+          escape }}. Please enter this code to verify your enrollment.
+        voice: >-
+          Hello. Your verification code for {{ friendly_name | escape }} is {{
+          pause }} {{ code | escape }}. I repeat, your verification code is {{
+          pause }} {{ code | escape }}
+      from: ''
+    disabled: false
+    type: otp_enroll
+  - content:
+      syntax: liquid
+      body:
+        text: >-
+          {{ code | escape }} is your verification code for {{ friendly_name |
+          escape }}
+        voice: >-
+          Hello. Your verification code for {{ friendly_name | escape }} is {{
+          pause }} {{ code | escape }}. I repeat, your verification code is {{
+          pause }} {{ code | escape }}
+      from: ''
+    disabled: false
+    type: otp_verify
+prompts:
+  customText: {}
+  identifier_first: true
+  partials: {}
+  screenRenderers: []
+  universal_login_experience: new
+  universal_login_iframe_allowed_origins: []
+  universal_login_iframe_enabled: false
+  webauthn_platform_first_factor: true
+actions: []
+triggers: {}
+organizations:
+  - name: pdao-wallet
+    client_grants: []
+    clients:
+      - client_id: PDAO Wallet
+        use_for_member_access: false
+    connections:
+      - name: Username-Password-Authentication
+        organization_connection_name: PDAO ORG
+        is_signup_enabled: true
+        assign_membership_on_login: true
+        show_as_button: true
+        is_enabled: true
+        organization_access_level: full
+        organization_member_access_level: full
+      - name: email
+        organization_connection_name: PDAO ORG
+        assign_membership_on_login: true
+        show_as_button: true
+        is_enabled: true
+        organization_access_level: full
+        organization_member_access_level: full
+      - name: google-oauth2
+        organization_connection_name: PDAO ORG
+        assign_membership_on_login: true
+        show_as_button: true
+        is_enabled: true
+        organization_access_level: full
+        organization_member_access_level: full
+      - name: twitter
+        organization_connection_name: PDAO ORGX
+        assign_membership_on_login: true
+        show_as_button: true
+        is_enabled: true
+        organization_access_level: full
+        organization_member_access_level: full
+    discovery_domains: []
+    display_name: PDAO
+    is_app_entitlement_active: true
+    third_party_client_access: allow
+attackProtection:
+  botDetection:
+    challenge_password_policy: never
+    challenge_passwordless_policy: when_risky
+    challenge_password_reset_policy: never
+    allowlist: []
+    bot_detection_level: medium
+    monitoring_mode_enabled: true
+  breachedPasswordDetection:
+    enabled: true
+    shields:
+      - admin_notification
+    admin_notification_frequency:
+      - immediately
+    method: enhanced
+    stage:
+      pre-user-registration:
+        shields:
+          - admin_notification
+          - block
+      pre-change-password:
+        shields:
+          - admin_notification
+  bruteForceProtection:
+    enabled: true
+    shields:
+      - block
+      - user_notification
+    mode: count_per_identifier_and_ip
+    allowlist: []
+    max_attempts: 10
+  captcha:
+    active_provider_id: auth_challenge
+    simple_captcha: {}
+    auth_challenge:
+      fail_open: false
+    recaptcha_v2:
+      site_key: ''
+      secret: '##CAPTCHA_RECAPTCHA_V2_SECRET##'
+    recaptcha_enterprise:
+      site_key: ''
+      project_id: '##CAPTCHA_RECAPTCHA_ENTERPRISE_PROJECT_ID##'
+      api_key: '##CAPTCHA_RECAPTCHA_ENTERPRISE_API_KEY##'
+    hcaptcha:
+      site_key: ''
+      secret: '##CAPTCHA_HCAPTCHA_SECRET##'
+    friendly_captcha:
+      site_key: ''
+      secret: '##CAPTCHA_FRIENDLY_CAPTCHA_SECRET##'
+    arkose:
+      site_key: ''
+      client_subdomain: client-api
+      verify_subdomain: verify-api
+      fail_open: false
+      secret: '##CAPTCHA_ARKOSE_SECRET##'
+  phoneProviderProtection:
+    type: default
+  suspiciousIpThrottling:
+    enabled: true
+    shields:
+      - admin_notification
+      - block
+    allowlist: []
+    stage:
+      pre-login:
+        max_attempts: 100
+        rate: 864000
+      pre-user-registration:
+        max_attempts: 50
+        rate: 1200
+      pre-custom-token-exchange:
+        max_attempts: 10
+        rate: 600000
+riskAssessment:
+  new_device:
+    remember_for: 30
+  settings:
+    enabled: true
+logStreams: []
+customDomains: []
+themes: []
+forms: []
+flows: []
+flowVaultConnections: []
+selfServiceProfiles: []
+userAttributeProfiles:
+  - name: Default User Attribute Profile
+    user_attributes:
+      upn:
+        label: UPN
+        description: User Principal Name
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn
+        auth0_mapping: upn
+        profile_required: false
+        strategy_overrides:
+          waad:
+            scim_mapping: userName
+      city:
+        label: City
+        description: City
+        scim_mapping: addresses[type eq "work"].locality
+        auth0_mapping: app_metadata.city
+        profile_required: false
+      name:
+        label: Name
+        description: Full name
+        oidc_mapping:
+          mapping: ${context.tokenset.name}
+          display_name: name
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name
+        scim_mapping: displayName
+        auth0_mapping: name
+        profile_required: false
+      email:
+        label: Email
+        description: Email
+        oidc_mapping:
+          mapping: ${context.tokenset.email}
+          display_name: email
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress
+        scim_mapping: emails[primary eq true].value
+        auth0_mapping: email
+        profile_required: true
+        strategy_overrides:
+          waad:
+            scim_mapping: emails[type eq "work"].value
+      state:
+        label: State
+        description: State or province
+        scim_mapping: addresses[type eq "work"].region
+        auth0_mapping: app_metadata.state
+        profile_required: false
+      title:
+        label: Title
+        description: Title
+        scim_mapping: title
+        auth0_mapping: app_metadata.title
+        profile_required: false
+      locale:
+        label: Locale
+        description: User locale
+        scim_mapping: locale
+        auth0_mapping: app_metadata.locale
+        profile_required: false
+      blocked:
+        label: Blocked
+        description: User blocked status
+        scim_mapping: active
+        auth0_mapping: blocked
+        profile_required: false
+      country:
+        label: Country
+        description: Country
+        scim_mapping: addresses[type eq "work"].country
+        auth0_mapping: app_metadata.country
+        profile_required: false
+      manager:
+        label: Manager
+        description: Manager
+        scim_mapping: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.manager
+        auth0_mapping: app_metadata.manager
+        profile_required: false
+      picture:
+        label: Picture
+        description: Profile picture URL
+        oidc_mapping:
+          mapping: ${context.tokenset.picture}
+          display_name: picture
+        scim_mapping: photos[type eq "photo"].value
+        auth0_mapping: picture
+        profile_required: false
+      division:
+        label: Division
+        description: Division
+        scim_mapping: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.division
+        auth0_mapping: app_metadata.division
+        profile_required: false
+      language:
+        label: Language
+        description: Preferred language
+        scim_mapping: preferredLanguage
+        auth0_mapping: app_metadata.language
+        profile_required: false
+      nickname:
+        label: Nickname
+        description: User nickname
+        oidc_mapping:
+          mapping: ${context.tokenset.nickname}
+          display_name: nickname
+        scim_mapping: nickName
+        auth0_mapping: nickname
+        profile_required: false
+      username:
+        label: Username
+        description: Username
+        oidc_mapping:
+          mapping: ${context.tokenset.preferred_username}
+          display_name: preferred_username
+        auth0_mapping: username
+        profile_required: false
+        strategy_overrides:
+          samlp:
+            scim_mapping: userName
+      role_saml:
+        label: Role
+        description: User role
+        saml_mapping:
+          - http://schemas.microsoft.com/ws/2008/06/identity/claims/role
+        auth0_mapping: role
+        profile_required: false
+      user_type:
+        label: User Type
+        description: User type
+        scim_mapping: userType
+        auth0_mapping: app_metadata.user_type
+        profile_required: false
+      department:
+        label: Department
+        description: Department
+        scim_mapping: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.department
+        auth0_mapping: app_metadata.department
+        profile_required: false
+      fax_number:
+        label: Fax Number
+        description: Fax number
+        auth0_mapping: app_metadata.fax_number
+        profile_required: false
+        strategy_overrides:
+          waad:
+            scim_mapping: phoneNumbers[type eq "fax"].value
+      given_name:
+        label: Given Name
+        description: First name
+        oidc_mapping:
+          mapping: ${context.tokenset.given_name}
+          display_name: given_name
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name
+        scim_mapping: name.givenName
+        auth0_mapping: given_name
+        profile_required: false
+      roles_scim:
+        label: Roles
+        description: User roles
+        auth0_mapping: app_metadata.roles
+        profile_required: false
+        strategy_overrides:
+          oidc:
+            scim_mapping: roles
+          samlp:
+            scim_mapping: roles
+      cost_center:
+        label: Cost Center
+        description: Cost center
+        scim_mapping: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.costCenter
+        auth0_mapping: app_metadata.cost_center
+        profile_required: false
+      employee_id:
+        label: Employee ID
+        description: Employee identifier
+        scim_mapping: >-
+          urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.employeeNumber
+        auth0_mapping: app_metadata.employee_id
+        profile_required: false
+      external_id:
+        label: External ID
+        description: External identifier
+        scim_mapping: externalId
+        auth0_mapping: app_metadata.external_id
+        profile_required: false
+      family_name:
+        label: Family Name
+        description: Last name
+        oidc_mapping:
+          mapping: ${context.tokenset.family_name}
+          display_name: family_name
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname
+        scim_mapping: name.familyName
+        auth0_mapping: family_name
+        profile_required: false
+      groups_saml:
+        label: User's groups
+        description: User's groups
+        saml_mapping:
+          - http://schemas.xmlsoap.org/claims/Group
+        auth0_mapping: groups_saml
+        profile_required: false
+      postal_code:
+        label: Postal Code
+        description: Postal code
+        scim_mapping: addresses[type eq "work"].postalCode
+        auth0_mapping: app_metadata.postal_code
+        profile_required: false
+      profile_url:
+        label: Profile URL
+        description: Profile URL
+        scim_mapping: profileUrl
+        auth0_mapping: app_metadata.profile_url
+        profile_required: false
+      entitlements:
+        label: Entitlements
+        description: User entitlements
+        auth0_mapping: app_metadata.entitlements
+        profile_required: false
+        strategy_overrides:
+          oidc:
+            scim_mapping: entitlements
+          samlp:
+            scim_mapping: entitlements
+      organization:
+        label: Organization
+        description: Organization
+        scim_mapping: >-
+          urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.organization
+        auth0_mapping: app_metadata.organization
+        profile_required: false
+      phone_number:
+        label: Mobile Phone Number
+        description: Mobile phone number
+        oidc_mapping:
+          mapping: ${context.tokenset.phone_number}
+          display_name: phone_number
+        saml_mapping:
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/mobilephone
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/homephone
+          - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/otherphone
+        auth0_mapping: phone_number
+        profile_required: false
+      timezone_oidc:
+        label: Timezone
+        description: User timezone
+        oidc_mapping:
+          mapping: ${context.tokenset.zoneinfo}
+          display_name: zoneinfo
+        auth0_mapping: timezone
+        profile_required: false
+      timezone_scim:
+        label: Timezone
+        description: User timezone
+        scim_mapping: timezone
+        auth0_mapping: app_metadata.timezone
+        profile_required: false
+      email_verified:
+        label: Email verified?
+        description: Is Email verified?
+        oidc_mapping:
+          mapping: ${context.tokenset.email_verified}
+          display_name: email_verified
+        auth0_mapping: email_verified
+        profile_required: false
+      postal_address:
+        label: Postal Address
+        description: Postal address
+        scim_mapping: addresses[type eq "work"].formatted
+        auth0_mapping: app_metadata.postal_address
+        profile_required: false
+      street_address:
+        label: Street Address
+        description: Street address
+        scim_mapping: addresses[type eq "work"].streetAddress
+        auth0_mapping: app_metadata.street_address
+        profile_required: false
+      federated_groups:
+        label: Federated groups
+        description: Federated groups
+        auth0_mapping: federated_groups
+        profile_required: false
+        strategy_overrides:
+          okta:
+            oidc_mapping:
+              mapping: ${context.userinfo.groups}
+              display_name: groups
+      federated_locale:
+        label: Federated locale
+        description: Federated locale
+        auth0_mapping: federated_locale
+        profile_required: false
+        strategy_overrides:
+          okta:
+            oidc_mapping:
+              mapping: ${context.userinfo.locale}
+              display_name: locale
+      honorific_prefix:
+        label: Honorific Prefix
+        description: Honorific prefix
+        auth0_mapping: app_metadata.honorific_prefix
+        profile_required: false
+        strategy_overrides:
+          okta:
+            scim_mapping: name.honorificPrefix
+      honorific_suffix:
+        label: Honorific Suffix
+        description: Honorific suffix
+        auth0_mapping: app_metadata.honorific_suffix
+        profile_required: false
+        strategy_overrides:
+          okta:
+            scim_mapping: name.honorificSuffix
+      middle_name_oidc:
+        label: Middle Name
+        description: Middle name
+        oidc_mapping:
+          mapping: ${context.tokenset.middle_name}
+          display_name: middle_name
+        auth0_mapping: middle_name
+        profile_required: false
+      middle_name_scim:
+        label: Middle Name
+        description: Middle name
+        auth0_mapping: app_metadata.middle_name
+        profile_required: false
+        strategy_overrides:
+          okta:
+            scim_mapping: name.middleName
+      home_phone_number:
+        label: Home Phone Number
+        description: Home phone number
+        auth0_mapping: app_metadata.home_phone_number
+        profile_required: false
+        strategy_overrides:
+          oidc:
+            scim_mapping: phoneNumbers[type eq "home"].value
+          samlp:
+            scim_mapping: phoneNumbers[type eq "home"].value
+      work_phone_number:
+        label: Work Phone Number
+        description: Work phone number
+        auth0_mapping: app_metadata.work_phone_number
+        profile_required: false
+        strategy_overrides:
+          oidc:
+            scim_mapping: phoneNumbers[type eq "work"].value
+          waad:
+            scim_mapping: phoneNumbers[type eq "work"].value
+          samlp:
+            scim_mapping: phoneNumbers[type eq "work"].value
+      federated_zoneinfo:
+        label: Federated zone info
+        description: Federated zone info
+        auth0_mapping: federated_zoneinfo
+        profile_required: false
+        strategy_overrides:
+          okta:
+            oidc_mapping:
+              mapping: ${context.userinfo.zoneinfo}
+      preferred_username:
+        label: Preferred username
+        description: Preferred username
+        oidc_mapping:
+          mapping: ${context.tokenset.preferred_username}
+          display_name: preferred_username
+        auth0_mapping: preferred_username
+        profile_required: false
+        strategy_overrides:
+          oidc:
+            scim_mapping: userName
+          okta:
+            scim_mapping: userName
+      primary_phone_number:
+        label: Primary Phone Number
+        description: Primary phone number
+        auth0_mapping: app_metadata.primary_phone_number
+        profile_required: false
+        strategy_overrides:
+          okta:
+            scim_mapping: phoneNumbers[primary eq true].value
+      mobile_phone_number_scim:
+        label: Mobile Phone Number
+        description: Mobile phone number
+        scim_mapping: phoneNumbers[type eq "mobile"].value
+        auth0_mapping: app_metadata.mobile_phone_number
+        profile_required: false
+    user_id:
+      oidc_mapping: sub
+      saml_mapping:
+        - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier
+        - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn
+        - http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name
+      scim_mapping: externalId
+      strategy_overrides:
+        waad:
+          oidc_mapping: oid
+        samlp:
+          scim_mapping: userName
+        google-apps:
+          oidc_mapping: email
+connectionProfiles:
+  - name: Default Connection Profile
+    connection_name_prefix_template: ec-{org_id}-
+    enabled_features:
+      - scim
+      - universal_logout
+      - directory_sync
+    organization:
+      show_as_button: none
+      assign_membership_on_login: none
+    provisioning:
+      scim:
+        tokens:
+          scopes:
+            - get:users
+            - post:users
+            - patch:users
+            - delete:users
+            - put:users
+          default_expiry: null
+          max_allowed_expiry: null
+      google_workspace:
+        sync_users: true
+clientProfiles:
+  - name: Dynamic Registered Third Party Applications
+    apply_policy:
+      external_metadata_type: cimd
+      external_metadata_created_by: client
+    client_configuration:
+      refresh_token:
+        token_lifetime:
+          default_value: 2592000
+        idle_token_lifetime:
+          default_value: 1296000
+        leeway:
+          default_value: 0
+      organization_usage:
+        default_value: allow
+      organization_require_behavior:
+        default_value: no_prompt
+      require_proof_of_possession:
+        default_value: false
+      oidc_support:
+        default_value:
+          is_allowed: true
+          allow_all_scopes: true
+    description: null
+tokenExchangeProfiles: []
+supplementalSignals:
+  akamai_enabled: true
+rateLimitPolicies: []
+eventStreams: []
