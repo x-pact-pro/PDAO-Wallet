@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — de0e5e0
+
+**Commit:** `de0e5e0` — Major: Node 26 + AI overhaul + Jupiter prices + PDAO ecosystem knowledge
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 4d67829
 
 **Commit:** `4d67829` — Fix Portfolio: broken layout when wallet connected

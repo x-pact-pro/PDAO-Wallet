@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:50:26Z",
+    "generated": "2026-11-18T13:17:02Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "4d67829dd8542c079a07e7bb5f094eee9c3e1bf1",
-    "short": "4d67829",
-    "message": "Fix Portfolio: broken layout when wallet connected",
-    "date": "2026-11-18T14:50:15+02:00",
+    "sha": "de0e5e072c8a00934ac99bb13285557d97149e25",
+    "short": "de0e5e0",
+    "message": "Major: Node 26 + AI overhaul + Jupiter prices + PDAO ecosystem knowledge",
+    "date": "2026-11-18T15:16:52+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 7
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
