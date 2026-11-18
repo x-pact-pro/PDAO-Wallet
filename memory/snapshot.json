@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-18T09:04:26Z",
+    "generated": "2026-11-18T09:34:34Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "9e1253f000177f93e4695dedcc35030b30b27e9c",
-    "short": "9e1253f",
-    "message": "chore: update memory — job 93 SUCCEED, v3.0 visual identity",
-    "date": "2026-11-18T11:04:15+02:00",
+    "sha": "90775e07fdd4f2e36dd39d6b4a0bf704ec13e069",
+    "short": "90775e0",
+    "message": "Visual identity v4: asset table + market bar + PrivateDAO Core app standard",
+    "date": "2026-11-18T11:34:23+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
     "files_changed": 2
