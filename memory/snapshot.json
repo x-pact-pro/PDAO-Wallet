@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T06:31:56Z",
+    "generated": "2026-11-18T08:12:50Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "389f9bb4839a3d97a927b0245a84558a3367bdff",
-    "short": "389f9bb",
-    "message": "Export Auth0 tenant config + document all fixes in decisions.md",
-    "date": "2026-11-18T08:31:44+02:00",
+    "sha": "31578de0e6ac7000e648a81f8e5de17a14149416",
+    "short": "31578de",
+    "message": "Major redesign: sidebar navigation + Portfolio + Payments sections",
+    "date": "2026-11-18T10:12:40+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 6
+    "files_changed": 10
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
