@@ -49,12 +49,19 @@ states.
 
 ## Distribution status
 
-Web changes are prepared for GitHub and manual Amplify release; live deployment
-is complete only after the push, Amplify job, and live smoke check succeed.
-The Chrome ZIP is an unpacked-install package, not a Chrome Web Store listing.
+Web release: commit `c702c71` was pushed to `main`. Amplify job 114 completed
+BUILD, DEPLOY, and VERIFY successfully; `https://wallet.privatedao.org/`
+returned HTTP 200 and rendered the new welcome screen in headless Chrome.
 
-The APK is a debug build, not release-signed. F-Droid release still requires a
-public source repository, an appropriate project license, release signing,
-dependency/license review, reproducible build metadata, device QA, and F-Droid
-review. The source repository is private, and this work does not make it
-public or claim F-Droid approval/listing.
+Local artifacts are in `~/Desktop/PDAO-WALLET-RELEASE/`:
+
+- `PDAO-Wallet-Chrome.zip` — unpacked-install package, not a Chrome Web Store
+  listing. Authenticated login and wallet flows still need a loaded-extension
+  profile for end-to-end verification.
+- `PDAO-Wallet-Android-debug.apk` — debug-signed install package, not release
+  signed. Interactive Android behavior needs device or emulator verification.
+
+F-Droid release still requires a public source repository, an appropriate
+project license, release signing, dependency/license review, reproducible build
+metadata, device QA, and F-Droid review. The source repository is private, and
+this work does not make it public or claim F-Droid approval/listing.
