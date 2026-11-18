@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:42:37Z",
+    "generated": "2026-11-18T12:50:26Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "49274991ecc1634ead3ee473667712697e5f0e94",
-    "short": "4927499",
-    "message": "chore: snapshot job 110 — v5.5 reference match complete",
-    "date": "2026-11-18T14:42:27+02:00",
+    "sha": "4d67829dd8542c079a07e7bb5f094eee9c3e1bf1",
+    "short": "4d67829",
+    "message": "Fix Portfolio: broken layout when wallet connected",
+    "date": "2026-11-18T14:50:15+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
     "files_changed": 1

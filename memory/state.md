@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 4d67829
+
+**Commit:** `4d67829` — Fix Portfolio: broken layout when wallet connected
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 4927499
 
 **Commit:** `4927499` — chore: snapshot job 110 — v5.5 reference match complete
