@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:10:02Z",
+    "generated": "2026-11-18T12:13:21Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "54170edeffd97c542d2d49b1c292dd982cae10b1",
-    "short": "54170ed",
-    "message": "Fix: remove stray </div> after markets section (caused TS1005)",
-    "date": "2026-11-18T14:09:51+02:00",
+    "sha": "fb1d27a935a0d7e3a23b2a941b929dee82492f4f",
+    "short": "fb1d27a",
+    "message": "Better PDAO card circuit art + font preconnect + PrivateDAO title",
+    "date": "2026-11-18T14:13:11+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

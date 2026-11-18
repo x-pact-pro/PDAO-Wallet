@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — fb1d27a
+
+**Commit:** `fb1d27a` — Better PDAO card circuit art + font preconnect + PrivateDAO title
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 54170ed
 
 **Commit:** `54170ed` — Fix: remove stray </div> after markets section (caused TS1005)
