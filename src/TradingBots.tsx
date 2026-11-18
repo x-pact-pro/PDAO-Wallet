@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { getAccessToken } from './auth'
 import { pinnedWalletApi } from './trustedEndpoints'
+import { TRADING_BOT_SYSTEM_PROMPT } from './pdao-context'
 import type { WalletRecord } from './types'
 import './TradingBots.css'
 
@@ -21,6 +22,33 @@ export interface TradingPolicy {
   stopLossPercent: string; takeProfitPercent: string
   manualApproval: true; paused: boolean
   botName?: string
+}
+
+/* ── 1-hour free AI trial per 24h ─────────────────────────── */
+const BOT_TRIAL_KEY = 'pdao-bot-trial-v1'
+const TRIAL_DURATION_MS = 60 * 60 * 1000  // 1 hour
+const TRIAL_COOLDOWN_MS = 24 * 60 * 60 * 1000  // 24 hours
+
+function getBotTrial(): { active: boolean; remaining: number; nextAt: number | null } {
+  try {
+    const r = localStorage.getItem(BOT_TRIAL_KEY)
+    if (!r) return { active: false, remaining: 0, nextAt: null }
+    const t = JSON.parse(r) as { startedAt: number }
+    const elapsed = Date.now() - t.startedAt
+    if (elapsed < TRIAL_DURATION_MS) {
+      return { active: true, remaining: TRIAL_DURATION_MS - elapsed, nextAt: null }
+    }
+    if (elapsed < TRIAL_COOLDOWN_MS) {
+      return { active: false, remaining: 0, nextAt: t.startedAt + TRIAL_COOLDOWN_MS }
+    }
+    // Trial cooldown expired — ready for new trial
+    localStorage.removeItem(BOT_TRIAL_KEY)
+    return { active: false, remaining: 0, nextAt: null }
+  } catch { return { active: false, remaining: 0, nextAt: null } }
+}
+
+function startBotTrial() {
+  localStorage.setItem(BOT_TRIAL_KEY, JSON.stringify({ startedAt: Date.now() }))
 }
 
 const DAPP_BROWSER_APPS = [
@@ -348,29 +376,62 @@ export default function TradingBots({ wallet, onManualTrade }: {
   async function research() {
     setError(''); setAnalysis('')
     if (invalid) { setError(invalid); return }
+
+    // Check/start free trial
+    const trial = getBotTrial()
+    if (!trial.active && trial.nextAt) {
+      const wait = Math.ceil((trial.nextAt - Date.now()) / 3600000)
+      setError(`Free AI trial resets in ${wait}h. Start a new trial or upgrade for unlimited access.`)
+      return
+    }
+    if (!trial.active) startBotTrial()
+
     setWorking(true)
     try {
-      const prompt = [
-        'Review this crypto trading policy for risks only — not as a command to trade.',
-        `Network: ${policy.chain}`, `Strategy: ${policy.strategy}`,
-        `Token allowlist: ${policy.tokenAllowlist}`, `Max order USD: ${policy.maxOrderUsd}`,
-        `Daily budget USD: ${policy.dailyLimitUsd}`, `Slippage bps: ${policy.slippageBps}`,
-        `Stop loss %: ${policy.stopLossPercent}`, `Take profit %: ${policy.takeProfitPercent}`,
-        'No live price feed provided. Explain risks and missing inputs.'
-      ].join('\n')
+      const prompt = `Analyze this trading policy comprehensively:
+
+Network: ${policy.chain}
+Bot Name: ${policy.botName || 'PDAO Bot'}
+Strategy: ${policy.strategy}
+Token Allowlist: ${policy.tokenAllowlist}
+Max Order Size: $${policy.maxOrderUsd} USD
+Daily Budget: $${policy.dailyLimitUsd} USD
+Max Slippage: ${policy.slippageBps} bps (${(Number(policy.slippageBps)/100).toFixed(2)}%)
+Stop Loss: ${policy.stopLossPercent}%
+Take Profit: ${policy.takeProfitPercent}%
+
+Provide:
+1. Strategy effectiveness analysis
+2. Risk assessment (1-10 scale with justification)
+3. Position sizing recommendations
+4. Entry/exit conditions
+5. What market conditions favor this strategy
+6. Specific risks and what could go wrong
+7. Optimization suggestions`
+
       const token = window.PDAO_CONFIG.auth0Enabled ? await getAccessToken().catch(() => undefined) : undefined
-      const response = await fetch(pinnedWalletApi(window.PDAO_CONFIG.apiUrl) +
-        (token ? '/v1/ai/analysis' : '/v1/ai/ask'), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify(token ? { task: 'trade_plan_review', prompt } : { message: prompt }),
-      })
-      const data = await response.json() as { analysis?: string; answer?: string; error?: string }
-      const answer = token ? data.analysis : data.answer
-      if (!response.ok || !answer) throw new Error(data.error || 'AI analysis unavailable')
-      setAnalysis(answer)
-    } catch (e) { setError(e instanceof Error ? e.message : 'AI analysis failed') }
-    finally { setWorking(false) }
+      const response = await fetch(
+        pinnedWalletApi(window.PDAO_CONFIG.apiUrl) + '/v1/ai/ask',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            message: prompt,
+            system: TRADING_BOT_SYSTEM_PROMPT,
+          }),
+        }
+      )
+      const data = await response.json() as { answer?: string; error?: string }
+      if (!response.ok || !data.answer) throw new Error(data.error || 'AI analysis unavailable')
+      setAnalysis(data.answer)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'AI analysis failed')
+    } finally {
+      setWorking(false)
+    }
   }
 
   if (!accepted) {
@@ -455,7 +516,15 @@ export default function TradingBots({ wallet, onManualTrade }: {
             <div className="trading-buttons">
               <button className="secondary" onClick={save}><Save size={14}/> {saved ? '✓ Saved' : 'Save Policy'}</button>
               <button className="primary" onClick={research} disabled={working}>
-                <BrainCircuit size={14}/> {working ? <><RefreshCw size={12} className="spin"/> Analyzing…</> : 'AI Risk Review'}
+                <BrainCircuit size={14}/>
+                {working
+                  ? <><RefreshCw size={12} className="spin"/> Analyzing…</>
+                  : getBotTrial().active
+                    ? `AI Analysis (${Math.ceil(getBotTrial().remaining/60000)}m left)`
+                    : getBotTrial().nextAt
+                      ? `Trial resets in ${Math.ceil((getBotTrial().nextAt - Date.now())/3600000)}h`
+                      : 'Start 1h Free AI Analysis'
+                }
               </button>
             </div>
             {invalid && <div className="bot-warning">{invalid}</div>}

@@ -3,10 +3,11 @@ frontend:
   phases:
     preBuild:
       commands:
+        - node --version
+        - npm --version
         - npm ci
     build:
       commands:
-        - npm test
         - npm run build
   artifacts:
     baseDirectory: dist

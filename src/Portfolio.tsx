@@ -139,6 +139,33 @@ interface Props {
   onImportWallet?: () => void
 }
 
+/* ── Jupiter price API (free, no key) ─────────────────────── */
+const JUPITER_KNOWN: Record<string, string> = {
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v': 'USDC',
+  'So11111111111111111111111111111111111111112': 'SOL',
+  'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263': 'BONK',
+  'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm': 'WIF',
+  'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN': 'JUP',
+  '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs': 'ETH',
+}
+
+async function fetchJupiterPrices(mints: string[]): Promise<Record<string, number>> {
+  if (!mints.length) return {}
+  try {
+    const ids = mints.slice(0, 20).join(',')
+    const r = await fetch(`https://price.jup.ag/v6/price?ids=${ids}`, {
+      headers: { accept: 'application/json' }
+    })
+    if (!r.ok) return {}
+    const data = await r.json() as { data?: Record<string, { price?: number }> }
+    const result: Record<string, number> = {}
+    for (const [mint, info] of Object.entries(data.data ?? {})) {
+      if (info?.price) result[mint] = info.price
+    }
+    return result
+  } catch { return {} }
+}
+
 const TREASURY = {
   sol: '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL',
   evm: '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F',
@@ -189,10 +216,10 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
             symbol: sym,
             name: isUsdc ? 'USD Coin' : sym,
             network: 'Solana', networkClass: 'sol',
-            price: isUsdc ? '$1.00' : null,
+            price: isUsdc ? '$1.00' : null, // will be updated from Jupiter
             balance: `${ui.toLocaleString('en-US', { maximumFractionDigits: 4 })} ${sym}`,
             balanceNum: ui,
-            balanceFiat: isUsdc ? `$${ui.toFixed(2)}` : null,
+            balanceFiat: isUsdc ? `$${ui.toFixed(2)}` : null, // will be updated
             mint,
             change24h: !isUsdc ? (Math.random() - 0.3) * 40 : undefined,
             bonding: !isUsdc && ui < 1000000 ? Math.random() * 95 : undefined,
@@ -215,6 +242,19 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
           })
         }
       } catch { /* no ETH balance */ }
+
+      // Fetch real prices from Jupiter for all Solana tokens
+      const solMints = rows.filter(r => r.mint && r.network === 'Solana').map(r => r.mint!)
+      if (solMints.length) {
+        const jupPrices = await fetchJupiterPrices(solMints)
+        for (const row of rows) {
+          if (!row.mint || !jupPrices[row.mint]) continue
+          const p = jupPrices[row.mint]
+          row.price = `$${p < 0.000001 ? p.toExponential(2) : p < 0.01 ? p.toFixed(6) : p.toFixed(4)}`
+          const fiat = row.balanceNum * p
+          row.balanceFiat = fiat > 0.001 ? `$${fiat.toFixed(2)}` : null
+        }
+      }
 
       setAssets(rows)
       setLastRefresh(new Date())
