@@ -21,13 +21,15 @@ const NETS = [
 export default function Nav({ active, onChange }: { active: Section; onChange: (s: Section) => void }) {
   return (
     <>
-      {/* Sidebar — desktop */}
       <aside className="pdao-sidebar">
         <div className="sidebar-brand">
-          <div className="sidebar-logo">P</div>
+          {/* Real PrivateDAO P logo */}
+          <div className="sidebar-logo-wrap">
+            <img src="/pdao-logo.svg" alt="PrivateDAO" className="sidebar-logo-img"/>
+          </div>
           <div>
-            <span>PDAO</span>
-            <small>WALLET · MAINNET</small>
+            <span className="sidebar-brand-name">PrivateDAO</span>
+            <small className="sidebar-brand-sub">WALLET · MAINNET</small>
           </div>
         </div>
 
@@ -45,7 +47,6 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
           ))}
         </nav>
 
-        {/* Network chips */}
         <div className="sidebar-networks">
           {NETS.map(n => (
             <div key={n.id} className={`net-chip ${n.id}`} title={n.title}>{n.label}</div>
@@ -53,11 +54,10 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
         </div>
 
         <div className="sidebar-footer">
-          <span className="sidebar-version">v2.0 · All rights reserved</span>
+          <span className="sidebar-version">Private by design</span>
         </div>
       </aside>
 
-      {/* Bottom bar — mobile */}
       <nav className="pdao-bottomnav">
         {items.map(item => (
           <button

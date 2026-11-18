@@ -227,14 +227,46 @@ function PDCAOCard() {
     <div className="pdao-card-section">
       <div className="coming-soon-badge">Coming Soon</div>
       <div className="pdao-card-visual">
-        <div className="card-chip"/>
-        <div className="card-logo">PDAO</div>
+        {/* Top left: PDAO brand */}
+        <div className="card-brand-row">
+          <div className="card-brand-icon">
+            <img src="/pdao-logo.svg" alt="PDAO" style={{width:20,height:20,objectFit:'contain'}}/>
+          </div>
+          <div>
+            <div className="card-brand-name">PrivateDAO</div>
+            <div className="card-brand-sub">PDAO WALLET</div>
+          </div>
+        </div>
+        {/* NFC + Chip */}
+        <div className="card-chip-row">
+          <div className="card-chip"/>
+          <div className="card-nfc">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" opacity=".6">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" fill="white"/>
+              <path d="M12 6C8.69 6 6 8.69 6 12s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z" fill="white"/>
+              <circle cx="12" cy="12" r="2" fill="white"/>
+            </svg>
+          </div>
+        </div>
         <div className="card-number">•••• •••• •••• ••••</div>
-        <div className="card-holder">YOUR NAME</div>
-        <div className="card-network">Multi-Chain</div>
+        <div className="card-footer-row">
+          <div className="card-holder">YOUR NAME</div>
+          <div className="card-network-badge">VISA</div>
+        </div>
+        {/* Blue glow edge */}
+        <div className="card-glow-edge"/>
+        {/* Circuit line art (SVG) */}
+        <svg className="card-circuit-art" viewBox="0 0 320 180" fill="none">
+          <path d="M200 0 L260 40 L320 40" stroke="rgba(0,120,255,.3)" strokeWidth="1.5"/>
+          <path d="M260 40 L260 90 L320 90" stroke="rgba(0,120,255,.2)" strokeWidth="1"/>
+          <path d="M220 180 L280 140 L320 140" stroke="rgba(9,212,250,.2)" strokeWidth="1"/>
+          <circle cx="260" cy="40" r="3" fill="rgba(0,120,255,.4)"/>
+          <circle cx="260" cy="90" r="2" fill="rgba(0,120,255,.3)"/>
+          <circle cx="280" cy="140" r="2" fill="rgba(9,212,250,.3)"/>
+        </svg>
       </div>
       <h3>PDAO Card</h3>
-      <p>Your crypto debit card — spend anywhere, earn rewards in PDAO tokens.</p>
+      <p>Your crypto debit card — spend anywhere, earn PDAO rewards.<br/><small style={{color:'rgba(255,255,255,.3)'}}>CONCEPT DESIGN · NOT ISSUED</small></p>
       {!submitted ? (
         <div className="card-waitlist">
           <input placeholder="Your name" value={name} onChange={e=>setName(e.target.value)}/>

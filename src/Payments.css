@@ -283,3 +283,53 @@
 
 /* ───── Other sections coming soon ───── */
 .payments-other-sections { display: flex; flex-direction: column; }
+
+/* ── Dark metal card details ── */
+.card-brand-row {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 20px; position: relative; z-index: 1;
+}
+.card-brand-icon {
+  width: 28px; height: 28px; border-radius: 6px;
+  background: rgba(7,104,238,.4); border: 1px solid rgba(9,212,250,.3);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.card-brand-name { font-size: 11px; font-weight: 700; color: #fff; letter-spacing: .02em; }
+.card-brand-sub { font-size: 8px; color: rgba(255,255,255,.4); text-transform: uppercase; letter-spacing: .1em; }
+.card-chip-row {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 20px; position: relative; z-index: 1;
+}
+.card-chip {
+  width: 32px; height: 24px; border-radius: 4px;
+  background: linear-gradient(135deg, #c8c8c8 0%, #e8e8e8 40%, #b0b0b0 100%);
+  box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  position: relative;
+}
+.card-chip::before {
+  content: ''; position: absolute; inset: 2px; border-radius: 2px;
+  border: 1px solid rgba(0,0,0,.2);
+  background: linear-gradient(135deg, #d0d0d0, #f0f0f0);
+}
+.card-nfc { opacity: .6; }
+.card-number {
+  font-family: 'Courier New', monospace; font-size: 13px; letter-spacing: .2em;
+  color: rgba(255,255,255,.8); margin-bottom: 12px; position: relative; z-index: 1;
+}
+.card-footer-row {
+  display: flex; justify-content: space-between; align-items: flex-end; position: relative; z-index: 1;
+}
+.card-holder { font-size: 11px; color: rgba(255,255,255,.6); text-transform: uppercase; letter-spacing: .08em; }
+.card-network-badge {
+  font-size: 20px; font-weight: 900; color: #fff;
+  font-style: italic; letter-spacing: -.5px;
+  opacity: .9; text-shadow: 0 2px 8px rgba(0,0,0,.4);
+}
+.card-glow-edge {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: linear-gradient(to bottom, #09d4fa, #0768ee, #09d4fa);
+  box-shadow: 0 0 20px rgba(9,212,250,.8), 0 0 40px rgba(7,104,238,.5);
+  border-radius: 16px 0 0 16px;
+}
+.card-circuit-art {
+  position: absolute; right: 0; top: 0; width: 55%; height: 100%;
+  pointer-events: none; z-index: 0;
+}

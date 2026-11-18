@@ -34,3 +34,121 @@
 .privatepay-badge { display: flex; align-items: center; gap: 3px; font-size: 10px; color: #a78bfa; }
 .price-free { color: #4ade80 !important; }
 .price-paid { color: #60a5fa !important; }
+
+/* ════════════════════════════════════════════════════════
+   EXCHANGE CATALOG — PrivateDAO Core app standard
+   ════════════════════════════════════════════════════════ */
+.exchange-catalog-wrap { display: flex; flex-direction: column; gap: 14px; }
+.exchange-catalog-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0 2px;
+}
+.exchange-catalog-live {
+  display: flex; align-items: center; gap: 7px; font-size: 13px; color: rgba(255,255,255,.7);
+}
+.exchange-live-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #34D399;
+  box-shadow: 0 0 8px #34D399; animation: pulse-dot 2s infinite;
+}
+@keyframes pulse-dot { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.7;transform:scale(1.4)} }
+.exchange-catalog-head small { font-size: 11px; color: rgba(255,255,255,.3); }
+
+.exchange-quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.exchange-quick-btn {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 16px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.08); border-radius: 14px;
+  color: #fff; font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: all .2s; text-align: left;
+}
+.exchange-quick-btn:hover { background: rgba(124,58,237,.1); border-color: rgba(124,58,237,.3); }
+.exchange-quick-btn span { font-size: 11px; color: rgba(255,255,255,.4); display: block; margin-top: 2px; }
+.exchange-quick-btn svg { flex-shrink: 0; color: #A78BFA; }
+
+/* Service cards — premium */
+.service-cards-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px;
+}
+.service-card {
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07);
+  border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px;
+  cursor: pointer; transition: all .2s; text-align: left; color: #fff; position: relative;
+}
+.service-card:hover {
+  border-color: rgba(124,58,237,.35); transform: translateY(-2px);
+  box-shadow: 0 8px 32px rgba(0,0,0,.3), 0 0 0 1px rgba(124,58,237,.12);
+  background: rgba(124,58,237,.06);
+}
+.service-card-top { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; }
+.service-cat-icon { font-size: 18px; flex-shrink: 0; }
+.service-card-cat-tag {
+  font-size: 9px; padding: 2px 7px; border-radius: 999px; font-weight: 600;
+  letter-spacing: .05em; margin-left: auto;
+}
+/* Category colors */
+.cat-verification    { background: rgba(124,58,237,.2); color: #A78BFA; }
+.cat-intelligence    { background: rgba(37,99,235,.2);  color: #60A5FA; }
+.cat-risk            { background: rgba(245,158,11,.15); color: #FBD04A; }
+.cat-agent-services  { background: rgba(16,185,129,.15); color: #34D399; }
+.cat-transactions    { background: rgba(239,68,68,.15);  color: #F87171; }
+.cat-financial-services { background: rgba(249,115,22,.15); color: #FB923C; }
+
+.x402-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 9px; padding: 2px 6px; border-radius: 6px;
+  background: rgba(234,179,8,.15); color: #FBD04A; border: 1px solid rgba(234,179,8,.2);
+  font-weight: 700; flex-shrink: 0;
+}
+.service-card-id { font-size: 10px; color: rgba(255,255,255,.3); font-family: monospace; }
+.service-card-name { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.service-card-summary {
+  font-size: 11px; color: rgba(255,255,255,.45); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  flex: 1;
+}
+.service-card-price-row {
+  display: flex; align-items: center; gap: 7px; margin-top: 4px; flex-wrap: wrap;
+}
+.service-price-label { font-size: 10px; color: rgba(255,255,255,.3); }
+.service-card-price.free { color: #34D399; font-weight: 700; font-size: 12px; }
+.service-card-price.paid { color: #60A5FA; font-weight: 700; font-size: 12px; }
+.free-badge {
+  font-size: 9px; padding: 2px 6px; border-radius: 6px;
+  background: rgba(16,185,129,.15); color: #34D399; border: 1px solid rgba(16,185,129,.2);
+  font-weight: 700;
+}
+.service-card-cta {
+  font-size: 12px; color: rgba(124,58,237,.8); margin-top: 2px; font-weight: 500;
+}
+.service-card:hover .service-card-cta { color: #A78BFA; }
+
+/* Exchange hero */
+.exchange-hero-sub { font-size: 13px; color: rgba(255,255,255,.45); margin-top: 4px; }
+
+/* ════════════════════════════════════════════════════════
+   GLOBAL — Stronger mesh glow
+   ════════════════════════════════════════════════════════ */
+body::before {
+  background:
+    radial-gradient(ellipse 100% 60% at 10% 0%, rgba(7,104,238,.18) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 50% at 90% 90%, rgba(9,212,250,.1) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 70% at 50% 40%, rgba(124,58,237,.08) 0%, transparent 65%),
+    #060811 !important;
+}
+
+/* ════════════════════════════════════════════════════════
+   PORTFOLIO hero stronger glow
+   ════════════════════════════════════════════════════════ */
+.portfolio-hero {
+  box-shadow: 0 0 80px rgba(124,58,237,.12), 0 0 0 1px rgba(124,58,237,.15) !important;
+}
+.portfolio-hero-value { text-shadow: 0 0 40px rgba(124,58,237,.2); }
+
+/* ════════════════════════════════════════════════════════
+   MODALS — premium
+   ════════════════════════════════════════════════════════ */
+.modal-box {
+  background: rgba(8,10,20,.97) !important;
+  border-color: rgba(7,104,238,.3) !important;
+  box-shadow: 0 0 0 1px rgba(9,212,250,.1), 0 32px 100px rgba(0,0,0,.8), 0 0 60px rgba(7,104,238,.15) !important;
+}

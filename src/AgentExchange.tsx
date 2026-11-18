@@ -205,7 +205,7 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       <p className="warning">This structured screen is bound to the exact transaction. PDAO Wallet will not alter the recipient or amount.</p>
       <div className="approval-actions"><button className="secondary" onClick={() => decidePayment(false)}>Cancel</button><button className="primary" onClick={() => decidePayment(true)}><ShieldCheck/> Approve exact payment</button></div>
     </div></div>}
-    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Hire specialist AI agents. Prices are live from the catalog.</h2><p>Run free services, get exact paid-job quotes, inspect payment terms and verify receipts without sharing wallet keys. Prices shown are set by the service — PDAO adds no markup.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
+    <div className="workspace-head"><div><span><Bot/> AGENT EXCHANGE · LIVE MAINNET CATALOG</span><h2>Real services. Inside your wallet.</h2><p className="exchange-hero-sub">Discover live capabilities and prices or run a free record verification through PrivateDAO.</p><p>Run free services, get exact paid-job quotes, inspect payment terms and verify receipts without sharing wallet keys. Prices shown are set by the service — PDAO adds no markup.</p></div><button onClick={() => void load()} disabled={working}><RefreshCw className={working ? 'spin' : ''}/></button></div>
     <div className="exchange-layout">
       <aside className="service-list">
         <input aria-label="Search Agent Exchange" className="exchange-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search live services…"/>
@@ -222,27 +222,58 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       </aside>
       <div className="job-builder">
         {!selected ? (
-          <div className="service-cards-grid">
-            <div className="service-cards-head">
-              <span>Live catalog — {filtered.length} services</span>
-              <small>Prices are set by each service. Tap a card to run or pay.</small>
+          <div className="exchange-catalog-wrap">
+            {/* Catalog header */}
+            <div className="exchange-catalog-head">
+              <div className="exchange-catalog-live">
+                <span className="exchange-live-dot"/>
+                <span>{filtered.length} live services</span>
+              </div>
+              <small>Prices set by each service — PDAO adds no markup</small>
             </div>
-            {filtered.map(service => (
-              <button key={service.id} className="service-card" onClick={() => choose(service)}>
-                <div className="service-card-top">
-                  <span className="service-card-cat">{service.category}</span>
-                  <span className={`service-card-price ${service.free ? 'free' : 'paid'}`}>
-                    {service.free ? '✦ FREE' : `${service.price} ${service.currency}`}
-                  </span>
-                </div>
-                <b>{service.title}</b>
-                <p>{service.summary}</p>
-                <div className="service-card-footer">
-                  <span className={`service-status ${service.status}`}>{service.status}</span>
-                  {service.privatepay_x402_available && <span className="privatepay-badge"><ShieldCheck size={10}/> PrivatePAY</span>}
-                </div>
+            {/* Quick actions */}
+            <div className="exchange-quick-actions">
+              <button className="exchange-quick-btn" onClick={() => choose(filtered.find(s=>s.free) || filtered[0])}>
+                <ShieldCheck size={14}/> Verify a record <span>Run a real free digest check →</span>
               </button>
-            ))}
+              <button className="exchange-quick-btn" onClick={() => choose(filtered.find(s=>s.id?.includes('receipt')) || filtered[1])}>
+                <Sparkles size={14}/> Check a receipt <span>Use an actual receipt ID →</span>
+              </button>
+            </div>
+            {/* Service grid */}
+            <div className="service-cards-grid">
+              {filtered.map(service => {
+                const catEmoji: Record<string,string> = {
+                  Verification: '🛡', Intelligence: '🧠', Risk: '⚠',
+                  'Agent Services': '🤖', Transactions: '⚡', 'Financial Services': '💰',
+                }
+                const icon = catEmoji[service.category] || '◈'
+                return (
+                  <button key={service.id} className="service-card" onClick={() => choose(service)}>
+                    <div className="service-card-top">
+                      <span className="service-cat-icon">{icon}</span>
+                      <span className={`service-card-cat-tag cat-${service.category?.toLowerCase().replace(/\s/g,'-')}`}>{service.category}</span>
+                      {service.privatepay_x402_available && (
+                        <span className="x402-badge"><ShieldCheck size={9}/> x402</span>
+                      )}
+                    </div>
+                    <span className="service-card-id">{service.id}</span>
+                    <b className="service-card-name">{service.title}</b>
+                    <p className="service-card-summary">{service.summary}</p>
+                    <div className="service-card-price-row">
+                      <span className="service-price-label">Published price</span>
+                      <span className={`service-card-price ${service.free ? 'free' : 'paid'}`}>
+                        {service.free ? '0 USDC' : `${service.price} ${service.currency}`}
+                      </span>
+                      {service.free && <span className="free-badge">Free live tool</span>}
+                    </div>
+                    <div className="service-card-cta">
+                      {service.free ? 'Run free service' : 'Explore live service'} →
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         ) : (<>
           <div className="job-title"><div><span>{selected.category}</span><h3>{selected.title}</h3><p>{selected.summary}</p></div>{selected.privatepay_x402_available && <i><ShieldCheck/> PrivatePAY available</i>}</div>
