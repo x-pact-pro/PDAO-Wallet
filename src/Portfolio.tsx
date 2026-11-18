@@ -114,11 +114,13 @@ interface Props {
   onSwap: () => void
   onSend: () => void
   onReceive: () => void
+  onCreateWallet?: () => void
+  onImportWallet?: () => void
 }
 
 const TREASURY = { sol: '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL', evm: '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F' }
 
-export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive }: Props) {
+export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, onCreateWallet, onImportWallet }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(false)
   const [lastRefresh, setLastRefresh] = useState<Date|null>(null)
@@ -213,8 +215,8 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive }:
         </h1>
         <p style={{fontSize:13,color:'rgba(255,255,255,.4)',marginBottom:20}}>Your assets, intelligence, and payments — all in one place.</p>
         <div style={{display:'flex',gap:10,marginBottom:24}}>
-          <button className="btn-primary" style={{fontSize:13}}>+ Create wallet</button>
-          <button className="btn-secondary" style={{fontSize:13}}><Download size={13}/> Import wallet</button>
+          <button className="btn-primary" style={{fontSize:13}} onClick={onCreateWallet}>+ Create wallet</button>
+          <button className="btn-secondary" style={{fontSize:13}} onClick={onImportWallet}><Download size={13}/> Import wallet</button>
         </div>
       </div>
       {/* PrivatePAY promotion banner */}

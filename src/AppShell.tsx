@@ -240,54 +240,14 @@ export default function AppShell() {
 
         {/* Section routing */}
         {section === 'portfolio' && (
-          <div className="section-layout">
-            {/* Wallet mini-panel */}
-            <div className="wallet-mini-panel">
-              {!selected ? (
-                <div className="wallet-mini-create">
-                  <b>No wallet yet</b>
-                  <button onClick={() => setModal('create')}><Plus size={14}/> Create wallet</button>
-                  <button onClick={() => setModal('import')}><Download size={14}/> Import wallet</button>
-                </div>
-              ) : (
-                <div className="wallet-mini-info">
-                  <div className="wallet-mini-head">
-                    <b>{selected.label}</b>
-                    <div className="wallet-mini-actions">
-                      <button onClick={() => { setModal('create') }}><Plus size={14}/></button>
-                      <button onClick={refreshBalances}><RefreshCw size={14} className={balance?.loading ? 'spin' : ''}/></button>
-                    </div>
-                  </div>
-                  <div className="wallet-mini-addrs">
-                    <span><label>SOL</label><code onClick={() => copy(selected.solanaAddress)}>{short(selected.solanaAddress)}</code><Copy size={10}/></span>
-                    <span><label>ETH</label><code onClick={() => copy(selected.ethereumAddress)}>{short(selected.ethereumAddress)}</code><Copy size={10}/></span>
-                  </div>
-                  <div className="wallet-mini-balances">
-                    <span>{balance?.sol ?? '—'} SOL</span>
-                    <span>{balance?.eth ?? '—'} ETH</span>
-                  </div>
-                  <div className="wallet-mini-btns">
-                    <button onClick={() => setModal('send')}><Send size={12}/> Send</button>
-                    <button onClick={() => setModal('receive')}><QrCode size={12}/> Receive</button>
-                    <button onClick={() => setModal('swap')}><RefreshCw size={12}/> Swap</button>
-                    <button onClick={() => setModal('export')}><KeyRound size={12}/> Export</button>
-                    <button className="danger" onClick={deleteSelected}><Trash2 size={12}/></button>
-                  </div>
-                </div>
-              )}
-            </div>
-            <Portfolio wallet={selected} prices={prices} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')}/>
-            <ConnectedWallets
-              notify={setNotice}
-              onTradeSolana={addr => { setExternalSwapAddress(addr); setModal('swap') }}
-            />
-          </div>
+          <>
+            <Portfolio wallet={selected} prices={prices} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')} onCreateWallet={() => setModal('create')} onImportWallet={() => setModal('import')}/>
+            {selected && <ConnectedWallets notify={setNotice} onTradeSolana={addr => { setExternalSwapAddress(addr); setModal('swap') }}/>}
+          </>
         )}
 
         {section === 'exchange' && (
-          <div className="section-pad">
-            <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
-          </div>
+          <AgentExchange payer={selected?.solanaAddress} wallet={selected}/>
         )}
 
         {section === 'payments' && (
@@ -300,14 +260,11 @@ export default function AppShell() {
         )}
 
         {section === 'bots' && (
-          <div className="section-pad">
-            <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
-          </div>
+          <TradingBots wallet={selected} onManualTrade={() => setModal('swap')}/>
         )}
 
         {section === 'markets' && (
-          <div className="section-pad">
-            <Markets onTrade={() => setModal('swap')}/>
+          <Markets onTrade={() => setModal('swap')}/>
           </div>
         )}
 
