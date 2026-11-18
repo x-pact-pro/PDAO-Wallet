@@ -1,0 +1,59 @@
+name: Update Memory
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 2
+
+      - name: Generate snapshot
+        run: bash memory/update.sh
+
+      - name: Append state entry
+        run: |
+          COMMIT_SHORT=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          NOW=$(date -u +%Y-%m-%d)
+          AUTH0=$(grep -oP 'auth0Enabled:\s*\K(true|false)' public/runtime-config.js || echo "unknown")
+          ENTRY="## ${NOW} — ${COMMIT_SHORT}\n\n**Commit:** \`${COMMIT_SHORT}\` — ${COMMIT_MSG}\n**auth0Enabled:** ${AUTH0}\n**Triggered by:** ${{ github.actor }}\n\n---\n\n"
+          # Prepend after the header (line 5)
+          python3 - << PYEOF
+          import re
+          with open('memory/state.md', 'r') as f:
+              content = f.read()
+          entry = "${ENTRY}"
+          # Insert after first ---
+          parts = content.split('---\n', 1)
+          if len(parts) == 2:
+              new_content = parts[0] + '---\n\n' + entry + parts[1]
+          else:
+              new_content = content + '\n---\n\n' + entry
+          with open('memory/state.md', 'w') as f:
+              f.write(new_content)
+          print("state.md updated")
+          PYEOF
+
+      - name: Commit memory update
+        run: |
+          git config user.name "memory-bot"
+          git config user.email "memory-bot@privatedao.org"
+          git add memory/snapshot.json memory/state.md
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+          else
+            git commit -m "chore: update memory snapshot [skip ci]"
+            git push
+          fi

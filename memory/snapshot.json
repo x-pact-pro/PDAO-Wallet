@@ -1,0 +1,46 @@
+{
+  "_meta": {
+    "generated": "2026-11-18T01:28:03Z",
+    "generator": "memory/update.sh",
+    "schema": "1.0"
+  },
+  "commit": {
+    "sha": "3cf63862f93057d0ef17923f136426f47c6f4faf",
+    "short": "3cf6386",
+    "message": "Restore previously deployed wallet stylesheet after blank-screen report",
+    "date": "2026-11-17T18:43:57+02:00",
+    "branch": "main",
+    "author": "Fahd Kotb",
+    "files_changed": 1
+  },
+  "deployment": {
+    "amplify_app_id": "d1yr54h1b2l04l",
+    "amplify_region": "us-east-1",
+    "production_url": "https://wallet.privatedao.org",
+    "auto_build": false,
+    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1"
+  },
+  "auth0": {
+    "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
+    "client_id": "AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc",
+    "enabled_in_runtime_config": false,
+    "callback_url_needed": "https://wallet.privatedao.org/callback",
+    "logout_url_needed": "https://wallet.privatedao.org",
+    "secret_location": "AWS SM eu-north-1 -> pdao/wallet/auth0"
+  },
+  "infrastructure": {
+    "wallet_api": "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com",
+    "agent_exchange": "https://agents.privatedao.org",
+    "solana_rpc": "https://solana-rpc.publicnode.com",
+    "ethereum_rpc": "https://ethereum-rpc.publicnode.com"
+  },
+  "file_hashes": {
+    "public/runtime-config.js": "b6da3e17c07757cae61d21c01f7a238bf78c36ba1b3a6a1b0d109dbf2e9ab4e7",
+    "src/trustedEndpoints.ts": "b17a35a9bd0dd7ebfc5b0ff70edcbf1fe2ce325d2557f94079a4f153bea8c02b",
+    "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
+    "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
+    "AGENTS.md": "missing",
+    "memory/decisions.md": "46cbabc0afa2e4f5feda34c23fa78295b4a48eea1e2170220be91fbc9e6b7a56"
+  },
+  "package_version": "0.3.0-beta.1"
+}

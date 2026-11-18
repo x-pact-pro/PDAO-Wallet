@@ -1,0 +1,42 @@
+# PDAO Wallet — Project State Log
+
+Each section is prepended by CI on every push.
+Most recent state is always at the top.
+
+---
+
+## 2026-11-18 — Initial memory setup
+
+**Commit:** 3cf63862 (HEAD)
+**Deployed:** 74add66e (Amplify Job 80, SUCCEED)
+**Gap:** 22 commits ahead of deployed — NOT yet deployed
+
+### What is working in production
+- `https://wallet.privatedao.org` → HTTP 200, React SPA loads
+- Self-custody wallet create / import / export
+- Solana + Ethereum Mainnet balance loading (publicnode RPC)
+- Jupiter swap UI (Phantom/Solflare signer fixed in 74add66e)
+- Agent Exchange catalog (27 services from agents.privatedao.org)
+- PrivatePAY challenge path (HTTP 402 returns correctly)
+- Markets / Trading Bots / Ask PDAO UI renders
+
+### What is NOT working
+- **Auth0 login: DISABLED** (`auth0Enabled: false`)
+  - Buttons render disabled in Login modal
+  - Root cause: Auth0 dashboard only has localhost callback URL
+  - Fix: add `https://wallet.privatedao.org/callback` to Auth0 app,
+    set `auth0Enabled: true`, rebuild, deploy
+- **GitHub HEAD not deployed** (22 commits including blank-screen fixes)
+  - Most important fix: 3cf63862 (stylesheet restore) + 097831de (UI revert)
+  - Android TWA and browser extension security tests also undeployed
+
+### Next actions (in order)
+1. Fix Auth0 callback URL in dashboard
+2. Set `auth0Enabled: true` → rebuild → deploy HEAD
+3. Verify login flow end-to-end in production browser
+4. Enable Amplify auto-build after verification
+
+### Key references
+- Amplify rollback: `--commit-id 74add66e2f0fed7b9003b2ddae3d8d27f5287049`
+- Auth0 credentials: AWS SM `eu-north-1` → `pdao/wallet/auth0`
+- PrivatePAY canonical state: `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md`
