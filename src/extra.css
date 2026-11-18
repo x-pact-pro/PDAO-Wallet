@@ -317,3 +317,104 @@
 .oi-text span { font-size: 11px; color: rgba(255,255,255,.4); }
 .oi-action { font-size: 11px; color: rgba(255,255,255,.4); display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
 .oi-action:hover { color: rgba(255,255,255,.8); }
+
+/* ════════════════════════════════════════════════════
+   MOBILE IMPROVEMENTS — Flutter breakpoint 600px
+   ════════════════════════════════════════════════════ */
+
+/* Overview grid: stack on mobile */
+@media(max-width:768px) {
+  /* Two-col chart+trade → single col */
+  .portfolio-wrap > div[style*="grid-template-columns:1fr 1fr"] {
+    grid-template-columns: 1fr !important;
+    padding: 0 12px !important;
+  }
+
+  /* PrivatePAY banner — stack */
+  .overview-privatepay-banner {
+    grid-template-columns: 1fr !important;
+    margin: 12px !important;
+    padding: 18px !important;
+  }
+
+  /* Exchange hero — stack */
+  .exchange-hero-banner {
+    grid-template-columns: 1fr 40px !important;
+    padding: 20px 16px 18px !important;
+  }
+  .exchange-hero-art { display: none !important; }
+
+  /* Exchange category tabs — scroll */
+  .exchange-cat-tabs { padding: 8px 10px !important; gap: 2px; }
+  .exc-tab { padding: 5px 10px !important; font-size: 11px !important; }
+
+  /* Service cards — single col */
+  .service-cards-grid { grid-template-columns: 1fr !important; }
+
+  /* Exchange quick cards — stack */
+  .exchange-quick-cards { grid-template-columns: 1fr !important; }
+
+  /* Payments — full column */
+  .payments-container { grid-template-columns: 1fr !important; padding: 0 !important; }
+  .payments-sidebar-col { border-left: none !important; border-top: 1px solid var(--line) !important; }
+
+  /* Bots — full width */
+  .bots-container { padding: 12px !important; }
+  .bots-tabs { flex-wrap: wrap !important; gap: 4px !important; }
+  .bot-tab span { display: none; }
+
+  /* Market bar — fewer tickers */
+  .market-bar { padding: 0 12px !important; height: 32px !important; }
+
+  /* Portfolio header stack */
+  .portfolio-header { padding: 16px 12px 0 !important; }
+  .portfolio-value { font-size: 32px !important; }
+  .portfolio-actions { flex-direction: column !important; align-items: flex-start !important; padding: 10px 12px 0 !important; }
+  .quick-actions-row { padding: 10px 12px 0 !important; gap: 6px !important; }
+  .action-btn { padding: 7px 10px !important; font-size: 11px !important; }
+  .assets-wrap { padding: 12px !important; }
+
+  /* Asset table responsive */
+  .asset-table thead { display: none !important; }
+  .asset-row { display: flex !important; justify-content: space-between !important; align-items: center !important; padding: 10px 0 !important; }
+  .asset-row td:nth-child(2), .asset-row td:nth-child(3) { display: none !important; }
+  .asset-price-col, .asset-bal-usd { display: none !important; }
+
+  /* Ask PDAO — full height */
+  .ask-pdao { padding: 12px !important; height: calc(100vh - 90px) !important; }
+  .ask-quick-prompts { gap: 4px !important; }
+  .ask-prompt-btn { padding: 8px 12px !important; }
+
+  /* Insight card — stack */
+  .overview-insight { flex-direction: column !important; align-items: flex-start !important; gap: 8px !important; margin: 10px 12px 0 !important; padding: 12px 14px !important; }
+
+  /* Trading layout */
+  .trading-layout { grid-template-columns: 1fr !important; }
+  .trading-fields { grid-template-columns: 1fr !important; }
+}
+
+/* ════════════════════════════════════════════════════
+   ASK PDAO — Avatar with real logo
+   ════════════════════════════════════════════════════ */
+.ask-avatar img { filter: drop-shadow(0 0 4px rgba(7,104,238,.4)); }
+
+/* ════════════════════════════════════════════════════
+   BOTS — header refinement
+   ════════════════════════════════════════════════════ */
+.bots-header { background: rgba(255,255,255,.02) !important; }
+.bots-title b { font-family: 'Space Grotesk', sans-serif !important; font-size: 16px !important; }
+
+/* ════════════════════════════════════════════════════
+   GLOBAL REFINEMENTS
+   ════════════════════════════════════════════════════ */
+/* Smoother hover on all clickable panels */
+.sc-card, .exchange-quick-card, .market-row, .asset-row {
+  transition: background .1s ease !important;
+}
+
+/* Monospace all price/number data */
+.sc-price-free, .sc-price-paid, .ticker-price,
+.portfolio-value, .asset-bal, .asset-price, .asset-value {
+  font-family: 'JetBrains Mono', monospace !important;
+  font-variant-numeric: tabular-nums !important;
+}
