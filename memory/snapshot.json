@@ -1,27 +1,24 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:14:54.971156+00:00",
+    "generated": "2026-11-18T12:15:21Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "fb1d27a935a0d7e3a23b2a941b929dee82492f4f",
-    "short": "fb1d27a",
-    "message": "Better PDAO card circuit art + font preconnect + PrivateDAO title",
-    "date": "2026-11-18T14:13:11+02:00",
+    "sha": "89efd14cbbe765f015c61d4aa31dd8dcde85889b",
+    "short": "89efd14",
+    "message": "chore: snapshot job 103 — visual v5.3 reference-matching",
+    "date": "2026-11-18T14:15:04+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 2
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
     "amplify_region": "us-east-1",
     "production_url": "https://wallet.privatedao.org",
     "auto_build": false,
-    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1",
-    "last_job_id": "103",
-    "last_job_status": "SUCCEED",
-    "last_deployed_at": "2026-11-18T12:14:41Z"
+    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1"
   },
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
@@ -45,6 +42,5 @@
     "AGENTS.md": "missing",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
-  "package_version": "0.3.0-beta.1",
-  "visual_version": "v5.3 \u2014 reference-matching: navy bg + exchange hero + overview sections + card"
+  "package_version": "0.3.0-beta.1"
 }
