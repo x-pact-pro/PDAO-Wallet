@@ -15,11 +15,11 @@
 
 :root {
   /* ── Core blacks ── */
-  --black:     #080808;
-  --black-1:   #0d0d0e;
-  --black-2:   #121214;
-  --black-3:   #17171a;
-  --black-4:   #1c1c20;
+  --black:     #0a0d1a;
+  --black-1:   #0d1225;
+  --black-2:   #111c38;
+  --black-3:   #162040;
+  --black-4:   #1a2548;
 
   /* ── Borders — razor thin ── */
   --line:      rgba(255,255,255,.07);
@@ -88,7 +88,7 @@
 html { scroll-behavior: smooth; }
 body {
   font-family: var(--font-b);
-  background: var(--black);
+  background: #0a0d1a;
   color: var(--text-1);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -1,6 +1,6 @@
 /* ═══ DESIGN SYSTEM OVERRIDES (loaded before legacy styles) ═══ */
 /* Force black body background — legacy styles.css had blue gradient */
-body { background: #080808 !important; color: #E2E8F0 !important; }
+body { background: #0a0d1a !important; color: #E2E8F0 !important; }
 body::before { display: none !important; }
 
 /* Hide legacy panels — new design-system.css owns .panel */

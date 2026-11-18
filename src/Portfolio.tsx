@@ -205,21 +205,124 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive }:
   if (!wallet) return (
     <div className="portfolio-wrap">
       <MarketBar prices={prices}/>
-      <div className="portfolio-no-wallet">
-        <div className="no-wallet-networks">
-          {[{s:'SOL',c:'sol'},{s:'ETH',c:'eth'},{s:'USDC',c:'usdc'},{s:'BNB',c:'bnb'},{s:'▶',c:'meme'}].map((n,i) => (
-            <div key={i} className={`coin-icon ${n.c}`} style={{width:48,height:48,fontSize:16,marginLeft:i?'-12px':'0',border:'2px solid var(--surface)',zIndex:5-i,animationDelay:`${i*.3}s`}}>{n.s.charAt(0)}</div>
-          ))}
+      {/* Hero */}
+      <div style={{padding:'28px 24px 0'}}>
+        <div style={{fontSize:11,color:'rgba(255,255,255,.4)',letterSpacing:'.08em',textTransform:'uppercase',marginBottom:8}}>YOUR FINANCIAL WORLD · CONNECTED</div>
+        <h1 style={{fontFamily:"'Space Grotesk',sans-serif",fontSize:'clamp(26px,3vw,36px)',fontWeight:300,letterSpacing:'-.5px',marginBottom:6,color:'#F1F5F9'}}>
+          A world of possibilities.
+        </h1>
+        <p style={{fontSize:13,color:'rgba(255,255,255,.4)',marginBottom:20}}>Your assets, intelligence, and payments — all in one place.</p>
+        <div style={{display:'flex',gap:10,marginBottom:24}}>
+          <button className="btn-primary" style={{fontSize:13}}>+ Create wallet</button>
+          <button className="btn-secondary" style={{fontSize:13}}><Download size={13}/> Import wallet</button>
         </div>
-        <div className="gradient-text" style={{fontFamily:'var(--font-d)',fontSize:30,fontWeight:700,letterSpacing:'-.5px'}}>A world of possibilities.</div>
-        <p>Your assets, intelligence, and payments — all in one place.</p>
-        <div className="portfolio-no-wallet-actions">
-          <button className="btn-primary" style={{fontSize:13,padding:'9px 18px'}}>
-            + Create wallet
-          </button>
-          <button className="btn-secondary" style={{fontSize:13,padding:'9px 18px'}}>
-            <Download size={13}/> Import wallet
-          </button>
+      </div>
+      {/* PrivatePAY promotion banner */}
+      <div className="overview-privatepay-banner">
+        <div>
+          <div className="opb-label">PRIVATEPAY x402 · THE PAYMENT PLATFORM</div>
+          <div className="opb-heading">Intelligence meets<br/><strong>the power to pay.</strong></div>
+          <p className="opb-sub">One financial world for people, teams and autonomous agents</p>
+          <div className="opb-actions">
+            <button className="opb-cta"><TrendingUp size={14}/> Explore PrivatePAY x402 ↗</button>
+            <button className="opb-secondary">Open Agent Exchange →</button>
+          </div>
+        </div>
+        <div className="opb-card-art">
+          <small>PRIVATEPAY x402</small>
+          <b>Private decisions</b>
+          <span>Verifiable outcomes</span>
+        </div>
+      </div>
+      {/* Two-col: chart + quick trade */}
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,padding:'0 20px',marginTop:16}}>
+        {/* Portfolio chart */}
+        <div className="portfolio-chart-area">
+          <div className="pca-head">
+            <span>Demo portfolio value <Shield size={11} style={{color:'rgba(255,255,255,.3)'}}/></span>
+            <div className="pca-net-sel">All networks ▾</div>
+          </div>
+          <div className="pca-change">↗ 5.24% <small style={{color:'rgba(255,255,255,.3)',fontWeight:400}}>Sample performance · this month</small></div>
+          <div className="pca-chart">
+            <svg viewBox="0 0 400 100" preserveAspectRatio="none" fill="none">
+              <defs>
+                <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#60A5FA" stopOpacity=".3"/>
+                  <stop offset="100%" stopColor="#60A5FA" stopOpacity="0"/>
+                </linearGradient>
+              </defs>
+              <path d="M0,80 L40,72 L80,68 L120,65 L160,58 L200,52 L240,48 L280,40 L320,32 L360,22 L400,15" stroke="#60A5FA" strokeWidth="2" fill="none"/>
+              <path d="M0,80 L40,72 L80,68 L120,65 L160,58 L200,52 L240,48 L280,40 L320,32 L360,22 L400,15 L400,100 L0,100Z" fill="url(#cg)"/>
+            </svg>
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:'rgba(255,255,255,.25)',fontFamily:'monospace',marginBottom:8}}>
+            <span>START</span><span>½ PERIOD</span><span>¾ PERIOD</span><span>END</span>
+          </div>
+          <div className="pca-timeline">
+            {['1D','1W','1M','1Y','ALL'].map(t => <button key={t} className={`pca-t${t==='1M'?' active':''}`}>{t}</button>)}
+          </div>
+          <div className="pca-networks">
+            {[{c:'#9945FF',l:'Solana'},{c:'#627EEA',l:'Ethereum'},{c:'#0052FF',l:'Base'}].map(n => (
+              <div key={n.l} className="pca-net-dot"><div className="pca-nd" style={{background:n.c}}/>{n.l}</div>
+            ))}
+          </div>
+        </div>
+        {/* Quick trade */}
+        <div className="quick-trade-widget">
+          <div className="qt-head"><span>Quick trade</span><span className="qt-simulation">Simulation</span></div>
+          <div className="qt-field">
+            <div className="qt-field-label"><span>You pay</span><span>Solana</span></div>
+            <div className="qt-field-row">
+              <span className="qt-amount">250</span>
+              <span className="qt-token-sel"><span style={{color:'#2775CA'}}>◎</span> USDC ▾</span>
+            </div>
+            <div style={{fontSize:10,color:'rgba(255,255,255,.25)',marginTop:4}}>— <span style={{marginLeft:8}}>Max 8,240</span></div>
+          </div>
+          <div className="qt-arrow">↓</div>
+          <div className="qt-field">
+            <div className="qt-field-label"><span>You receive</span><span>Base</span></div>
+            <div className="qt-field-row">
+              <span className="qt-amount" style={{color:'rgba(255,255,255,.4)'}}>—</span>
+              <span className="qt-token-sel"><span style={{color:'#627EEA'}}>◈</span> ETH ▾</span>
+            </div>
+          </div>
+          <div className="qt-route"><span>Solana → Base</span><span>— est. fee</span></div>
+          <button className="qt-submit">Review demo trade →<span style={{fontSize:10,color:'rgba(255,255,255,.35)'}}>Wait for fresh market prices</span></button>
+          <div className="qt-note"><Shield size={10}/> Live price reference · simulated trade</div>
+        </div>
+      </div>
+      {/* Asset table */}
+      <div style={{padding:'16px 20px 0'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
+          <span style={{fontSize:14,fontWeight:500,display:'flex',alignItems:'center',gap:8}}>Your assets <span style={{fontSize:11,background:'rgba(255,255,255,.07)',border:'1px solid rgba(255,255,255,.1)',borderRadius:4,padding:'1px 7px',cursor:'pointer'}}>?</span></span>
+          <span style={{fontSize:11,color:'rgba(255,255,255,.4)',cursor:'pointer'}}>Explore tokenized assets ↗</span>
+        </div>
+        <div style={{background:'rgba(255,255,255,.03)',border:'1px solid rgba(255,255,255,.07)',borderRadius:12,overflow:'hidden'}}>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 100px 80px 120px 80px 100px',padding:'10px 16px',borderBottom:'1px solid rgba(255,255,255,.06)',fontSize:10,color:'rgba(255,255,255,.3)',fontFamily:'monospace',letterSpacing:'.06em',textTransform:'uppercase'}}>
+            <span>Asset</span><span>Network</span><span>Price</span><span>Balance</span><span>Value</span><span style={{textAlign:'right'}}>Sample 7D trend</span>
+          </div>
+          {[
+            {sym:'Solana',id:'SOL',net:'Solana',nc:'#9945FF',bal:'— SOL',note:'Create a wallet to see real balance'},
+            {sym:'Ethereum',id:'ETH',net:'Ethereum',nc:'#627EEA',bal:'— ETH'},
+            {sym:'Ethereum',id:'ETH',net:'Base',nc:'#0052FF',bal:'— ETH'},
+            {sym:'USD Coin',id:'USDC',net:'Solana',nc:'#9945FF',bal:'— USDC'},
+            {sym:'USD Coin',id:'USDC',net:'Base',nc:'#0052FF',bal:'— USDC'},
+          ].map((a,i) => (
+            <div key={i} style={{display:'grid',gridTemplateColumns:'1fr 100px 80px 120px 80px 100px',padding:'12px 16px',borderBottom:'1px solid rgba(255,255,255,.04)',alignItems:'center',cursor:'pointer'}}>
+              <div style={{display:'flex',alignItems:'center',gap:10}}>
+                <div className={`coin-icon ${a.id.toLowerCase()}`} style={{width:28,height:28,fontSize:11,flexShrink:0}}>{a.id.charAt(0)}</div>
+                <div><div style={{fontSize:12,fontWeight:500}}>{a.sym}</div><div style={{fontSize:10,color:'rgba(255,255,255,.35)',fontFamily:'monospace'}}>{a.id}</div></div>
+              </div>
+              <span><span style={{fontSize:10,padding:'2px 7px',borderRadius:4,background:`${a.nc}22`,border:`1px solid ${a.nc}44`,color:a.nc}}>{a.net}</span></span>
+              <span style={{fontFamily:'monospace',fontSize:11,color:'rgba(255,255,255,.4)'}}>—</span>
+              <span style={{fontFamily:'monospace',fontSize:11}}>{a.bal}</span>
+              <span style={{fontFamily:'monospace',fontSize:11,color:'rgba(255,255,255,.4)'}}>—</span>
+              <span style={{textAlign:'right',fontSize:10,color:'rgba(255,255,255,.25)',cursor:'pointer'}}>Click an asset to trade →</span>
+            </div>
+          ))}
+          <div style={{padding:'8px 16px',fontSize:9,color:'rgba(255,255,255,.2)',fontFamily:'monospace',textAlign:'right'}}>
+            Prices unavailable · sample holdings · <Shield size={8} style={{display:'inline',verticalAlign:'middle'}}/> Self-custody
+          </div>
         </div>
       </div>
     </div>

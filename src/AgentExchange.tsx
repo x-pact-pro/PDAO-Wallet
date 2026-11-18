@@ -223,56 +223,68 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
       <div className="job-builder">
         {!selected ? (
           <div className="exchange-catalog-wrap">
-            {/* Catalog header */}
-            <div className="exchange-catalog-head">
-              <div className="exchange-catalog-live">
-                <span className="exchange-live-dot"/>
-                <span>{filtered.length} live services</span>
-              </div>
-              <small>Prices set by each service — PDAO adds no markup</small>
+            {/* Connected status */}
+            <div className="exchange-connected-bar">
+              <span className="exchange-connected-dot"/><span>CONNECTED TO AGENT EXCHANGE</span>
+              <span className="exchange-connected-sep">·</span>
+              <span>Live MCP connection</span>
+              <span className="exchange-connected-sep">·</span>
+              <span>Free read-only tools</span>
+              <span className="exchange-connected-sep">·</span>
+              <span>PrivatePAY x402 access</span>
             </div>
-            {/* Quick actions */}
-            <div className="exchange-quick-actions">
-              <button className="exchange-quick-btn" onClick={() => choose(filtered.find(s=>s.free) || filtered[0])}>
-                <ShieldCheck size={14}/> Verify a record <span>Run a real free digest check →</span>
+            {/* Quick action cards */}
+            <div className="exchange-quick-cards">
+              <button className="exchange-quick-card" onClick={() => choose(filtered.find(s=>s.free) || filtered[0])}>
+                <div className="eqc-icon"><ShieldCheck size={16}/></div>
+                <div className="eqc-text"><b>Verify a record</b><span>Run a real free digest check</span></div>
+                <span className="eqc-arrow">↗</span>
               </button>
-              <button className="exchange-quick-btn" onClick={() => choose(filtered.find(s=>s.id?.includes('receipt')) || filtered[1])}>
-                <Sparkles size={14}/> Check a receipt <span>Use an actual receipt ID →</span>
+              <button className="exchange-quick-card" onClick={() => choose(filtered[1])}>
+                <div className="eqc-icon"><Sparkles size={16}/></div>
+                <div className="eqc-text"><b>Check a provider receipt</b><span>Use an actual rec_receipt ID</span></div>
+                <span className="eqc-arrow">↗</span>
               </button>
             </div>
-            {/* Service grid */}
+            {/* Category filter tabs */}
+            <div className="exchange-cat-tabs">
+              {['All','Verification','Intelligence','Risk','Agent Services','Transactions','Financial Services'].map(cat => (
+                <button key={cat}
+                  className={`exc-tab${(!query && cat==='All')||(query===cat) ? ' active' : ''}`}
+                  onClick={() => setQuery(cat==='All' ? '' : cat)}
+                >{cat==='All' ? 'All services' : cat}</button>
+              ))}
+            </div>
+            {/* Service grid — matches PrivateDAO Core reference */}
             <div className="service-cards-grid">
-              {filtered.map(service => {
-                const catEmoji: Record<string,string> = {
-                  Verification: '🛡', Intelligence: '🧠', Risk: '⚠',
-                  'Agent Services': '🤖', Transactions: '⚡', 'Financial Services': '💰',
-                }
-                const icon = catEmoji[service.category] || '◈'
-                return (
-                  <button key={service.id} className="service-card" onClick={() => choose(service)}>
-                    <div className="service-card-top">
-                      <span className="service-cat-icon">{icon}</span>
-                      <span className={`service-card-cat-tag cat-${service.category?.toLowerCase().replace(/\s/g,'-')}`}>{service.category}</span>
+              {filtered.map(service => (
+                <button key={service.id} className="sc-card" onClick={() => choose(service)}>
+                  <div className="sc-top">
+                    <div className="sc-bot"><Bot size={15}/></div>
+                    <div className="sc-tags">
+                      {service.free && <span className="sc-tag free">Free live tool</span>}
+                      {!service.free && service.category && <span className={`sc-tag cat-${(service.category||'').toLowerCase().replace(/\s+/g,'-')}`}>{service.category}</span>}
+                    </div>
+                  </div>
+                  <span className="sc-id">{service.id}</span>
+                  <b className="sc-name">{service.title}</b>
+                  <p className="sc-desc">{service.summary}</p>
+                  <div className="sc-bottom">
+                    <div className="sc-price-row">
+                      <span className="sc-price-lbl">Published price</span>
+                      <span className={service.free ? 'sc-price-free' : 'sc-price-paid'}>
+                        {service.free ? '0 USDC' : `${service.price} USDC`}
+                      </span>
                       {service.privatepay_x402_available && (
-                        <span className="x402-badge"><ShieldCheck size={9}/> x402</span>
+                        <span className="sc-x402"><ShieldCheck size={8}/> x402</span>
                       )}
                     </div>
-                    <span className="service-card-id">{service.id}</span>
-                    <b className="service-card-name">{service.title}</b>
-                    <p className="service-card-summary">{service.summary}</p>
-                    <div className="service-card-price-row">
-                      <span className="service-price-label">Published price</span>
-                      <span className={`service-card-price ${service.free ? 'free' : 'paid'}`}>
-                        {service.free ? '0 USDC' : `${service.price} ${service.currency}`}
-                      </span>
-                      {service.free && <span className="free-badge">Free live tool</span>}
+                    <div className="sc-cta">
+                      {service.free ? 'Run free verification' : 'Explore live service'} <span>↗</span>
                     </div>
-                    <div className="service-card-cta">
-                      {service.free ? 'Run free service' : 'Explore live service'} →
-                    </div>
-                  </button>
-                )
-              })}
+                  </div>
+                </button>
+              ))}
             </div>
           </div>
         ) : (<>
