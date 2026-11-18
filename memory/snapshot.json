@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:29:20Z",
+    "generated": "2026-11-18T12:32:05Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "5e54f50ed5bcdf79fc3a155e68c57cfe3e45290c",
-    "short": "5e54f50",
-    "message": "Polish: AskPDAO 2-col prompts + larger avatar | Bots navy theme",
-    "date": "2026-11-18T14:29:06+02:00",
+    "sha": "9064cb511adce6eddf84930a26199e6ad95738e9",
+    "short": "9064cb5",
+    "message": "Exchange: working category filter + CSS polish (payments tabs, selection, focus, shimmer)",
+    "date": "2026-11-18T14:31:55+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
