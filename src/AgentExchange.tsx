@@ -73,7 +73,17 @@ export default function AgentExchange({ payer, wallet }: { payer?: string; walle
   const [approval, setApproval] = useState<PaymentApprovalDetails>()
   const approvalResolver = useRef<((approved: boolean) => void) | null>(null)
   const selected = useMemo(() => services.find((service) => service.id === selectedId), [services, selectedId])
-  const filtered = useMemo(() => services.filter((service) => (service.title + ' ' + service.category + ' ' + service.id).toLowerCase().includes(query.toLowerCase())), [services, query])
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return services.filter(service => {
+      // Category tab filter (exact match)
+      const cats = ['Verification','Intelligence','Risk','Agent Services','Transactions','Financial Services']
+      const isCatFilter = cats.some(c => c.toLowerCase() === q)
+      if (isCatFilter) return service.category?.toLowerCase() === q
+      // Text search filter
+      return (service.title + ' ' + service.category + ' ' + service.id + ' ' + service.summary).toLowerCase().includes(q)
+    })
+  }, [services, query])
   const exactIntent = useMemo(() => {
     if (!intent || !jobId || paymentMode !== 'direct') return undefined
     try { return parseExactUsdcIntent(intent, jobId) } catch { return undefined }
