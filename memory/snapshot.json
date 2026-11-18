@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T05:47:21Z",
+    "generated": "2026-11-18T06:31:56Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "fe299b89c6cfbae72a7f577f2bb34faa18ae6edb",
-    "short": "fe299b8",
-    "message": "Fix Auth0 client ID in trustedEndpoints test suite",
-    "date": "2026-11-18T07:47:07+02:00",
+    "sha": "389f9bb4839a3d97a927b0245a84558a3367bdff",
+    "short": "389f9bb",
+    "message": "Export Auth0 tenant config + document all fixes in decisions.md",
+    "date": "2026-11-18T08:31:44+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 1
+    "files_changed": 6
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -40,7 +40,7 @@
     "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
     "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
     "AGENTS.md": "missing",
-    "memory/decisions.md": "46cbabc0afa2e4f5feda34c23fa78295b4a48eea1e2170220be91fbc9e6b7a56"
+    "memory/decisions.md": "7e5bfb8f13171ea72eca2635f80eacc5351bee8e75bce31b0f87c0ed03b070e2"
   },
   "package_version": "0.3.0-beta.1"
 }

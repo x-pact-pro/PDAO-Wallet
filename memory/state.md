@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 389f9bb
+
+**Commit:** `389f9bb` — Export Auth0 tenant config + document all fixes in decisions.md
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — fe299b8
 
 **Commit:** `fe299b8` — Fix Auth0 client ID in trustedEndpoints test suite
