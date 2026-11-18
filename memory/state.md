@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — af110fa
+
+**Commit:** `af110fa` — Premium visual redesign: design system + network logos + glows
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — a17b71c
 
 **Commit:** `a17b71c` — Agent Exchange: card grid overview + live price display (no markup)
