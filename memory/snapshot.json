@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T13:17:02Z",
+    "generated": "2026-11-18T13:20:14Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "de0e5e072c8a00934ac99bb13285557d97149e25",
-    "short": "de0e5e0",
-    "message": "Major: Node 26 + AI overhaul + Jupiter prices + PDAO ecosystem knowledge",
-    "date": "2026-11-18T15:16:52+02:00",
+    "sha": "69ad8f94dea3ff94c2e54e2bd35d97fe6326f1f5",
+    "short": "69ad8f9",
+    "message": "Fix: null safety on getBotTrial().nextAt",
+    "date": "2026-11-18T15:20:03+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 7
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

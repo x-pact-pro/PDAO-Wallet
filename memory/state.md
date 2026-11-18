@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — 69ad8f9
+
+**Commit:** `69ad8f9` — Fix: null safety on getBotTrial().nextAt
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — de0e5e0
 
 **Commit:** `de0e5e0` — Major: Node 26 + AI overhaul + Jupiter prices + PDAO ecosystem knowledge
