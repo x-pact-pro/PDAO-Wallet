@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-18 — ffdba95
+
+**Commit:** `ffdba95` — Enable Auth0 login for production
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 2f42614
 
 **Commit:** `2f42614` — chore: record Amplify job 81 SUCCEED — GitHub HEAD synced to production

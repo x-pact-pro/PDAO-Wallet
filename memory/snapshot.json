@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-18T01:32:18Z",
+    "generated": "2026-11-18T02:32:27Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "2f42614bc7d190338afd4f992a0bb4b745bcabbf",
-    "short": "2f42614",
-    "message": "chore: record Amplify job 81 SUCCEED — GitHub HEAD synced to production",
-    "date": "2026-11-18T03:32:07+02:00",
+    "sha": "ffdba9570e20c6b174c2856950b50a9372420610",
+    "short": "ffdba95",
+    "message": "Enable Auth0 login for production",
+    "date": "2026-11-18T04:32:14+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
     "files_changed": 1
@@ -23,7 +23,7 @@
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
     "client_id": "AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc",
-    "enabled_in_runtime_config": false,
+    "enabled_in_runtime_config": true,
     "callback_url_needed": "https://wallet.privatedao.org/callback",
     "logout_url_needed": "https://wallet.privatedao.org",
     "secret_location": "AWS SM eu-north-1 -> pdao/wallet/auth0"
@@ -35,7 +35,7 @@
     "ethereum_rpc": "https://ethereum-rpc.publicnode.com"
   },
   "file_hashes": {
-    "public/runtime-config.js": "b6da3e17c07757cae61d21c01f7a238bf78c36ba1b3a6a1b0d109dbf2e9ab4e7",
+    "public/runtime-config.js": "fda944464708f5f152a4c22d79d8e3bc55902b952968decee905c59f246fe8a1",
     "src/trustedEndpoints.ts": "b17a35a9bd0dd7ebfc5b0ff70edcbf1fe2ce325d2557f94079a4f153bea8c02b",
     "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
     "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
