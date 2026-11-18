@@ -30,13 +30,17 @@ states.
 - Android debug APK built against API 35 and signed with the standard debug
   key. Chrome package and APK are available in the local release folder noted
   in the delivery handoff.
+- The welcome screen loads before the wallet workspace. The workspace, markets,
+  trading, and wallet SDK code split into on-demand bundles; blockchain SDKs
+  load only when a wallet action needs them. The former monolithic entry bundle
+  was about 1.25 MB raw; the optimized entry bundle is about 199 KB raw.
 
 ## Verification performed
 
 - `npm run typecheck` — passed with Node 26.
 - `npm test` — 7 files and 43 tests passed.
-- `npm run build` — passed; Vite reports a large JavaScript chunk (~1.25 MB,
-  ~411 KB gzip), which is a follow-up performance improvement.
+- `npm run build` — passed; optimized entry bundle is about 199 KB raw
+  (~63 KB gzip), with wallet and feature bundles loaded on demand.
 - `npm run build:chrome` — passed.
 - `npm run build:android-ui` — passed.
 - `./gradlew assembleDebug --offline` — passed with Gradle 8.13 and Android
@@ -45,23 +49,28 @@ states.
 - Captured desktop and 390 × 844 mobile welcome-screen screenshots in
   headless Chrome. No Android emulator or device was connected, so native
   runtime and interactive sign-in remain unverified.
+- Headless Chrome verified the welcome-to-portfolio transition with no page
+  exceptions. Live deployment HTML and its 199 KB entry bundle were fetched;
+  the bundle contains the new welcome and lazy-loading UI.
 - `git diff --check` — passed.
 
 ## Distribution status
 
-Web release: commit `c702c71` was pushed to `main`. Amplify job 114 completed
-BUILD, DEPLOY, and VERIFY successfully; `https://wallet.privatedao.org/`
-returned HTTP 200 and rendered the new welcome screen in headless Chrome.
+Web release: optimized startup commit `0be60a6` is on `main`. Amplify job 115
+completed BUILD, DEPLOY, and VERIFY successfully. `https://wallet.privatedao.org/`
+returned HTTP 200 and serves the optimized welcome bundle.
 
 Local artifacts are in `~/Desktop/PDAO-WALLET-RELEASE/`:
 
 - `PDAO-Wallet-Chrome.zip` — unpacked-install package, not a Chrome Web Store
   listing. Authenticated login and wallet flows still need a loaded-extension
   profile for end-to-end verification.
-- `PDAO-Wallet-Android-debug.apk` — debug-signed install package, not release
-  signed. Interactive Android behavior needs device or emulator verification.
+- `PDAO-Wallet-Android-debug-optimized.apk` — debug-signed install package,
+  not release signed. Interactive Android behavior needs device or emulator
+  verification.
 
-F-Droid release still requires a public source repository, an appropriate
-project license, release signing, dependency/license review, reproducible build
-metadata, device QA, and F-Droid review. The source repository is private, and
-this work does not make it public or claim F-Droid approval/listing.
+F-Droid submission is not complete. The source repository is private and no
+project license has been selected. F-Droid's main repository requires free and
+open-source software and reviews the source/build recipe before inclusion.
+The debug APK is a device-testing artifact, not an F-Droid submission. A public
+source decision, license, metadata/build recipe, and F-Droid review remain.
