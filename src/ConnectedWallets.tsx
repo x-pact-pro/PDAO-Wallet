@@ -17,7 +17,7 @@ type ConnectedWallet = {
 }
 const STORAGE_KEY = 'pdao-connected-wallets-v1'
 const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
-const TOKEN_2022_PROGRAM = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPF6P74j4y4Z5g5q9')
+const TOKEN_2022_PROGRAM = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPF6P74j4y4Z5g5q9TGn')
 const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const EVM_USDC: Record<number, string> = {
   1: '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
