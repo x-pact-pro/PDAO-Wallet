@@ -1,27 +1,24 @@
 {
   "_meta": {
-    "generated": "2026-11-18T09:04:00.224981+00:00",
+    "generated": "2026-11-18T09:04:26Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "e0aa369a5c80d0357818e4d8deab4781520acc83",
-    "short": "e0aa369",
-    "message": "Visual upgrade: real P logo + dark metal card + premium Exchange catalog",
-    "date": "2026-11-18T10:58:34+02:00",
+    "sha": "9e1253f000177f93e4695dedcc35030b30b27e9c",
+    "short": "9e1253f",
+    "message": "chore: update memory — job 93 SUCCEED, v3.0 visual identity",
+    "date": "2026-11-18T11:04:15+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 9
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
     "amplify_region": "us-east-1",
     "production_url": "https://wallet.privatedao.org",
     "auto_build": false,
-    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1",
-    "last_job_id": "93",
-    "last_job_status": "SUCCEED",
-    "last_deployed_at": "2026-11-18T09:01:06Z"
+    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1"
   },
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
@@ -43,8 +40,7 @@
     "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
     "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
     "AGENTS.md": "missing",
-    "memory/decisions.md": "7e5bfb8f13171ea72eca2635f80eacc5351bee8e75bce31b0f87c0ed03b070e2"
+    "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
-  "package_version": "0.3.0-beta.1",
-  "visual_version": "3.0 \u2014 PrivateDAO P logo + dark metal card + premium Exchange catalog"
+  "package_version": "0.3.0-beta.1"
 }
