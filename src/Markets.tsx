@@ -28,7 +28,6 @@ function Sparkline({ prices, rising }: { prices?: number[]; rising: boolean }) {
   if (values.length < 3) return <span className="market-spark-placeholder">—</span>
   const low = Math.min(...values), hi = Math.max(...values)
   const points = values.map((v, i) => `${i * 100 / (values.length - 1)},${29 - ((v - low) / (hi - low || 1)) * 27}`).join(' ')
-  const color = rising ? '#22C55E' : '#EF4444'
   return <svg className={rising ? 'market-spark up' : 'market-spark down'} width="100" height="32" viewBox="0 0 100 32" aria-label="Seven-day price trend"><polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={points}/></svg>
 }
 
@@ -49,6 +48,7 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let active = true
     const timeout = setTimeout(() => controller.abort(), 12000)
     setLoading(true); setError('')
     fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=true&price_change_percentage=24h', {
@@ -65,9 +65,9 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
       setCoins(verified)
       setUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
     }).catch((e: unknown) => {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Market feed is unavailable')
-    }).finally(() => { clearTimeout(timeout); if (!controller.signal.aborted) setLoading(false) })
-    return () => { clearTimeout(timeout); controller.abort() }
+      if (active) setError(controller.signal.aborted ? 'Market request timed out. Please retry' : e instanceof Error ? e.message : 'Market feed is unavailable')
+    }).finally(() => { clearTimeout(timeout); if (active) setLoading(false) })
+    return () => { active = false; clearTimeout(timeout); controller.abort() }
   }, [refreshKey])
 
   const shown = useMemo(() => {
@@ -77,6 +77,9 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
     if (mode === 'volume') return [...filtered].sort((a, b) => (b.total_volume || 0) - (a.total_volume || 0))
     return [...filtered].sort((a, b) => (b.price_change_percentage_24h ?? -999) - (a.price_change_percentage_24h ?? -999))
   }, [coins, query, mode, watchlist])
+
+  const leaders = useMemo(() => [...coins].filter(coin => coin.current_price !== null && coin.price_change_percentage_24h !== null)
+    .sort((first, second) => (second.total_volume ?? 0) - (first.total_volume ?? 0)).slice(0, 3), [coins])
 
   function toggle(id: string) {
     setWatchlist(prev => {
@@ -94,6 +97,14 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
       </div>
       <button className="market-refresh" type="button" onClick={() => setRefreshKey(x => x + 1)} disabled={loading} title="Refresh prices"><RefreshCw size={16} className={loading ? 'spin' : ''}/> Refresh</button>
     </div>
+    {!loading && !error && leaders.length > 0 && <div className="market-leaders" aria-label="Highest volume assets in this feed">
+      {leaders.map(coin => <article className="market-leader" key={coin.id}>
+        <header>{coin.image && <img src={coin.image} alt="" loading="lazy" referrerPolicy="no-referrer"/>}<div><strong>{coin.name}</strong><small>{coin.symbol.toUpperCase()} · 24h volume leader</small></div></header>
+        <div className="market-leader-price">{price(coin.current_price)}</div>
+        <div className="market-leader-trend"><span className={(coin.price_change_percentage_24h ?? 0) >= 0 ? 'rise' : 'fall'}>{(coin.price_change_percentage_24h ?? 0) >= 0 ? '+' : ''}{coin.price_change_percentage_24h?.toFixed(2)}% <small>24h</small></span><Sparkline prices={coin.sparkline_in_7d?.price} rising={(coin.price_change_percentage_24h ?? 0) >= 0}/></div>
+        <footer><span>Volume {compact(coin.total_volume)}</span><button onClick={onTrade} aria-label={`Open swap to review ${coin.name}`}>Open swap <ArrowRight size={14}/></button></footer>
+      </article>)}
+    </div>}
     <div className="market-toolbar">
       <div className="market-tabs" role="group" aria-label="Market view">
         <button className={mode === 'trending' ? 'active' : ''} onClick={() => setMode('trending')}>Trending</button>
@@ -106,7 +117,7 @@ export default function Markets({ onTrade }: { onTrade: () => void }) {
     {error && <div className="market-feedback" role="alert">{error}. No prices have been fabricated. <button onClick={() => setRefreshKey(x => x + 1)}>Retry</button></div>}
     {loading && <div className="market-feedback"><RefreshCw className="spin" size={16}/> Getting verified market data…</div>}
     {!loading && !error && <div className="market-rows">
-      {shown.length ? shown.slice(0, 30).map(coin => {
+      {shown.length ? shown.map(coin => {
         const rising = (coin.price_change_percentage_24h ?? 0) >= 0
         return <div className="market-row" key={coin.id}>
           <button className={'watch-star ' + (watchlist.includes(coin.id) ? 'starred' : '')} onClick={() => toggle(coin.id)} title="Toggle watchlist"><Bookmark size={17}/></button>

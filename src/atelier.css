@@ -1,0 +1,92 @@
+:root { --text-3: #929dad; --text-4: #778398; --line: rgba(170,190,215,.13); --gold: #c9b786; }
+@media(max-width:760px) {
+  .app-shell .pdao-bottomnav { display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 100; justify-content: space-around; gap: 0; padding: 10px 4px max(10px,env(safe-area-inset-bottom)); background: #0c1422f5; border-top: 1px solid #344055; }
+  .pdao-bottomnav .bottomnav-item { min-height: 44px; flex: 1; font-size: 9px; }
+  .app-shell .app-main { padding-bottom: 90px; }
+  .app-shell .app-topbar { display: flex; height: 60px; padding: 0 18px; }
+  .market-bar { flex-wrap: wrap; height: auto; gap: 12px; padding: 12px 18px; }
+  .market-tickers { flex-wrap: wrap; }
+}
+.market-leaders { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; margin: 30px 0; }
+.market-leader { background: linear-gradient(145deg,#142634,#101a2a); border: 1px solid #75ceca25; border-radius: 16px; padding: 24px; min-width: 0; }
+.market-leader header { display: flex; gap: 12px; align-items: center; }
+.market-leader header img { width: 32px; height: 32px; border-radius: 50%; }
+.market-leader strong { font-size: 14px; font-weight: 500; color: #e7edf4; }
+.market-leader header small { display: block; font-size: 10px; color: #9cabbc; margin-top: 4px; }
+.market-leader-price { font: 400 clamp(22px,2.5vw,34px) var(--font-m); letter-spacing: -1.4px; margin: 28px 0 14px; color: #f0f5f6; }
+.market-leader-trend { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: 12px var(--font-m); }
+.market-leader .rise { color: #70e5cf; }
+.market-leader .fall { color: #ff8d9e; }
+.market-leader-trend small { color: #9cabbc; }
+.market-leader footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #ffffff15; color: #9cabbc; font-size: 10px; }
+.market-leader footer button { background: transparent; border: 0; color: #70e5cf; display: flex; gap: 5px; align-items: center; cursor: pointer; padding: 8px 0; }
+@media(max-width:1050px) { .market-leaders { grid-template-columns: 1fr; } .market-leader { padding: 20px; } }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.private-overview { padding: 40px clamp(20px,3vw,52px); max-width: 1500px; margin: auto; }
+.private-overview-heading > span { color: #c9b786; font-size: 12px; }
+.private-overview-heading h1 { font: 400 clamp(32px,3.3vw,48px)/1.15 var(--font-d); letter-spacing: -1.8px; margin: 12px 0; }
+.private-overview-heading p, .private-empty-assets p { color: #a4afbf; font-size: 14px; }
+.private-overview-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; margin: 34px 0 24px; }
+.private-account { background: linear-gradient(125deg,#1c2c42,#111d30 70%); border: 1px solid #3a475a; border-radius: 20px; padding: 32px; }
+.private-account-heading { display: flex; align-items: center; gap: 12px; color: #c9b786; font-size: 14px; }
+.private-account-heading small { margin-left: auto; color: #a4afbf; }
+.private-account h2, .private-intelligence h2 { font: 400 30px/1.3 var(--font-d); letter-spacing: -1px; margin: 30px 0 18px; }
+.private-account p, .private-intelligence p { font-size: 14px; line-height: 1.8; max-width: 380px; color: #a4afbf; }
+.private-account-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 26px 0; }
+.private-account-actions .welcome-enter { margin: 0; }
+.private-account-foot { border-top: 1px solid #ffffff15; padding-top: 20px; display: flex; gap: 9px; align-items: center; color: #a4afbf; font-size: 12px; }
+.private-intelligence { padding: 32px; border-left: 1px solid #c9b78655; }
+.private-intelligence > span { color: #c9b786; font-size: 12px; }
+.private-intelligence button { margin-top: 28px; border: 0; color: #d9c99e; background: transparent; display: flex; align-items: center; gap: 16px; font-size: 14px; cursor: pointer; padding: 12px 0; }
+.private-destinations { display: grid; grid-template-columns: repeat(3,1fr); border: 1px solid #ffffff18; border-radius: 14px; overflow: hidden; }
+.private-destinations button { border: 0; border-right: 1px solid #ffffff18; background: #111b2b; color: #b7c4d7; display: flex; align-items: center; gap: 16px; text-align: left; padding: 24px; cursor: pointer; }
+.private-destinations button:hover { background: #1c2c42; }
+.private-destinations b, .private-destinations small { display: block; }
+.private-destinations b { color: #edf0f5; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+.private-destinations small { font-size: 11px; line-height: 1.6; }
+.private-destinations button > span:last-child { margin-left: auto; }
+.private-empty-assets { margin-top: 36px; padding: 28px 0; border-top: 1px solid #ffffff18; display: flex; justify-content: space-between; align-items: center; color: #8390a3; gap: 20px; }
+.private-empty-assets h2 { font-size: 18px; color: #edf0f5; font-weight: 500; margin-bottom: 10px; }
+@media(max-width:1000px) { .private-overview-grid { grid-template-columns: 1fr; } .private-destinations { grid-template-columns: 1fr; } .private-destinations button { border-right: 0; border-bottom: 1px solid #ffffff18; } }
+.welcome-screen { min-height: 100svh; background: #090f1c; color: #edf0f5; padding: 36px clamp(24px,6vw,100px); display: flex; flex-direction: column; }
+.welcome-brand { display: flex; align-items: center; gap: 14px; font-size: 21px; letter-spacing: -.6px; }
+.welcome-brand, .private-overview-heading, .market-leader header { position: static; height: auto; padding: 0; background: transparent; border: 0; backdrop-filter: none; }
+.welcome-brand small { font-size: 14px; color: #a4afbf; margin-left: 5px; }
+.welcome-layout { flex: 1; display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; gap: 6vw; padding: 70px 0; }
+.welcome-label { color: #c9b786; font-size: 13px; }
+.welcome-copy h1 { font-family: var(--font-d); font-weight: 400; font-size: clamp(42px,5.8vw,82px); line-height: 1.08; letter-spacing: -.055em; max-width: 650px; margin: 24px 0; }
+.welcome-copy p { max-width: 420px; color: #a4afbf; font-size: 16px; line-height: 1.8; min-height: 86px; }
+.welcome-enter { margin-top: 28px; background: #c9b786; color: #111827; border: 0; border-radius: 9px; padding: 17px 24px; display: inline-flex; align-items: center; gap: 32px; font: 600 14px var(--font-b); cursor: pointer; }
+.welcome-enter:hover { background: #e0d2af; }
+.welcome-choices { display: flex; gap: 8px; margin-top: 34px; }
+.welcome-choices button { width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer; }
+.welcome-choices span { display: block; height: 3px; background: #354052; border-radius: 4px; }
+.welcome-choices [aria-pressed="true"] span { background: #c9b786; }
+.welcome-object { position: relative; display: grid; place-items: center; min-height: 420px; perspective: 1000px; }
+.welcome-orbit { position: absolute; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 1px solid #233149; box-shadow: 0 0 0 35px #12203533, 0 0 0 70px #12203522; }
+.welcome-sculpture { width: 74%; aspect-ratio: .85; background: linear-gradient(140deg,#23354d,#0c1727 65%,#122943); border: 1px solid #506079; border-radius: 28px; transform: rotateY(-14deg) rotateZ(8deg); display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 24px 40px 70px #0008, inset 1px 1px #ffffff22; transition: transform .6s ease; }
+.welcome-object:hover .welcome-sculpture { transform: rotateY(0deg) rotateZ(0deg); }
+.welcome-sculpture img { width: 100px; height: 120px; margin-bottom: 38px; }
+.welcome-sculpture span { font-size: 26px; letter-spacing: -.8px; }
+.welcome-sculpture small { color: #a4afbf; margin-top: 12px; }
+.welcome-seal { position: absolute; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 14px 22px; border-radius: 50px; background: #101c2c; border: 1px solid #334157; color: #c9b786; font-size: 12px; }
+.welcome-footer { display: flex; justify-content: space-between; gap: 20px; border-top: 1px solid #233149; padding-top: 24px; color: #8f9aab; font-size: 12px; }
+.app-shell .pdao-sidebar { background: #0c1422; width: 236px; }
+.app-shell .sidebar-brand { padding: 30px 22px; }
+.app-shell .sidebar-nav { padding: 26px 14px; gap: 8px; }
+.app-shell .sidebar-item { padding: 14px; font-size: 13px; border-radius: 10px; color: #a4afbf; }
+.app-shell .sidebar-item.active { color: #f0eee7; background: #c9b78612; border-color: #c9b78638; }
+.app-shell .app-topbar { height: 72px; background: #0c1422; padding: 0 32px; }
+.app-shell .topbar-title { text-transform: none; font-size: 16px; color: #e6eaf0; }
+.app-shell .topbar-legal { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #ffffff18; border-radius: 8px; background: transparent; color: #9aa7b8; padding: 7px 9px; font-size: 11px; cursor: pointer; }
+.app-shell .topbar-legal:hover { color: #e8d9b4; border-color: #c9b78666; }
+.app-shell .pdao-markets { background: radial-gradient(ellipse at top right,#093c432e,transparent 60%); }
+.app-shell .pdao-markets-head h2 { font-size: clamp(32px,4vw,48px); letter-spacing: -1.6px; }
+.legal-copy { max-height: min(68vh,720px); overflow: auto; padding: 6px 2px 12px; color: #bec8d5; font-size: 13px; line-height: 1.75; }
+.legal-copy section + section { border-top: 1px solid #ffffff16; margin-top: 22px; padding-top: 18px; }
+.legal-copy h3 { margin: 0 0 8px; color: #eee9db; font-size: 14px; font-weight: 500; }
+.legal-copy p { margin: 0 0 12px; }
+.legal-copy .legal-updated { color: #8894a4; font-size: 11px; margin-top: 20px; }
+.app-shell .market-tabs button.active { color: #70e5cf; border-color: #70e5cf44; background: #70e5cf12; }
+@media(max-width:760px) { .welcome-screen { padding: 24px; } .welcome-layout { grid-template-columns: 1fr; padding: 40px 0; gap: 30px; } .welcome-object { min-height: 260px; grid-row: 1; } .welcome-sculpture { width: 190px; } .welcome-sculpture img { width: 60px; height: 70px; margin-bottom: 15px; } .welcome-sculpture span { font-size: 20px; } .welcome-sculpture small { font-size: 9px; } .welcome-orbit { width: 240px; } .welcome-copy h1 { font-size: 44px; } .welcome-copy p { min-height: 0; } .welcome-footer { flex-direction: column; gap: 8px; } .app-shell .pdao-sidebar { display: none; } .app-shell .topbar-legal span { display: none; } .app-shell .topbar-legal { padding: 7px; } }
+@media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }

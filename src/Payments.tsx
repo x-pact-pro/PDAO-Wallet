@@ -271,7 +271,7 @@ function PDCAOCard() {
         </div>
       </div>
       <h3>PDAO Card</h3>
-      <p>Your crypto debit card — spend anywhere, earn PDAO rewards.<br/><small style={{color:'rgba(255,255,255,.3)'}}>CONCEPT DESIGN · NOT ISSUED</small></p>
+      <p>A first look at the PDAO Card concept. Availability and issuer details are not yet confirmed.<br/><small style={{color:'var(--text-2)'}}>CONCEPT DESIGN · NOT ISSUED</small></p>
       {!submitted ? (
         <div className="card-waitlist">
           <input placeholder="Your name" value={name} onChange={e=>setName(e.target.value)}/>

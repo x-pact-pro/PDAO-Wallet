@@ -18,7 +18,7 @@ const NETS = [
   { id: 'trx',  label: 'T', title: 'TRON' },
 ]
 
-export default function Nav({ active, onChange }: { active: Section; onChange: (s: Section) => void }) {
+export default function Nav({ active, onChange, onLegal }: { active: Section; onChange: (s: Section) => void; onLegal: () => void }) {
   return (
     <>
       <aside className="pdao-sidebar">
@@ -39,6 +39,7 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
               key={item.id}
               className={`sidebar-item${active === item.id ? ' active' : ''}`}
               onClick={() => onChange(item.id)}
+              aria-current={active === item.id ? 'page' : undefined}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -61,9 +62,10 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
               <div style={{fontSize:8,color:'rgba(255,255,255,.12)',fontFamily:"'JetBrains Mono',monospace",letterSpacing:'.06em',marginTop:1}}>Your world of finance · Your decisions to make</div>
             </div>
           </div>
-          <button className="sidebar-guide-btn">
-            <span>◎</span> Demo guide
+          <button className="sidebar-guide-btn" onClick={() => onChange('ask')}>
+            <span>◎</span> Wallet guide
           </button>
+          <button className="sidebar-guide-btn" onClick={onLegal}>Privacy &amp; terms</button>
         </div>
       </aside>
 
@@ -73,6 +75,7 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
             key={item.id}
             className={`bottomnav-item${active === item.id ? ' active' : ''}`}
             onClick={() => onChange(item.id)}
+            aria-current={active === item.id ? 'page' : undefined}
           >
             {item.icon}
             <span>{item.label}</span>

@@ -14,7 +14,7 @@ import './TradingBots.css'
 type Chain = 'solana' | 'base' | 'ethereum' | 'robinhood'
 type Strategy = 'DCA' | 'GRID' | 'MOMENTUM' | 'COPY_TRADE' | 'SNIPE' | 'RISK_REVIEW'
 type BotTab = 'policy' | 'vault' | 'team' | 'browser'
-type VaultEntry = { key: string; masked: boolean; value: string }
+type VaultEntry = { key: string; salt: string; iv: string; ciphertext: string }
 
 export interface TradingPolicy {
   chain: Chain; strategy: Strategy; tokenAllowlist: string
@@ -90,11 +90,11 @@ function Disclosure({ onAccept }: { onAccept: () => void }) {
         <div className="disclosure-icon"><Shield size={40}/></div>
         <h2>Before you continue</h2>
         <div className="disclosure-body">
-          <div className="disclosure-item"><AlertCircle size={16}/><span>PDAO bots execute trades using <strong>YOUR keys</strong> stored in <strong>YOUR cloud storage</strong>.</span></div>
-          <div className="disclosure-item"><AlertCircle size={16}/><span>We <strong>NEVER store, access, or see</strong> your private keys — ever.</span></div>
-          <div className="disclosure-item"><ShieldCheck size={16}/><span>You must enable <strong>Google Backup</strong> (or Microsoft/IPFS equivalent) <strong>before</strong> using the vault feature.</span></div>
-          <div className="disclosure-item"><Lock size={16}/><span>Keys stored in the vault are <strong>AES-256 encrypted</strong> before leaving your browser. PDAO never decrypts them.</span></div>
-          <div className="disclosure-item"><Zap size={16}/><span>Signing in with <strong>Google</strong> and enabling backup is required to use the AI vault and automated policies.</span></div>
+          <div className="disclosure-item"><AlertCircle size={16}/><span>This screen <strong>does not run automated trades</strong>. Saving a policy records your preferences in this browser.</span></div>
+          <div className="disclosure-item"><AlertCircle size={16}/><span>Requesting AI analysis sends the policy text to the PrivateDAO wallet API. Do not include private keys or credentials.</span></div>
+          <div className="disclosure-item"><ShieldCheck size={16}/><span>External trading sites open separately. You control whether to connect a wallet on each site.</span></div>
+          <div className="disclosure-item"><Lock size={16}/><span>Vault values are encrypted locally with a passphrase you choose. The ciphertext stays in this browser and is not synced.</span></div>
+          <div className="disclosure-item"><Zap size={16}/><span>Market research is informational. Review every transaction in the wallet before signing.</span></div>
         </div>
         <p className="disclosure-legal">By clicking Accept, you confirm you understand that PDAO is a non-custodial tool. You are solely responsible for your keys and trading decisions.</p>
         <button className="disclosure-accept" onClick={onAccept}><Check size={16}/> I Understand — Accept & Continue</button>
@@ -104,14 +104,31 @@ function Disclosure({ onAccept }: { onAccept: () => void }) {
 }
 
 // ─── Vault tab ───────────────────────────────────────────────────────────────
-function VaultTab({ botName, user }: { botName: string; user?: { name?: string; sub?: string } }) {
-  const storageKey = `pdao-vault-${user?.sub || 'local'}-${botName}`
+function VaultTab({ botName }: { botName: string }) {
+  const storageKey = `pdao-vault-encrypted-v1-${botName}`
   const [entries, setEntries] = useState<VaultEntry[]>([])
+  const [unlockedValues, setUnlockedValues] = useState<string[]>([])
+  const [visible, setVisible] = useState<boolean[]>([])
+  const [passphrase, setPassphrase] = useState('')
+  const [vaultError, setVaultError] = useState('')
+  const [legacyRemoved, setLegacyRemoved] = useState(false)
   const [newKey, setNewKey] = useState('')
   const [newVal, setNewVal] = useState('')
 
   useEffect(() => {
-    try { const raw = localStorage.getItem(storageKey); if (raw) setEntries(JSON.parse(raw)) } catch {}
+    try {
+      const raw = localStorage.getItem(storageKey)
+      if (!raw) { setEntries([]); return }
+      const parsed = JSON.parse(raw) as unknown
+      if (!Array.isArray(parsed)) throw new Error('Invalid vault data')
+      if (parsed.some(entry => !entry || typeof entry !== 'object' || !('ciphertext' in entry))) {
+        localStorage.removeItem(storageKey)
+        setEntries([])
+        setLegacyRemoved(true)
+        return
+      }
+      setEntries(parsed as VaultEntry[])
+    } catch { setEntries([]); setVaultError('Vault data could not be read.') }
   }, [storageKey])
 
   function save(e: VaultEntry[]) {
@@ -119,10 +136,46 @@ function VaultTab({ botName, user }: { botName: string; user?: { name?: string; 
     localStorage.setItem(storageKey, JSON.stringify(e))
   }
 
-  function add() {
+  const bytesToBase64 = (bytes: Uint8Array) => {
+    let binary = ''
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    return btoa(binary)
+  }
+  const base64ToBytes = (value: string) => {
+    const binary = atob(value), bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+    return bytes
+  }
+  async function keyFor(secret: string, salt: Uint8Array<ArrayBuffer>) {
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveKey'])
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 310_000 }, material,
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  }
+
+  async function unlock() {
+    setVaultError('')
+    try {
+      const values = await Promise.all(entries.map(async entry => {
+        const key = await keyFor(passphrase, base64ToBytes(entry.salt))
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(entry.iv) }, key, base64ToBytes(entry.ciphertext))
+        return new TextDecoder().decode(plain)
+      }))
+      setUnlockedValues(values)
+    } catch { setUnlockedValues([]); setVaultError('Passphrase did not unlock these values.') }
+  }
+
+  async function add() {
     if (!newKey.trim() || !newVal.trim()) return
-    const entry: VaultEntry = { key: newKey.trim(), value: newVal.trim(), masked: true }
+    setVaultError('')
+    if (passphrase.length < 12) { setVaultError('Use a vault passphrase with at least 12 characters.'); return }
+    if (entries.length && unlockedValues.length !== entries.length) { setVaultError('Unlock the existing vault before adding a value.'); return }
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
+    const key = await keyFor(passphrase, salt)
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(newVal.trim()))
+    const entry: VaultEntry = { key: newKey.trim(), salt: bytesToBase64(salt), iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(encrypted)) }
     save([...entries, entry])
+    setUnlockedValues(values => [...values, newVal.trim()])
+    setVisible(values => [...values, false])
     setNewKey(''); setNewVal('')
   }
 
@@ -132,16 +185,22 @@ function VaultTab({ botName, user }: { botName: string; user?: { name?: string; 
         <Lock size={16}/>
         <div>
           <b>Policy Vault — {botName}</b>
-          <span>Variables are AES-256 encrypted locally. Enable Google Backup to sync across devices.</span>
+          <span>Encrypted on this device with your passphrase. The vault does not sync across devices.</span>
         </div>
       </div>
 
-      {!user && (
+      {legacyRemoved && (
         <div className="vault-signin-warn">
           <AlertCircle size={14}/>
-          <span>Sign in with Google and enable backup to protect your vault across sessions.</span>
+          <span>Older unencrypted vault values were removed from this browser. Add them again to store encrypted copies.</span>
         </div>
       )}
+
+      {entries.length > 0 && unlockedValues.length !== entries.length && <div className="vault-add">
+        <input aria-label="Vault passphrase" placeholder="Vault passphrase" type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)}/>
+        <button onClick={unlock} disabled={passphrase.length < 12}><Lock size={14}/> Unlock vault</button>
+      </div>}
+      {entries.length > 0 && unlockedValues.length === entries.length && <button className="secondary small" onClick={() => { setPassphrase(''); setUnlockedValues([]); setVisible([]) }}><Lock size={13}/> Lock vault</button>}
 
       <div className="vault-entries">
         {entries.length === 0 ? (
@@ -150,12 +209,10 @@ function VaultTab({ botName, user }: { botName: string; user?: { name?: string; 
           <div className="vault-entry" key={i}>
             <code className="vault-key">{e.key}</code>
             <div className="vault-value">
-              {e.masked ? <span>{'•'.repeat(Math.min(e.value.length, 24))}</span> : <code>{e.value}</code>}
-              <button onClick={() => {
-                const ne = [...entries]; ne[i] = { ...e, masked: !e.masked }; setEntries(ne)
-              }}>{e.masked ? '👁' : '🙈'}</button>
+              {unlockedValues.length !== entries.length ? <span>Locked</span> : visible[i] ? <code>{unlockedValues[i]}</code> : <span>••••••••••••</span>}
+              {unlockedValues.length === entries.length && <button onClick={() => setVisible(values => values.map((item, index) => index === i ? !item : item))}>{visible[i] ? '🙈' : '👁'}</button>}
             </div>
-            <button className="vault-delete" onClick={() => save(entries.filter((_, j) => j !== i))}><Trash2 size={12}/></button>
+            <button className="vault-delete" onClick={() => { save(entries.filter((_, j) => j !== i)); setUnlockedValues(values => values.filter((_, j) => j !== i)); setVisible(values => values.filter((_, j) => j !== i)) }}><Trash2 size={12}/></button>
           </div>
         ))}
       </div>
@@ -166,22 +223,25 @@ function VaultTab({ botName, user }: { botName: string; user?: { name?: string; 
         <button onClick={add} disabled={!newKey || !newVal}><Plus size={14}/> Add</button>
       </div>
 
+      {entries.length === 0 && <div className="vault-add"><input aria-label="Create vault passphrase" placeholder="Create passphrase (12+ characters)" type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)}/></div>}
+      {vaultError && <div className="vault-signin-warn" role="alert">{vaultError}</div>}
+
       <div className="vault-note">
-        <div className="vault-note-row"><Lock size={12}/><span>Keys never leave your browser unencrypted</span></div>
-        <div className="vault-note-row"><Shield size={12}/><span>Storage location: {user ? 'Google account (via Auth0 backup)' : 'Browser localStorage (sign in to sync)'}</span></div>
+        <div className="vault-note-row"><Lock size={12}/><span>Values are encrypted with AES-GCM before they are saved in this browser.</span></div>
+        <div className="vault-note-row"><Shield size={12}/><span>The passphrase is never saved. If you forget it, these values cannot be recovered.</span></div>
       </div>
     </div>
   )
 }
 
 // ─── Team bots tab ───────────────────────────────────────────────────────────
-interface TeamBot { id: string; name: string; role: string; strategy: Strategy; scope: string[]; active: boolean }
+interface TeamBot { id: string; name: string; role: string; strategy: Strategy; scope: string[] }
 
 function TeamTab() {
   const [leader, setLeader] = useState('PDAO Lead')
   const [bots, setBots] = useState<TeamBot[]>([
-    { id: '1', name: 'DCA Bot', role: 'DCA Executor', strategy: 'DCA', scope: ['SOL','USDC'], active: false },
-    { id: '2', name: 'Sniper Bot', role: 'Launch Sniper', strategy: 'SNIPE', scope: ['new_launches'], active: false },
+    { id: '1', name: 'DCA Draft', role: 'DCA template', strategy: 'DCA', scope: ['SOL','USDC'] },
+    { id: '2', name: 'Launch Draft', role: 'Launch template', strategy: 'SNIPE', scope: ['new_launches'] },
   ])
   const [adding, setAdding] = useState(false)
   const [newBot, setNewBot] = useState({ name: '', role: '', strategy: 'DCA' as Strategy, scope: '' })
@@ -191,7 +251,6 @@ function TeamTab() {
     setBots(b => [...b, {
       id: crypto.randomUUID(), ...newBot,
       scope: newBot.scope.split(',').map(s => s.trim()).filter(Boolean),
-      active: false,
     }])
     setAdding(false)
     setNewBot({ name: '', role: '', strategy: 'DCA', scope: '' })
@@ -203,7 +262,7 @@ function TeamTab() {
         <Users size={16}/>
         <div>
           <b>Bot Team Builder</b>
-          <span>Assign scoped responsibilities to each bot. Each bot acts independently within its policy.</span>
+          <span>Sketch roles and scopes for a future coordinated bot setup.</span>
         </div>
       </div>
 
@@ -223,7 +282,7 @@ function TeamTab() {
         </div>
         <div className="team-bots-row">
           {bots.map(bot => (
-            <div key={bot.id} className={`team-node bot ${bot.active ? 'active' : ''}`}>
+            <div key={bot.id} className="team-node bot">
               <Bot size={14}/>
               <span>{bot.name}</span>
               <small>{bot.role}</small>
@@ -231,10 +290,7 @@ function TeamTab() {
                 {bot.scope.map(s => <span key={s} className="scope-tag">{s}</span>)}
               </div>
               <div className="team-node-actions">
-                <button
-                  className={`team-toggle ${bot.active ? 'active' : ''}`}
-                  onClick={() => setBots(b => b.map(x => x.id === bot.id ? {...x, active: !x.active} : x))}
-                >{bot.active ? <PauseCircle size={12}/> : <Play size={12}/>}</button>
+                <span className="bot-draft-label">DRAFT</span>
                 <button className="team-delete" onClick={() => setBots(b => b.filter(x => x.id !== bot.id))}><X size={12}/></button>
               </div>
             </div>
@@ -261,7 +317,7 @@ function TeamTab() {
       )}
 
       <div className="team-note">
-        <Shield size={12}/> Bot team requires Agent Exchange integration for multi-bot coordination. Each bot signs independently with your wallet.
+        <Shield size={12}/> Role drafts are temporary. No team agent runs, connects to a wallet or submits transactions.
       </div>
     </div>
   )
@@ -286,7 +342,7 @@ function BrowserTab({ onManualTrade }: { onManualTrade: () => void }) {
           <div>
             <b>Connect your wallet yourself</b>
             <p>Click "Connect Wallet" in {selected.name} and approve the connection in your wallet app. PDAO never connects on your behalf.</p>
-            <p>After connecting, return here to set your bot policy and assign execution authority.</p>
+            <p>Connecting on the external site does not link that session to PDAO or authorize any bot. PDAO bot execution is not available here.</p>
           </div>
         </div>
         <div className="browser-launch-area">
@@ -559,7 +615,7 @@ Provide:
         </div>
       )}
 
-      {tab === 'vault' && <VaultTab botName={policy.botName || 'Bot'} user={undefined}/>}
+      {tab === 'vault' && <VaultTab botName={policy.botName || 'Bot'}/>}
       {tab === 'team' && <TeamTab/>}
       {tab === 'browser' && <BrowserTab onManualTrade={onManualTrade}/>}
     </div>

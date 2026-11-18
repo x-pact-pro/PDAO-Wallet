@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { pinnedSolanaRpc, pinnedEthereumRpc } from './trustedEndpoints'
 import type { WalletRecord } from './types'
+import { useMarketTicker } from './useMarketTicker'
 
 /* ── Coin icon ─────────────────────────────────────────────── */
 const LOGOS: Record<string, string> = {
@@ -33,22 +34,23 @@ function CoinIcon({ symbol, size = 32 }: { symbol: string; size?: number }) {
 }
 
 /* ── Market ticker ─────────────────────────────────────────── */
-function MarketBar({ prices }: { prices: Record<string, number> }) {
-  const tickers = [
-    { sym: 'SOL', price: prices.solana   ? `$${prices.solana.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—', change: 2.4 },
-    { sym: 'ETH', price: prices.ethereum ? `$${prices.ethereum.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—', change: -0.8 },
-    { sym: 'USDC', price: '$1.00', change: 0.0 },
-  ]
+function MarketBar() {
+  const { quotes, loading, error, refresh } = useMarketTicker()
+  const tickers = [{ sym: 'SOL', id: 'solana' }, { sym: 'ETH', id: 'ethereum' }, { sym: 'USDC', id: 'usd-coin' }].map(asset => ({
+    sym: asset.sym,
+    price: quotes[asset.id] ? `$${quotes[asset.id].usd.toLocaleString('en-US', { maximumFractionDigits: 4 })}` : '—',
+    change: quotes[asset.id]?.usd_24h_change ?? null,
+  }))
   return (
     <div className="market-bar">
-      <div className="market-bar-status"><div className="dot" /><span>Crypto market data</span></div>
+      <div className="market-bar-status"><span role="status">{error || (loading ? 'Updating prices…' : 'CoinGecko · 24h change')}</span></div>
       <div className="market-tickers">
         {tickers.map(t => (
           <div key={t.sym} className="ticker-item">
             <CoinIcon symbol={t.sym} size={16} />
             <span className="ticker-name">{t.sym} —</span>
             <span className="ticker-price">{t.price}</span>
-            {t.change !== 0 && (
+            {t.change !== null && (
               <span className={`ticker-change ${t.change > 0 ? 'up' : 'down'}`}>
                 {t.change > 0 ? '↑' : '↓'} {Math.abs(t.change).toFixed(1)}%
               </span>
@@ -56,7 +58,7 @@ function MarketBar({ prices }: { prices: Record<string, number> }) {
           </div>
         ))}
       </div>
-      <button className="ticker-refresh" title="Refresh prices">
+      <button className="ticker-refresh" title="Refresh prices" onClick={refresh} disabled={loading}>
         <RefreshCw size={11} /> Refresh prices
       </button>
     </div>
@@ -73,17 +75,13 @@ interface Asset {
   balance: string
   balanceNum: number
   balanceFiat: string | null
-  change24h?: number
-  bonding?: number
   mint?: string
 }
 
 /* ── Asset table row ───────────────────────────────────────── */
 function AssetRow({ asset }: { asset: Asset }) {
-  const isAlpha = asset.bonding !== undefined
-  const isUp = (asset.change24h ?? 0) >= 0
   return (
-    <tr className={`asset-row${isAlpha ? ' alpha-row' : ''}`}>
+    <tr className="asset-row">
       {/* Asset name + symbol */}
       <td>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -107,22 +105,12 @@ function AssetRow({ asset }: { asset: Asset }) {
       {/* Balance */}
       <td>
         <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 12 }}>{asset.balance}</div>
-        {isAlpha && asset.bonding !== undefined && (
-          <div className="bonding-micro" title={`Bonding ${asset.bonding.toFixed(0)}%`}>
-            <div className="bonding-fill" style={{ width: `${asset.bonding}%`, background: `hsl(${Math.round(120 * asset.bonding / 100)},70%,55%)` }} />
-          </div>
-        )}
       </td>
       {/* Value + change */}
       <td style={{ textAlign: 'right' }}>
         <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 13, fontWeight: 500 }}>
           {asset.balanceFiat ?? '—'}
         </div>
-        {asset.change24h !== undefined && (
-          <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, color: isUp ? '#22C55E' : '#EF4444', marginTop: 2 }}>
-            {isUp ? '▲' : '▼'} {Math.abs(asset.change24h).toFixed(2)}%
-          </div>
-        )}
       </td>
     </tr>
   )
@@ -137,6 +125,7 @@ interface Props {
   onReceive: () => void
   onCreateWallet?: () => void
   onImportWallet?: () => void
+  onExplore: (section: 'exchange' | 'markets' | 'payments' | 'bots') => void
 }
 
 /* ── Jupiter price API (free, no key) ─────────────────────── */
@@ -166,19 +155,16 @@ async function fetchJupiterPrices(mints: string[]): Promise<Record<string, numbe
   } catch { return {} }
 }
 
-const TREASURY = {
-  sol: '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL',
-  evm: '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F',
-}
-
-export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, onCreateWallet, onImportWallet }: Props) {
+export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, onCreateWallet, onImportWallet, onExplore }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
 
   const refresh = useCallback(async () => {
     if (!wallet) return
     setLoading(true)
+    setLoadError('')
     try {
       const rows: Asset[] = []
       const connection = new Connection(pinnedSolanaRpc(window.PDAO_CONFIG.solanaRpc), 'confirmed')
@@ -190,6 +176,11 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
           programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
         }),
       ])
+      if (lamportsRes.status === 'rejected' && tokenRes.status === 'rejected') {
+        setLoadError('Could not read Solana balances. Check the network and retry.')
+      } else if (lamportsRes.status === 'rejected' || tokenRes.status === 'rejected') {
+        setLoadError('Some Solana balances could not be loaded.')
+      }
 
       if (lamportsRes.status === 'fulfilled') {
         const sol = lamportsRes.value / LAMPORTS_PER_SOL
@@ -199,7 +190,6 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
           balance: `${sol.toFixed(4)} SOL`,
           balanceNum: sol,
           balanceFiat: prices.solana ? `$${(sol * prices.solana).toFixed(2)}` : null,
-          change24h: 2.4,
         })
       }
 
@@ -216,13 +206,11 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
             symbol: sym,
             name: isUsdc ? 'USD Coin' : sym,
             network: 'Solana', networkClass: 'sol',
-            price: isUsdc ? '$1.00' : null, // will be updated from Jupiter
+            price: isUsdc && prices.usdCoin ? `$${prices.usdCoin.toFixed(4)}` : null,
             balance: `${ui.toLocaleString('en-US', { maximumFractionDigits: 4 })} ${sym}`,
             balanceNum: ui,
-            balanceFiat: isUsdc ? `$${ui.toFixed(2)}` : null, // will be updated
+            balanceFiat: isUsdc && prices.usdCoin ? `$${(ui * prices.usdCoin).toFixed(2)}` : null,
             mint,
-            change24h: !isUsdc ? (Math.random() - 0.3) * 40 : undefined,
-            bonding: !isUsdc && ui < 1000000 ? Math.random() * 95 : undefined,
           })
         }
       }
@@ -238,10 +226,9 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
             balance: `${eth.toFixed(6)} ETH`,
             balanceNum: eth,
             balanceFiat: prices.ethereum ? `$${(eth * prices.ethereum).toFixed(2)}` : null,
-            change24h: -0.8,
           })
         }
-      } catch { /* no ETH balance */ }
+      } catch { setLoadError(current => current ? `${current} Ethereum balance is also unavailable.` : 'Ethereum balance is unavailable.') }
 
       // Fetch real prices from Jupiter for all Solana tokens
       const solMints = rows.filter(r => r.mint && r.network === 'Solana').map(r => r.mint!)
@@ -258,167 +245,47 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
 
       setAssets(rows)
       setLastRefresh(new Date())
+    } catch {
+      setLoadError('Balances could not be refreshed. Check the network and retry.')
     } finally {
       setLoading(false)
     }
   }, [wallet, prices])
 
-  useEffect(() => { if (wallet) refresh() }, [wallet?.id])
+  useEffect(() => { if (wallet) refresh() }, [refresh, wallet])
 
   const totalUsd = assets.reduce((s, a) => {
     const v = parseFloat((a.balanceFiat ?? '0').replace('$', '').replace(',', ''))
     return s + (Number.isFinite(v) ? v : 0)
   }, 0)
 
-  /* ── NO WALLET — full overview ─────────────────────────── */
   if (!wallet) return (
     <div className="portfolio-wrap">
-      <MarketBar prices={prices} />
-
-      <div style={{ padding: '28px 24px 0' }}>
-        <div style={{ fontSize: 10, color: 'rgba(255,255,255,.35)', letterSpacing: '.1em', textTransform: 'uppercase', fontFamily: "'JetBrains Mono',monospace", marginBottom: 10 }}>
-          YOUR FINANCIAL WORLD · CONNECTED
+      <MarketBar />
+      <section className="private-overview">
+        <header className="private-overview-heading"><span>Your personal workspace</span><h1>Make room for possibility.</h1><p>A clear view of your assets. A thoughtful way to move.</p></header>
+        <div className="private-overview-grid">
+          <article className="private-account">
+            <div className="private-account-heading"><Shield size={22}/><span>Your wallet</span><small>Self-custody</small></div>
+            <h2>Everything you hold.<br/>Entirely in your hands.</h2>
+            <p>Create a wallet to see your balances, receive assets and review transactions here.</p>
+            <div className="private-account-actions"><button className="welcome-enter" onClick={onCreateWallet}>Create wallet <ArrowLeftRight size={17}/></button><button className="btn-secondary" onClick={onImportWallet}><Download size={16}/> Import existing wallet</button></div>
+            <div className="private-account-foot"><Shield size={15}/> Your private keys stay under your control.</div>
+          </article>
+          <article className="private-intelligence">
+            <span>Research before your next move</span>
+            <h2>A little more clarity.<br/>A better decision.</h2>
+            <p>Explore asset research and verification services, with prices published by each provider.</p>
+            <button onClick={() => onExplore('exchange')}>Explore intelligence <TrendingUp size={18}/></button>
+          </article>
         </div>
-        <h1 style={{ fontFamily: "'Space Grotesk',sans-serif", fontSize: 'clamp(26px,3vw,36px)', fontWeight: 300, letterSpacing: '-.5px', marginBottom: 8, color: '#F1F5F9', margin: '0 0 8px' }}>
-          A world of possibilities.
-        </h1>
-        <p style={{ fontSize: 13, color: 'rgba(255,255,255,.4)', marginBottom: 20 }}>
-          Your assets, intelligence, and payments — all in one place.
-        </p>
-        <div style={{ display: 'flex', gap: 10, marginBottom: 28 }}>
-          <button className="btn-primary" onClick={onCreateWallet}>+ Create wallet</button>
-          <button className="btn-secondary" onClick={onImportWallet}><Download size={13} /> Import wallet</button>
+        <div className="private-destinations">
+          <button onClick={() => onExplore('markets')}><TrendingUp size={23}/><span><b>Markets</b><small>Prices, trends and your watchlist</small></span><span aria-hidden="true">↗</span></button>
+          <button onClick={() => onExplore('payments')}><Send size={23}/><span><b>Payments</b><small>Review payment details in one place</small></span><span aria-hidden="true">↗</span></button>
+          <button onClick={() => onExplore('bots')}><Zap size={23}/><span><b>Trading workspace</b><small>Strategies and execution policies</small></span><span aria-hidden="true">↗</span></button>
         </div>
-      </div>
-
-      {/* PrivatePAY banner */}
-      <div className="overview-privatepay-banner">
-        <div>
-          <div className="opb-label">PRIVATEPAY x402 · THE PAYMENT PLATFORM</div>
-          <div className="opb-heading">Intelligence meets<br /><strong>the power to pay.</strong></div>
-          <p className="opb-sub">One financial world for people, teams and autonomous agents</p>
-          <div className="opb-actions">
-            <button className="opb-cta"><TrendingUp size={14} /> Explore PrivatePAY x402 ↗</button>
-            <button className="opb-secondary">Open Agent Exchange →</button>
-          </div>
-        </div>
-        <div className="opb-card-art">
-          <small>PRIVATEPAY x402</small>
-          <b>Private decisions</b>
-          <span>Verifiable outcomes</span>
-        </div>
-      </div>
-
-      {/* Chart + Trade */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '16px 20px 0' }}>
-        <div className="portfolio-chart-area">
-          <div className="pca-head">
-            <span>Demo portfolio value <Shield size={11} style={{ color: 'rgba(255,255,255,.3)' }} /></span>
-            <div className="pca-net-sel">All networks ▾</div>
-          </div>
-          <div className="pca-change">↗ 5.24% <small style={{ color: 'rgba(255,255,255,.3)', fontWeight: 400 }}>Sample · this month</small></div>
-          <div className="pca-chart">
-            <svg viewBox="0 0 400 100" preserveAspectRatio="none" fill="none">
-              <defs>
-                <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#60A5FA" stopOpacity=".25" />
-                  <stop offset="100%" stopColor="#60A5FA" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <path d="M0,80 L40,72 L80,68 L120,65 L160,58 L200,52 L240,48 L280,40 L320,32 L360,22 L400,15" stroke="#60A5FA" strokeWidth="2" fill="none" />
-              <path d="M0,80 L40,72 L80,68 L120,65 L160,58 L200,52 L240,48 L280,40 L320,32 L360,22 L400,15 L400,100 L0,100Z" fill="url(#cg)" />
-            </svg>
-          </div>
-          <div className="pca-timeline">
-            {['1D', '1W', '1M', '1Y', 'ALL'].map(t => <button key={t} className={`pca-t${t === '1M' ? ' active' : ''}`}>{t}</button>)}
-          </div>
-        </div>
-        <div className="quick-trade-widget">
-          <div className="qt-head"><span>Quick trade</span><span className="qt-simulation">Simulation</span></div>
-          <div className="qt-field">
-            <div className="qt-field-label"><span>You pay</span><span>Solana</span></div>
-            <div className="qt-field-row">
-              <span className="qt-amount">250</span>
-              <span className="qt-token-sel"><span style={{ color: '#2775CA' }}>◎</span> USDC ▾</span>
-            </div>
-          </div>
-          <div className="qt-arrow">↓</div>
-          <div className="qt-field">
-            <div className="qt-field-label"><span>You receive</span><span>Base</span></div>
-            <div className="qt-field-row">
-              <span className="qt-amount" style={{ color: 'rgba(255,255,255,.4)' }}>—</span>
-              <span className="qt-token-sel"><span style={{ color: '#627EEA' }}>◈</span> ETH ▾</span>
-            </div>
-          </div>
-          <div className="qt-route"><span>Solana → Base</span><span>— est. fee</span></div>
-          <button className="qt-submit" onClick={onSwap}>Review demo trade →</button>
-          <div className="qt-note"><Shield size={10} /> Live price reference · simulated</div>
-        </div>
-      </div>
-
-      {/* Insight */}
-      <div className="overview-insight">
-        <div className="oi-left">
-          <div className="oi-icon"><Shield size={15} /></div>
-          <div className="oi-text">
-            <b>A little more insight. A better next move.</b>
-            <span>Review contract controls and risk signals before you trade.</span>
-          </div>
-        </div>
-        <div className="oi-action">Explore verification ↗</div>
-      </div>
-
-      {/* Sample asset table */}
-      <div style={{ padding: '16px 20px 24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 14, fontWeight: 500 }}>Your assets</span>
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,.35)', cursor: 'pointer' }}>Explore tokenized assets ↗</span>
-        </div>
-        <div style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.07)', borderRadius: 10, overflow: 'hidden' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px 80px 120px 100px', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,.05)', fontSize: 9, color: 'rgba(255,255,255,.3)', fontFamily: "'JetBrains Mono',monospace", letterSpacing: '.08em', textTransform: 'uppercase' }}>
-            <span>Asset</span><span>Network</span><span>Price</span><span>Balance</span><span style={{ textAlign: 'right' }}>Sample 7D</span>
-          </div>
-          {[
-            { name: 'Solana', sym: 'SOL', net: 'Solana', nc: '#9945FF', bal: '— SOL' },
-            { name: 'Ethereum', sym: 'ETH', net: 'Ethereum', nc: '#627EEA', bal: '— ETH' },
-            { name: 'USD Coin', sym: 'USDC', net: 'Solana', nc: '#9945FF', bal: '— USDC' },
-            { name: 'USD Coin', sym: 'USDC', net: 'Base', nc: '#0052FF', bal: '— USDC' },
-            { name: 'USD Coin', sym: 'USDC', net: 'Ethereum', nc: '#627EEA', bal: '— USDC' },
-          ].map((a, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 100px 80px 120px 100px', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,.03)', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <CoinIcon symbol={a.sym} size={26} />
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 500 }}>{a.name}</div>
-                  <div style={{ fontSize: 10, color: 'rgba(255,255,255,.35)', fontFamily: "'JetBrains Mono',monospace" }}>{a.sym}</div>
-                </div>
-              </div>
-              <span style={{ fontSize: 10 }}>
-                <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: `${a.nc}22`, border: `1px solid ${a.nc}44`, color: a.nc }}>{a.net}</span>
-              </span>
-              <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 11, color: 'rgba(255,255,255,.4)' }}>—</span>
-              <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 11 }}>{a.bal}</span>
-              <span style={{ textAlign: 'right', fontSize: 10, color: 'rgba(255,255,255,.2)', cursor: 'pointer' }}>Click to trade →</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ fontSize: 9, color: 'rgba(255,255,255,.18)', textAlign: 'right', marginTop: 8, fontFamily: "'JetBrains Mono',monospace", letterSpacing: '.04em' }}>
-          Prices unavailable · sample holdings · <Shield size={8} style={{ display: 'inline', verticalAlign: 'middle' }} /> Self-custody
-        </div>
-      </div>
-
-      {/* Treasury */}
-      <div style={{ margin: '0 20px 24px', padding: '12px 16px', background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.05)', borderRadius: 8 }}>
-        <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 9, color: 'rgba(255,255,255,.25)', letterSpacing: '.06em', marginBottom: 6, textTransform: 'uppercase' }}>Treasury</div>
-        <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, color: 'rgba(255,255,255,.35)' }}>
-            <span style={{ color: 'rgba(255,255,255,.2)' }}>SOL</span> {TREASURY.sol.slice(0, 12)}…
-          </span>
-          <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, color: 'rgba(255,255,255,.35)' }}>
-            <span style={{ color: 'rgba(255,255,255,.2)' }}>EVM</span> {TREASURY.evm.slice(0, 12)}…
-          </span>
-        </div>
-      </div>
+        <div className="private-empty-assets"><div><h2>Your assets</h2><p>Your balances appear here after you create or import a wallet.</p></div><QrCode size={36}/></div>
+      </section>
     </div>
   )
 
@@ -429,7 +296,7 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
 
   return (
     <div className="portfolio-wrap">
-      <MarketBar prices={prices} />
+      <MarketBar />
 
       {/* Value header */}
       <div style={{ padding: '24px 24px 0' }}>
@@ -510,22 +377,10 @@ export default function Portfolio({ wallet, prices, onSwap, onSend, onReceive, o
             </tbody>
           </table>
         )}
-        <div style={{ fontSize: 9, color: 'rgba(255,255,255,.18)', textAlign: 'right', marginTop: 8, fontFamily: "'JetBrains Mono',monospace" }}>
-          Prices unavailable · sample holdings · <Shield size={8} style={{ display: 'inline', verticalAlign: 'middle' }} /> Self-custody
+        <div style={{ fontSize: 9, color: 'rgba(255,255,255,.4)', textAlign: 'right', marginTop: 8, fontFamily: "'JetBrains Mono',monospace" }}>
+          Balance and valuations from connected public networks and live price providers. Unavailable prices are shown as —.
         </div>
-      </div>
-
-      {/* Treasury */}
-      <div style={{ margin: '0 24px 24px', padding: '10px 14px', background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.05)', borderRadius: 8 }}>
-        <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 9, color: 'rgba(255,255,255,.2)', letterSpacing: '.06em', marginBottom: 5, textTransform: 'uppercase' }}>Treasury</div>
-        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, color: 'rgba(255,255,255,.3)' }}>
-            SOL {TREASURY.sol.slice(0, 10)}…
-          </span>
-          <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, color: 'rgba(255,255,255,.3)' }}>
-            EVM {TREASURY.evm.slice(0, 10)}…
-          </span>
-        </div>
+      {loadError && <div role="alert" className="market-feedback">{loadError} <button onClick={refresh}>Retry</button></div>}
       </div>
     </div>
   )

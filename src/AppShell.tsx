@@ -9,7 +9,7 @@ import { JsonRpcProvider, parseEther } from 'ethers'
 import type { User } from '@auth0/auth0-spa-js'
 import {
   ArrowLeft, Check, Copy, Download, Fingerprint,
-  KeyRound, LogIn, LogOut, Plus, QrCode, RefreshCw, Send, Trash2, X
+  KeyRound, LogIn, LogOut, Plus, QrCode, RefreshCw, Send, Shield, Trash2, X
 } from 'lucide-react'
 import { backupPasskeyWallet, createEncryptedWallet, exportSecrets, getSigningKeys, parseBundle, recoverPasskeyWallet, unlockWallet } from './crypto'
 import { listWallets, removeWallet, saveWallet } from './db'
@@ -32,8 +32,10 @@ import './Portfolio.css'
 import './ConsumerShell.css'
 import './styles.css'
 import './extra.css'
+import Welcome from './Welcome'
+import './atelier.css'
 
-type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | null
+type Modal = 'create' | 'import' | 'export' | 'send' | 'receive' | 'swap' | 'login' | 'legal' | null
 
 function short(a: string) { return `${a.slice(0,6)}…${a.slice(-5)}` }
 function copy(v: string) { return navigator.clipboard.writeText(v) }
@@ -48,6 +50,7 @@ const SECTION_TITLES: Record<Section, string> = {
 }
 
 export default function AppShell() {
+  const [entered, setEntered] = useState(false)
   const [section, setSection] = useState<Section>('portfolio')
   const [authReady, setAuthReady] = useState(false)
   const [user, setUser] = useState<User>()
@@ -57,8 +60,19 @@ export default function AppShell() {
   const [modal, setModal] = useState<Modal>(null)
   const [externalSwapAddress, setExternalSwapAddress] = useState('')
   const [notice, setNotice] = useState('')
-  const [prices, setPrices] = useState({ ethereum: 0, solana: 0 })
+  const [prices, setPrices] = useState({ ethereum: 0, solana: 0, usdCoin: 0 })
   const selected = useMemo(() => wallets.find(w => w.id === selectedId) || wallets[0], [wallets, selectedId])
+
+  useEffect(() => {
+    const updateIdentity = () => { getIdentity().then(identity => { setUser(identity.user); setModal(null) }).catch(() => setNotice('Unable to refresh your sign-in. Please retry.')) }
+    window.addEventListener('pdao:identity-changed', updateIdentity)
+    return () => window.removeEventListener('pdao:identity-changed', updateIdentity)
+  }, [])
+
+  const signIn = async (connection?: string) => {
+    try { await login(connection, 'signup') }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'Sign-in could not complete. Please retry.') }
+  }
 
   const reloadWallets = useCallback(async () => {
     const vals = await listWallets()
@@ -75,9 +89,9 @@ export default function AppShell() {
   }, [])
 
   useEffect(() => {
-    fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum,solana&vs_currencies=usd')
+    fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum,solana,usd-coin&vs_currencies=usd')
       .then(r => r.ok ? r.json() : Promise.reject())
-      .then(d => setPrices({ ethereum: d.ethereum.usd, solana: d.solana.usd }))
+      .then(d => setPrices({ ethereum: d.ethereum.usd, solana: d.solana.usd, usdCoin: d['usd-coin'].usd }))
       .catch(() => {})
   }, [])
 
@@ -187,7 +201,7 @@ export default function AppShell() {
   function ModalShell({ title, subtitle, close, children }: { title:string; subtitle?:string; close:()=>void; children:React.ReactNode }) {
     return (
       <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close() }}>
-        <div className="modal-box">
+        <div className="modal-box" role="dialog" aria-modal="true" aria-label={title}>
           <div className="modal-head">
             <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
             <button onClick={close}><X size={18}/></button>
@@ -200,9 +214,11 @@ export default function AppShell() {
 
   const walletSummary = { sol: balance?.sol ? parseFloat(balance.sol) : undefined, eth: balance?.eth ? parseFloat(balance.eth) : undefined, estimatedUsd: portfolio }
 
+  if (!entered && !selected && !window.location.search.includes('code=')) return <Welcome onEnter={() => setEntered(true)}/>
+
   return (
     <div className="app-shell">
-      <Nav active={section} onChange={setSection}/>
+      <Nav active={section} onChange={setSection} onLegal={() => setModal('legal')}/>
 
       <div className="app-main">
         {/* Top bar */}
@@ -216,6 +232,7 @@ export default function AppShell() {
                 </select>
               </div>
             )}
+            <button className="topbar-legal" onClick={() => setModal('legal')} aria-label="Privacy and terms"><Shield size={14}/><span>Privacy</span></button>
             <span className="topbar-network">MAINNET</span>
             {authReady && !user && window.PDAO_CONFIG.auth0Enabled && (
               <button className="topbar-sign-in" onClick={() => setModal('login')}>
@@ -241,7 +258,7 @@ export default function AppShell() {
         {/* Section routing */}
         {section === 'portfolio' && (
           <>
-            <Portfolio wallet={selected} prices={prices} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')} onCreateWallet={() => setModal('create')} onImportWallet={() => setModal('import')}/>
+            <Portfolio wallet={selected} prices={prices} onExplore={setSection} onSwap={() => setModal('swap')} onSend={() => setModal('send')} onReceive={() => setModal('receive')} onCreateWallet={() => setModal('create')} onImportWallet={() => setModal('import')}/>
             {selected && <ConnectedWallets notify={setNotice} onTradeSolana={addr => { setExternalSwapAddress(addr); setModal('swap') }}/>}
           </>
         )}
@@ -278,9 +295,9 @@ export default function AppShell() {
       {modal === 'login' && (
         <ModalShell title="Welcome" subtitle="Social identity never controls your wallet keys." close={() => setModal(null)}>
           <div className="social-stack">
-            <button onClick={() => login('google-oauth2', 'signup')}><b className="google">G</b> Continue with Google</button>
-            <button onClick={() => login(undefined, 'signup')}><b>@</b> Continue with email</button>
-            <button onClick={() => login(window.PDAO_CONFIG.xConnection, 'signup')}><b>𝕏</b> Continue with X</button>
+            <button onClick={() => signIn('google-oauth2')}><b className="google">G</b> Continue with Google</button>
+            <button onClick={() => signIn()}><b>@</b> Continue with email</button>
+            <button onClick={() => signIn(window.PDAO_CONFIG.xConnection)}><b>𝕏</b> Continue with X</button>
           </div>
           <div className="divider"><i/> OR <i/></div>
           <button className="passkey-login" onClick={() => setModal(null)}><Fingerprint/> Use wallet without an account</button>
@@ -359,6 +376,16 @@ export default function AppShell() {
       {modal === 'swap' && (
         <ModalShell title="Swap" close={() => { setModal(null); setExternalSwapAddress('') }}>
           <SolanaSwap externalAddress={externalSwapAddress} wallet={selected} close={() => setModal(null)} done={msg => { setNotice(msg); setModal(null) }}/>
+        </ModalShell>
+      )}
+
+      {modal === 'legal' && (
+        <ModalShell title="Privacy & terms" subtitle="A concise guide to data, custody and transaction risk." close={() => setModal(null)}>
+          <div className="legal-copy">
+            <section><h3>Privacy</h3><p>Wallet material is encrypted in your browser before it is saved. Signing happens on this device. If you enable passkey backup, encrypted wallet data is sent to the PrivateDAO wallet API; the recovery phrase and private keys are not sent in plaintext.</p><p>Public balance and price screens contact the configured RPC and market providers. AI questions and trading-policy analysis are sent to the PrivateDAO wallet API. Do not include recovery phrases, private keys or passwords in prompts.</p><p>Market watchlists, bot policy drafts and encrypted vault values are stored in this browser profile. Vault values use a passphrase you set and are not synced. Auth0 handles optional account sign-in. External trading sites open separately and receive no wallet keys from this app.</p></section>
+            <section><h3>Use of the wallet</h3><p>Digital assets are volatile and transactions may be irreversible. Displayed market prices are informational and may differ from an execution quote. Review the network, destination, asset, amount and fee before signing.</p><p>Trading policies are saved locally; team roles are temporary drafts. This application does not run autonomous trades or grant execution authority to the external sites listed in the trading workspace. AI responses are informational and are not a guarantee of performance.</p></section>
+            <p className="legal-updated">Product disclosure · Last reviewed 18 November 2026</p>
+          </div>
         </ModalShell>
       )}
     </div>
