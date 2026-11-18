@@ -16,8 +16,8 @@ describe('compile-time pinned production trust roots', () => {
     expect(() => pinnedEthereumRpc('http://localhost:8545')).toThrow()
   })
   it('pins Auth0 tenant and OAuth client identity', () => {
-    expect(() => assertTrustedAuth0('dev-xojmajo443e15z7n.us.auth0.com', 'AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc')).not.toThrow()
-    expect(() => assertTrustedAuth0('other.auth0.com', 'AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc')).toThrow()
+    expect(() => assertTrustedAuth0('dev-xojmajo443e15z7n.us.auth0.com', 'AA7B5GNSIJiqYlgnzVbTrMIZcK3VYzbc')).not.toThrow()
+    expect(() => assertTrustedAuth0('other.auth0.com', 'AA7B5GNSIJiqYlgnzVbTrMIZcK3VYzbc')).toThrow()
     expect(() => assertTrustedAuth0('dev-xojmajo443e15z7n.us.auth0.com', 'attacker-client')).toThrow()
   })
 })
