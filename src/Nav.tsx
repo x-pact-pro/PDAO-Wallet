@@ -53,12 +53,17 @@ export default function Nav({ active, onChange }: { active: Section; onChange: (
           ))}
         </div>
 
-        <div className="sidebar-footer">
-          <Fingerprint size={12} style={{color:'rgba(255,255,255,.2)',flexShrink:0}}/>
-          <div>
-            <div className="sidebar-version">Private by design</div>
-            <div style={{fontSize:8,color:'rgba(255,255,255,.12)',fontFamily:"'JetBrains Mono',monospace",letterSpacing:'.06em',marginTop:2}}>Your world of finance</div>
+        <div className="sidebar-footer-block">
+          <div className="sidebar-pvt">
+            <Fingerprint size={11} style={{color:'rgba(255,255,255,.2)',flexShrink:0}}/>
+            <div>
+              <div className="sidebar-version">Private by design</div>
+              <div style={{fontSize:8,color:'rgba(255,255,255,.12)',fontFamily:"'JetBrains Mono',monospace",letterSpacing:'.06em',marginTop:1}}>Your world of finance · Your decisions to make</div>
+            </div>
           </div>
+          <button className="sidebar-guide-btn">
+            <span>◎</span> Demo guide
+          </button>
         </div>
       </aside>
 
