@@ -1,3 +1,4 @@
+import './Portfolio.css'
 import { useCallback, useEffect, useState } from 'react'
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import { JsonRpcProvider } from 'ethers'

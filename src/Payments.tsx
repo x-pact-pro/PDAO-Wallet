@@ -1,3 +1,4 @@
+import './Payments.css'
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertCircle, ArrowLeftRight, ChevronDown, CreditCard, ExternalLink,
