@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generated": "2026-11-18T02:32:27Z",
+    "generated": "2026-11-18T02:34:23.370665+00:00",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
@@ -18,7 +18,10 @@
     "amplify_region": "us-east-1",
     "production_url": "https://wallet.privatedao.org",
     "auto_build": false,
-    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1"
+    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1",
+    "last_job_id": "82",
+    "last_job_status": "SUCCEED",
+    "last_deployed_at": "2026-11-18T02:34:06Z"
   },
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
