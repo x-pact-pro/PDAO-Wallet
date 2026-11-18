@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generated": "2026-11-18T12:13:21Z",
+    "generated": "2026-11-18T12:14:54.971156+00:00",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
@@ -18,7 +18,10 @@
     "amplify_region": "us-east-1",
     "production_url": "https://wallet.privatedao.org",
     "auto_build": false,
-    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1"
+    "note": "Trigger deploy: aws amplify start-job --app-id d1yr54h1b2l04l --branch-name main --job-type RELEASE --region us-east-1",
+    "last_job_id": "103",
+    "last_job_status": "SUCCEED",
+    "last_deployed_at": "2026-11-18T12:14:41Z"
   },
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
@@ -42,5 +45,6 @@
     "AGENTS.md": "missing",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
-  "package_version": "0.3.0-beta.1"
+  "package_version": "0.3.0-beta.1",
+  "visual_version": "v5.3 \u2014 reference-matching: navy bg + exchange hero + overview sections + card"
 }
