@@ -22,8 +22,9 @@ operation, production deployment, DNS cutover or certification was performed.
 Inspection covered all ten accessible repositories under `x-pact-pro`, their
 default-branch trees, wallet branch/PR metadata, local source hashes, release
 archive contents, AWS source/hosting metadata and deployment bytes, live Auth0
-application settings, the accessible Descope project, and all 17 supplied
-images. Compiled artifacts and dependencies were distinguished from application
+application settings, the Descope company's enumerated project, and all 17
+originally supplied images. Additional provider screenshots and a tenant CSV
+were reviewed during the follow-up. Compiled artifacts and dependencies were distinguished from application
 source by content. Coverage limits are recorded below rather than inferred.
 
 | Source | Content-based finding | Decision |
@@ -111,14 +112,28 @@ The supplied dashboard labels it Production; live client settings and actual
 sign-in verification are separate evidence. No MFA/tenant/client/key changes
 were made.
 
-The existing Descope management-key file and the credential subsequently
-supplied by the owner were checked separately, in memory, using the official
-Node SDK. Both allowed reads of the configured PrivateDAO project's access
-keys, roles, permissions and SSO applications. Two active access-key metadata
-records had empty role lists. **Listing all account projects returned
-`403 / E111009` with the supplied credential as well**; other projects are not
-claimed to be audited. Broader coverage requires access that Descope accepts
-for that operation. No key, role, permission or project was created or changed.
+The Descope company inventory completed on 2026-11-21. At 12:32:20 UTC,
+the official Node SDK's `management.project.listProjects()` returned HTTP 200
+using the existing credential file. It returned one project: **PrivateDAO**,
+environment `production`, ID `P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`. This is the same
+project inspected in the earlier source audit. Earlier `403 / E111009`
+responses remain historical evidence; they no longer block this inventory.
+
+At 12:33:55 UTC, all five follow-up reads for the enumerated project returned
+HTTP 200: one access-key metadata record, two roles, five permissions, one
+SSO application and one tenant. The tenant is **PDAO Wallet**, matching the
+owner's CSV and the earlier tenant-settings read; it is not another project.
+That settings read reported `authType: none` and unconfigured OIDC/SAML tenant
+SSO. The earlier project snapshot inspection read 166 files, including six
+flows. These reads establish configuration coverage, not a successful user
+login or agent-token acceptance.
+
+The native Descope stdio sample MCP server was also initialized through its
+saved Codex registration: all four tools were listed and `search-audits`
+returned an actual audit record. Its tracked source matches upstream commit
+`e983c18dd340924aa40a1c72ab6608b8b0b35ee7` in
+`descope-sample-apps/descope-mcp-server-stdio`. No provider key, role,
+permission, project or authentication setting was created or changed.
 
 Virginia's gateway exposes public `GET /health` and JWT-protected
 `GET /v1/agent/identity`, with `agent.identity.read` and the API URL audience.
