@@ -2,41 +2,50 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
-import { Connection, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { formatEther, getAddress } from 'ethers'
+import { Connection } from '@solana/web3.js'
+import { SendNative } from './SendNative'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import { readPortfolioBalances, readSolanaTokenBalances, type PortfolioBalance, type SolanaTokenBalance } from './lib/portfolio'
-import { connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, getExistingEvmAccount, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
+import { connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight,
-  Bot, ChevronDown, CircleHelp, Command, Compass, ExternalLink,
+  Bot, ChevronDown, CircleHelp, Command, Compass, CreditCard, ExternalLink,
   Eye, EyeOff, FileJson, Fingerprint, LayoutDashboard, LockKeyhole, Menu,
   MessageCircle, PanelLeftClose, Plus, RefreshCw, Search, ShieldCheck,
   Sparkles, Star, Trash2, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
-import { connectEmbeddedWallet } from './lib/embeddedWallet'
+import { connectEmbeddedWallet, disconnectEmbeddedWallet, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
+import {
+  assertJupiterReviewCurrent, decodeJupiterTransaction, JUPITER_REVIEW_MS, MAX_JUPITER_PRIORITY_LAMPORTS,
+  normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, saveJupiterReceipt,
+  SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
+  type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
+} from './lib/jupiterOrder'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
+import {
+  botStatusFailureLabel, projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
+  type BotCatalogService, type BotStatusRead, type PrivatePayAutopilotStatus,
+} from './lib/botStatus'
+import { openNativeAuthUrl } from './authNativeRuntime'
+import { buildAskBody } from './aiHistory'
+import { sectionFromHash, type Section } from './lib/sections'
+import { CardEarlyAccess, CARD_API_AUDIENCE } from './CardEarlyAccess'
+import Payments from './Payments'
 import './App.css'
 import './AppRefinements.css'
 import './Ask.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 
-type Section = 'overview' | 'markets' | 'trade' | 'alpha' | 'exchange' | 'wallet' | 'bots' | 'payments' | 'identity' | 'ask'
-type Market = { id: string; symbol: string; name: string; image: string; price: number; change: number; volume: number; sparkline?: number[] }
+type Market = { id: string; symbol: string; name: string; image: string; price: number; change: number; volume: number; observedAt?: number; sparkline?: number[] }
 type NetworkStatus = { network: string; label?: string; status: string; latency_ms?: number; provider?: string; cluster?: string; block_number?: string }
 type Service = { id?: string; name?: string; title?: string; description?: string; summary?: string; category?: string; price?: number | string; currency?: string; pricing?: unknown; public_url?: string; input?: string; input_schema?: Record<string, unknown>; input_requirements?: Record<string, unknown>; free?: boolean; status?: string; execution?: string }
 type AgentJob = { id?: string; job_id?: string; status?: string; state?: string; receipt_id?: string; payment_intent?: unknown; result?: unknown; error?: string; [key: string]: unknown }
-type PrivatePayAccept = { scheme?: string; network?: string; asset?: string; amount?: string; payTo?: string; maxTimeoutSeconds?: number; extra?: Record<string, unknown> }
-type PrivatePayQuote = { request_id?: string; expires_at?: string; requirements?: { accepts?: PrivatePayAccept[]; resource?: { url?: string; description?: string; mimeType?: string } }; pdao?: { required?: boolean; selected?: boolean; status?: string }; public_disclosure?: string; provider_disclosure?: string }
-type PrivatePayPreparedResponse = { transaction_base64?: string; version?: 'legacy' | 'v0'; send_to?: 'base' | 'ephemeral'; required_signers?: string[]; recent_blockhash?: string; last_valid_block_height?: number; instruction_count?: number; provider_fees?: { lamports?: string; tokens?: string } | null; privacy_boundary?: string }
-type PrivatePayVerification = { isValid?: boolean; invalidReason?: string; payer?: string; [key: string]: unknown }
-type PrivatePaySettlement = { success?: boolean; pending?: boolean; transaction?: string; network?: string; payer?: string; [key: string]: unknown }
 
 const marketUrl = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=true&price_change_percentage=24h'
 const navItems: { id: Section; label: string; icon: LucideIcon; group?: string }[] = [
@@ -48,6 +57,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon; group?: string }
   { id: 'bots', label: 'Bots', icon: Bot, group: 'Automate' },
   { id: 'wallet', label: 'Wallets', icon: Wallet, group: 'Manage' },
   { id: 'payments', label: 'PrivatePAY', icon: LockKeyhole },
+  { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'identity', label: 'Identity', icon: Fingerprint, group: 'Account' },
   { id: 'ask', label: 'Ask PDAO', icon: MessageCircle },
 ]
@@ -60,6 +70,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   bots: { eyebrow: 'TRADING WORKSPACE', title: 'Your strategy, clearly set.', subtitle: 'Shape a policy, protect your secrets locally, and choose where to trade.' },
   wallet: { eyebrow: 'SELF CUSTODY', title: 'Your keys. Your world.', subtitle: 'Manage the wallets you control, with care.' },
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
+  cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
   ask: { eyebrow: 'PDAO INTELLIGENCE', title: 'What would you like to know?', subtitle: 'Ask about markets, your wallet or the PDAO ecosystem.' },
 }
@@ -87,18 +98,22 @@ function App() {
   const extensionRuntime = isChromeExtensionRuntime()
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
-  const [section, setSection] = useState<Section>(() => (window.location.hash.replace('#', '') as Section) || 'overview')
+  const [section, setSection] = useState(() => sectionFromHash(window.location.hash))
   const [welcome, setWelcome] = useState(!sessionStorage.getItem('pdao-entered'))
   const [mobileNav, setMobileNav] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('pdao-sidebar-collapsed') === 'true')
   const [prices, setPrices] = useState<Market[]>([])
   const [priceState, setPriceState] = useState<'loading' | 'live' | 'unavailable'>('loading')
   const [services, setServices] = useState<Service[]>([])
+  const [botCatalog, setBotCatalog] = useState<BotStatusRead<BotCatalogService[]>>({ state: 'loading' })
+  const catalogRequest = useRef(0)
   const [serviceState, setServiceState] = useState<'loading' | 'live' | 'unavailable'>('loading')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All services')
   const [amount, setAmount] = useState('0.10')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
+  const askTrigger = useRef<HTMLButtonElement>(null)
   const [toast, setToast] = useState('')
   const [embeddedWalletBusy, setEmbeddedWalletBusy] = useState(false)
   const authRequestInFlight = useRef(false)
@@ -112,6 +127,7 @@ function App() {
   }, [isAuthenticated])
   useEffect(() => {
     const reportAuthError = (event: Event) => {
+      authRequestInFlight.current = false
       const detail = (event as CustomEvent<{ code?: string; description?: string }>).detail
       const description = `${detail?.code ?? ''} ${detail?.description ?? ''}`.toLowerCase()
       if (description.includes('mfa') || description.includes('multifactor') || description.includes('otp')) {
@@ -129,16 +145,37 @@ function App() {
   const [evmProviders, setEvmProviders] = useState<EvmProviderOption[]>([])
   const [connectedWallets, setConnectedWallets] = useState<ConnectedExternalWallet[]>([])
   const evmDiscovery = useRef<EvmWalletDiscovery | null>(null)
+  const walletSessions = useRef<ReturnType<typeof createExternalWalletSessions> | null>(null)
+  const embeddedCleanup = useRef<(() => void) | null>(null)
+  const embeddedPending = useRef(false)
+  const pendingWallets = useRef(new Set<ReturnType<typeof getExternalWalletProvider>>())
+
+  useEffect(() => {
+    const sessions = createExternalWalletSessions(setConnectedWallets)
+    walletSessions.current = sessions
+    return () => {
+      embeddedCleanup.current?.()
+      embeddedCleanup.current = null
+      sessions.dispose()
+      walletSessions.current = null
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
     let unsubscribe: (() => void) | undefined
+    let previousWallets: readonly StandardWallet[] = []
     const refresh = (wallets: readonly StandardWallet[]) => {
+      for (const wallet of previousWallets) {
+        if (!wallets.includes(wallet)) walletSessions.current?.remove(wallet)
+      }
+      previousWallets = wallets
       setStandardWallets(wallets)
     }
     const initialize = async () => {
       if (Capacitor.getPlatform() === 'android') {
         const { createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, registerMwa } = await import('@solana-mobile/wallet-standard-mobile')
+        if (!active) return
         registerMwa({
           appIdentity: {
             name: 'PrivateDAO Wallet',
@@ -164,88 +201,65 @@ function App() {
     return () => { active = false; unsubscribe?.() }
   }, [])
   useEffect(() => {
-    let active = true
-    const evmProviderCleanup = new Map<string, () => void>()
     const discovery = discoverEvmWallets(option => {
-      setEvmProviders(current => current.some(item => item.info.uuid === option.info.uuid) ? current : [...current, option])
-      void getExistingEvmAccount(option).then(account => {
-        if (active && account) setConnectedWallets(current => current.some(item => item.id === account.id) ? current : [...current, account])
-      })
-      const providerId = option.info.uuid
-      const onAccountsChanged = (...args: unknown[]) => {
-        const accounts = args[0]
-        const address = Array.isArray(accounts) ? accounts.find(value => typeof value === 'string' && /^0x[\da-f]{40}$/i.test(value)) : undefined
-        if (typeof address !== 'string') {
-          setConnectedWallets(current => current.filter(item => item.chain !== 'evm' || !item.id.startsWith(`evm:${providerId}:`)))
-          return
-        }
-        void option.provider.request({ method: 'eth_chainId' }).then(chainId => {
-          if (!active) return
-          const next: Extract<ConnectedExternalWallet, { chain: 'evm' }> = {
-            id: `evm:${providerId}:${address}`,
-            chain: 'evm',
-            name: option.info.name,
-            address,
-            icon: option.info.icon,
-            chainId: String(chainId),
-            provider: option.provider,
-          }
-          setConnectedWallets(current => [
-            ...current.filter(item => item.chain !== 'evm' || !item.id.startsWith(`evm:${providerId}:`)),
-            next,
-          ])
-        }).catch(() => {
-          setConnectedWallets(current => current.filter(item => item.chain !== 'evm' || !item.id.startsWith(`evm:${providerId}:`)))
-        })
-      }
-      const onChainChanged = (...args: unknown[]) => {
-        const chainId = args[0]
-        if (typeof chainId !== 'string') return
-        setConnectedWallets(current => current.map(item => item.chain === 'evm' && item.id.startsWith(`evm:${providerId}:`)
-          ? { ...item, chainId }
-          : item))
-      }
-      const onDisconnect = () => {
-        setConnectedWallets(current => current.filter(item => item.chain !== 'evm' || !item.id.startsWith(`evm:${providerId}:`)))
-      }
-      option.provider.on?.('accountsChanged', onAccountsChanged)
-      option.provider.on?.('chainChanged', onChainChanged)
-      option.provider.on?.('disconnect', onDisconnect)
-      const removeProviderListeners = () => {
-        option.provider.removeListener?.('accountsChanged', onAccountsChanged)
-        option.provider.removeListener?.('chainChanged', onChainChanged)
-        option.provider.removeListener?.('disconnect', onDisconnect)
-      }
-      evmProviderCleanup.set(providerId, removeProviderListeners)
+      setEvmProviders(current => current.some(item => item.provider === option.provider)
+        ? current.map(item => item.provider === option.provider ? option : item)
+        : [...current, option])
     })
     evmDiscovery.current = discovery
     return () => {
-      active = false
       discovery.dispose()
       evmDiscovery.current = null
-      evmProviderCleanup.forEach(remove => remove())
-      evmProviderCleanup.clear()
     }
   }, [])
 
-  const connectStandard = async (wallet: StandardWallet) => {
+  const connectExternal = async (
+    provider: ReturnType<typeof getExternalWalletProvider>,
+    name: string,
+    connect: () => Promise<ConnectedExternalWallet>,
+  ) => {
+    const sessions = walletSessions.current
+    if (!sessions || pendingWallets.current.has(provider)) return
+    pendingWallets.current.add(provider)
     try {
-      const account = await connectSolanaWallet(wallet)
-      setConnectedWallets(current => current.some(item => item.id === account.id) ? current : [...current, account])
-      setToast(`${wallet.name} connected. Signing stays inside its wallet approval.`)
-    } catch (reason) { setToast(reason instanceof Error ? reason.message : `Could not connect ${wallet.name}.`) }
+      const wallet = await connect()
+      if (walletSessions.current !== sessions) return
+      if (wallet.chain === 'solana' && !discoverSolanaWallets().includes(wallet.wallet)) {
+        setToast(`${name} is no longer available. Rescan and reconnect.`)
+        return
+      }
+      sessions.add(wallet)
+      setToast(wallet.chain === 'solana' ? `${name} connected. Signing stays inside its wallet approval.` : `${name} connected.`)
+    } catch (reason) {
+      if (walletSessions.current === sessions) setToast(reason instanceof Error ? reason.message : `Could not connect ${name}.`)
+    } finally {
+      pendingWallets.current.delete(provider)
+    }
   }
-  const connectEvm = async (option: EvmProviderOption) => {
-    try {
-      const account = await connectEvmWallet(option)
-      setConnectedWallets(current => current.some(item => item.id === account.id) ? current : [...current, account])
-      setToast(`${option.info.name} connected.`)
-    } catch (reason) { setToast(reason instanceof Error ? reason.message : `Could not connect ${option.info.name}.`) }
-  }
+  const connectStandard = (wallet: StandardWallet) => connectExternal(wallet, wallet.name, () => connectSolanaWallet(wallet))
+  const connectEvm = (option: EvmProviderOption) => connectExternal(option.provider, option.info.name, () => connectEvmWallet(option))
   const disconnectExternal = (id: string) => {
     const target = connectedWallets.find(item => item.id === id)
-    if (target?.chain === 'solana') void disconnectSolanaWallet(target.wallet).catch(() => undefined)
-    setConnectedWallets(current => current.filter(item => item.id !== id))
+    const sessions = walletSessions.current
+    if (!target || !sessions) return
+    if (target.id.startsWith('embedded:')) {
+      embeddedCleanup.current?.()
+      embeddedCleanup.current = null
+      sessions.removeMatching(wallet => wallet.id.startsWith('embedded:'))
+      embeddedPending.current = true
+      void disconnectEmbeddedWallet().catch(() => {
+        if (walletSessions.current === sessions) setToast('The app disconnected the embedded wallet. Its sign-in session could not be closed.')
+      }).finally(() => { embeddedPending.current = false })
+      return
+    }
+    const provider = getExternalWalletProvider(target)
+    sessions.remove(provider)
+    if (target.chain === 'solana') {
+      pendingWallets.current.add(provider)
+      void disconnectSolanaWallet(target.wallet).catch(() => {
+        if (walletSessions.current === sessions) setToast('The app disconnected the wallet. Its authorization could not be revoked.')
+      }).finally(() => { pendingWallets.current.delete(provider) })
+    }
   }
   const rescanWalletProviders = () => {
     const wallets = discoverSolanaWallets()
@@ -262,22 +276,21 @@ function App() {
       const rows = await response.json() as Array<Record<string, unknown>>
       setPrices(rows.map(row => ({
         id: String(row.id), symbol: String(row.symbol).toUpperCase(), name: String(row.name), image: String(row.image),
-        price: Number(row.current_price), change: Number(row.price_change_percentage_24h),
+        observedAt: Date.parse(String(row.last_updated ?? '')), price: typeof row.current_price === 'number' && row.current_price > 0 ? row.current_price : NaN, change: Number(row.price_change_percentage_24h),
         volume: Number(row.total_volume), sparkline: (row.sparkline_in_7d as { price?: number[] } | undefined)?.price,
       })))
       setPriceState('live')
     } catch { setPriceState('unavailable') }
   }
   const refreshServices = async () => {
+    const request = ++catalogRequest.current
     setServiceState('loading')
-    try {
-      const response = await fetch('https://agents.privatedao.org/api/services', { headers: { accept: 'application/json' } })
-      if (!response.ok) throw new Error('Agent Exchange unavailable')
-      const data = await response.json() as { services?: Service[] } | Service[]
-      const rows = Array.isArray(data) ? data : data.services ?? []
-      setServices(rows)
-      setServiceState('live')
-    } catch { setServiceState('unavailable') }
+    setBotCatalog({ state: 'loading' })
+    const catalog = await readExchangeCatalog()
+    if (request !== catalogRequest.current) return
+    setBotCatalog(catalog)
+    if (catalog.state === 'ready') setServices(catalog.value)
+    setServiceState(catalog.state === 'ready' ? 'live' : 'unavailable')
   }
   useEffect(() => {
     void refreshPrices()
@@ -286,13 +299,27 @@ function App() {
     const serviceRefresh = window.setInterval(() => { void refreshServices() }, 5 * 60_000)
     return () => { window.clearInterval(marketRefresh); window.clearInterval(serviceRefresh) }
   }, [])
-  useEffect(() => { window.location.hash = section }, [section])
+  useEffect(() => {
+    const followLocation = () => {
+      setSection(sectionFromHash(window.location.hash))
+      setAskOpen(false)
+      setMenuOpen(false)
+      setMobileNav(false)
+    }
+    window.addEventListener('hashchange', followLocation)
+    followLocation()
+    return () => window.removeEventListener('hashchange', followLocation)
+  }, [])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       const target = event.target
       const editing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-      if (event.key === 'Escape') { setMenuOpen(false); return }
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        if (askOpen) { setAskOpen(false); askTrigger.current?.focus() }
+        return
+      }
       if (!editing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setMenuOpen(open => !open)
@@ -300,7 +327,7 @@ function App() {
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [])
+  }, [askOpen])
 
   const filteredServices = useMemo(() => services.filter(service => {
     const name = `${service.name ?? service.title ?? ''} ${service.id ?? ''} ${service.description ?? ''}`.toLowerCase()
@@ -311,9 +338,20 @@ function App() {
   const featured = prices.find(coin => coin.id === 'solana')
   const currentMeta = sectionMeta[section]
 
-  const enter = (destination: Section = 'overview') => { sessionStorage.setItem('pdao-entered', '1'); setSection(destination); setWelcome(false) }
-  const startHumanSignIn = (connection?: string) => {
-    if (authRequestInFlight.current || authLoading || isAuthenticated) return
+  const changeSection = (id: Section) => {
+    if (window.location.hash !== `#${id}`) window.location.hash = id
+    setSection(id)
+    setAskOpen(false)
+    setMenuOpen(false)
+    setMobileNav(false)
+  }
+  const enter = (destination: Section = section) => {
+    sessionStorage.setItem('pdao-entered', '1')
+    changeSection(destination)
+    setWelcome(false)
+  }
+  const startHumanSignIn = (connection?: string, cardAccess = false) => {
+    if (authRequestInFlight.current || authLoading || (isAuthenticated && !cardAccess)) return
     if (authEnvironmentMismatch) { setToast('Secure sign-in is not configured for this release environment.'); return }
     if (!authEnabled) { setToast('Sign-in is unavailable in this release. You can continue with a wallet directly.'); return }
     authRequestInFlight.current = true
@@ -321,10 +359,11 @@ function App() {
     void loginWithRedirect({
       authorizationParams: {
         ...(connection ? { connection } : {}),
+        ...(cardAccess ? { audience: CARD_API_AUDIENCE } : {}),
         ...(extensionRuntime ? { redirect_uri: chromeAuthRedirectUri() } : {}),
       },
       appState: { returnTo: window.location.pathname + window.location.hash },
-      ...(nativeAuth ? { openUrl: async (url: string) => { await Browser.open({ url, windowName: '_self' }) } } : {}),
+      ...(nativeAuth ? { openUrl: openNativeAuthUrl } : {}),
       ...(extensionRuntime ? { openUrl: async (url: string) => { await handleRedirectCallback(await openChromeAuthUrl(url)) } } : {}),
     }).catch(() => {
       authRequestInFlight.current = false
@@ -332,20 +371,30 @@ function App() {
     })
   }
   const startEmbeddedWallet = async () => {
-    if (embeddedWalletBusy) return
+    const sessions = walletSessions.current
+    if (!sessions || embeddedPending.current || embeddedWalletBusy) return
+    embeddedPending.current = true
     setEmbeddedWalletBusy(true)
     try {
       const wallets = await connectEmbeddedWallet()
-      setConnectedWallets(current => [...current.filter(item => !item.id.startsWith('embedded:')), ...wallets])
+      if (walletSessions.current !== sessions) return
+      const replaceEmbedded = (next: ConnectedExternalWallet[]) => {
+        sessions.removeMatching(wallet => wallet.id.startsWith('embedded:'))
+        next.forEach(wallet => sessions.add(wallet))
+      }
+      embeddedCleanup.current?.()
+      embeddedCleanup.current = subscribeToEmbeddedWalletChanges(replaceEmbedded, wallets)
+      replaceEmbedded(wallets)
       enter('wallet')
       setToast('Embedded wallet connected. Transactions still require your explicit approval.')
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Embedded wallet connection could not be completed.')
+      if (walletSessions.current === sessions) setToast(error instanceof Error ? error.message : 'Embedded wallet connection could not be completed.')
     } finally {
-      setEmbeddedWalletBusy(false)
+      embeddedPending.current = false
+      if (walletSessions.current === sessions) setEmbeddedWalletBusy(false)
     }
   }
-  const changeSection = (id: Section) => { setSection(id); setMobileNav(false) }
+  const canFloatAsk = ['overview', 'markets', 'alpha', 'cards'].includes(section)
 
   if (welcome) return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('email')} onCreateWallet={() => enter('wallet')} onRestoreWallet={() => enter('wallet')} onConnectWeb3={() => enter('wallet')} />
 
@@ -356,14 +405,14 @@ function App() {
   })
 
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-    <a className="skip-link" href="#main-content">Skip to main content</a>
+    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to main content</a>
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <div className="sidebar-brand"><Mark size={40} /><span><b>PrivateDAO</b><small>WALLET · MAINNET</small></span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
       <div className="workspace-select"><span className="workspace-avatar">P</span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span><ChevronDown size={15} /></div>
       <nav className="primary-nav" aria-label="Main navigation">
         {navItems.map((item, index) => <div key={item.id}>
           {item.group && <span className="nav-group">{item.group}</span>}
-          <button className={`nav-link ${section === item.id ? 'active' : ''}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => changeSection(item.id)}><item.icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === 'payments' && <i className="live-tag">LIVE</i>}</button>
+          <button className={`nav-link ${section === item.id ? 'active' : ''}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => changeSection(item.id)}><item.icon size={18} strokeWidth={1.8} /><span>{item.label}</span></button>
           {index === 0 && <div className="nav-divider" />}
         </div>)}
       </nav>
@@ -371,7 +420,7 @@ function App() {
     </aside>
     {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
 
-    <main id="main-content" className="main-area">
+    <main id="main-content" tabIndex={-1} className="main-area">
       <header className="topbar">
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
         <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><b>{navItems.find(item => item.id === section)?.label}</b></div>
@@ -391,29 +440,39 @@ function App() {
         <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div><h1>{currentMeta.title}</h1><p>{currentMeta.subtitle}</p></div><div className="heading-utilities"><span className="secure-caption"><ShieldCheck size={15} /> Self-custody first</span><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         {section === 'overview' && <Overview prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection} refresh={refreshPrices} />}
         {section === 'markets' && <Markets prices={prices} state={priceState} refresh={refreshPrices} />}
-        {section === 'trade' && <Trade prices={prices} priceState={priceState} amount={amount} setAmount={setAmount} onToast={setToast} connectedWallets={connectedWallets} onNavigate={changeSection} />}
+        {section === 'trade' && <Trade prices={prices} priceState={priceState} amount={amount} setAmount={setAmount} connectedWallets={connectedWallets} onNavigate={changeSection} />}
         {section === 'alpha' && <Alpha prices={prices} state={priceState} onNavigate={changeSection} />}
         {section === 'exchange' && <Exchange services={filteredServices} state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory} refresh={refreshServices} />}
         {section === 'wallet' && <Wallets onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onConnectSolana={connectStandard} onConnectEvm={connectEvm} onConnectEmbedded={() => void startEmbeddedWallet()} onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders} />}
-        {section === 'bots' && <BotsWorkspace prices={prices} services={services} onToast={setToast} onNavigate={changeSection} />}
-        {section === 'payments' && <Payments amount={amount} setAmount={setAmount} onToast={setToast} onNavigate={setSection} connectedWallets={connectedWallets} />}
-        {section === 'identity' && <Identity authenticated={isAuthenticated} onDockLogin={() => {
+        {section === 'bots' && <BotsWorkspace prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} />}
+        {section === 'payments' && <Payments amount={amount} setAmount={setAmount} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
+        {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, true)} authEnabled={authEnabled} />}
+        {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
-          if (authEnabled) startHumanSignIn(authConfig.dockConnection || undefined)
+          if (authEnabled && authConfig.dockConnection) startHumanSignIn(authConfig.dockConnection)
         }} />}
-        {section === 'ask' && <Ask services={services} />}
+        <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
+          className={section === 'ask' ? 'ask-full' : 'ask-popover'}
+          id="pdao-assistant" aria-label="Ask PDAO">
+          {section !== 'ask' && <div className="ask-popover-bar">
+            <button onClick={() => changeSection('ask')}>Open full chat <ArrowUpRight size={15}/></button>
+            <button aria-label="Close Ask PDAO" onClick={() => { setAskOpen(false); askTrigger.current?.focus() }}><X size={16}/></button>
+          </div>}
+          <Ask key={user?.sub ?? 'guest'} services={services} compact={section !== 'ask'} open={askOpen && canFloatAsk} />
+        </div>
         <footer className="page-footer"><span>PrivateDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>Prices from CoinGecko <span className="footer-dot">·</span> {priceState === 'live' ? 'Updated just now' : 'Market feed status shown above'}</span></footer>
       </div>
     </main>
     <nav className="mobile-tabs" aria-label="Quick navigation">{(['overview','markets','trade','wallet'] as Section[]).map(id => { const item = navItems.find(nav => nav.id === id)!; return <button key={id} className={section === id ? 'selected' : ''} onClick={() => changeSection(id)}><item.icon size={19} /><span>{item.label}</span></button> })}</nav>
     {menuOpen && <nav className="floating-menu" aria-label="Quick navigation"><div className="floating-menu-heading"><b>Go to</b><kbd>ESC</kbd></div>{navItems.map(item => <button key={item.id} onClick={() => { changeSection(item.id); setMenuOpen(false) }}><item.icon size={15} /><span>{item.label}</span></button>)}</nav>}
     {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-mark"><Mark size={20} /></span>{toast}<button aria-label="Dismiss" onClick={() => setToast('')}><X size={15} /></button></div>}
+    {canFloatAsk && <button ref={askTrigger} className="ask-trigger" aria-expanded={askOpen} aria-controls="pdao-assistant" onClick={() => { setMenuOpen(false); setAskOpen(!askOpen) }}><MessageCircle size={16} /> Ask PDAO</button>}
     <button className="shortcut-trigger" aria-label="Open quick navigation" aria-expanded={menuOpen} title="Quick navigation · Ctrl/⌘ K" onClick={() => setMenuOpen(open => !open)}><Command size={15} /></button>
     {featured && <span className="sr-only">Solana {formatUsdPrice(featured.price)} {featured.change.toFixed(2)} percent 24 hour change</span>}
   </div>
 }
 
-function Identity({ authenticated, onDockLogin }: { authenticated: boolean; onDockLogin: () => void }) {
+function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; onDockLogin: () => void }) {
   const persona = window.PDAO_CONFIG.persona
   const [personaState, setPersonaState] = useState<{ inquiryId: string; status: string } | null>(null)
   const [ready, setReady] = useState(false)
@@ -434,10 +493,10 @@ function Identity({ authenticated, onDockLogin }: { authenticated: boolean; onDo
         <div className="identity-provider-foot"><ShieldCheck size={14} /> Verification is an optional service choice, not a wallet-access requirement.</div>
       </section>
       <section className="identity-provider card-surface">
-        <div className="identity-provider-head"><span className="identity-provider-icon dock-icon">D</span><span className={`service-live ${authenticated ? '' : 'identity-muted'}`}><i /> {authenticated ? 'AUTHENTICATED' : 'DECENTRALIZED ID'}</span></div>
+        <div className="identity-provider-head"><span className="identity-provider-icon dock-icon">D</span><span className={`service-live ${dockConfigured ? '' : 'identity-muted'}`}><i /> {dockConfigured ? 'DID SIGN-IN' : 'NOT CONFIGURED'}</span></div>
         <h3>Dock Web3 ID</h3><p>Sign in with a DID from Dock Wallet through the Auth0 connection configured for this application.</p>
         <div className="dock-flow"><span>01</span><div><b>Choose Dock in sign-in</b><small>Auth0 opens its Universal Login and returns to this wallet.</small></div><ArrowRight size={15} /><span>02</span><div><b>Approve with your Dock Wallet</b><small>Scan the QR and approve the DID credential in Dock.</small></div></div>
-        <button className="button-primary identity-action" onClick={onDockLogin}><Fingerprint size={16} /> Continue with Dock Web3 ID <ArrowUpRight size={15} /></button>
+        <button className="button-primary identity-action" disabled={!dockConfigured} onClick={onDockLogin}><Fingerprint size={16} /> Continue with Dock Web3 ID <ArrowUpRight size={15} /></button>
         <div className="identity-provider-foot"><ShieldCheck size={14} /> DID sign-in shares a verifiable credential; it does not expose the wallet recovery phrase.</div>
       </section>
     </div>
@@ -463,7 +522,10 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, refresh }:
   const solanaAddresses = [...localWallets.map(wallet => wallet.solanaAddress), ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana').map(wallet => wallet.address)]
   const ethereumAddresses = [...localWallets.map(wallet => wallet.evmAddress), ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'evm' }> => wallet.chain === 'evm' && wallet.chainId.toLowerCase() === '0x1').map(wallet => wallet.address)]
   const addressKey = [...new Set([...solanaAddresses.map(address => `sol:${address}`), ...ethereumAddresses.map(address => `eth:${address}`)])].sort().join('|')
+  const balanceRead = useRef(0)
+  const [observedOwner, setObservedOwner] = useState('')
   const refreshBalances = async () => {
+    const request = ++balanceRead.current
     if (!addressKey) { setBalances([]); setTokenBalances([]); setBalanceState('empty'); setTokenReadState('idle'); setObserved(''); return }
     setBalanceState('loading')
     setTokenReadState(solanaAddresses.length ? 'loading' : 'idle')
@@ -472,29 +534,37 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, refresh }:
         readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }),
         readSolanaTokenBalances(solanaAddresses),
       ])
+      if (request !== balanceRead.current) return
+      setObservedOwner(addressKey)
       setBalances(result)
       setTokenBalances(tokenResult.tokens)
-      setTokenReadState(tokenResult.checked ? tokenResult.failed ? 'partial' : 'live' : solanaAddresses.length ? 'unavailable' : 'idle')
+      setTokenReadState(tokenResult.successfulReads ? tokenResult.failed ? 'partial' : 'live' : solanaAddresses.length ? 'unavailable' : 'idle')
       setObserved(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
       setBalanceState(result.length && result.some(item => item.amount !== null) ? result.some(item => item.error) ? 'partial' : 'live' : 'unavailable')
-    } catch { setBalanceState('unavailable'); setTokenReadState(solanaAddresses.length ? 'unavailable' : 'idle') }
+    } catch {
+      if (request !== balanceRead.current) return
+      setBalances([]); setTokenBalances([]); setObserved(''); setBalanceState('unavailable')
+      setTokenReadState(solanaAddresses.length ? 'unavailable' : 'idle')
+    }
   }
-  useEffect(() => { void refreshBalances() }, [addressKey])
+  useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current } }, [addressKey])
+  const visibleTokens = observedOwner === addressKey ? tokenBalances : []
   const assets = (['SOL', 'ETH'] as const).map(symbol => {
     const network = symbol === 'SOL' ? 'solana-mainnet' : 'ethereum-mainnet'
-    const entries = balances.filter(item => item.network === network)
-    const price = prices.find(item => item.id === (symbol === 'SOL' ? 'solana' : 'ethereum'))?.price
-    const knownEntries = entries.filter(item => item.amount !== null)
-    const amount = knownEntries.length ? knownEntries.reduce((sum, item) => sum + Number(item.amount), 0) : null
-    return { symbol, network: symbol === 'SOL' ? 'Solana · Mainnet' : 'Ethereum · Mainnet', entries, amount, price, usd: amount !== null && price !== undefined ? amount * price : null }
+    const entries = (observedOwner === addressKey ? balances : []).filter(item => item.network === network)
+    const market = prices.find(item => item.id === (symbol === 'SOL' ? 'solana' : 'ethereum'))
+    const ageMs = Date.now() - (market?.observedAt ?? NaN)
+    const price = priceState === 'live' && ageMs >= -60_000 && ageMs <= 300_000 && Number.isFinite(market?.price) ? market?.price : undefined
+    const amount = entries[0]?.amount ?? null
+    return { symbol, network: symbol === 'SOL' ? 'Solana · Mainnet' : 'Ethereum · Mainnet', entries, amount, price, usd: amount !== null && price !== undefined ? Number(amount) * price : null }
   }).filter(asset => asset.entries.length)
   const totalValue = assets.reduce((sum, asset) => sum + (asset.usd ?? 0), 0)
   const hasKnownValue = assets.some(asset => asset.usd !== null)
   const missingPrice = assets.some(asset => asset.amount !== null && asset.price === undefined)
-  const incomplete = balanceState === 'partial' || assets.some(asset => asset.amount === null) || (hasKnownValue && missingPrice)
+  const incomplete = visibleTokens.length > 0 || tokenReadState === 'partial' || tokenReadState === 'unavailable' || balanceState === 'partial' || assets.some(asset => asset.amount === null) || (hasKnownValue && missingPrice)
   const displayedValue = hasKnownValue ? new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalValue) : '—'
-  const balanceMessage = !addressKey ? 'Connect a wallet to view live holdings' : balanceState === 'loading' ? 'Reading confirmed network balances…' : balanceState === 'unavailable' ? 'Network balance is unavailable. No zero balance is assumed.' : !hasKnownValue && missingPrice && balanceState !== 'partial' ? `Balances confirmed · live prices unavailable · checked ${observed || 'just now'}` : incomplete ? 'Partial live value · one or more network readings are unavailable' : `${assets.length} network${assets.length === 1 ? '' : 's'} · checked ${observed || 'just now'}`
-  return <div className="overview-grid"><section className="balance-card"><div className="balance-top"><div><span className="small-label">{hasKnownValue && incomplete ? 'KNOWN PORTFOLIO VALUE' : 'TOTAL PORTFOLIO VALUE'}</span><div className="balance-total"><span className="currency-sign">$</span><span>{hasKnownValue ? `${incomplete ? '≈ ' : ''}${displayedValue}` : '—'}</span></div><div className="balance-note"><span className={`neutral-dot ${balanceState === 'live' ? 'balance-live-dot' : ''}`} />{balanceMessage}</div></div><button className="balance-more" onClick={() => { void refreshBalances(); refresh() }} aria-label="Refresh portfolio balances and market prices"><RefreshCw size={17} /></button></div><div className="balance-ambient" aria-hidden="true" /><div className="balance-bottom"><span><i className="chart-dot" /> Live network balances · market value is an estimate</span><span className="period-chip">USD <ChevronDown size={12} /></span></div></section><section className="quick-actions card-surface"><div className="section-card-heading"><div><span className="small-label">YOUR WALLET</span><h2>Make room for possibility.</h2></div><span className="heading-icon"><Wallet size={17} /></span></div><p className="muted-paragraph">Create a self-custody wallet or connect one you already own. Your recovery phrase remains on this device.</p><div className="wallet-cta-row"><button className="button-primary" onClick={() => onNavigate('wallet')}><Plus size={16} /> Create wallet</button><button className="button-secondary" onClick={() => onNavigate('wallet')}>Connect wallet <ArrowUpRight size={15} /></button></div><div className="action-separator" /><div className="short-actions"><button onClick={() => onNavigate('trade')}><span><ArrowLeftRight size={17} /></span><b>Trade</b><small>Review a live quote</small></button><button onClick={() => onNavigate('payments')}><span><ArrowUpRight size={17} /></span><b>Pay privately</b><small>Use a provider quote</small></button><button onClick={() => onNavigate('markets')}><span><Activity size={17} /></span><b>Explore markets</b><small>Live market data</small></button></div></section>{addressKey && <section className="portfolio-holdings card-surface"><div className="section-card-heading"><div><span className="small-label">YOUR ASSETS</span><h2>Balances by network</h2></div><span className="holdings-observed"><i className={`status-light ${balanceState === 'live' ? 'live' : ''}`} />{balanceState === 'loading' ? 'Updating' : observed ? `Checked ${observed}` : 'Not available'}</span></div>{assets.map(asset => <article className="holding-row" key={asset.symbol}><span className={`holding-token ${asset.symbol === 'SOL' ? 'solana-token' : 'ethereum-token'}`}>{asset.symbol === 'SOL' ? 'S' : 'Ξ'}</span><span className="holding-name"><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>{asset.network} · {asset.entries.reduce((count, item) => count + item.addresses, 0)} address{asset.entries.reduce((count, item) => count + item.addresses, 0) === 1 ? '' : 'es'}</small></span><span className="holding-amount"><b>{asset.amount === null ? '—' : `${asset.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${asset.symbol}`}</b><small>{asset.usd === null ? 'Live price unavailable' : money(asset.usd, 2)}</small></span><span className={`holding-state ${asset.entries.some(item => item.error) ? 'is-partial' : ''}`}>{asset.entries.every(item => item.amount !== null) ? 'Confirmed' : 'Partial'}</span></article>)}{tokenBalances.map(token => <article className="holding-row" key={`spl:${token.mint}`}><span className="holding-token spl-token">◈</span><span className="holding-name"><b>{token.mint.slice(0, 5)}…{token.mint.slice(-5)}</b><small>Solana token · {token.owners} wallet{token.owners === 1 ? '' : 's'} · {token.accounts} account{token.accounts === 1 ? '' : 's'}</small></span><span className="holding-amount"><b>{Number(token.amount).toLocaleString(undefined, { maximumFractionDigits: 8 })}</b><small>Mint verified on-chain · price unavailable</small></span><span className="holding-state">Confirmed</span></article>)}{tokenReadState === 'loading' && <div className="holdings-message">Reading SPL and Token-2022 balances…</div>}{tokenReadState === 'unavailable' && <div className="holdings-message">Token balances could not be read from this Solana RPC. No token value is assumed.</div>}{tokenReadState === 'partial' && <div className="holdings-message">Some connected Solana addresses could not be read. Token balances may be incomplete.</div>}{!assets.length && !tokenBalances.length && <div className="holdings-message">{balanceState === 'loading' ? 'Loading wallet balances…' : 'Balances could not be loaded from the selected networks.'}</div>}<div className="holdings-foot">Read-only public balance requests to Solana and Ethereum mainnet RPCs. No signing or wallet secrets are involved.</div></section>}<section className="market-card card-surface"><div className="section-card-heading"><div><span className="small-label">MARKET WATCH</span><h2>Today’s movement</h2></div><button className="text-action" onClick={() => onNavigate('markets')}>All markets <ArrowRight size={14} /></button></div>{priceState === 'live' ? <div className="mini-market-list">{prices.slice(0, 4).map(coin => <div className="mini-market-row" key={coin.id}><img src={coin.image} alt="" /><span className="coin-name"><b>{coin.name}</b><small>{coin.symbol}</small></span><div className="mini-spark"><Sparkline data={coin.sparkline?.slice(-24)} positive={coin.change >= 0} /></div><span className="coin-quote"><b>{formatUsdPrice(coin.price)}</b><small className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</small></span></div>)}</div> : <div className="empty-feed"><Activity size={20} /><span>{priceState === 'loading' ? 'Gathering market data…' : 'Market data is temporarily unavailable.'}</span><button onClick={refresh}>Try again</button></div>}</section><section className="insight-card"><div className="insight-orb"><Sparkles size={21} /></div><div><span className="small-label">A MOMENT OF CLARITY</span><h2>See the whole picture.</h2><p>Market movement and wallet intelligence, together when you’re ready.</p></div><button aria-label="Explore alpha" onClick={() => onNavigate('alpha')}><ArrowUpRight size={19} /></button></section><section className="service-preview card-surface"><div className="section-card-heading"><div><span className="small-label">PDAO ECOSYSTEM</span><h2>Intelligence, on demand.</h2></div><span className="service-live"><i /> LIVE</span></div><div className="service-preview-content"><div className="service-orbit"><div className="orbit-ring ring-a" /><div className="orbit-ring ring-b" /><div className="orbit-center"><Mark size={34} /></div><Sparkles className="orbit-spark spark-a" size={15} /><ShieldCheck className="orbit-spark spark-b" size={16} /></div><div><p>Explore privacy-first verification, research and risk services from the PDAO Agent Exchange.</p><button className="button-secondary" onClick={() => onNavigate('exchange')}>Explore services <ArrowRight size={15} /></button></div></div></section></div>
+  const balanceMessage = !addressKey ? 'Connect a wallet to view live holdings' : balanceState === 'loading' ? 'Reading confirmed network balances…' : balanceState === 'unavailable' ? 'Network balance is unavailable. No zero balance is assumed.' : !hasKnownValue && missingPrice && balanceState !== 'partial' ? `Balances confirmed · live prices unavailable · checked ${observed || 'just now'}` : incomplete ? 'Partial value · some balances or prices are unavailable' : `${assets.length} network${assets.length === 1 ? '' : 's'} · checked ${observed || 'just now'}`
+  return <div className="overview-grid"><section className="balance-card"><div className="balance-top"><div><span className="small-label">{hasKnownValue && incomplete ? 'KNOWN PORTFOLIO VALUE' : 'TOTAL PORTFOLIO VALUE'}</span><div className="balance-total"><span className="currency-sign">$</span><span>{hasKnownValue ? `${incomplete ? '≈ ' : ''}${displayedValue}` : '—'}</span></div><div className="balance-note"><span className={`neutral-dot ${balanceState === 'live' ? 'balance-live-dot' : ''}`} />{balanceMessage}</div></div><button className="balance-more" onClick={() => { void refreshBalances(); refresh() }} aria-label="Refresh portfolio balances and market prices"><RefreshCw size={17} /></button></div><div className="balance-ambient" aria-hidden="true" /><div className="balance-bottom"><span><i className="chart-dot" /> Live network balances · market value is an estimate</span><span className="period-chip">USD <ChevronDown size={12} /></span></div></section><section className="quick-actions card-surface"><div className="section-card-heading"><div><span className="small-label">YOUR WALLET</span><h2>Make room for possibility.</h2></div><span className="heading-icon"><Wallet size={17} /></span></div><p className="muted-paragraph">Create a self-custody wallet or connect one you already own. Your recovery phrase remains on this device.</p><div className="wallet-cta-row"><button className="button-primary" onClick={() => onNavigate('wallet')}><Plus size={16} /> Create wallet</button><button className="button-secondary" onClick={() => onNavigate('wallet')}>Connect wallet <ArrowUpRight size={15} /></button></div><div className="action-separator" /><div className="short-actions"><button onClick={() => onNavigate('trade')}><span><ArrowLeftRight size={17} /></span><b>Trade</b><small>Review a live quote</small></button><button onClick={() => onNavigate('payments')}><span><ArrowUpRight size={17} /></span><b>Pay privately</b><small>Use a provider quote</small></button><button onClick={() => onNavigate('markets')}><span><Activity size={17} /></span><b>Explore markets</b><small>Live market data</small></button></div></section>{addressKey && <section className="portfolio-holdings card-surface"><div className="section-card-heading"><div><span className="small-label">YOUR ASSETS</span><h2>Balances by network</h2></div><span className="holdings-observed"><i className={`status-light ${balanceState === 'live' ? 'live' : ''}`} />{balanceState === 'loading' ? 'Updating' : observed ? `Checked ${observed}` : 'Not available'}</span></div>{assets.map(asset => <article className="holding-row" key={asset.symbol}><span className={`holding-token ${asset.symbol === 'SOL' ? 'solana-token' : 'ethereum-token'}`}>{asset.symbol === 'SOL' ? 'S' : 'Ξ'}</span><span className="holding-name"><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>{asset.network} · {asset.entries.reduce((count, item) => count + item.addresses, 0)} address{asset.entries.reduce((count, item) => count + item.addresses, 0) === 1 ? '' : 'es'}</small></span><span className="holding-amount"><b>{asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.usd === null ? 'Live price unavailable' : money(asset.usd, 2)}</small></span><span className={`holding-state ${asset.entries.some(item => item.error) ? 'is-partial' : ''}`}>{asset.entries.every(item => item.amount !== null) ? 'Confirmed' : 'Partial'}</span></article>)}{visibleTokens.map(token => <article className="holding-row" key={`spl:${token.mint}`}><span className="holding-token spl-token">◈</span><span className="holding-name"><b>{token.mint.slice(0, 5)}…{token.mint.slice(-5)}</b><small>Solana token · {token.owners} wallet{token.owners === 1 ? '' : 's'} · {token.accounts} account{token.accounts === 1 ? '' : 's'}</small></span><span className="holding-amount"><b>{token.amount}</b><small>Mint verified on-chain · price unavailable</small></span><span className="holding-state">Confirmed</span></article>)}{tokenReadState === 'loading' && <div className="holdings-message">Reading SPL and Token-2022 balances…</div>}{tokenReadState === 'unavailable' && <div className="holdings-message">Token balances could not be read from this Solana RPC. No token value is assumed.</div>}{tokenReadState === 'partial' && <div className="holdings-message">Some connected Solana addresses could not be read. Token balances may be incomplete.</div>}{!assets.length && !visibleTokens.length && <div className="holdings-message">{balanceState === 'loading' ? 'Loading wallet balances…' : 'Balances could not be loaded from the selected networks.'}</div>}<div className="holdings-foot">Read-only public balance requests to Solana and Ethereum mainnet RPCs. No signing or wallet secrets are involved.</div></section>}<section className="market-card card-surface"><div className="section-card-heading"><div><span className="small-label">MARKET WATCH</span><h2>Today’s movement</h2></div><button className="text-action" onClick={() => onNavigate('markets')}>All markets <ArrowRight size={14} /></button></div>{priceState === 'live' ? <div className="mini-market-list">{prices.slice(0, 4).map(coin => <div className="mini-market-row" key={coin.id}><img src={coin.image} alt="" /><span className="coin-name"><b>{coin.name}</b><small>{coin.symbol}</small></span><div className="mini-spark"><Sparkline data={coin.sparkline?.slice(-24)} positive={coin.change >= 0} /></div><span className="coin-quote"><b>{formatUsdPrice(coin.price)}</b><small className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</small></span></div>)}</div> : <div className="empty-feed"><Activity size={20} /><span>{priceState === 'loading' ? 'Gathering market data…' : 'Market data is temporarily unavailable.'}</span><button onClick={refresh}>Try again</button></div>}</section><section className="insight-card"><div className="insight-orb"><Sparkles size={21} /></div><div><span className="small-label">A MOMENT OF CLARITY</span><h2>See the whole picture.</h2><p>Market movement and wallet intelligence, together when you’re ready.</p></div><button aria-label="Explore alpha" onClick={() => onNavigate('alpha')}><ArrowUpRight size={19} /></button></section><section className="service-preview card-surface"><div className="section-card-heading"><div><span className="small-label">PDAO ECOSYSTEM</span><h2>Intelligence, on demand.</h2></div><span className="service-live"><i /> LIVE</span></div><div className="service-preview-content"><div className="service-orbit"><div className="orbit-ring ring-a" /><div className="orbit-ring ring-b" /><div className="orbit-center"><Mark size={34} /></div><Sparkles className="orbit-spark spark-a" size={15} /><ShieldCheck className="orbit-spark spark-b" size={16} /></div><div><p>Explore privacy-first verification, research and risk services from the PDAO Agent Exchange.</p><button className="button-secondary" onClick={() => onNavigate('exchange')}>Explore services <ArrowRight size={15} /></button></div></div></section></div>
 }
 
 function Markets({ prices, state, refresh }: { prices: Market[]; state: string; refresh: () => void }) {
@@ -527,8 +597,6 @@ function NetworkHealth() {
   return <section className="network-health card-surface" aria-busy={state === 'loading'}><div className="network-health-head"><div><span className="small-label">NETWORK CONNECTIVITY</span><h2>Across the ecosystem.</h2></div><button className="refresh-inline" onClick={() => void refresh()}><RefreshCw size={13} /> Refresh</button></div>{state === 'live' ? <div className="network-health-grid">{items.map(item => <article key={item.network} className="network-health-item"><span className={`network-health-dot ${item.status === 'rpc_healthy' ? 'healthy' : ''}`} /><div><b>{item.label ?? item.network.replaceAll('-', ' ')}</b><small>{item.status.replaceAll('_', ' ')}{item.cluster ? ` · ${item.cluster}` : ''}</small></div><span className="network-latency">{typeof item.latency_ms === 'number' ? `${item.latency_ms} ms` : '—'}</span></article>)}</div> : <div className="network-health-empty" role="status" aria-live="polite">{state === 'loading' ? 'Checking live network endpoints…' : 'Network health is unavailable.'} <button onClick={() => void refresh()}>Retry</button></div>}<div className="network-health-foot"><span>Read-only RPC checks</span><span>{observed ? `Updated ${observed}` : 'Status pending'}</span></div></section>
 }
 
-type JupiterOrder = { transaction: string | null; requestId: string; taker?: string; inputMint?: string; outputMint?: string; inAmount?: string; outAmount?: string; router?: string; feeBps?: number; feeMint?: string; platformFee?: { amount?: string; feeBps?: number; feeMint?: string }; signatureFeePayer?: string | null; gasless?: boolean; transactionVersion?: number; lastValidBlockHeight?: number; expireAt?: string; errorCode?: number; errorMessage?: string }
-type JupiterExecution = { status: 'Success' | 'Failed'; signature?: string; code?: number; error?: string; totalInputAmount?: string; totalOutputAmount?: string }
 const swapAssets = {
   SOL: { mint: 'So11111111111111111111111111111111111111112', decimals: 9 },
   USDC: { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', decimals: 6 },
@@ -550,148 +618,6 @@ function formatTokenAmount(value: string | undefined, decimals: number): string 
   return fraction ? `${whole}.${fraction}` : whole.toString()
 }
 
-type TransferAccount = { id: string; chain: 'solana' | 'evm'; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
-const transferSolanaRpc = ['https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com']
-const transferEvmRpc = [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com']
-
-async function transferRpc<T>(endpoints: string[], method: string, params: unknown[]): Promise<T> {
-  let lastError: Error | undefined
-  for (const endpoint of endpoints) {
-    try {
-      const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(12000) })
-      const body = await response.json() as { result?: T; error?: { message?: string } }
-      if (!response.ok || body.error || body.result === undefined) throw new Error(body.error?.message ?? `Network RPC returned HTTP ${response.status}.`)
-      return body.result
-    } catch (reason) { lastError = reason instanceof Error ? reason : new Error('Network RPC unavailable.') }
-  }
-  throw lastError ?? new Error('Network RPC unavailable.')
-}
-
-function parseNativeAmount(value: string, decimals: number): bigint {
-  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.trim())) throw new Error('Enter a valid positive amount.')
-  const [whole, fraction = ''] = value.trim().split('.')
-  if (fraction.length > decimals) throw new Error(`Use no more than ${decimals} decimal places.`)
-  const amount = BigInt(whole) * 10n ** BigInt(decimals) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0')
-  if (amount <= 0n) throw new Error('Enter a positive amount.')
-  return amount
-}
-
-function SendNative({ records, connectedWallets }: { records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[] }) {
-  const accounts: TransferAccount[] = [
-    ...records.flatMap(local => [{ id: `local:sol:${local.id}`, chain: 'solana' as const, name: 'PrivateDAO · Solana', address: local.solanaAddress, local }, { id: `local:evm:${local.id}`, chain: 'evm' as const, name: 'PrivateDAO · Ethereum', address: local.evmAddress, local }]),
-    ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana').map(external => ({ id: external.id, chain: 'solana' as const, name: `${external.name} · Solana`, address: external.address, external })),
-    ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'evm' }> => wallet.chain === 'evm').map(external => ({ id: external.id, chain: 'evm' as const, name: `${external.name} · Ethereum`, address: external.address, external })),
-  ]
-  const [accountId, setAccountId] = useState('')
-  const [recipient, setRecipient] = useState('')
-  const [amount, setAmount] = useState('')
-  const [passphrase, setPassphrase] = useState('')
-  const [review, setReview] = useState<{ fee: string; gasLimit?: bigint; gasPrice?: bigint; nonce?: bigint; blockhash?: string; lastValidBlockHeight?: number } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [signature, setSignature] = useState('')
-  const selected = accounts.find(item => item.id === accountId) ?? accounts[0]
-
-  const prepare = async () => {
-    setBusy(true); setError(''); setReview(null); setSignature('')
-    try {
-      if (!selected) throw new Error('Create or connect a wallet to send assets.')
-      if (selected.chain === 'evm' && selected.external?.chain === 'evm' && selected.external.chainId.toLowerCase() !== '0x1') throw new Error('Switch the connected wallet to Ethereum Mainnet before sending ETH.')
-      const amountRaw = parseNativeAmount(amount, selected.chain === 'solana' ? 9 : 18)
-      if (selected.chain === 'solana') {
-        const to = new PublicKey(recipient.trim())
-        const { blockhash, lastValidBlockHeight } = await transferRpc<{ blockhash: string; lastValidBlockHeight: number }>(transferSolanaRpc, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
-        const transaction = new Transaction({ feePayer: new PublicKey(selected.address), recentBlockhash: blockhash as Transaction['recentBlockhash'] }).add(SystemProgram.transfer({ fromPubkey: new PublicKey(selected.address), toPubkey: to, lamports: amountRaw }))
-        const feeResponse = await transferRpc<{ value: number | null }>(transferSolanaRpc, 'getFeeForMessage', [BufferlessBase64(transaction.compileMessage().serialize()), { commitment: 'confirmed' }])
-        if (feeResponse.value === null) throw new Error('Solana did not return a current network fee estimate. Try reviewing the transfer again.')
-        const fee = BigInt(feeResponse.value)
-        const balance = BigInt(await transferRpc<number>(transferSolanaRpc, 'getBalance', [selected.address, { commitment: 'confirmed' }]))
-        if (balance < amountRaw + fee) throw new Error('The wallet balance does not cover the amount and network fee.')
-        setReview({ fee: `${Number(fee) / 1e9} SOL`, blockhash, lastValidBlockHeight })
-      } else {
-        if (!/^0x[\da-f]{40}$/i.test(recipient.trim())) throw new Error('Enter a valid Ethereum address.')
-        const to = getAddress(recipient.trim())
-        const value = `0x${amountRaw.toString(16)}`
-        const tx = { from: selected.address, to, value }
-        const gasHex = await (selected.external?.chain === 'evm' ? selected.external.provider.request({ method: 'eth_estimateGas', params: [tx] }) : transferRpc<string>(transferEvmRpc, 'eth_estimateGas', [tx])) as string
-        const gasPriceHex = await (selected.external?.chain === 'evm' ? selected.external.provider.request({ method: 'eth_gasPrice' }) : transferRpc<string>(transferEvmRpc, 'eth_gasPrice', [])) as string
-        const balanceHex = await (selected.external?.chain === 'evm' ? selected.external.provider.request({ method: 'eth_getBalance', params: [selected.address, 'latest'] }) : transferRpc<string>(transferEvmRpc, 'eth_getBalance', [selected.address, 'latest'])) as string
-        const nonceHex = await (selected.external?.chain === 'evm' ? selected.external.provider.request({ method: 'eth_getTransactionCount', params: [selected.address, 'pending'] }) : transferRpc<string>(transferEvmRpc, 'eth_getTransactionCount', [selected.address, 'pending'])) as string
-        const gasLimit = BigInt(gasHex) * 12n / 10n
-        const gasPrice = BigInt(gasPriceHex)
-        const fee = gasLimit * gasPrice
-        if (BigInt(balanceHex) < amountRaw + fee) throw new Error('The wallet balance does not cover the amount and estimated network fee.')
-        setReview({ fee: `${formatEther(fee)} ETH (estimate)`, gasLimit, gasPrice, nonce: BigInt(nonceHex) })
-      }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not prepare this transfer.') }
-    finally { setBusy(false) }
-  }
-
-  const send = async () => {
-    if (!selected || !review) return
-    setBusy(true); setError('')
-    try {
-      const amountRaw = parseNativeAmount(amount, selected.chain === 'solana' ? 9 : 18)
-      if (selected.chain === 'solana') {
-        const currentBlockHeight = await transferRpc<number>(transferSolanaRpc, 'getBlockHeight', [{ commitment: 'confirmed' }])
-        if (currentBlockHeight > (review.lastValidBlockHeight ?? 0)) throw new Error('The Solana review expired. Request a fresh review before signing.')
-        const transaction = new Transaction({ feePayer: new PublicKey(selected.address), recentBlockhash: review.blockhash as Transaction['recentBlockhash'] }).add(SystemProgram.transfer({ fromPubkey: new PublicKey(selected.address), toPubkey: new PublicKey(recipient.trim()), lamports: amountRaw }))
-        const unsigned = await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })
-        const prepared: PreparedSolanaTransaction = { transactionBase64: BufferlessBase64(unsigned), version: 'legacy', requiredSigners: [selected.address] }
-        const signed = selected.external?.chain === 'solana'
-          ? await signWithExternalSolanaWallet(selected.external, prepared)
-          : selected.local ? await (await import('./lib/walletVault')).signPreparedSolanaTransaction(selected.local, passphrase, prepared, selected.address) : (() => { throw new Error('No signer is available for this wallet.') })()
-        const wire = Uint8Array.from(atob(signed), char => char.charCodeAt(0))
-        const sig = await transferRpc<string>(transferSolanaRpc, 'sendTransaction', [BufferlessBase64(wire), { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 2 }])
-        let confirmed = false
-        for (let attempt = 0; attempt < 20; attempt++) {
-          const status = await transferRpc<{ value: Array<{ confirmationStatus?: string; err?: unknown } | null> }>(transferSolanaRpc, 'getSignatureStatuses', [[sig], { searchTransactionHistory: true }])
-          const item = status.value[0]
-          if (item?.err) throw new Error('The Solana transaction failed on-chain.')
-          if (item?.confirmationStatus === 'confirmed' || item?.confirmationStatus === 'finalized') { confirmed = true; break }
-          await new Promise(resolve => window.setTimeout(resolve, 1500))
-        }
-        if (!confirmed) throw new Error(`Transaction submitted but confirmation is still pending. Signature: ${sig}`)
-        setSignature(sig)
-      } else {
-        const tx = { from: selected.address, to: getAddress(recipient.trim()), value: `0x${amountRaw.toString(16)}`, gas: `0x${review.gasLimit!.toString(16)}`, gasPrice: `0x${review.gasPrice!.toString(16)}`, chainId: '0x1' }
-        let hash: string
-        if (selected.external?.chain === 'evm') hash = String(await selected.external.provider.request({ method: 'eth_sendTransaction', params: [tx] }))
-        else if (selected.local) {
-          const raw = await (await import('./lib/walletVault')).signNativeEvmTransaction(selected.local, passphrase, { to: tx.to, value: tx.value, gasLimit: review.gasLimit, gasPrice: review.gasPrice, chainId: 1, nonce: Number(review.nonce) })
-          hash = await transferRpc<string>(transferEvmRpc, 'eth_sendRawTransaction', [raw])
-        } else throw new Error('No signer is available for this wallet.')
-        let receipt: { status?: string } | null = null
-        for (let attempt = 0; attempt < 30; attempt++) {
-          receipt = await transferRpc<{ status?: string } | null>(transferEvmRpc, 'eth_getTransactionReceipt', [hash])
-          if (receipt) break
-          await new Promise(resolve => window.setTimeout(resolve, 2000))
-        }
-        if (!receipt) throw new Error(`Transaction submitted but confirmation is still pending. Hash: ${hash}`)
-        if (receipt.status !== '0x1') throw new Error('The Ethereum transaction did not return a successful execution status.')
-        setSignature(hash)
-      }
-      setReview(null); setPassphrase(''); setAmount(''); setRecipient('')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Transfer could not be confirmed.') }
-    finally { setBusy(false) }
-  }
-
-  return <section id="send-assets" className="send-native card-surface"><div className="section-card-heading"><div><span className="small-label">NATIVE TRANSFER</span><h2>Send assets</h2></div><span className="heading-icon"><ArrowUpRight size={17} /></span></div>
-    {!accounts.length ? <div className="holdings-message">Create a local wallet or connect a Solana/EVM wallet to send native assets.</div> : <>
-      <label className="send-field">From wallet<select value={selected?.id ?? ''} onChange={event => { setAccountId(event.target.value); setReview(null) }}>{accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.address.slice(0, 6)}…{item.address.slice(-4)}</option>)}</select></label>
-      <label className="send-field">Recipient address<input value={recipient} onChange={event => { setRecipient(event.target.value); setReview(null) }} placeholder={selected?.chain === 'solana' ? 'Solana address' : '0x…'} autoComplete="off" spellCheck={false} /></label>
-      <label className="send-field">Amount ({selected?.chain === 'solana' ? 'SOL' : 'ETH'})<input inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); setReview(null) }} placeholder="0.00" /></label>
-      {selected?.local && <label className="send-field">Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Used locally to sign" /></label>}
-      {review && <div className="send-review"><span>Network <b>{selected?.chain === 'solana' ? 'Solana Mainnet' : 'Ethereum Mainnet'}</b></span><span>Amount <b>{amount} {selected?.chain === 'solana' ? 'SOL' : 'ETH'}</b></span><span>Recipient <code>{recipient}</code></span><span>Estimated network fee <b>{review.fee}</b></span><button className="button-primary" onClick={() => void send()} disabled={busy || Boolean(selected?.local && !passphrase)}>{busy ? 'Waiting for network confirmation…' : 'Confirm and send'} <ArrowUpRight size={15} /></button></div>}
-      {error && <p className="send-error" role="alert">{error}</p>}
-      {signature && <div className="send-success"><b>Transfer confirmed on {selected?.chain === 'solana' ? 'Solana' : 'Ethereum'} Mainnet</b><a href={selected?.chain === 'solana' ? `https://solscan.io/tx/${signature}` : `https://etherscan.io/tx/${signature}`} target="_blank" rel="noreferrer">View transaction · {signature.slice(0, 12)}… <ExternalLink size={13} /></a></div>}
-      {!review && !signature && <button className="button-primary send-prepare" onClick={() => void prepare()} disabled={busy || !recipient.trim() || !amount.trim() || Boolean(selected?.local && !passphrase)}>{busy ? 'Checking balance and network fee…' : 'Review transfer'} <ArrowRight size={15} /></button>}
-    </>}
-  </section>
-}
-
-function BufferlessBase64(bytes: Uint8Array): string { let binary = ''; bytes.forEach(byte => { binary += String.fromCharCode(byte) }); return btoa(binary) }
-
 async function requestPdaoInsight(message: string): Promise<string> {
   const response = await fetch(`${window.PDAO_CONFIG.walletApi.origin}/v1/ai/ask`, {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -703,30 +629,56 @@ async function requestPdaoInsight(message: string): Promise<string> {
   return result.answer
 }
 
-function Trade({ prices, priceState, amount, setAmount, onToast, connectedWallets, onNavigate }: { prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'; amount: string; setAmount: (s: string) => void; onToast: (s: string) => void; connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void }) {
+function Trade({ prices, priceState, amount, setAmount, connectedWallets, onNavigate }: { prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'; amount: string; setAmount: (s: string) => void; connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void }) {
   const [from, setFrom] = useState<'SOL' | 'USDC'>('SOL')
   const [to, setTo] = useState<'SOL' | 'USDC'>('USDC')
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
-  const [order, setOrder] = useState<JupiterOrder | null>(null)
+  const [order, setOrder] = useState<JupiterIntent | null>(null)
   const [inspection, setInspection] = useState<InspectedSwap | null>(null)
-  const [orderTime, setOrderTime] = useState(0)
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [execution, setExecution] = useState<JupiterExecution | null>(null)
+  const [execution, setExecution] = useState<JupiterReceipt | null>(() => readJupiterReceipt(localStorage))
+  const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
+  const [chainState, setChainState] = useState<JupiterChainState>('pending')
+  const operation = useRef(false)
+  const mounted = useRef(false)
+  const activePayer = useRef('')
   const [aiReview, setAiReview] = useState('')
   const [aiReviewBusy, setAiReviewBusy] = useState(false)
   const [aiReviewError, setAiReviewError] = useState('')
-  const [outputAsset, setOutputAsset] = useState<'SOL' | 'USDC'>('USDC')
 
   useEffect(() => { void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(setLocalWallets).catch(() => setLocalWallets([])) }, [])
   const connectedSolana = connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana')
   const selectedExternal = connectedSolana.find(wallet => `external:${wallet.id}` === payerId)
   const selectedLocal = localWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
-  const feeSponsored = Boolean(order?.gasless || (order?.signatureFeePayer && payerAddress && order.signatureFeePayer !== payerAddress))
+  useEffect(() => { activePayer.current = payerAddress }, [payerAddress])
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const outputAsset = order ? (order.outputMint === SOL_MINT ? 'SOL' : 'USDC') : to
+  const outputDecimals = swapAssets[outputAsset].decimals
+  const showUnits = (value: bigint, decimals: number) => {
+    const digits = value.toString().padStart(decimals + 1, '0')
+    const fraction = digits.slice(-decimals).replace(/0+$/, '')
+    return digits.slice(0, -decimals) + (fraction ? `.${fraction}` : '')
+  }
+  const pending = Boolean(execution && !['finalized', 'failed', 'expired'].includes(chainState))
+  useEffect(() => {
+    if (!execution) return
+    const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed')
+    let active = true
+    let timer: number | undefined
+    const observe = async () => {
+      const state = await readJupiterChainStatus(connection, execution)
+      if (!active) return
+      setChainState(state)
+      if (!['finalized', 'failed', 'expired'].includes(state)) timer = window.setTimeout(() => void observe(), 4_000)
+    }
+    void observe()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [execution])
   const marketAsset = priceState === 'live' ? prices.find(coin => coin.symbol === from) : undefined
 
   useEffect(() => {
@@ -736,18 +688,18 @@ function Trade({ prices, priceState, amount, setAmount, onToast, connectedWallet
     }
   }, [payerId, connectedSolana, localWallets])
 
-  const clearQuote = () => { setOrder(null); setInspection(null); setExecution(null); setAccepted(false); setError(''); setAiReview(''); setAiReviewError('') }
+  const clearQuote = () => { setOrder(null); setInspection(null); setAccepted(false); setError(''); setAiReview(''); setAiReviewError('') }
   const reviewTradeWithAI = async () => {
     if (!order || !inspection || aiReviewBusy) return
-    if (Date.now() - orderTime > 25_000) {
+    if (Date.now() >= order.expiresAt) {
       setAiReviewError('This quote has expired. Request a fresh quote before asking for a review.')
       return
     }
     setAiReviewBusy(true); setAiReviewError(''); setAiReview('')
     const message = [
-      `Review this user-proposed spot swap on Solana Mainnet: ${amount} ${from} to ${formatTokenAmount(order.outAmount, outputDecimals)} ${to}.`,
-      `Provider: Jupiter ${order.router ?? 'route unavailable'}. Quote fee: ${order.feeBps ?? 0} basis points.`,
-      `Quote age at request: ${Math.max(0, Math.round((Date.now() - orderTime) / 1000))} seconds.`,
+      `Review this user-proposed spot swap on Solana Mainnet: ${amount} ${from} to ${formatTokenAmount(order.quotedOutput.toString(), outputDecimals)} ${to}.`,
+      `Provider: Jupiter Metis. Quote fee: ${order.platformFeeBps} basis points.`,
+      `Quote age at request: ${Math.max(0, Math.round((Date.now() - (order.expiresAt - JUPITER_REVIEW_MS)) / 1000))} seconds.`,
       'Discuss quote freshness, slippage, fees, token concentration and what evidence is missing. Treat these browser-provided quote details as unverified. Do not execute or authorize anything; the user must inspect and approve the wallet transaction.',
     ].join(' ')
     try { setAiReview(await requestPdaoInsight(message)) }
@@ -755,94 +707,108 @@ function Trade({ prices, priceState, amount, setAmount, onToast, connectedWallet
     finally { setAiReviewBusy(false) }
   }
   const getQuote = async () => {
-    setBusy(true); setError(''); setOrder(null); setInspection(null); setExecution(null); setAccepted(false)
+    if (operation.current || pending) return
+    operation.current = true; setBusy(true); clearQuote()
     try {
       if (!payerAddress) throw new Error('Connect or select a Solana wallet first.')
       const input = swapAssets[from], output = swapAssets[to]
       const units = parseTokenAmount(amount, input.decimals)
-      const params = new URLSearchParams({ inputMint: input.mint, outputMint: output.mint, amount: units, taker: payerAddress, maxSupportedTransactionVersion: '0', excludeRouters: 'jupiterz,dflow,okx' })
-      const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, { headers: { accept: 'application/json' } })
-      const body = await response.json() as JupiterOrder
-      if (!response.ok) throw new Error(body.errorMessage || `Jupiter quote returned ${response.status}.`)
-      if (!body.requestId || !body.transaction) throw new Error(body.errorMessage || `Jupiter could not build this route${body.errorCode ? ` (code ${body.errorCode})` : ''}.`)
-      if (body.taker !== payerAddress || body.inputMint !== input.mint || body.outputMint !== output.mint || body.inAmount !== units)
-        throw new Error('Jupiter order details do not match the selected wallet, assets and amount.')
-      if (body.router?.toLowerCase() !== 'metis') throw new Error(`Jupiter returned unsupported router “${body.router ?? 'unknown'}”. No transaction was signed.`)
-      if (body.signatureFeePayer && body.signatureFeePayer !== payerAddress)
-        throw new Error('This order uses a different transaction fee payer. Request a wallet-paid order instead.')
-      const transaction = VersionedTransaction.deserialize(Uint8Array.from(atob(body.transaction), char => char.charCodeAt(0)))
-      if (transaction.version !== 0) throw new Error(`This wallet flow supports Solana v0 transactions; Jupiter returned version ${transaction.version}.`)
-      const signerKeys: string[] = transaction.message.staticAccountKeys.slice(0, transaction.message.header.numRequiredSignatures).map(key => String(key.toBase58()))
-      if (!signerKeys.includes(payerAddress)) throw new Error('The returned transaction does not require the selected wallet to sign.')
-      const rpcUrl = new URL(window.PDAO_CONFIG.alchemy.ethereumRpc)
-      if (rpcUrl.protocol !== 'https:' || rpcUrl.hostname !== 'eth-mainnet.g.alchemy.com') throw new Error('The configured Alchemy RPC is not an approved HTTPS Ethereum endpoint.')
-      rpcUrl.hostname = 'solana-mainnet.g.alchemy.com'
-      const checked = await inspectJupiterSwap({
-        connection: new Connection(rpcUrl.toString(), 'confirmed'), transaction,
-        payer: new PublicKey(payerAddress), inputMint: input.mint, outputMint: output.mint,
-        inputAmount: BigInt(units),
+      const selection = { payer: payerAddress, inputMint: input.mint, outputMint: output.mint, inputAmount: BigInt(units) }
+      const params = new URLSearchParams({ inputMint: input.mint, outputMint: output.mint, amount: units,
+        taker: payerAddress, maxSupportedTransactionVersion: '0', excludeRouters: 'jupiterz,dflow,okx',
+        priorityFeeLamports: String(MAX_JUPITER_PRIORITY_LAMPORTS), broadcastFeeType: 'maxCap',
       })
-      setInspection(checked); setOrder(body); setOrderTime(Date.now()); setOutputAsset(to)
+      const requestedAt = Date.now()
+      const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, {
+        headers: { accept: 'application/json' }, signal: AbortSignal.timeout(JUPITER_REVIEW_MS),
+      })
+      const body: unknown = await response.json()
+      if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
+      const intent = readJupiterIntent(body, selection, requestedAt)
+      const transaction = decodeJupiterTransaction(intent.transactionBase64)
+      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed')
+      const checked = await inspectJupiterSwap({ connection, transaction, intent })
+      assertJupiterReviewCurrent(intent, { ...selection, payer: activePayer.current })
+      setInspection(checked); setOrder(intent)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.') }
-    finally { setBusy(false) }
+    finally { operation.current = false; setBusy(false) }
   }
 
   const executeSwap = async () => {
-    if (!order?.transaction || !accepted || !payerAddress) return
-    if (Date.now() - orderTime > 25_000) { setError('This order is no longer fresh. Request a new live quote before signing.'); clearQuote(); return }
-    setBusy(true); setError('')
+    if (!order || !inspection || !accepted || !payerAddress || pending || operation.current) return
+    operation.current = true; setBusy(true); setError('')
     try {
-      const wire = Uint8Array.from(atob(order.transaction), char => char.charCodeAt(0))
-      const transaction = VersionedTransaction.deserialize(wire)
-      const requiredSigners: string[] = transaction.message.staticAccountKeys.slice(0, transaction.message.header.numRequiredSignatures).map(key => String(key.toBase58()))
-      if (!requiredSigners.includes(payerAddress)) throw new Error('The order signer no longer matches the selected wallet.')
-      const rpcUrl = new URL(window.PDAO_CONFIG.alchemy.ethereumRpc)
-      if (rpcUrl.protocol !== 'https:' || rpcUrl.hostname !== 'eth-mainnet.g.alchemy.com') throw new Error('The configured Alchemy RPC is not an approved HTTPS Ethereum endpoint.')
-      rpcUrl.hostname = 'solana-mainnet.g.alchemy.com'
-      const checked = await inspectJupiterSwap({
-        connection: new Connection(rpcUrl.toString(), 'confirmed'), transaction,
-        payer: new PublicKey(payerAddress), inputMint: swapAssets[from].mint,
-        outputMint: swapAssets[to].mint, inputAmount: BigInt(parseTokenAmount(amount, swapAssets[from].decimals)),
-      })
-      if (!inspection || checked.messageHash !== inspection.messageHash) throw new Error('The transaction changed after review. Request a fresh quote before signing.')
-      const prepared: PreparedSolanaTransaction = { transactionBase64: order.transaction, version: 'v0', requiredSigners }
+      const previous = readJupiterReceipt(localStorage)
+      if (previous && previous.signature !== execution?.signature) {
+        setChainState('pending'); setExecution(previous)
+        throw new Error('A previous swap is awaiting a chain check.')
+      }
+      const selection = { inputMint: swapAssets[from].mint, outputMint: swapAssets[to].mint,
+        inputAmount: BigInt(parseTokenAmount(amount, swapAssets[from].decimals)) }
+      const current = () => {
+        if (!mounted.current) throw new Error('Trade was closed before submission.')
+        assertJupiterReviewCurrent(order, { ...selection, payer: activePayer.current })
+      }
+      current()
+      const transaction = decodeJupiterTransaction(order.transactionBase64)
+      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed')
+      const checked = await inspectJupiterSwap({ connection, transaction, intent: order })
+      if (checked.messageHash !== inspection.messageHash || checked.maxNetworkFee !== inspection.maxNetworkFee ||
+          checked.maxAccountRent !== inspection.maxAccountRent) throw new Error('The reviewed transaction or fees changed.')
+      current()
+      const prepared: PreparedSolanaTransaction = { transactionBase64: order.transactionBase64, version: 'v0', requiredSigners: [order.payer] }
       let signedTransaction: string
       if (selectedExternal) signedTransaction = await signWithExternalSolanaWallet(selectedExternal, prepared)
-      else if (selectedLocal) signedTransaction = await (async () => {
+      else if (selectedLocal) {
         const { signPreparedSolanaTransaction } = await import('./lib/walletVault')
-        return signPreparedSolanaTransaction(selectedLocal, passphrase, prepared, payerAddress)
-      })()
-      else throw new Error('Select a connected or local Solana signer.')
+        current()
+        signedTransaction = await signPreparedSolanaTransaction(selectedLocal, passphrase, prepared, payerAddress)
+      } else throw new Error('Select a connected or local Solana signer.')
 
-      const response = await fetch('https://api.jup.ag/swap/v2/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ signedTransaction, requestId: order.requestId, lastValidBlockHeight: order.lastValidBlockHeight }),
-      })
-      const result = await response.json() as JupiterExecution
-      if (!response.ok) throw new Error(result.error || `Jupiter execution returned ${response.status}.`)
-      setExecution(result)
-      if (result.status !== 'Success' || result.code !== 0 || !result.signature) throw new Error(result.error || `Swap was not confirmed (Jupiter code ${result.code ?? 'unknown'}).`)
-      onToast('Jupiter confirmed the swap. The chain signature is available below.')
-      setPassphrase('')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The swap did not execute. No successful result was reported.') }
-    finally { setBusy(false) }
+      const signature = await verifySignedJupiterOrder(signedTransaction, order, inspection.messageHash)
+      const blockhash = transaction.message.recentBlockhash
+      if (!(await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value)
+        throw new Error('The signed transaction blockhash expired. Request a new quote.')
+      current()
+      const concurrent = readJupiterReceipt(localStorage)
+      if (concurrent && concurrent.signature !== execution?.signature) {
+        setChainState('pending'); setExecution(concurrent)
+        throw new Error('A previous swap is awaiting a chain check.')
+      }
+      const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight }
+      saveJupiterReceipt(localStorage, receipt)
+      setChainState('pending'); setExecution(receipt); setProviderResult(null); setPassphrase(''); clearQuote()
+      try {
+        const response = await fetch('https://api.jup.ag/swap/v2/execute', {
+          method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ signedTransaction, requestId: order.requestId, lastValidBlockHeight: order.lastValidBlockHeight }),
+          signal: AbortSignal.timeout(20_000),
+        })
+        setProviderResult(normalizeJupiterExecution(await response.json(), response.ok, signature))
+      } catch { setProviderResult(normalizeJupiterExecution(null, false, signature)) }
+    } catch (reason) { clearQuote(); setError(reason instanceof Error ? reason.message : 'The Jupiter order could not be submitted.') }
+    finally { operation.current = false; setBusy(false) }
   }
 
-  const outputDecimals = swapAssets[outputAsset].decimals
+  const receiptLabel: Record<JupiterChainState, string> = {
+    pending: 'Awaiting Solana confirmation', confirmed: 'Confirmed on Solana', finalized: 'Finalized on Solana',
+    failed: 'Solana finalized the transaction with an error', expired: 'Blockhash expired without an observed transaction',
+    unavailable: 'Solana receipt lookup unavailable',
+  }
   return <div className="trade-layout"><section className="trade-panel card-surface">
-    <div className="trade-heading"><div><span className="small-label">SOLANA MAINNET · JUPITER SWAP V2</span><h2>From one asset to another.</h2></div><button className="icon-button" aria-label="Refresh quote" onClick={getQuote} disabled={busy}><RefreshCw size={16} /></button></div>
+    <div className="trade-heading"><div><span className="small-label">SOLANA MAINNET · JUPITER SWAP V2</span><h2>From one asset to another.</h2></div><button className="icon-button" aria-label="Refresh quote" onClick={getQuote} disabled={busy || pending}><RefreshCw size={16} /></button></div>
     <nav className="trade-shortcuts" aria-label="Wallet actions"><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('send-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowUpRight size={15} /><span><b>Send</b><small>Open wallet transfers</small></span></button><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('receive-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowDownLeft size={15} /><span><b>Receive</b><small>Show deposit addresses</small></span></button><button onClick={() => onNavigate('payments')}><LockKeyhole size={15} /><span><b>Pay privately</b><small>PrivatePAY x402</small></span></button><button onClick={() => onNavigate('ask')}><MessageCircle size={15} /><span><b>Ask PDAO</b><small>AI research assistant</small></span></button></nav>
-    <div className="trade-input-card"><div className="trade-input-top"><span>You pay</span><span>Network <b>Solana</b></span></div><div className="trade-input-line"><input inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" /><select value={from} onChange={event => { setFrom(event.target.value as 'SOL' | 'USDC'); if (event.target.value === to) setTo(from === 'SOL' ? 'USDC' : 'SOL'); clearQuote() }} aria-label="Asset to pay"><option>SOL</option><option>USDC</option></select></div><div className="trade-fiat">{marketAsset && Number(amount) ? `≈ ${money(Number(amount) * marketAsset.price)}` : 'Live market value appears when available'}</div></div>
-    <button className="swap-direction" aria-label="Reverse assets" onClick={() => { setFrom(to); setTo(from); clearQuote() }}><ArrowDownLeft size={17} /></button>
-    <div className="trade-input-card receive-card"><div className="trade-input-top"><span>You receive</span><span>{order ? 'Jupiter estimate' : 'Live quote'}</span></div><div className="trade-input-line"><span className="receive-placeholder">{order ? formatTokenAmount(order.outAmount, outputDecimals) : '—'}</span><select value={to} onChange={event => { setTo(event.target.value as 'SOL' | 'USDC'); if (event.target.value === from) setFrom(to); clearQuote() }} aria-label="Asset to receive"><option>USDC</option><option>SOL</option></select></div><div className="trade-fiat">{order ? `Estimated ${to} from Jupiter · RTSE slippage` : 'Expected output appears after a fresh provider quote'}</div></div>
-    <div className="trade-details"><span>Route <b>{order?.router ?? 'Metis route only'}</b></span><span>Provider fee <b>{order ? `${order.feeBps ?? 0} bps${order.platformFee?.feeBps != null ? ` · Jupiter ${order.platformFee.feeBps} bps` : ''}` : 'Shown in quote'}</b></span><span>Fee asset <b>{order?.feeMint === swapAssets.SOL.mint ? 'SOL' : order?.feeMint === swapAssets.USDC.mint ? 'USDC' : order?.feeMint ?? '—'}</b></span></div>
-    <label className="trade-payer-select">Signing wallet<select value={payerId} onChange={event => { setPayerId(event.target.value); clearQuote() }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select>{payerAddress && <small>{payerAddress}</small>}</label>
+    <div className="trade-input-card"><div className="trade-input-top"><span>You pay</span><span>Network <b>Solana</b></span></div><div className="trade-input-line"><input inputMode="decimal" disabled={busy} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" /><select disabled={busy} value={from} onChange={event => { setFrom(event.target.value as 'SOL' | 'USDC'); if (event.target.value === to) setTo(from === 'SOL' ? 'USDC' : 'SOL'); clearQuote() }} aria-label="Asset to pay"><option>SOL</option><option>USDC</option></select></div><div className="trade-fiat">{marketAsset && Number(amount) ? `≈ ${money(Number(amount) * marketAsset.price)}` : 'Live market value appears when available'}</div></div>
+    <button className="swap-direction" aria-label="Reverse assets" disabled={busy} onClick={() => { setFrom(to); setTo(from); clearQuote() }}><ArrowDownLeft size={17} /></button>
+    <div className="trade-input-card receive-card"><div className="trade-input-top"><span>You receive</span><span>{order ? 'Jupiter estimate' : 'Live quote'}</span></div><div className="trade-input-line"><span className="receive-placeholder">{order ? formatTokenAmount(order.quotedOutput.toString(), outputDecimals) : '—'}</span><select disabled={busy} value={to} onChange={event => { setTo(event.target.value as 'SOL' | 'USDC'); if (event.target.value === from) setFrom(to); clearQuote() }} aria-label="Asset to receive"><option>USDC</option><option>SOL</option></select></div><div className="trade-fiat">{order ? `Estimated ${outputAsset} from Jupiter` : 'Expected output appears after a fresh provider quote'}</div></div>
+    <div className="trade-details"><span>Route <b>Metis ExactIn</b></span><span>Jupiter fee <b>{order ? `${order.platformFeeBps} bps` : 'Shown in quote'}</b></span><span>Fee asset <b>{order?.feeMint === SOL_MINT ? 'SOL' : order?.feeMint === USDC_MINT ? 'USDC' : '—'}</b></span></div>
+    <label className="trade-payer-select">Signing wallet<select disabled={busy} value={payerId} onChange={event => { setPayerId(event.target.value); clearQuote() }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select>{payerAddress && <small>{payerAddress}</small>}</label>
     {selectedLocal && <label className="trade-passphrase">Unlock this local wallet<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-    {order && inspection && <div className="swap-review"><div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>{order.router} · wallet transaction hash {inspection.messageHash.slice(0, 16)}… · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{amount} {from}</dd><dt>Expected output</dt><dd>{formatTokenAmount(order.outAmount, outputDecimals)} {to}</dd><dt>Programs</dt><dd>{inspection.programs.length} approved</dd><dt>Signature fee payer</dt><dd>{order.signatureFeePayer === payerAddress ? 'Your wallet' : order.signatureFeePayer ?? 'Jupiter quote'}</dd><dt>Transaction fee</dt><dd>{feeSponsored ? 'Sponsored / provider-paid' : 'Paid by signer as shown in wallet'}</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, inspected route and fee details.</label><div className="trade-ai-review"><button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={aiReviewBusy}><Sparkles size={14} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>{aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}{aiReview && <p className="trade-ai-answer" aria-live="polite">{aiReview}</p>}<small>Bedrock analysis of quote details only. It cannot place or sign a trade.</small></div></div>}
+    {order && inspection && <div className="swap-review"><div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>Metis · wallet transaction hash {inspection.messageHash.slice(0, 16)}… · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{showUnits(order.inputAmount, swapAssets[from].decimals)} {from}</dd><dt>Expected output</dt><dd>{showUnits(order.quotedOutput, outputDecimals)} {outputAsset}</dd><dt>Minimum received</dt><dd>{showUnits(order.minimumOutput, outputDecimals)} {outputAsset}</dd><dt>Slippage</dt><dd>{order.slippageBps} bps</dd><dt>Programs</dt><dd>{inspection.programs.length} approved</dd><dt>Network fee ceiling</dt><dd>{showUnits(inspection.maxNetworkFee, 9)} SOL</dd><dt>Account rent ceiling</dt><dd>{showUnits(inspection.maxAccountRent, 9)} SOL</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} disabled={busy} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, inspected route and fee details.</label><div className="trade-ai-review"><button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={aiReviewBusy}><Sparkles size={14} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>{aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}{aiReview && <p className="trade-ai-answer" aria-live="polite">{aiReview}</p>}<small>Bedrock analysis of quote details only. It cannot place or sign a trade.</small></div></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
-    {execution?.signature && <div className={`swap-result ${execution.status === 'Success' ? 'success' : 'failed'}`}><b>{execution.status === 'Success' ? 'Swap confirmed on Solana' : 'Swap did not confirm'}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a></div>}
-    {!order && <button className="button-primary trade-submit" onClick={() => payerAddress ? void getQuote() : onNavigate('wallet')} disabled={busy || from === to}>{busy ? 'Fetching Jupiter route…' : !payerAddress ? 'Choose or connect a wallet' : 'Get live Jupiter quote'}{!busy && <ArrowRight size={16} />}</button>}
-    {order && inspection && <button className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={busy || !accepted || Boolean(selectedLocal && !passphrase)}>{busy ? 'Inspecting & waiting for wallet…' : 'Approve in wallet & execute'}<ArrowLeftRight size={16} /></button>}
+    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' || chainState === 'expired' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}</div>}
+    {!order && <button className="button-primary trade-submit" onClick={() => payerAddress ? void getQuote() : onNavigate('wallet')} disabled={busy || pending || from === to}>{busy ? 'Fetching Jupiter route…' : !payerAddress ? 'Choose or connect a wallet' : 'Get live Jupiter quote'}{!busy && <ArrowRight size={16} />}</button>}
+    {order && inspection && <button className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={busy || pending || !accepted || Boolean(selectedLocal && !passphrase)}>{busy ? 'Inspecting & waiting for wallet…' : 'Approve in wallet & execute'}<ArrowLeftRight size={16} /></button>}
     <p className="trade-caption"><ShieldCheck size={14} /> The selected wallet signs locally. No transaction is sent before your approval.</p>
   </section><aside className="trade-aside card-surface"><span className="small-label">LIVE EXECUTION</span><div className="execution-item"><span><Activity size={18} /></span><div><b>Competing routes</b><p>Jupiter returns the selected live router and quote details for this exact wallet and amount.</p></div></div><div className="execution-item"><span><ShieldCheck size={18} /></span><div><b>Wallet approval first</b><p>Review the app quote and your wallet’s own transaction approval before signing.</p></div></div><div className="execution-item"><span><LockKeyhole size={18} /></span><div><b>Keys stay on-device</b><p>External wallets sign in their own approval surface; local vault signing stays in this device.</p></div></div><div className="aside-market"><div className="aside-market-head"><span>MARKET SNAPSHOT</span><span className="service-live"><i /> LIVE</span></div>{prices.slice(0,3).map(coin => <div className="aside-market-row" key={coin.id}><img src={coin.image} alt="" /><b>{coin.symbol}</b><span>{formatUsdPrice(coin.price)}</span><small className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</small></div>)}</div></aside></div>
 }
@@ -999,8 +965,8 @@ function WalletConnections({ standardWallets, evmProviders, connectedWallets, on
     {window.PDAO_CONFIG.web3auth.enabled && <div className="wallet-embedded-option"><div><b>PrivateDAO embedded wallet</b><small>Separate wallet creation with Web3Auth. It never starts after Auth0 sign-in.</small></div><button className="button-secondary" onClick={onConnectEmbedded}>Create or connect</button></div>}
     {connectedWallets.length > 0 && <div className="external-wallet-grid">{connectedWallets.map(item => <article className="external-wallet-card" key={item.id}><div className="external-wallet-brand">{item.icon ? <img src={item.icon} alt="" /> : <Wallet size={22} />}<span><b>{item.name}</b><small>{item.chain === 'solana' ? 'Solana · connected' : `EVM · ${item.chainId}`}</small></span><i className="external-connected-dot" /></div><code>{item.address.slice(0, 10)}…{item.address.slice(-8)}</code><button className="wallet-disconnect" onClick={() => onDisconnect(item.id)}>Disconnect from this app</button></article>)}</div>}
     <div className="wallet-provider-columns">
-      <div className="wallet-provider-group"><div className="wallet-provider-title"><span className="wallet-chain-icon solana-chain">S</span><div><b>Solana wallets</b><small>Wallet Standard discovery</small></div><span className="provider-count">{compatibleSolana.length} found</span></div>{compatibleSolana.length ? compatibleSolana.map(wallet => { const connected = connectedWallets.some(item => item.chain === 'solana' && item.name === wallet.name); return <button className="wallet-provider-option" key={wallet.name} onClick={() => onConnectSolana(wallet)} disabled={connected}><img src={wallet.icon} alt="" /><span><b>{wallet.name}</b><small>{connected ? 'Connected to this app' : 'Detected in this browser'}</small></span><span className={connected ? 'provider-state connected' : 'provider-state'}>{connected ? 'Connected' : 'Connect'}</span></button> }) : <div className="wallet-provider-empty"><span>No compatible Solana wallet was detected in this browser.</span><small>Install a wallet that supports Wallet Standard, then return here to connect.</small></div>}</div>
-      <div className="wallet-provider-group"><div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain">Ξ</span><div><b>EVM wallets</b><small>EIP‑6963 provider discovery</small></div><span className="provider-count">{evmProviders.length} found</span></div>{evmProviders.length ? evmProviders.map(option => { const connected = connectedWallets.some(item => item.chain === 'evm' && item.id.includes(option.info.uuid)); return <button className="wallet-provider-option" key={option.info.uuid} onClick={() => onConnectEvm(option)} disabled={connected}><img src={option.info.icon} alt="" /><span><b>{option.info.name}</b><small>{connected ? 'Connected to this app' : 'Detected in this browser'}</small></span><span className={connected ? 'provider-state connected' : 'provider-state'}>{connected ? 'Connected' : 'Connect'}</span></button> }) : <div className="wallet-provider-empty"><span>No EVM wallet provider was detected in this browser.</span><small>Multiple providers are discovered separately when they support EIP‑6963.</small></div>}</div>
+      <div className="wallet-provider-group"><div className="wallet-provider-title"><span className="wallet-chain-icon solana-chain">S</span><div><b>Solana wallets</b><small>Wallet Standard discovery</small></div><span className="provider-count">{compatibleSolana.length} found</span></div>{compatibleSolana.length ? compatibleSolana.map(wallet => { const connected = connectedWallets.some(item => item.chain === 'solana' && item.wallet === wallet); return <button className="wallet-provider-option" key={getWalletProviderId(wallet)} onClick={() => onConnectSolana(wallet)} disabled={connected}><img src={wallet.icon} alt="" /><span><b>{wallet.name}</b><small>{connected ? 'Connected to this app' : 'Detected in this browser'}</small></span><span className={connected ? 'provider-state connected' : 'provider-state'}>{connected ? 'Connected' : 'Connect'}</span></button> }) : <div className="wallet-provider-empty"><span>No compatible Solana wallet was detected in this browser.</span><small>Install a wallet that supports Wallet Standard, then return here to connect.</small></div>}</div>
+      <div className="wallet-provider-group"><div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain">Ξ</span><div><b>EVM wallets</b><small>EIP‑6963 provider discovery</small></div><span className="provider-count">{evmProviders.length} found</span></div>{evmProviders.length ? evmProviders.map(option => { const connected = connectedWallets.some(item => item.chain === 'evm' && item.provider === option.provider); return <button className="wallet-provider-option" key={getWalletProviderId(option.provider)} onClick={() => onConnectEvm(option)} disabled={connected}><img src={option.info.icon} alt="" /><span><b>{option.info.name}</b><small>{connected ? 'Connected to this app' : 'Detected in this browser'}</small></span><span className={connected ? 'provider-state connected' : 'provider-state'}>{connected ? 'Connected' : 'Connect'}</span></button> }) : <div className="wallet-provider-empty"><span>No EVM wallet provider was detected in this browser.</span><small>Multiple providers are discovered separately when they support EIP‑6963.</small></div>}</div>
     </div>
     <div className="wallet-install-row"><div><b>Looking for another wallet?</b><small>These options were not detected here. Install one and return; the app checks again automatically when it opens.</small></div><div className="wallet-install-options">{suggestedWallets.filter(item => !detectedNames.has(item.name.toLowerCase())).map(item => <a key={item.name} href={item.href} target="_blank" rel="noreferrer"><span>{item.name}</span><small>{item.chain} · not detected</small><ArrowUpRight size={14} /></a>)}</div></div>
     <div className="wallet-standard-foot"><ShieldCheck size={16} /><span>Wallet providers control the approval screen and signing. “Not detected” means this browser did not announce that provider; it does not mean the wallet is unavailable on your device.</span></div>
@@ -1035,14 +1001,14 @@ function readLocal<T>(key: string, fallback: T): T {
   } catch { return fallback }
 }
 
-function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Market[]; services: Service[]; onToast: (message: string) => void; onNavigate: (section: Section) => void }) {
+function BotsWorkspace({ prices, catalog, onToast, onNavigate }: { prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void }) {
   const [tab, setTab] = useState<BotTab>('Policy')
   const [policy, setPolicy] = useState<BotPolicy>(() => readLocal(botPolicyKey, defaultBotPolicy))
   const [team, setTeam] = useState<TeamBot[]>(() => {
     try {
       const saved = localStorage.getItem(teamBotsKey)
       const parsed = saved ? JSON.parse(saved) as TeamBot[] : defaultTeamBots
-      // A profile cannot be active unless it has a current, explicitly selected route.
+      // Restoring a local preference never grants trading or payment authority.
       return parsed.map(bot => ({ ...bot, enabled: bot.enabled === true && Boolean(bot.routeId) }))
     }
     catch { return defaultTeamBots }
@@ -1055,7 +1021,8 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
   const [revealed, setRevealed] = useState<{ id: string; value: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [autopilot, setAutopilot] = useState<{ state: 'loading' | 'ready' | 'unavailable'; enabled?: boolean; operational?: boolean; blockers?: number }>({ state: 'loading' })
+  const [autopilot, setAutopilot] = useState<BotStatusRead<PrivatePayAutopilotStatus>>({ state: 'loading' })
+  const autopilotRequest = useRef(0)
   const [botAiAnswer, setBotAiAnswer] = useState('')
   const [botAiBusy, setBotAiBusy] = useState(false)
   const [botAiError, setBotAiError] = useState('')
@@ -1065,14 +1032,10 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
     catch { setError('Encrypted local storage is unavailable in this browser.') }
   }
   const refreshAutopilot = async () => {
+    const request = ++autopilotRequest.current
     setAutopilot({ state: 'loading' })
-    try {
-      const response = await fetch('https://agents.privatedao.org/api/privatepay/autopilot/status', { headers: { accept: 'application/json' } })
-      if (!response.ok) throw new Error('Autopilot status request failed.')
-      const data = await response.json() as Record<string, unknown>
-      const blockers = Array.isArray(data.activation_blockers) ? data.activation_blockers.length : undefined
-      setAutopilot({ state: 'ready', enabled: data.enabled === true, operational: data.operational === true, blockers })
-    } catch { setAutopilot({ state: 'unavailable' }) }
+    const status = await readPrivatePayAutopilot()
+    if (request === autopilotRequest.current) setAutopilot(status)
   }
   useEffect(() => { void refreshVault(); void refreshAutopilot() }, [])
 
@@ -1104,24 +1067,21 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
       setRevealed({ id: record.id, value }); setUnlockPassphrase('')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not unlock this secret.') }
   }
-  const relatedServices = services.filter(service => /wallet|risk|classif|research|market/i.test(`${service.id ?? ''} ${service.name ?? ''} ${service.title ?? ''}`)).slice(0, 4)
-  const agentRoutes = services.filter(service => Boolean(service.id)).filter(service => /research|market|risk|wallet|decision|simulate|quote/i.test(`${service.id ?? ''} ${service.name ?? ''} ${service.title ?? ''}`))
-  const routeTitle = (route: Service) => route.title ?? route.name ?? route.id ?? 'Agent route'
-  useEffect(() => {
-    if (!services.length) return
-    const available = new Set(agentRoutes.map(route => route.id))
-    setTeam(current => {
-      const next = current.map(bot => available.has(bot.routeId ?? '') ? bot : bot.enabled ? { ...bot, enabled: false } : bot)
-      if (next.some((bot, index) => bot !== current[index])) {
-        try { localStorage.setItem(teamBotsKey, JSON.stringify(next)) } catch { /* local-only preference; UI remains fail-closed */ }
-      }
-      return next
-    })
-  }, [services])
+  const routes = projectBotRoutes(catalog, policy.network)
+  const agentRoutes = routes.state === 'ready' ? routes.value : []
+  const relatedServices = agentRoutes.slice(0, 4)
+  const routeTitle = (route: BotCatalogService) => route.title || route.name || route.id
+  const routeSummary = routes.state === 'ready'
+    ? `${agentRoutes.length} catalog routes for this network`
+    : routes.state === 'loading' ? 'Checking Agent Exchange…' : botStatusFailureLabel(routes)
+  const trading = projectBotTradingStatus(policy.network)
+  const countLabel = (count: BotStatusRead<number>) => count.state === 'ready'
+    ? String(count.value)
+    : count.state === 'loading' ? 'Checking…' : botStatusFailureLabel(count)
   const updateTeamBot = (id: string, update: Partial<TeamBot>) => saveTeam(team.map(item => item.id === id ? { ...item, ...update } : item))
   const toggleTeamBot = (bot: TeamBot) => {
-    if (!bot.enabled && !bot.routeId) {
-      onToast('Assign a live Agent Exchange route before enabling this profile.')
+    if (!bot.enabled && !agentRoutes.some(route => route.id === bot.routeId)) {
+      onToast('Choose a current catalog route for this network before enabling this local profile.')
       return
     }
     saveTeam(team.map(item => item.id === bot.id ? { ...item, enabled: !item.enabled } : item))
@@ -1156,7 +1116,11 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
   }
 
   return <section className="bots-workspace">
-    <div className="bots-intro card-surface"><div className="bots-intro-icon"><Bot size={23} /></div><div><span className="small-label">PDAO TRADING DESK</span><h2>Fast ideas. Your call on every trade.</h2><p>Policies and team notes stay on this device. This workspace never receives your primary wallet key.</p></div><div className="bots-live-state"><i /> MAINNET</div></div>
+    <div className="bots-intro card-surface"><div className="bots-intro-icon"><Bot size={23} /></div><div><span className="small-label">PDAO TRADING DESK</span><h2>Fast ideas. Your call on every trade.</h2><p>Policies and team notes stay on this device. This workspace never receives your primary wallet key.</p></div><div className="bots-live-state">{trading.network?.label ?? 'Unknown policy network'}</div></div>
+    <div className="bot-panel card-surface" aria-live="polite">
+      <p>{trading.execution === 'local-configuration-only' && 'Trading execution: local configuration only'}</p>
+      <p>Remote positions: {countLabel(trading.positions)} · Remote fills: {countLabel(trading.fills)}</p>
+    </div>
     <div className="bots-tabs" role="tablist" aria-label="Bot workspace">{(['Policy', 'Vault', 'Team Bots', 'DApp Browser'] as BotTab[]).map(item => <button role="tab" aria-selected={tab === item} className={tab === item ? 'active' : ''} key={item} onClick={() => { setTab(item); setError('') }}>{item}</button>)}</div>
     {tab === 'Policy' && <div className="bot-policy-layout">
       <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">STRATEGY & SPENDING POLICY</span><h3>Set your bot’s playbook.</h3></div><span className="manual-badge"><ShieldCheck size={13} /> Manual approval</span></div>
@@ -1164,206 +1128,28 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
         <div className="bot-policy-actions"><span><LockKeyhole size={14} /> Saved locally · trades require your wallet approval</span><button className="button-primary" onClick={savePolicy}><ShieldCheck size={15} /> Save policy</button></div>
         <div className="bot-suggestion"><Sparkles size={16} /><div><b>Live market context</b><p>{prices.length ? `${prices.slice(0, 3).map(asset => `${asset.symbol} ${asset.change >= 0 ? '+' : ''}${asset.change.toFixed(2)}%`).join(' · ')} · Review current signals before acting.` : 'Market signals will appear when the live feed is available.'}</p></div></div><button className="bot-ai-link" onClick={() => void reviewPolicyWithAI()} disabled={botAiBusy}><Sparkles size={15} /><span><b>{botAiBusy ? 'Reviewing policy…' : 'Ask PDAO AI to review this bot policy'}</b><small>Bedrock analysis · no trade execution</small></span><ArrowRight size={15} /></button>{botAiError && <p className="form-error" role="alert">{botAiError}</p>}{botAiAnswer && <div className="bot-ai-answer" aria-live="polite"><b>Policy review</b><p>{botAiAnswer}</p><small>Analysis only. The bot is not executing trades.</small></div>}
       </section>
-      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.operational ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking live status…' : autopilot.state === 'unavailable' ? 'Status unavailable' : autopilot.operational ? 'Operational' : 'Awaiting activation'}</b><small>{autopilot.state === 'ready' ? `${autopilot.enabled ? 'Enabled' : 'Not enabled'}${autopilot.blockers === undefined ? '' : ` · ${autopilot.blockers} activation blockers`}` : 'Read-only Agent Exchange status'}</small></div></div><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
-        <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">AGENT EXCHANGE</span><h3>Research capabilities</h3></div><span className="exchange-live-chip"><i /> {services.length ? `${services.length} LIVE` : 'CONNECTING'}</span></div>{relatedServices.length ? <div className="bot-service-list">{relatedServices.map((service, index) => <div key={service.id ?? index}><span><Bot size={15} /></span><div><b>{service.title ?? service.name ?? service.id}</b><small>{service.id ?? 'Agent service'}</small></div><button aria-label="Explore this service" onClick={() => onNavigate('exchange')}><ArrowUpRight size={15} /></button></div>)}</div> : <p>Live wallet research and risk services will appear here from the Agent Exchange catalog.</p>}<button className="text-action" onClick={() => onNavigate('exchange')}>View live services <ArrowRight size={14} /></button></section></aside>
+      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only Agent Exchange status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
+        <section className="bot-panel card-surface">
+          <div className="bot-panel-heading"><div><span className="small-label">AGENT EXCHANGE</span><h3>Research capabilities</h3></div></div>
+          <p role="status">{routeSummary}</p>
+          {relatedServices.length > 0 && <div className="bot-service-list">{relatedServices.map(service => <div key={service.id}><span><Bot size={15} /></span><div><b>{routeTitle(service)}</b><small>{service.status}</small></div><button aria-label="Explore this service" onClick={() => onNavigate('exchange')}><ArrowUpRight size={15} /></button></div>)}</div>}
+          <button className="text-action" onClick={() => onNavigate('exchange')}>View service catalog <ArrowRight size={14} /></button>
+        </section></aside>
     </div>}
     {tab === 'Vault' && <section className="bot-panel card-surface bot-vault-panel"><div className="bot-panel-heading"><div><span className="small-label">ENCRYPTED BOT VAULT</span><h3>Secrets remain on this device.</h3></div><span className="vault-seal"><LockKeyhole size={17} /> AES-GCM</span></div><p className="bot-vault-copy">Values are encrypted locally with a passphrase before they are stored in IndexedDB. Only labels and encrypted values persist; plaintext is held in memory only while you enter or reveal it.</p><div className="vault-add-grid"><label>Secret label<input value={secretLabel} onChange={event => setSecretLabel(event.target.value)} placeholder="COPY_SOURCE, API token…" /></label><label>Secret value<input type="password" autoComplete="off" value={secretValue} onChange={event => setSecretValue(event.target.value)} placeholder="Enter a secret" /></label><label>Vault passphrase<input type="password" autoComplete="new-password" value={vaultPassphrase} onChange={event => setVaultPassphrase(event.target.value)} placeholder="At least 12 characters" /></label><button className="button-primary" onClick={() => void addSecret()} disabled={busy || !secretLabel.trim() || !secretValue.trim() || vaultPassphrase.length < 12}>{busy ? 'Encrypting…' : <><Plus size={15} /> Encrypt & save</>}</button></div><div className="vault-unlock-row"><label>Passphrase to reveal a stored value<input type="password" autoComplete="current-password" value={unlockPassphrase} onChange={event => setUnlockPassphrase(event.target.value)} placeholder="Entered only when you choose Reveal" /></label><span>{secrets.length} encrypted {secrets.length === 1 ? 'item' : 'items'}</span></div>{error && <div className="form-error" role="alert">{error}</div>}<div className="secret-list">{secrets.length ? secrets.map(record => <article key={record.id}><span className="secret-lock"><LockKeyhole size={15} /></span><div><b>{record.label}</b><small>Encrypted on this device · {new Date(record.createdAt).toLocaleDateString()}</small>{revealed?.id === record.id && <code>{revealed.value}</code>}</div><button className="icon-button" aria-label={revealed?.id === record.id ? 'Hide secret' : 'Reveal secret'} onClick={() => revealed?.id === record.id ? setRevealed(null) : void revealSecret(record)}>{revealed?.id === record.id ? <EyeOff size={16} /> : <Eye size={16} />}</button><button className="icon-button danger-icon" aria-label="Delete secret" onClick={() => { void import('./lib/walletVault').then(({ removeBotSecret }) => removeBotSecret(record.id)).then(() => { setSecrets(items => items.filter(item => item.id !== record.id)); if (revealed?.id === record.id) setRevealed(null) }).catch(() => setError('Could not delete this encrypted secret.')) }}><Trash2 size={15} /></button></article>) : <div className="vault-empty"><LockKeyhole size={20} /><span>No bot secrets saved yet.</span></div>}</div><div className="primary-key-note"><ShieldCheck size={16} /><span>Your primary wallet recovery phrase is kept in the Wallet vault and is never shared with bots or Agent Exchange.</span></div></section>}
-    {tab === 'Team Bots' && <section className="bot-panel card-surface team-panel"><div className="bot-panel-heading"><div><span className="small-label">TEAM BOT ROSTER</span><h3>One lead. Focused specialists.</h3></div><button className="button-secondary" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={15} /> Add team bot</button></div><div className="agent-route-discovery"><div><span className="small-label">LIVE ROUTE DISCOVERY</span><h4>{services.length ? `${agentRoutes.length} research routes available` : 'Waiting for Agent Exchange'}</h4><p>{services.length ? 'Assign a published route to a specialist. Quotes, signing and receipts remain separate, user-approved steps.' : 'The live catalog will appear here when Agent Exchange responds.'}</p></div><div className="agent-route-badge"><span className={`status-light ${services.length ? 'live' : ''}`} />{services.length ? 'CATALOG CONNECTED' : 'UNAVAILABLE'}</div></div><label className="lead-bot-field">Lead bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} onBlur={savePolicy} /></label><div className="team-bot-grid">{team.map(bot => { const assignedRoute = services.find(service => service.id === bot.routeId); return <article className="team-bot-card" key={bot.id}><div className="team-bot-top"><span className="team-bot-icon"><Bot size={18} /></span><button className={`bot-toggle ${bot.enabled ? 'on' : ''}`} aria-label={`${bot.enabled ? 'Pause' : 'Enable'} ${bot.name}`} aria-pressed={bot.enabled} onClick={() => toggleTeamBot(bot)}><i /></button></div><label>Bot name<input value={bot.name} onChange={event => updateTeamBot(bot.id, { name: event.target.value })} /></label><div className="team-bot-fields"><label>Role<input value={bot.role} onChange={event => updateTeamBot(bot.id, { role: event.target.value })} /></label><label>Strategy<input value={bot.strategy} onChange={event => updateTeamBot(bot.id, { strategy: event.target.value })} /></label><label>Scope<input value={bot.scope} onChange={event => updateTeamBot(bot.id, { scope: event.target.value })} /></label></div><label className="team-route-field">Agent Exchange route<select value={bot.routeId ?? ''} onChange={event => updateTeamBot(bot.id, { routeId: event.target.value || undefined, enabled: event.target.value ? bot.enabled : false })}><option value="">Choose a live route</option>{agentRoutes.map(route => <option value={route.id} key={route.id}>{routeTitle(route)} · {route.id}</option>)}</select></label><div className="team-route-status"><span><i className={assignedRoute ? 'enabled-dot' : ''} />{assignedRoute ? `Route discovered · ${assignedRoute.id}` : 'No provider route assigned'}</span>{assignedRoute && <button onClick={() => onNavigate('exchange')}>Review route <ArrowUpRight size={13} /></button>}</div><footer><span><i className={bot.enabled ? 'enabled-dot' : ''} />{bot.enabled ? 'Policy enabled locally' : 'Paused locally'}</span><button onClick={() => saveTeam(team.filter(item => item.id !== bot.id))}><Trash2 size={14} /> Remove</button></footer></article>})}<button className="team-add-card" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={20} /><b>Add a specialist</b><span>Configure its role and assign a live route</span></button></div><div className="primary-key-note"><ShieldCheck size={16} /><span>Routes are catalog references only. A profile never receives wallet keys, signs, settles, or launches an autonomous trade without a separate provider quote and your explicit wallet approval.</span></div></section>}
+    {tab === 'Team Bots' && <section className="bot-panel card-surface team-panel"><div className="bot-panel-heading"><div><span className="small-label">TEAM BOT ROSTER</span><h3>One lead. Focused specialists.</h3></div><button className="button-secondary" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={15} /> Add team bot</button></div><div className="agent-route-discovery"><div><span className="small-label">CATALOG ROUTES</span><h4>{routeSummary}</h4><p>Link a catalog route to a local profile. Quotes, signing and receipts remain separate, user-approved steps.</p></div></div><label className="lead-bot-field">Lead bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} onBlur={savePolicy} /></label><div className="team-bot-grid">{team.map(bot => { const assignedRoute = agentRoutes.find(service => service.id === bot.routeId); return <article className="team-bot-card" key={bot.id}><div className="team-bot-top"><span className="team-bot-icon"><Bot size={18} /></span><button className={`bot-toggle ${bot.enabled ? 'on' : ''}`} aria-label={`${bot.enabled ? 'Pause' : 'Enable'} ${bot.name}`} aria-pressed={bot.enabled} onClick={() => toggleTeamBot(bot)}><i /></button></div><label>Bot name<input value={bot.name} onChange={event => updateTeamBot(bot.id, { name: event.target.value })} /></label><div className="team-bot-fields"><label>Role<input value={bot.role} onChange={event => updateTeamBot(bot.id, { role: event.target.value })} /></label><label>Strategy<input value={bot.strategy} onChange={event => updateTeamBot(bot.id, { strategy: event.target.value })} /></label><label>Scope<input value={bot.scope} onChange={event => updateTeamBot(bot.id, { scope: event.target.value })} /></label></div><label className="team-route-field">Agent Exchange route<select value={bot.routeId ?? ''} onChange={event => updateTeamBot(bot.id, { routeId: event.target.value || undefined, enabled: event.target.value ? bot.enabled : false })}><option value="">Choose a catalog route</option>{bot.routeId && !assignedRoute && <option value={bot.routeId} disabled>{bot.routeId} · unavailable</option>}{agentRoutes.map(route => <option value={route.id} key={route.id}>{routeTitle(route)} · {route.status}</option>)}</select></label><div className="team-route-status"><span><i className={assignedRoute ? 'enabled-dot' : ''} />{assignedRoute ? `Catalog status · ${assignedRoute.status}` : bot.routeId ? 'Saved route unavailable for this policy' : 'No provider route assigned'}</span>{assignedRoute && <button onClick={() => onNavigate('exchange')}>Review route <ArrowUpRight size={13} /></button>}</div><footer><span><i className={bot.enabled ? 'enabled-dot' : ''} />{bot.enabled ? 'Local preference enabled' : 'Local preference paused'}</span><button onClick={() => saveTeam(team.filter(item => item.id !== bot.id))}><Trash2 size={14} /> Remove</button></footer></article>})}<button className="team-add-card" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={20} /><b>Add a specialist</b><span>Configure its role and assign a catalog route</span></button></div><div className="primary-key-note"><ShieldCheck size={16} /><span>Routes are catalog references only. A profile never receives wallet keys, signs, settles, or launches an autonomous trade without a separate provider quote and your explicit wallet approval.</span></div></section>}
     {tab === 'DApp Browser' && <section className="bot-panel card-surface dapp-panel"><div className="bot-panel-heading"><div><span className="small-label">SOLANA TRADING DESTINATIONS</span><h3>Choose your trading venue.</h3><p>Open an external app in a new tab. Connect your wallet there only if you decide to.</p></div><span className="dapp-globe"><ExternalLink size={19} /></span></div><div className="dapp-grid">{tradingApps.map(app => <a className="dapp-card" href={app.url} target="_blank" rel="noopener noreferrer" key={app.name}><span className={`dapp-mark ${app.color}`}>{app.mark}</span><span className="dapp-card-copy"><b>{app.name}</b><small>{app.detail}</small></span><ExternalLink size={15} /></a>)}</div><div className="dapp-footnote"><ShieldCheck size={15} /><span>External destinations open outside this wallet. PrivateDAO does not send your recovery phrase or submit trades to these sites.</span></div></section>}
   </section>
 }
 
-function Payments({ amount, setAmount, onToast, onNavigate, connectedWallets }: { amount: string; setAmount: (s: string) => void; onToast: (s: string) => void; onNavigate: (section: Section) => void; connectedWallets: ConnectedExternalWallet[] }) {
-  const [resource, setResource] = useState('https://agents.privatedao.org/services/privatepay-x402')
-  const [provider, setProvider] = useState('privatedao-agent-exchange')
-  const [wallets, setWallets] = useState<WalletRecord[]>([])
-  const [payerId, setPayerId] = useState('')
-  const [quote, setQuote] = useState<PrivatePayQuote | null>(null)
-  const [prepared, setPrepared] = useState<PrivatePayPreparedResponse | null>(null)
-  const [paymentPayload, setPaymentPayload] = useState<Record<string, unknown> | null>(null)
-  const [verification, setVerification] = useState<PrivatePayVerification | null>(null)
-  const [settlement, setSettlement] = useState<PrivatePaySettlement | null>(null)
-  const [passphrase, setPassphrase] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [railState, setRailState] = useState<'loading' | 'live' | 'unavailable'>('loading')
-  const clearPayment = () => { setQuote(null); setPrepared(null); setPaymentPayload(null); setVerification(null); setSettlement(null); setPassphrase(''); setError('') }
-  useEffect(() => {
-    let active = true
-    void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => {
-      if (!active) return
-      setWallets(records)
-      setPayerId(current => current || (records[0] ? `local:${records[0].id}` : ''))
-    }).catch(() => { if (active) setError('Local wallet storage is unavailable in this browser.') })
-    return () => { active = false }
-  }, [])
-  useEffect(() => {
-    if (!payerId && connectedWallets.some(wallet => wallet.chain === 'solana')) {
-      const first = connectedWallets.find(wallet => wallet.chain === 'solana')!
-      setPayerId(`external:${first.id}`)
-    }
-  }, [connectedWallets, payerId])
-  useEffect(() => {
-    let active = true
-    void fetch('https://agents.privatedao.org/api/privatepay/status', { headers: { accept: 'application/json' } })
-      .then(async response => { if (!response.ok) throw new Error('PrivatePAY status is unavailable.'); return response.json() as Promise<{ operational?: boolean; enabled?: boolean }> })
-      .then(status => { if (active) setRailState(status.operational === true && status.enabled === true ? 'live' : 'unavailable') })
-      .catch(() => { if (active) setRailState('unavailable') })
-    return () => { active = false }
-  }, [])
-  const localPayer = wallets.find(wallet => `local:${wallet.id}` === payerId)
-  const externalPayer = connectedWallets.find((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana' && `external:${wallet.id}` === payerId)
-  const payerAddress = localPayer?.solanaAddress ?? externalPayer?.address
-  const payerLabel = localPayer ? 'Local wallet' : externalPayer?.name
-  const resetForEdit = (action: () => void) => { action(); clearPayment() }
-  const postPrivatePay = async <T,>(path: 'requirements' | 'prepare' | 'verify' | 'settle', body: Record<string, unknown>): Promise<T> => {
-    const response = await fetch(`https://agents.privatedao.org/api/privatepay/x402/${path}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body),
-    })
-    const result = await response.json().catch(() => ({})) as Record<string, unknown>
-    if (path === 'settle' && (response.status === 202 || response.status === 503)) return { ...result, pending: true } as T
-    if (!response.ok) {
-      const nested = result.error && typeof result.error === 'object' ? result.error as Record<string, unknown> : {}
-      const message = typeof result.message === 'string' ? result.message : typeof nested.message === 'string' ? nested.message : `PrivatePAY returned ${response.status}.`
-      throw new Error(message)
-    }
-    return result as T
-  }
-  const ensureQuoteFresh = () => {
-    if (quote?.expires_at && new Date(quote.expires_at).getTime() <= Date.now()) {
-      clearPayment()
-      setError('This quote has expired. Request a fresh quote to continue.')
-      return false
-    }
-    return true
-  }
-  const requestQuote = async () => {
-    clearPayment()
-    const match = amount.trim().match(/^(\d+)(?:\.(\d{1,6}))?$/)
-    if (!match || !/^https:\/\//i.test(resource.trim()) || !provider.trim() || !payerAddress) {
-      setError(!payerAddress ? 'Connect a Solana wallet or select a local wallet so the quote is bound to its payer address.' : 'Enter a positive USDC amount, an HTTPS resource and a provider ID.')
-      return
-    }
-    const baseUnits = `${match[1]}${(match[2] ?? '').padEnd(6, '0')}`.replace(/^0+(?=\d)/, '')
-    if (baseUnits === '0') { setError('Enter an amount greater than zero.'); return }
-    setBusy(true)
-    try {
-      const result = await postPrivatePay<PrivatePayQuote>('requirements', { resource: resource.trim(), provider_id: provider.trim(), amount_base_units: baseUnits, payer: payerAddress, require_pdao_wallet: false })
-      if (!result.requirements?.accepts?.length) throw new Error('The payment provider returned no usable payment requirements.')
-      setQuote(result)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not request a live quote.') }
-    finally { setBusy(false) }
-  }
-  const accept = quote?.requirements?.accepts?.[0]
-  const exactAmount = accept?.amount && /^\d+$/.test(accept.amount) ? `${(BigInt(accept.amount) / 1_000_000n).toString()}.${(BigInt(accept.amount) % 1_000_000n).toString().padStart(6, '0')} USDC` : null
-  const preparePayment = async () => {
-    if (!payerAddress || !quote?.request_id || !accept?.payTo || !accept.amount || !ensureQuoteFresh()) return
-    setBusy(true); setError('')
-    try {
-      const result = await postPrivatePay<PrivatePayPreparedResponse>('prepare', {
-        phase: 'transfer', request_id: quote.request_id, payer: payerAddress,
-        owner: accept.payTo, amount_base_units: accept.amount,
-      })
-      if (!result.transaction_base64 || !result.version || !result.required_signers) throw new Error('The provider returned an incomplete signing request.')
-      setPrepared(result)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not prepare the private transfer.') }
-    finally { setBusy(false) }
-  }
-  const signAndVerify = async () => {
-    if (!payerAddress || !quote?.requirements || !accept || !prepared || (localPayer && !passphrase) || !ensureQuoteFresh()) return
-    setBusy(true); setError(''); setVerification(null); setPaymentPayload(null)
-    try {
-      const signingRequest = {
-        transactionBase64: prepared.transaction_base64!,
-        version: prepared.version!,
-        requiredSigners: prepared.required_signers!,
-      } satisfies PreparedSolanaTransaction
-      const transactionBase64 = localPayer
-        ? await (async () => { const { signPreparedSolanaTransaction } = await import('./lib/walletVault'); return signPreparedSolanaTransaction(localPayer, passphrase, signingRequest, payerAddress) })()
-        : externalPayer ? await signWithExternalSolanaWallet(externalPayer, signingRequest)
-        : (() => { throw new Error('Select a connected Solana wallet to sign this payment.') })()
-      const payload: Record<string, unknown> = {
-        x402Version: 2,
-        resource: quote.requirements.resource,
-        accepted: accept,
-        payload: { transaction: transactionBase64 },
-      }
-      setPassphrase('')
-      const result = await postPrivatePay<PrivatePayVerification>('verify', {
-        x402Version: 2, paymentPayload: payload, paymentRequirements: accept,
-      })
-      if (result.isValid !== true) throw new Error(typeof result.invalidReason === 'string' ? result.invalidReason : 'The facilitator did not verify this payment. No settlement was requested.')
-      setPaymentPayload(payload)
-      setVerification(result)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not sign and verify this payment.') }
-    finally { setBusy(false) }
-  }
-  const settlePayment = async () => {
-    if (!paymentPayload || !verification || verification.isValid !== true || !accept || !ensureQuoteFresh()) return
-    setBusy(true); setError('')
-    try {
-      const result = await postPrivatePay<PrivatePaySettlement>('settle', {
-        x402Version: 2, paymentPayload, paymentRequirements: accept,
-      })
-      if (result.pending === true) { setSettlement(result); return }
-      if (result.success !== true) throw new Error('The provider did not return a confirmed settlement. Check the payment status before retrying.')
-      setSettlement(result)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Settlement was not confirmed. Check payment status before retrying.') }
-    finally { setBusy(false) }
-  }
-  const copyPayTo = async () => {
-    if (!accept?.payTo) return
-    try { await navigator.clipboard.writeText(accept.payTo); onToast('Quoted recipient copied.') }
-    catch { onToast('Clipboard access is unavailable in this context.') }
-  }
-  return <div className="payments-layout">
-    <section className="payment-intro">
-      <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY · X402</span>
-      <h2>Private payment,<br />from inside your wallet.</h2>
-      <p>Review the exact terms, sign on this device, then confirm settlement with the provider.</p>
-      <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b>{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · live provider status</small></div><ShieldCheck size={19} /></div>
-      <div className="payment-disclosure"><ShieldCheck size={17} /><span>Your recovery phrase stays in the local wallet vault. The signed transaction is sent to the facilitator for verification; settlement is requested only after verification passes and you confirm.</span></div>
-      {quote?.public_disclosure && <div className="payment-disclosure"><LockKeyhole size={16} /><span>{quote.public_disclosure}</span></div>}
-      {quote?.provider_disclosure && <div className="payment-disclosure"><Eye size={16} /><span>{quote.provider_disclosure}</span></div>}
-    </section>
-    <section className="payment-form card-surface">
-      <div className="payment-form-head"><span className="small-label">PRIVATEPAY CHECKOUT</span><span className="form-lock"><LockKeyhole size={14} /> {railState === 'live' ? 'CONNECTED' : 'PROVIDER STATUS'}</span></div>
-      {payerAddress ? <label>Paying wallet<select value={payerId} onChange={event => resetForEdit(() => setPayerId(event.target.value))}>{wallets.map(wallet => <option key={`local:${wallet.id}`} value={`local:${wallet.id}`}>PrivateDAO · {wallet.solanaAddress.slice(0, 8)}…{wallet.solanaAddress.slice(-6)}</option>)}{connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana').map(wallet => <option key={`external:${wallet.id}`} value={`external:${wallet.id}`}>{wallet.name} · {wallet.address.slice(0, 8)}…{wallet.address.slice(-6)}</option>)}</select><small className="payer-address">{payerAddress} · {payerLabel}</small></label> : <div className="wallet-needed"><span>No Solana wallet is connected yet.</span><button className="text-action" onClick={() => onNavigate('wallet')}>Connect any detected wallet <ArrowUpRight size={14} /></button></div>}
-      <label>Recipient resource<input value={resource} onChange={event => resetForEdit(() => setResource(event.target.value))} /></label>
-      <label>Provider ID<input value={provider} onChange={event => resetForEdit(() => setProvider(event.target.value))} /></label>
-      <label>Requested amount (USDC)<div className="amount-field"><input type="number" min="0" step="0.000001" value={amount} onChange={event => resetForEdit(() => setAmount(event.target.value))} /><span>USDC</span></div></label>
-      <button className="button-primary payment-quote" onClick={() => void requestQuote()} disabled={busy || !payerAddress}>{busy ? 'Requesting…' : <><ArrowRight size={16} /> Request exact quote</>}</button>
-      {error && <div className="form-error" role="alert">{error}</div>}
-      {quote && accept && <div className="quote-result" role="status">
-        <div className="quote-result-heading"><i className="status-light live" /> Exact payment quote <span>{accept.scheme ?? 'x402'}</span></div>
-        <div className="quote-value">{exactAmount ?? 'Amount unavailable'}</div>
-        <div className="quote-detail-grid"><div><small>NETWORK</small><b>{accept.network ?? '—'}</b></div><div><small>SETTLEMENT</small><b>{String(accept.extra?.settlement ?? '—')}</b></div><div className="quote-recipient"><small>QUOTED RECIPIENT</small><code>{accept.payTo ?? '—'}</code>{accept.payTo && <button className="quote-copy" onClick={() => void copyPayTo()}>Copy</button>}</div><div><small>QUOTE EXPIRES</small><b>{quote.expires_at ? new Date(quote.expires_at).toLocaleString() : `${accept.maxTimeoutSeconds ?? '—'} seconds`}</b></div></div>
-        <div className="quote-reference"><span>Request</span><code>{quote.request_id ?? '—'}</code>{quote.pdao?.required && <span className="quote-pdao">PDAO required</span>}</div>
-        <p>This provider quote is immutable for this attempt. A payment is not complete until settlement returns a confirmed receipt.</p>
-        {!prepared && !verification && !settlement && <button className="button-secondary payment-step-button" onClick={() => void preparePayment()} disabled={busy || railState !== 'live'}>{busy ? 'Preparing transaction…' : 'Prepare private transfer'}</button>}
-        {prepared && !verification && !settlement && <div className="payment-step">
-          <div className="quote-detail-grid"><div><small>TRANSACTION</small><b>{prepared.version} · {prepared.send_to}</b></div><div><small>BLOCKHASH VALID THROUGH</small><b>{prepared.last_valid_block_height ?? '—'}</b></div><div><small>REQUIRED SIGNERS</small><code>{prepared.required_signers?.join(', ') ?? '—'}</code></div><div><small>INSTRUCTIONS</small><b>{prepared.instruction_count ?? 'Provider-built'}</b></div></div>
-          {localPayer ? <label className="payment-passphrase">Unlock local wallet<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} autoComplete="current-password" placeholder="Unlock this local vault" onKeyDown={event => { if (event.key === 'Enter') void signAndVerify() }} /></label> : <div className="payment-wallet-approval"><ShieldCheck size={17} /><span><b>{externalPayer?.name} will request approval</b><small>Review and sign in the wallet’s own approval window. No vault passphrase or recovery phrase is needed.</small></span></div>}
-          <p className="payment-step-note">The transaction is checked against the exact prepared message. The signed transaction is sent for facilitator verification.</p>
-          <button className="button-primary payment-step-button" onClick={() => void signAndVerify()} disabled={busy || Boolean(localPayer && !passphrase)}>{busy ? 'Signing and verifying…' : localPayer ? 'Sign locally & verify' : 'Approve in wallet & verify'}</button>
-        </div>}
-        {verification?.isValid === true && paymentPayload && !settlement && <div className="payment-step verified-step"><div><i className="status-light live" /> Facilitator verification passed</div><p>Confirm this exact payment to request settlement.</p><div className="quote-detail-grid"><div><small>AMOUNT</small><b>{exactAmount}</b></div><div><small>NETWORK</small><b>{accept.network}</b></div><div className="quote-recipient"><small>RECIPIENT</small><code>{accept.payTo}</code></div></div><button className="button-primary payment-step-button" onClick={() => void settlePayment()} disabled={busy}>{busy ? 'Settling payment…' : 'Confirm payment & settle'}</button></div>}
-        {settlement?.pending === true && !settlement.success && <div className="payment-step settlement-step"><div><i className="status-light" /> Settlement is still being confirmed</div><p>The provider returned a pending or temporarily unavailable status. This payment will not be submitted automatically again.</p>{settlement.transaction && <div className="quote-reference"><span>Transaction</span><code>{settlement.transaction}</code></div>}<button className="button-secondary payment-step-button" onClick={() => void settlePayment()} disabled={busy}>{busy ? 'Checking provider…' : 'Check settlement status'}</button></div>}
-        {settlement?.success === true && <div className="payment-step settlement-step"><div><i className="status-light live" /> Payment settled</div><p>Settlement confirmed by the provider.</p><div className="quote-detail-grid"><div><small>NETWORK</small><b>{settlement.network ?? accept.network ?? '—'}</b></div><div><small>PAYER</small><code>{settlement.payer ?? payerAddress ?? '—'}</code></div><div className="quote-recipient"><small>SETTLEMENT SIGNATURE</small><code>{settlement.transaction ?? 'Provider receipt attached'}</code></div></div><details><summary>View provider receipt</summary><pre>{JSON.stringify(settlement, null, 2)}</pre></details></div>}
-        {prepared && <p className="payment-boundary-note">{prepared.privacy_boundary ?? 'Base-layer entry and exit may be visible. Private settlement is limited to the configured MagicBlock rail.'}</p>}
-        <details><summary>View complete provider quote</summary><pre>{JSON.stringify(quote, null, 2)}</pre></details>
-      </div>}
-      {quote && <button className="text-action payment-reset" onClick={clearPayment} disabled={busy}>Start a new payment</button>}
-    </section>
-  </div>
-}
-
-function Ask({ services }: { services: Service[] }) {
+function Ask({ services, compact, open }: { services: Service[]; compact: boolean; open: boolean }) {
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const suggestions = ['What’s moving in the market today?', 'Explain PrivatePAY x402', 'How do I keep my wallet secure?', 'What can Agent Exchange do?']
+  const composer = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { if (open) composer.current?.focus() }, [open])
+  const suggestions = ['Explain PrivatePAY x402', 'How do I keep my wallet secure?', 'What can Agent Exchange do?']
   const ask = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const message = question.trim()
@@ -1373,17 +1159,7 @@ function Ask({ services }: { services: Service[] }) {
     try {
       const response = await fetch(`${window.PDAO_CONFIG.walletApi.origin}/v1/ai/ask`, {
         method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({
-          message,
-          history: messages.slice(-6),
-          services: services.slice(0, 12).map(service => ({
-            title: service.title ?? service.name ?? service.id ?? 'Agent service',
-            summary: service.summary ?? service.description,
-            category: service.category,
-            price: typeof service.price === 'number' ? service.price : null,
-            currency: service.currency ?? 'USDC',
-          })),
-        }),
+        body: buildAskBody(message, messages, services),
       })
       const result = await response.json() as { answer?: string; error?: string }
       if (!response.ok || typeof result.answer !== 'string') throw new Error(result.error || 'PDAO Intelligence is temporarily unavailable. Please try again.')
@@ -1394,7 +1170,33 @@ function Ask({ services }: { services: Service[] }) {
       setQuestion(message)
     } finally { setBusy(false) }
   }
-  return <section className="ask-page card-surface"><div className="ask-heading"><div className="ask-avatar"><Mark size={42} /></div><span className="small-label">PDAO INTELLIGENCE</span><h2>A clearer answer starts here.</h2><p>Live answers about markets, self-custody and the PDAO ecosystem.</p></div>{messages.length > 0 && <div className="ask-thread" aria-live="polite">{messages.map((item, index) => <article className={`ask-message ${item.role}`} key={`${item.role}-${index}`}><span>{item.role === 'assistant' ? 'PDAO' : 'YOU'}</span><p>{item.content}</p></article>)}{busy && <div className="ask-thinking"><i /> Reading your question…</div>}</div>}<div className="prompt-grid">{suggestions.map(prompt => <button key={prompt} onClick={() => setQuestion(prompt)}>{prompt}<ArrowUpRight size={15} /></button>)}</div><form className="ask-compose" onSubmit={event => void ask(event)}><textarea value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask PDAO anything…" rows={3} maxLength={1200} disabled={busy} /><div><span><ShieldCheck size={14} /> Your message is sent to PDAO’s protected AI service. Never include wallet secrets.</span><button className="button-primary" type="submit" disabled={!question.trim() || busy}>{busy ? 'Thinking…' : 'Ask PDAO'} <ArrowUpRight size={15} /></button></div>{error && <p className="ask-error" role="alert">{error}</p>}</form></section>
+  return <section className="ask-page card-surface" aria-label="PDAO conversation">
+    {!compact && messages.length === 0 && <div className="ask-heading">
+      <div className="ask-avatar"><Mark size={42} /></div>
+      <h2>Ask PDAO</h2>
+    </div>}
+    {messages.length > 0 && <div className="ask-thread" role="log" aria-label="Conversation" aria-live="polite">
+      {messages.map((item, index) => <article className={`ask-message ${item.role}`} key={index}>
+        <span>{item.role === 'assistant' ? 'PDAO' : 'YOU'}</span><p dir="auto">{item.content}</p>
+      </article>)}
+      {busy && <div className="ask-thinking"><i /> Reading your question…</div>}
+    </div>}
+    {!compact && !messages.length && <div className="prompt-grid">
+      {suggestions.map(prompt => <button key={prompt} onClick={() => { setQuestion(prompt); composer.current?.focus() }}>
+        {prompt}<ArrowUpRight size={15} />
+      </button>)}
+    </div>}
+    <form className="ask-compose" onSubmit={event => void ask(event)}>
+      <textarea ref={composer} aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
+        placeholder="Ask a question…" rows={compact ? 2 : 3} maxLength={1200} disabled={busy} />
+      <div><span><ShieldCheck size={14} /> Keep wallet secrets out of your message.</span>
+        <button className="button-primary" type="submit" disabled={!question.trim() || busy}>
+          {busy ? 'Thinking…' : 'Send question'} <ArrowUpRight size={15} />
+        </button>
+      </div>
+      {error && <p className="ask-error" role="alert">{error}</p>}
+    </form>
+  </section>
 }
 
 export default App

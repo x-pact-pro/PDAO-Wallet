@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -14,7 +14,8 @@ import '@fontsource/playfair-display/400.css'
 import '@fontsource/playfair-display/400-italic.css'
 import './index.css'
 import App from './App.tsx'
-import { isNativeAuthCallback } from './lib/authCallback'
+import { listenForNativeAuth } from './authNative'
+import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime } from './lib/chromeAuth'
 
 const auth0 = window.PDAO_CONFIG.auth0
@@ -26,42 +27,16 @@ const callbackUri = nativeRuntime ? auth0.nativeRedirectUri
 
 function NativeAuthRedirectHandler() {
   const { handleRedirectCallback } = useAuth0()
-  const processingCallback = useRef(false)
-  const processedCallbacks = useRef(new Set<string>())
   useEffect(() => {
     if (!nativeRuntime) return
-    let active = true
-    const handle = async (url: string) => {
-      if (!isNativeAuthCallback(url, auth0.nativeRedirectUri) || processingCallback.current) return
-      const parsed = new URL(url)
-      const callbackKey = parsed.searchParams.get('code') || parsed.hash
-      if (!callbackKey || processedCallbacks.current.has(callbackKey)) return
-      processingCallback.current = true
-      try {
-        await handleRedirectCallback(url)
-        processedCallbacks.current.add(callbackKey)
-      } catch (error) {
-        processedCallbacks.current.add(callbackKey)
-        const detail = error && typeof error === 'object'
-          ? error as { error?: string; error_description?: string }
-          : undefined
-        window.dispatchEvent(new CustomEvent('pdao-auth-error', {
-          detail: {
-            code: detail?.error ?? '',
-            description: detail?.error_description ?? '',
-          },
-        }))
-      } finally {
-        processingCallback.current = false
-        await Browser.close().catch(() => undefined)
-      }
-    }
-    const listener = CapacitorApp.addListener('appUrlOpen', ({ url }) => { if (active) void handle(url) })
-    void CapacitorApp.getLaunchUrl().then(result => { if (active && result?.url) void handle(result.url) }).catch(() => undefined)
-    return () => {
-      active = false
-      void listener.then(item => item.remove())
-    }
+    return listenForNativeAuth(nativeAuth, handleRedirectCallback, {
+      onUrl: listener => CapacitorApp.addListener('appUrlOpen', ({ url }) => listener(url)),
+      onFinished: listener => Browser.addListener('browserFinished', listener),
+      getLaunchUrl: () => CapacitorApp.getLaunchUrl(),
+    }, () => reportNativeAuthError({
+      code: 'native_listener_failed',
+      description: 'Sign-in callback could not be received. Please reopen the app and try again.',
+    }))
   }, [handleRedirectCallback])
   return null
 }
@@ -79,7 +54,21 @@ createRoot(document.getElementById('root')!).render(
       skipRedirectCallback={nativeRuntime || extensionRuntime}
       authorizationParams={{ redirect_uri: callbackUri, scope: 'openid profile email' }}
       onRedirectCallback={appState => {
-        window.history.replaceState({}, document.title, appState?.returnTo ?? (import.meta.env.BASE_URL === './' ? '/' : import.meta.env.BASE_URL))
+        const defaultPath = import.meta.env.BASE_URL === './' ? '/index.html' : import.meta.env.BASE_URL
+        const returnTo = appState?.returnTo
+        let path = defaultPath
+        if (typeof returnTo === 'string' && returnTo.startsWith('/')) {
+          try {
+            const destination = new URL(returnTo, window.location.href)
+            if (destination.protocol === window.location.protocol && destination.host === window.location.host) {
+              path = destination.pathname + destination.hash
+            }
+          } catch {
+            // A malformed saved destination returns to the app's entry point.
+          }
+        }
+        window.history.replaceState({}, document.title, path)
+        window.dispatchEvent(new Event('hashchange'))
       }}
     >
       <NativeAuthRedirectHandler />

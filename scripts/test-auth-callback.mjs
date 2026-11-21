@@ -30,3 +30,6 @@ assert.equal(await openChromeAuthUrl('https://tenant.example/authorize'), nextCa
 nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
 await assert.rejects(openChromeAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
 console.log('Native and Chrome Auth0 callback boundary checks passed.')
+
+// Run the native lifecycle/SDK regressions from the existing npm test entrypoint.
+await import('./test-auth-native.mjs')

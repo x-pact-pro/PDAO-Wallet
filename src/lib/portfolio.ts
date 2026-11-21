@@ -1,3 +1,5 @@
+import { createNativeRpc, solanaBalanceValue } from './nativeSend'
+
 export type PortfolioNetwork = 'solana-mainnet' | 'ethereum-mainnet'
 export type PortfolioBalance = {
   network: PortfolioNetwork
@@ -35,64 +37,26 @@ const RPCS: Record<PortfolioNetwork, readonly string[]> = {
   'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com'],
 }
 
-async function rpc<T>(network: PortfolioNetwork, method: string, params: unknown[]): Promise<T> {
-  let lastError: Error | undefined
-  for (const endpoint of RPCS[network]) {
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: crypto.randomUUID(), method, params }),
-        signal: AbortSignal.timeout(12_000),
-      })
-      if (!response.ok) throw new Error(`${network} RPC returned HTTP ${response.status}.`)
-      const body = await response.json() as { result?: T; error?: { message?: string } }
-      if (body.error || body.result === undefined) throw new Error(body.error?.message ?? `${network} RPC returned no balance.`)
-      return body.result
-    } catch (reason) { lastError = reason instanceof Error ? reason : new Error('Network request failed.') }
-  }
-  throw lastError ?? new Error(`${network} RPC is unavailable.`)
-}
+const networkRpc = createNativeRpc({ solana: RPCS['solana-mainnet'], evm: RPCS['ethereum-mainnet'] }, (url, options) => fetch(url, options))
 
-async function readLamports(address: string): Promise<bigint> {
-  let lastError: Error | undefined
-  for (const endpoint of RPCS['solana-mainnet']) {
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: crypto.randomUUID(), method: 'getBalance', params: [address, { commitment: 'confirmed' }] }),
-        signal: AbortSignal.timeout(12_000),
-      })
-      if (!response.ok) throw new Error(`solana-mainnet RPC returned HTTP ${response.status}.`)
-      const payload = await response.text()
-      const error = payload.match(/"error"\s*:\s*\{[^}]*"message"\s*:\s*"([^"]*)"/)
-      if (error) throw new Error(error[1])
-      const value = payload.match(/"value"\s*:\s*(\d+)/)
-      if (!value) throw new Error('Solana RPC returned no balance.')
-      return BigInt(value[1])
-    } catch (reason) { lastError = reason instanceof Error ? reason : new Error('Network request failed.') }
-  }
-  throw lastError ?? new Error('solana-mainnet RPC is unavailable.')
-}
-
-function units(raw: bigint, decimals: number, precision = 6): string {
+function units(raw: bigint, decimals: number): string {
   const scale = 10n ** BigInt(decimals)
   const whole = raw / scale
-  const fraction = (raw % scale).toString().padStart(decimals, '0').slice(0, precision).replace(/0+$/, '')
+  const fraction = (raw % scale).toString().padStart(decimals, '0').replace(/0+$/, '')
   return fraction ? `${whole}.${fraction}` : whole.toString()
 }
 
 async function readNetwork(network: PortfolioNetwork, addressesInput: string[]): Promise<PortfolioBalance | null> {
-  const addresses = [...new Set(addressesInput.filter(Boolean))]
+  const addresses = [...new Set(addressesInput.filter(Boolean).map(address => network === 'ethereum-mainnet' ? address.toLowerCase() : address))]
   if (!addresses.length) return null
   const results = await Promise.allSettled(addresses.map(async address => {
     if (network === 'solana-mainnet') {
-      return readLamports(address)
+      return networkRpc.read('solana', 'getBalance', [address, { commitment: 'confirmed' }], solanaBalanceValue)
     }
-    const result = await rpc<string>(network, 'eth_getBalance', [address, 'latest'])
-    if (!/^0x[0-9a-f]+$/i.test(result)) throw new Error('RPC returned an invalid wei balance.')
-    return BigInt(result)
+    return networkRpc.read('evm', 'eth_getBalance', [address, 'latest'], result => {
+      if (typeof result !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(result)) throw new Error('Invalid wei balance.')
+      return BigInt(result)
+    })
   }))
   const successful = results.filter((result): result is PromiseFulfilledResult<bigint> => result.status === 'fulfilled')
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
@@ -117,36 +81,45 @@ export async function readPortfolioBalances(input: { solana: string[]; ethereum:
   return results.filter((result): result is PortfolioBalance => result !== null)
 }
 
-export async function readSolanaTokenBalances(addressesInput: string[]): Promise<{ tokens: SolanaTokenBalance[]; addresses: number; checked: number; failed: number }> {
+export async function readSolanaTokenBalances(addressesInput: string[]): Promise<{ tokens: SolanaTokenBalance[]; addresses: number; checked: number; failed: number; successfulReads: number }> {
   const addresses = [...new Set(addressesInput.filter(Boolean))]
   const totals = new Map<string, { raw: bigint; decimals: number; accounts: number; owners: Set<string> }>()
   const failures: string[] = []
+  let successfulReads = 0
   await Promise.all(addresses.map(async address => {
-    const results = await Promise.allSettled(SOLANA_TOKEN_PROGRAMS.map(programId => rpc<ParsedTokenAccountsResponse>(
-      'solana-mainnet', 'getTokenAccountsByOwner', [address, { programId }, { commitment: 'confirmed', encoding: 'jsonParsed' }],
+    const results = await Promise.allSettled(SOLANA_TOKEN_PROGRAMS.map(programId => networkRpc.read(
+      'solana', 'getTokenAccountsByOwner', [address, { programId }, { commitment: 'confirmed', encoding: 'jsonParsed' }],
+      response => {
+        const value = (response as ParsedTokenAccountsResponse | null)?.value
+        if (!Array.isArray(value)) throw new Error('Invalid SPL token-account response.')
+        return value
+      },
     )))
     let received = 0
+    let incomplete = false
     for (const result of results) {
       if (result.status === 'rejected') continue
       received += 1
-      for (const entry of result.value.value ?? []) {
-        const info = entry.account?.data?.parsed?.info
+      for (const entry of result.value) {
+        const info = entry?.account?.data?.parsed?.info
         const mint = info?.mint
         const rawText = info?.tokenAmount?.amount
         const decimals = info?.tokenAmount?.decimals
-        if (!mint || !rawText || !Number.isInteger(decimals) || !/^\d+$/.test(rawText)) continue
-        const current = totals.get(mint) ?? { raw: 0n, decimals: decimals!, accounts: 0, owners: new Set<string>() }
-        if (current.decimals !== decimals) continue
+        if (typeof mint !== 'string' || !mint || typeof rawText !== 'string' || !/^\d{1,20}$/.test(rawText) || BigInt(rawText) > (1n << 64n) - 1n
+          || typeof decimals !== 'number' || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) { incomplete = true; continue }
+        const current = totals.get(mint) ?? { raw: 0n, decimals, accounts: 0, owners: new Set<string>() }
+        if (current.decimals !== decimals) { incomplete = true; continue }
         current.raw += BigInt(rawText)
         current.accounts += 1
         current.owners.add(address)
         totals.set(mint, current)
       }
     }
-    if (received < SOLANA_TOKEN_PROGRAMS.length) failures.push(address)
+    successfulReads += received
+    if (incomplete || received < SOLANA_TOKEN_PROGRAMS.length) failures.push(address)
   }))
   return { tokens: [...totals.entries()]
     .filter(([, value]) => value.raw > 0n)
-    .map(([mint, value]) => ({ mint, amount: units(value.raw, value.decimals, Math.min(value.decimals, 8)), decimals: value.decimals, accounts: value.accounts, owners: value.owners.size }))
-    .sort((a, b) => a.mint.localeCompare(b.mint)), addresses: addresses.length, checked: addresses.length - failures.length, failed: failures.length }
+    .map(([mint, value]) => ({ mint, amount: units(value.raw, value.decimals), decimals: value.decimals, accounts: value.accounts, owners: value.owners.size }))
+    .sort((a, b) => a.mint.localeCompare(b.mint)), addresses: addresses.length, checked: addresses.length - failures.length, failed: failures.length, successfulReads }
 }

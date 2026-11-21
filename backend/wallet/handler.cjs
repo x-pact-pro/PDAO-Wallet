@@ -51,6 +51,7 @@ function validEncryptedRecord(record, vaultId, sub) {
 exports.handler = async event => {
   const method = event?.requestContext?.http?.method || event?.httpMethod
   const path = event?.rawPath || event?.path || '/'
+  let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
     if (method === 'POST' && path === '/v1/vaults') {
       const sub = authSubject(event)
@@ -107,6 +108,28 @@ exports.handler = async event => {
       audit('vault_read', 'success', sub)
       return reply(200, { wallet: record })
     }
+    if (path === '/v1/cards/early-access' && (method === 'GET' || method === 'POST')) {
+      action = method === 'GET' ? 'card_early_access_read' : 'card_early_access_write'
+      const sub = authSubject(event)
+      if (!sub) { audit(action, 'denied', ''); return reply(401, { error: 'authentication_required' }) }
+      const type = 'CARD_EARLY_ACCESS'
+      const key = { pk: { S: type + '#' + createHash('sha256').update(sub).digest('hex') } }
+      if (method === 'POST') {
+        try {
+          await db.send(new PutItemCommand({ TableName: TABLE,
+            Item: { ...key, ownerSub: { S: sub }, type: { S: type }, createdAt: { S: new Date().toISOString() } },
+            ConditionExpression: 'attribute_not_exists(pk)' }))
+        } catch (error) {
+          if (error?.name !== 'ConditionalCheckFailedException') throw error
+        }
+      }
+      // Confirm both new and duplicate enrollments with the same owner-bound status read.
+      const { Item } = await db.send(new GetItemCommand({ TableName: TABLE, Key: key, ConsistentRead: true }))
+      if (Item && (Item.ownerSub?.S !== sub || Item.type?.S !== type)) throw new Error('Invalid Card enrollment')
+      if (!Item && method === 'POST') throw new Error('Card enrollment missing after write')
+      audit(action, 'success', sub)
+      return reply(200, { enrolled: Boolean(Item) })
+    }
     if (method === 'POST' && path === '/v1/early-access') {
       const body = bodyOf(event)
       const email = String(body?.email || '').trim().toLowerCase()
@@ -129,7 +152,7 @@ exports.handler = async event => {
     }
     return reply(404, { error: 'not_found' })
   } catch (error) {
-    audit(method === 'GET' ? 'vault_read' : 'api_write', 'internal_error', '')
+    audit(action, 'internal_error', '')
     console.error('wallet_api_failure', { name: error?.name })
     return reply(500, { error: 'internal_error' })
   }

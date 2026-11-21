@@ -24,11 +24,15 @@ const ASK_ALLOWED_ORIGINS = new Set([
   'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com',
   'https://localhost',
+  'chrome-extension://abaojepdpaahppmjjiaclbpldkccpide',
 ]);
 const ASK_QUOTA_LIMITS = { userMinute: 3, userDay: 30, allMinute: 60, allDay: 1200 };
+const ASK_HISTORY_MAX_MESSAGES = 6;
+const ASK_HISTORY_MAX_CONTENT_LENGTH = 700;
+const SENSITIVE_MESSAGE = /(?:seed phrase|private key|mnemonic|recovery phrase)\s*[:=]\s*\S{12,}/i;
 const ASK_KNOWLEDGE = [
   'PDAO Wallet is a B2C self-custody financial app, not an institutional wallet.',
-  'App sections: Wallet and Accounts (#wallet) for local and connected wallet balances; Markets (#markets) for live public prices; Trade (#trade) for Jupiter Solana swaps; Trading Bots (#trading-bots) for strategy policy and risk review; Agent Exchange (#agent-exchange) for the actual agent service catalog and execution; PrivatePAY x402 (#privatepay) for payment challenges and links; Security (#security).',
+  'App sections: Wallet and Accounts (#wallet) for local and connected wallet balances; Markets (#markets) for live public prices; Trade (#trade) for Jupiter Solana swaps; Trading Bots (#bots) for strategy policy and risk review; Agent Exchange (#exchange) for the actual agent service catalog and execution; PrivatePAY x402 (#payments) for payment challenges and links; Identity (#identity); Cards (#cards) for early access registration; Ask PDAO (#ask) for questions.',
   'Agent Exchange supports finding agents and submitting structured jobs; paid flows require exact quotes and real confirmation. Never claim a listed service exists unless the live catalog supplied by the app confirms it.',
   'PrivatePAY x402 is a separate payment service; a prepared challenge does not mean the payment has settled. Do not claim private settlement from a public USDC transfer.',
   'Bot policy currently includes DCA, grid, momentum and risk review. Unattended cross-network execution is not yet live. Solana swap requires wallet authorization. Never describe a target stop-loss as a standing live exchange order.',
@@ -103,14 +107,26 @@ async function askPdao(event) {
   } catch { return reply(400, { error: 'Invalid message JSON' }); }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
     typeof payload.message !== 'string' || !payload.message.trim() ||
-    payload.message.length > 1200 || /(?:seed phrase|private key|mnemonic|recovery phrase)\s*[:=]\s*\S{12,}/i.test(payload.message))
+    payload.message.length > 1200 || SENSITIVE_MESSAGE.test(payload.message))
     return reply(400, { error: 'Invalid or sensitive message' });
-  const history = payload.history === undefined ? [] : payload.history;
-  if (!Array.isArray(history) || history.length > 6 ||
-      history.some(item => !item || typeof item !== 'object' ||
-        !['user', 'assistant'].includes(item.role) ||
+  const inputHistory = payload.history === undefined ? [] : payload.history;
+  if (!Array.isArray(inputHistory) || inputHistory.length > ASK_HISTORY_MAX_MESSAGES ||
+      inputHistory.length % 2 !== 0 ||
+      inputHistory.some((item, index) => !item || typeof item !== 'object' ||
+        item.role !== (index % 2 === 0 ? 'user' : 'assistant') ||
         typeof item.content !== 'string' || !item.content.trim() ||
-        item.content.length > 700))
+        SENSITIVE_MESSAGE.test(item.content)))
+    return reply(400, { error: 'Invalid conversation history' });
+  // History is bounded model context, not the displayed transcript. Older clients
+  // send full accepted questions/answers: normalize within the existing body cap
+  // rather than making the next turn permanently invalid. Match src/aiHistory.ts;
+  // keep this inline because the Lambda is deployed as one rendered source file.
+  const history = inputHistory.map(item => ({
+    role: item.role,
+    content: item.content.trim().slice(0, ASK_HISTORY_MAX_CONTENT_LENGTH)
+      .replace(/[\uD800-\uDBFF]$/, '').trimEnd(),
+  }));
+  if (history.some(item => !item.content))
     return reply(400, { error: 'Invalid conversation history' });
   const catalogue = payload.services === undefined ? [] : payload.services;
   const validService = item => typeof item === 'string' ? item.length <= 80 :

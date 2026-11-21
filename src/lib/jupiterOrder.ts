@@ -1,0 +1,173 @@
+import { verifyAsync } from '@noble/ed25519'
+import { VersionedTransaction, type Connection } from '@solana/web3.js'
+import bs58 from 'bs58'
+
+export const SOL_MINT = 'So11111111111111111111111111111111111111112'
+export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+export const JUPITER_REVIEW_MS = 25_000
+export const MAX_JUPITER_PRIORITY_LAMPORTS = 100_000
+const MAX_SWAP_BPS = 100
+const MAX_U64 = (1n << 64n) - 1n
+
+export type SwapSelection = Readonly<{
+  payer: string
+  inputMint: string
+  outputMint: string
+  inputAmount: bigint
+}>
+
+export type JupiterIntent = SwapSelection & Readonly<{
+  transactionBase64: string
+  requestId: string
+  lastValidBlockHeight: string
+  expiresAt: number
+  quotedOutput: bigint
+  minimumOutput: bigint
+  slippageBps: number
+  platformFeeBps: number
+  feeMint: string | null
+  maxSignatureFee: bigint
+  maxPriorityFee: bigint
+}>
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function units(value: unknown, label: string) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(value) || BigInt(value) > MAX_U64)
+    throw new Error(`Invalid ${label} in Jupiter order.`)
+  return BigInt(value)
+}
+
+function integer(value: unknown, max: number, label: string) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > max)
+    throw new Error(`Unsupported ${label} in Jupiter order.`)
+  return value
+}
+
+export function readJupiterIntent(body: unknown, selection: SwapSelection, requestedAt: number): JupiterIntent {
+  const row = record(body)
+  const { payer, inputMint, outputMint, inputAmount } = selection
+  if (typeof row.transaction !== 'string' || !row.transaction || typeof row.requestId !== 'string' || !row.requestId.trim())
+    throw new Error(typeof row.errorMessage === 'string' ? row.errorMessage : 'Jupiter did not return a signable order.')
+  if (row.router !== 'metis' || row.swapMode !== 'ExactIn' || row.gasless === true ||
+      row.signatureFeePayer !== payer || [row.prioritizationFeePayer, row.rentFeePayer].some(value => value != null && value !== payer))
+    throw new Error('Trade requires a wallet-paid Metis ExactIn order.')
+  if (row.taker !== payer || row.inputMint !== inputMint || row.outputMint !== outputMint ||
+      inputMint === outputMint || ![inputMint, outputMint].every(mint => mint === SOL_MINT || mint === USDC_MINT) ||
+      inputAmount <= 0n || units(row.inAmount, 'input amount') !== inputAmount)
+    throw new Error('Jupiter order does not match the selected wallet, assets and amount.')
+  const quotedOutput = units(row.outAmount, 'estimated output')
+  const minimumOutput = units(row.otherAmountThreshold, 'minimum output')
+  const slippageBps = integer(row.slippageBps, MAX_SWAP_BPS, 'slippage')
+  if (minimumOutput <= 0n || minimumOutput > quotedOutput || minimumOutput < quotedOutput * BigInt(10_000 - slippageBps) / 10_000n)
+    throw new Error('Jupiter minimum output does not match the quoted slippage.')
+  const platformFeeBps = integer(row.feeBps, MAX_SWAP_BPS, 'swap fee')
+  const platform = record(row.platformFee)
+  if ((platform.feeBps ?? 0) !== platformFeeBps ||
+      (platformFeeBps !== 0 && ((row.feeMint !== inputMint && row.feeMint !== outputMint) || platform.feeMint !== row.feeMint)))
+    throw new Error('Jupiter returned an unsupported fee breakdown or fee asset.')
+  const lastValidBlockHeight = typeof row.lastValidBlockHeight === 'number'
+    ? String(integer(row.lastValidBlockHeight, Number.MAX_SAFE_INTEGER, 'last valid block height')) : row.lastValidBlockHeight
+  if (units(lastValidBlockHeight, 'last valid block height') === 0n) throw new Error('Jupiter order has no valid block height.')
+  return Object.freeze({
+    ...selection, transactionBase64: row.transaction, requestId: row.requestId, lastValidBlockHeight: lastValidBlockHeight as string,
+    expiresAt: requestedAt + JUPITER_REVIEW_MS, quotedOutput, minimumOutput, slippageBps, platformFeeBps,
+    feeMint: platformFeeBps === 0 ? null : row.feeMint as string,
+    maxSignatureFee: BigInt(integer(row.signatureFeeLamports, 5_000, 'signature fee')),
+    maxPriorityFee: BigInt(integer(row.prioritizationFeeLamports, MAX_JUPITER_PRIORITY_LAMPORTS, 'priority fee')),
+  })
+}
+
+export function assertJupiterReviewCurrent(intent: JupiterIntent, selection: SwapSelection, now = Date.now()) {
+  if (now >= intent.expiresAt) throw new Error('This Jupiter order expired. Request a fresh quote.')
+  if (intent.payer !== selection.payer || intent.inputMint !== selection.inputMint ||
+      intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount)
+    throw new Error('The wallet or swap selection changed. Request a fresh quote.')
+}
+
+export function decodeJupiterTransaction(base64: string) {
+  if (base64.length > 1644) throw new Error('Jupiter transaction exceeds Solana packet size.')
+  const transaction = VersionedTransaction.deserialize(Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
+  if (transaction.version !== 0 || btoa(String.fromCharCode(...transaction.serialize())) !== base64)
+    throw new Error('Trade requires a canonical Solana v0 transaction.')
+  return transaction
+}
+
+export async function jupiterMessageHash(transaction: VersionedTransaction) {
+  const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(transaction.message.serialize()))
+  return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function verifySignedJupiterOrder(base64: string, intent: JupiterIntent, messageHash: string) {
+  const transaction = decodeJupiterTransaction(base64)
+  const [payer] = transaction.message.staticAccountKeys
+  const [signature] = transaction.signatures
+  if (await jupiterMessageHash(transaction) !== messageHash || payer?.toBase58() !== intent.payer ||
+      transaction.signatures.length !== 1 || !signature?.some(byte => byte !== 0) ||
+      !await verifyAsync(signature, transaction.message.serialize(), payer.toBytes(), { zip215: false }))
+    throw new Error('The wallet did not return a valid signature for the reviewed order.')
+  return bs58.encode(signature)
+}
+
+export type JupiterProviderResult = Readonly<{ state: 'unknown' | 'accepted' | 'failed'; detail: string }>
+export function normalizeJupiterExecution(body: unknown, httpOk: boolean, signature: string): JupiterProviderResult {
+  const row = record(body)
+  if (row.signature != null && row.signature !== signature)
+    return { state: 'unknown', detail: 'Jupiter returned a different signature. Checking the wallet-signed transaction.' }
+  if (httpOk && row.status === 'Success' && row.code === 0 && row.signature === signature)
+    return { state: 'accepted', detail: 'Jupiter reported success. Checking Solana independently.' }
+  if (row.status === 'Failed' || (typeof row.code === 'number' && Number.isInteger(row.code) && row.code !== 0))
+    return { state: 'failed', detail: `Jupiter reported a failure${typeof row.code === 'number' && Number.isInteger(row.code) ? ` (code ${row.code})` : ''}. Checking Solana independently.` }
+  return { state: 'unknown', detail: 'Jupiter submission status is unknown. Checking Solana independently.' }
+}
+
+export type JupiterChainState = 'pending' | 'confirmed' | 'finalized' | 'failed' | 'expired' | 'unavailable'
+type Blockhash = Parameters<Connection['isBlockhashValid']>[0]
+export type JupiterReceipt = Readonly<{ signature: string; blockhash: Blockhash; lastValidBlockHeight: string }>
+const receiptKey = 'pdao-jupiter-swap-receipt-v1'
+
+export function readJupiterReceipt(storage?: Pick<Storage, 'getItem'>): JupiterReceipt | null {
+  try {
+    const raw = (storage ?? globalThis.localStorage).getItem(receiptKey)
+    if (!raw) return null
+    const row = record(JSON.parse(raw))
+    if (typeof row.signature !== 'string' || row.signature.length > 88 || bs58.decode(row.signature).length !== 64 ||
+        typeof row.blockhash !== 'string' || row.blockhash.length > 44 || bs58.decode(row.blockhash).length !== 32 ||
+        typeof row.lastValidBlockHeight !== 'string' || units(row.lastValidBlockHeight, 'last valid block height') === 0n) return null
+    return { signature: row.signature, blockhash: row.blockhash as Blockhash, lastValidBlockHeight: row.lastValidBlockHeight }
+  } catch {
+    return null
+  }
+}
+
+export function saveJupiterReceipt(storage: Pick<Storage, 'setItem'>, receipt: JupiterReceipt) {
+  storage.setItem(receiptKey, JSON.stringify(receipt))
+}
+
+export async function readJupiterChainStatus(
+  connection: Pick<Connection, 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid'>,
+  { signature, blockhash, lastValidBlockHeight }: JupiterReceipt,
+): Promise<JupiterChainState> {
+  try {
+    const read = async () => {
+      const { value } = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })
+      if (value.length !== 1 || value[0] === undefined) throw new Error('Incomplete Solana signature status response.')
+      return value[0]
+    }
+    const classify = (status: Awaited<ReturnType<typeof read>>): JupiterChainState => {
+      if (!status) return 'pending'
+      if (status.err !== null) return status.confirmationStatus === 'finalized' ? 'failed' : 'pending'
+      return status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized'
+        ? status.confirmationStatus : 'pending'
+    }
+    const status = await read()
+    if (status || await connection.getBlockHeight('finalized') <= BigInt(lastValidBlockHeight) ||
+        (await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value) return classify(status)
+    const afterExpiry = await read()
+    return afterExpiry ? classify(afterExpiry) : 'expired'
+  } catch {
+    return 'unavailable'
+  }
+}

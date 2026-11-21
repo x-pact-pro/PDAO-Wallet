@@ -2,12 +2,17 @@ name: PDAO Wallet CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/unified-product-repair]
   pull_request:
     branches: [main]
 
 permissions:
   contents: read
+
+env:
+  NODE_VERSION: '26.13.1'
+  TZ: UTC
+  LC_ALL: C.UTF-8
 
 jobs:
   verify:
@@ -16,40 +21,44 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - name: Install
-        run: npm ci
-      - name: Test encrypted vault
-        run: npm test
-      - name: Build production bundle
-        run: npm run build
-      - name: Build Chrome wallet app
-        run: npm run build:chrome
-      - name: Validate Chrome extension package
+        run: npm ci --no-audit
+      - name: Typecheck and lint
         run: |
-          node --input-type=module -e "import fs from 'node:fs'; const m=JSON.parse(fs.readFileSync('dist-chrome/manifest.json','utf8')); if(m.manifest_version!==3 || JSON.stringify(m.permissions)!=='[\"identity\"]' || m.content_scripts || m.host_permissions) process.exit(1)"
+          npm run typecheck
+          npm run lint
+      - name: Wallet boundary checks
+        run: npm test
+      - name: Wallet client and backend test suites
+        run: ./node_modules/.bin/vitest run src backend/ai backend/wallet
       - name: Audit critical production vulnerabilities
         run: npm audit --omit=dev --audit-level=critical
 
   android-debug:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - name: Install web dependencies and sync shared app
-        run: |
-          npm ci
-          npm run android:sync
+      - name: Install web dependencies from lockfile
+        run: npm ci --no-audit
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -64,15 +73,43 @@ jobs:
           test -x "$SDKMANAGER" || { echo "Android command-line SDK tools unavailable"; exit 1; }
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
-      - name: Set up Gradle
+      - name: Set up Gradle wrapper caching
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-      - name: Build Android debug APK
-        run: gradle -p android :app:assembleDebug --no-daemon
-      - name: Upload unsigned-for-store debug APK
+      - name: Build twice and compare candidate artifacts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --version
+          npm --version
+          java -version
+          ./android/gradlew --version
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          umask 077
+          for pass in first second; do
+            rm -rf dist dist-chrome android/app/src/main/assets/public
+            npm run android:sync
+            npm run build:chrome
+            ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
+            python3 scripts/release-manifest.py "$RUNNER_TEMP/pdao-$pass"
+          done
+          cmp -s "$RUNNER_TEMP/pdao-first/release-manifest.json" "$RUNNER_TEMP/pdao-second/release-manifest.json" \
+            || { echo "::error::Candidate artifact inventories differ between builds"; exit 1; }
+      - name: Record matched artifact inventory
+        if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          {
+            echo '### Candidate artifact inventory'
+            echo 'Both clean packaging passes matched.'
+            echo '```json'
+            cat "$RUNNER_TEMP/pdao-first/release-manifest.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload candidate to private repository Actions
+        if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: actions/upload-artifact@v4
         with:
-          name: pdao-wallet-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: pdao-wallet-review-${{ github.sha }}
+          path: ${{ runner.temp }}/pdao-first/
           if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

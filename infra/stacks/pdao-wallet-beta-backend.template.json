@@ -145,7 +145,8 @@
             "https://wallet.privatedao.org",
             "https://main.d1yr54h1b2l04l.amplifyapp.com",
             "https://main.d2iwf2bo6lci0r.amplifyapp.com",
-            "https://localhost"
+            "https://localhost",
+            "chrome-extension://abaojepdpaahppmjjiaclbpldkccpide"
           ],
           "AllowMethods": [
             "GET",
@@ -211,6 +212,52 @@
           "Ref": "WalletHttpApi"
         },
         "RouteKey": "GET /v1/vaults/{vaultId}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": "u6xyq5",
+        "AuthorizationScopes": []
+      }
+    },
+    "GetCardEarlyAccessRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "GET /v1/cards/early-access",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": "u6xyq5",
+        "AuthorizationScopes": []
+      }
+    },
+    "PostCardEarlyAccessRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/cards/early-access",
         "Target": {
           "Fn::Join": [
             "",
