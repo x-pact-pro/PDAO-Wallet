@@ -100,51 +100,53 @@ production `main` branch linked to the canonical repository, with automatic
 builds disabled. App `d2iwf2bo6lci0r` has no repository, no production branch,
 and automatic builds disabled. No Amplify deployment was started.
 
-The Node 26 minimum remains unmet across several resources. The public
-Stockholm Agent Exchange alias is Node 22 (its unqualified function
-configuration is Node 24); Virginia's API integration invokes Lambda version
-10 on Node 26. On 2026-11-21, the existing `pdao-wallet-agent-gateway` stack
-was updated from the canonical `infra/template.yaml`; its
-`pdao-wallet-agent-identity` Lambda now runs Node 26. The stack update preserved
+The Node 26 minimum remains unmet for the public Agent Exchange route and the
+separate Stockholm engineer. The public Stockholm Agent Exchange alias is Node
+22 (its unqualified function configuration is Node 24); Virginia's API
+integration invokes Lambda version 10 on Node 26. On 2026-11-21, the existing
+`pdao-wallet-agent-gateway` stack was updated from the canonical
+`infra/template.yaml`; its `pdao-wallet-agent-identity` Lambda now runs Node 26.
+The three wallet backend stacks were subsequently updated through reviewed
+CloudFormation change sets; their Lambda functions now report Node 26 and
+successful code updates. The beta update also refreshed its API Gateway
+integration URI without replacing the integration. The gateway stack preserved
 the existing `main.d2iwf2bo6lci0r.amplifyapp.com` CORS origin until the
-consolidated Amplify app is deployed. Wallet functions
-`pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`, and
-`pdao-wallet-beta-api` remain on Node 22. The separate Stockholm
-`PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration is also Node 22.
-Upgrade each from its owning source and verify compatibility before routing
-production traffic to it. The Descope frontend feature flag is false; the
-gateway resource exists, but there are no resource policy rules, agentic
-clients, or scoped token proofs. Agent authorization is not enabled. The
+consolidated Amplify app is deployed. The Stockholm
+`PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration remains Node 22.
+The Descope frontend feature flag is false; the gateway resource exists, but
+there are no resource policy rules, agentic clients, or scoped token proofs.
+Agent authorization is not enabled. The
 Jupiter API key is not configured in the client; the live
 unauthenticated probe returned HTTP 200 but no executable transaction because
 the disposable test wallet was unfunded. Provider production access remains
 unverified, and no Jupiter key should be embedded in a browser or extension.
 
-CloudFormation read-only inspection found the three Node 22 wallet functions
-in separate Virginia stacks, with source embedded in `ZipFile`. This branch
-now tracks the three corresponding templates and handler sources under
-`infra/stacks/` and `backend/`, plus a renderer that injects the source files.
-The beta handler matches the deployed code; the AI handler was normalized to a
-CommonJS canonical source with an ESM compatibility wrapper. The archiver source
-was recovered from its current CloudFormation template. Rendered templates
-target Node.js 26 and passed AWS `ValidateTemplate`. This closes the repository
-source gap for these three Virginia functions, but does not update their live
-Node.js 22 stacks. The separate Stockholm engineer is outside these templates.
+CloudFormation inspection found the three wallet functions in separate
+Virginia stacks, with source originally embedded in `ZipFile`. This branch
+tracks the corresponding templates and handlers under `infra/stacks/` and
+`backend/`, plus a renderer. The beta handler matches the previously deployed
+code; the AI handler uses a canonical CommonJS source with an ESM compatibility
+wrapper. The archiver source was recovered from its current CloudFormation
+template. Rendered templates target Node.js 26 and passed AWS
+`ValidateTemplate`.
 
-All three templates passed AWS `ValidateTemplate`. The live stacks remain on
-Node.js 22 until reviewed change sets are created and applied. The unrelated
-Stockholm `PrivateDAO-MagicBlock-Engineer` runtime still has no source in either
-selected GitHub repository, so its upgrade is not covered by these templates.
+Reviewed change sets were applied to all three existing Virginia stacks on
+2026-11-21. Each stack reached `UPDATE_COMPLETE`; the Lambda functions report
+`nodejs26.x`, `Active`, and `LastUpdateStatus=Successful`. The change sets
+showed no resource replacement. The beta stack also updated the API Gateway
+integration URI derived from the Lambda ARN. An unauthenticated read to the
+wallet vault endpoint returned HTTP 401 after deployment, matching the expected
+authentication boundary. These checks do not establish authenticated AI,
+vault recovery, or end-to-end business behavior. The unrelated Stockholm
+`PrivateDAO-MagicBlock-Engineer` runtime remains Node 22 and has no source in
+either selected GitHub repository.
 
-A fresh read-only Lambda inventory on 2026-11-21 enumerated seven Node.js
-functions in the two relevant regions. In `us-east-1`, `pdao-wallet-source-archiver`,
-`pdao-wallet-ai-analysis`, and `pdao-wallet-beta-api` are Node 22;
-`PrivateDAOAgentExchange-Virginia-Standby` and `pdao-wallet-agent-identity`
-are Node 26. In `eu-north-1`, `PrivateDAO-MagicBlock-Engineer` is Node 22 and
-`PrivateDAOAgentExchange-Function-N2zgpQmMN41S` is Node 24. Therefore the
-requested Node 26 floor is not met across the inspected wallet and exchange
-resources. This is configuration inventory only; it does not establish which
-versions or aliases currently receive production traffic.
+A fresh Node.js runtime inventory on 2026-11-21 confirms the three Virginia
+wallet backend functions and the Virginia agent gateway/identity functions run
+Node 26. The public Stockholm Agent Exchange alias remains Node 22 (unqualified
+function Node 24), and `PrivateDAO-MagicBlock-Engineer` remains Node 22. Thus
+wallet backends in Virginia meet the requested runtime floor, while the public
+exchange endpoint and Stockholm engineer still do not.
 
 ## Identity separation
 
@@ -178,6 +180,8 @@ provider configuration.
   version `0.1.1`, min SDK 26, target SDK 35, compile SDK 36. This is a
   debug-signed APK, not an F-Droid/store release.
 - All three rendered Virginia backend templates passed AWS CloudFormation
-  `ValidateTemplate`; no change set was created and no live stack was updated.
+  `ValidateTemplate`. Reviewed change sets completed with `UPDATE_COMPLETE`;
+  Lambda reports Node 26, Active, and successful code updates. No resource was
+  replaced. The unauthenticated wallet vault route returned 401 as expected.
 - `npm audit --omit=dev --audit-level=critical`: command passed its critical
   threshold; the 19 low/moderate transitive findings above remain documented.
