@@ -1,6 +1,6 @@
 # D14 candidate review scope
 
-Use the commit in `release-manifest.json` to retrieve the source listed in `source-files.txt`. All three CI jobs check out the workflow SHA. A pull request run uses the GitHub test merge commit. Preserve the CI run URL for the exact revision tested.
+Use the commit in `release-manifest.json` to retrieve the source listed in `source-files.txt`. The CI jobs check out the workflow SHA. A pull request run uses the GitHub test merge commit. Preserve the CI run URL for the exact revision tested.
 
 ## Build evidence
 
@@ -8,7 +8,7 @@ Use the commit in `release-manifest.json` to retrieve the source listed in `sour
 2. `android-debug` retains the existing CI check ID. It builds Web, Chrome MV3, and unsigned Android release APK/AAB on the same checkout. It runs Capacitor sync against that pass's web output and uses JDK 21, Android SDK 36 and the committed Gradle wrapper. Each APK and AAB must embed matching web bytes.
 3. The job repeats packaging from clean outputs and compares the inventory, including byte size and SHA-256 of each artifact. The manifest also records the review scope and file list hashes. This checks repeatability in one CI environment. An independent build on a separate runner and final store-signing verification remain separate evidence.
 4. Download `pdao-wallet-review-<sha>` from the successful Actions run on the private repository. Same-repository runs can upload it for seven days under repository access controls. Obtain source separately through approved read access or an approved export of the listed paths at the exact SHA. The inventory contains file paths; the bundle contains build outputs and review documentation. Record the downloaded artifact hashes before review. [GitHub artifact access](https://docs.github.com/en/actions/managing-workflow-runs/downloading-workflow-artifacts)
-5. `android-candidate-smoke` builds a debug APK and installs it on an Android emulator. It checks the native guest entry, Ask PDAO, Card early access and the PrivatePAY wallet gate. The artifact `pdao-wallet-android-test-<sha>` contains the installable APK. For a physical device, record the installed package, version, signing certificate, APK SHA-256, Android and WebView versions, the screens visited and which responses came from fixtures.
+5. `android-candidate-apk` builds the debug APK, checks its embedded assets and uploads `pdao-wallet-android-test-<sha>`. `android-candidate-smoke` retrieves that APK, checks its SHA-256 and tests the native guest entry, Ask PDAO, Card early access and the PrivatePAY wallet gate on an emulator. For a physical device, record the installed package, version, signing certificate, APK SHA-256, Android and WebView versions, the screens visited and which responses came from fixtures.
 
 | Output | Use |
 | --- | --- |

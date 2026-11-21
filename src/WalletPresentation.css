@@ -605,7 +605,7 @@
     width: min(300px, calc(100% - 36px));
     padding-block: max(14px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-bottom, 0px));
     transform: translateX(var(--drawer-travel));
-    transition: transform 160ms ease, visibility 160ms;
+    transition: transform 160ms ease;
   }
 
   .app-shell.sidebar-collapsed .sidebar {

@@ -331,11 +331,14 @@ function App() {
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
     if (!mobileNav) return
-    navigationClose.current?.focus()
+    const focusFrame = window.requestAnimationFrame(() => navigationClose.current?.focus({ preventScroll: true }))
     const drawerLayout = window.matchMedia('(max-width: 850px)')
     const closeOnWideLayout = () => { if (!drawerLayout.matches) setMobileNav(false) }
     drawerLayout.addEventListener('change', closeOnWideLayout)
-    return () => drawerLayout.removeEventListener('change', closeOnWideLayout)
+    return () => {
+      window.cancelAnimationFrame(focusFrame)
+      drawerLayout.removeEventListener('change', closeOnWideLayout)
+    }
   }, [mobileNav])
 
   const closeNavigation = useCallback(() => {
