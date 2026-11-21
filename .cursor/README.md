@@ -1,36 +1,33 @@
 # PrivateDAO Cursor environment
 
-These are native Cursor rules, subagents, skills and Cloud environment files.
-They configure development work; they are not application implementation or
-evidence that a cloud environment has already been registered or built.
+These are native Cursor rules, skills and Cloud environment files for the
+existing repository. The owner's Cursor workspace launches native OpenCode
+workers with a distinct explicit Bedrock model for each role. Native worker
+configuration is held once in the local PrivateDAO-TOOLS repository. It is
+not a custom MCP server, proxy, SDK patch or shared Auto subagent setup.
 
-The assigned Cursor specialist model is `composer-2.5`. Confirm account
-availability with `cursor-agent models` after native browser login. Record
-the actual model used: Cursor may substitute a model due to account policy.
-Bedrock inference profile IDs are separate from Cursor model IDs.
+Local task entrypoint:
+`/home/x-pact/Desktop/PDAO-EXECUTION-TEAM-2026-11-21/PrivateDAO.code-workspace`.
+Use Terminal → Run Task → PrivateDAO and supply the assigned task, source SHA
+and owned paths. Local model assignments and actual validation are recorded in
+`MULTIMODEL-OPERATIONS.md` and `TEAM.json` next to the workspace. The environment
+starts a fresh interactive native process for each assignment; it does not
+alter terminal permissions or the existing AWS/OpenAI provider configuration.
 
-Use `/pdao-github-start` for the first source/workflow inventory, then the
-assigned `/pdao-ci-repair`, `/pdao-pr-review` or `/pdao-release-handoff`.
-Subagent `pdao-github-ops` coordinates only its assigned GitHub operation;
-Codex ORCH remains the overall coordinator.
+The four native skill contracts remain available as `/pdao-github-start`,
+`/pdao-ci-repair`, `/pdao-pr-review` and `/pdao-release-handoff`. Cursor's own
+CLI was separately authenticated and passed an interactive Auto read of
+GitHub repository metadata and AWS Knowledge regions. Auto's hidden model is
+not used as proof of independent worker models. GitHub MCP requires its own
+native OAuth; working gh authentication is not proof of MCP authentication.
 
-Local commands:
-
-```bash
-cursor-agent login
-cursor-agent models
-cursor-agent --model composer-2.5 --workspace /home/x-pact/PDAO-Wallet-Unified
-```
-
-Inside the agent, request `/pdao-github-start`. No terminal-permission,
-sandbox, forced-approval or provider override is part of these commands.
-GitHub CLI uses its existing local authentication. Authenticate each native
-MCP separately where required; never copy tokens between clients.
-
-For Cloud Agents, connect this existing repository in Cursor and select the
-revision containing `.cursor/`. The native environment recipe uses Node 26,
-the publisher's GitHub CLI APT source, and `npm ci`. Select the specialist
-model in the Cloud Agent UI; `environment.json` is not a model-selection API.
+For Cloud Agents, connect this existing repository in Cursor. Builds read
+configuration from the environment's default branch. Checking out a feature
+branch occurs on top of the active Build and does not prove its Dockerfile
+was used. The native environment recipe uses Node 26,
+the publisher's GitHub CLI APT source, and `npm ci`. Select an entitled model
+in the Cloud Agent UI; `environment.json` is not a model-selection API.
+Local CLI entitlement does not establish Cloud Agent access.
 Review the actual Build result before assigning work. Personal/team saved
 environment configuration can override the repository recipe.
 
