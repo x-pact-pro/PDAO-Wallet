@@ -92,7 +92,7 @@ jobs:
             ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
             python3 scripts/release-manifest.py "$RUNNER_TEMP/pdao-$pass"
           done
-          cmp -s "$RUNNER_TEMP/pdao-first/release-manifest.json" "$RUNNER_TEMP/pdao-second/release-manifest.json" \
+          diff -u "$RUNNER_TEMP/pdao-first/release-manifest.json" "$RUNNER_TEMP/pdao-second/release-manifest.json" \
             || { echo "::error::Candidate artifact inventories differ between builds"; exit 1; }
       - name: Record matched artifact inventory
         if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
