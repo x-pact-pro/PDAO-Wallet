@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-21T04:47:46Z",
+    "generated": "2026-11-21T05:20:01Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "9d98ed17f537d3a85604405067d621cd0a038058",
-    "short": "9d98ed1",
-    "message": "Surface wallet actions and AI entry points",
-    "date": "2026-11-21T06:47:32+02:00",
+    "sha": "8bfacdc1d71df02747c3af37734898a0ca4a8892",
+    "short": "8bfacdc",
+    "message": "Fix Ask PDAO origins and add trade policy reviews (#5)",
+    "date": "2026-11-21T07:19:52+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 2
+    "files_changed": 8
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "09bfdeda0b46519a37d03923a03795da2350af8bfb273a85a0ed4170ffacda91",
+    "src/App.tsx": "21a54383c8727efb7711ced3edbef581ac69fb4541efb81ccbb6b2c7eb961d68",
     "src/auth.ts": "missing",
     "AGENTS.md": "missing",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
