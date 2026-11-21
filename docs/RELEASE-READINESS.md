@@ -19,7 +19,7 @@ maintained and released separately from one reviewed repository commit.
 | Human sign-in | Auth0 browser/native/Chrome callback paths are implemented and boundary tests pass | Confirm production tenant/app callbacks, authorized origins, social connections, and one-provider-login UX |
 | Embedded and external wallets | Web3Auth and wallet-provider flows are implemented separately from Auth0 | Verify project/client configuration and browser/device connect, reject, disconnect, and recovery cases |
 | Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
-| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to the Stockholm Lambda alias (Node 22); Virginia's healthy alias uses Node 26 but is not DNS-active |
+| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to the Stockholm Lambda alias (Node 22); Virginia's healthy API integration invokes Lambda version 10 on Node 26, but is not DNS-active |
 | Descope agents | Gateway integration/configuration is present | Scoped service client/policy, positive and negative token tests, and audit evidence; never expose service tokens to clients |
 | Human trading | Solana SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
 | Transfers and networks | Native SOL and ETH transfers are implemented; portfolio reads are configured for Solana and Ethereum | Add/verify the remaining intended network transfer and token routes; current trading is not cross-chain |
@@ -59,17 +59,18 @@ registrar nameservers (`dns1.registrar-servers.com` and
 the domain. Public `agents.privatedao.org` resolves to the Stockholm API
 Gateway. Its health endpoint returns HTTP 200/version 1.7.6 and maps to
 Lambda alias `390`, running Node 22 from commit
-`9aacf579a21a532958b377a321c377ce900bf009`. Virginia's API Gateway also
-returns HTTP 200/version 1.7.6 and maps to alias `10`, running Node 26 from
-current Agent Exchange main commit `d0b029531c9e228c2c3293cd74838a03d1d1ca0a`.
-The deployed code hashes differ. Virginia is a responding standby with the
-current source revision, not yet the public production route. No DNS or
-Amplify changes were made.
+`9aacf579a21a532958b377a321c377ce900bf009`. GitHub Actions production run
+`44845448190` succeeded for Agent Exchange main commit
+`d0b029531c9e228c2c3293cd74838a03d1d1ca0a`; it deployed and smoke-tested
+Virginia Lambda version `10` on Node 26. The Virginia API's direct health
+endpoint returns HTTP 200/version 1.7.6. The deployed code hashes differ.
+Virginia deployment is complete, but the public hostname still routes to
+Stockholm. No DNS or Amplify changes were made.
 
 A read-only Lambda inventory shows the Node 26 minimum is unmet across several
 resources. The public Stockholm Agent Exchange alias is Node 22 (its
-unqualified function configuration is Node 24); the Virginia standby alias is
-Node 26. The `$LATEST` configurations for wallet functions
+unqualified function configuration is Node 24); Virginia's API integration
+invokes Lambda version 10 on Node 26. The `$LATEST` configurations for wallet functions
 `pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`,
 `pdao-wallet-agent-identity`, and `pdao-wallet-beta-api` are Node 22. The
 separate Stockholm `PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration is
