@@ -53,3 +53,17 @@ at the time of this report. Production readiness is not established until the
 remaining evidence above is verified. In particular, do not describe
 autonomous funded trading, fees, or settlement as active based only on UI or
 provider configuration.
+
+## Local verification for this branch
+
+- `npm run typecheck`, `npm test`, and `npm run lint`: passed.
+- `npm run build` and `npm run build:chrome`: passed. Both report large
+  JavaScript chunks above 500 kB; reduce the bundle before a polished release.
+- Chrome MV3 manifest validation: passed; it has only the `identity`
+  permission and no host permissions or content scripts.
+- `npm run android:sync`: passed; it synchronized the web build into the
+  Capacitor project.
+- `ANDROID_HOME=/home/x-pact/Android/Sdk ANDROID_SDK_ROOT=/home/x-pact/Android/Sdk ./gradlew :app:assembleDebug`:
+  passed. This is an unsigned debug APK, not an F-Droid or store release.
+- `npm audit --omit=dev --audit-level=critical`: command passed its critical
+  threshold; the 19 low/moderate transitive findings above remain documented.
