@@ -1,0 +1,35 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Restricted PDAO Wallet source review ZIP packager for AWS Security Agent",
+  "Resources": {
+    "Archiver": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "pdao-wallet-source-archiver",
+        "Runtime": "nodejs26.x",
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::535182441609:role/PDAOWallet-SourceArchive-LambdaRole",
+        "Code": {
+          "ZipFile": "__PDAO_SOURCE_FILE__:backend/source-archiver/index.cjs"
+        },
+        "Timeout": 90,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "BUCKET": "pdao-wallet-compliance-evidence-535182441609-use1"
+          }
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "PDAO-Wallet"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "SecurityReviewSourcePackage"
+          }
+        ]
+      }
+    }
+  }
+}

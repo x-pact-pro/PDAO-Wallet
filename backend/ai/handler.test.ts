@@ -44,18 +44,7 @@ function testRuntime(env: Record<string, string> = {}) {
         usage: { totalTokens: 12 } }
     }
   }
-  let source = readFileSync(new URL('./handler.mjs', import.meta.url), 'utf8')
-  source = source.replace(
-    "import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';",
-    "const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');")
-  source = source.replace(
-    "import { DynamoDBClient, TransactWriteItemsCommand } from '@aws-sdk/client-dynamodb';",
-    "const { DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb');")
-  source = source.replace(
-    "import { createHash } from 'node:crypto';",
-    "const { createHash } = require('node:crypto');")
-  source = source.replace('export async function handler(event) {',
-    'exports.handler = async function handler(event) {')
+  let source = readFileSync(new URL('./handler.cjs', import.meta.url), 'utf8')
   const exports: { handler?: (event: unknown) => Promise<{ statusCode: number; body: string }> } = {}
   runInNewContext(source, {
     exports,

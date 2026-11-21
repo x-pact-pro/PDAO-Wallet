@@ -19,7 +19,7 @@ maintained and released separately from one reviewed repository commit.
 | Human sign-in | Auth0 browser/native/Chrome callback paths are implemented and boundary tests pass | Confirm production tenant/app callbacks, authorized origins, social connections, and one-provider-login UX |
 | Embedded and external wallets | Web3Auth and wallet-provider flows are implemented separately from Auth0 | Verify project/client configuration and browser/device connect, reject, disconnect, and recovery cases |
 | Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
-| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to the Stockholm Lambda alias (Node 22); Virginia's healthy API integration invokes Lambda version 10 on Node 26, but is not DNS-active |
+| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to Stockholm Lambda version 390 (Node 22); Virginia API integration invokes version 10 on Node 26, but is not DNS-active |
 | Descope agents | Existing us-east-1 gateway stack updated to Node.js 26; live health returns 200 and unauthenticated identity requests return 401 with the current wallet origin allowed | Verify scoped machine-client policy, valid-token access, and wrong-audience/scope rejection; never expose service tokens to clients |
 | Human trading | Solana SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
 | Transfers and networks | Native SOL and ETH transfers are implemented; portfolio reads are configured for Solana and Ethereum | Add/verify the remaining intended network transfer and token routes; current trading is not cross-chain |
@@ -50,6 +50,17 @@ Wallet Atelier callback URLs, allowed origins, Google connection, and single
 provider-login behavior are configured and working. No Auth0 tenant changes
 were made.
 
+The additional Auth0 screenshots from 2026-11-21 show the tenant labeled
+`PRODUCTION`, with the domain `dev-xojmajo443e15z7n.us.auth0.com`. The `dev-`
+substring alone does not establish the tenant's environment. They also show
+the legacy `PDAO Wallet` SPA alongside the separate Wallet
+Atelier Web SPA and Android native app. The intended runtime points to the
+Wallet Atelier clients; the legacy app is not proof of a duplicate runtime
+integration, but should be treated as an unused Auth0 application until its
+ownership and references are confirmed. A production label alone does not
+prove that the tenant uses a production Auth0 domain or that social login is
+configured correctly.
+
 A read-only fetch of `https://main.d2iwf2bo6lci0r.amplifyapp.com/pdao-config.js`
 on 2026-11-21 confirms that the live site has Auth0 enabled and uses the same
 Wallet Atelier web/native client IDs, domain, and Virginia agent API origin as
@@ -69,16 +80,15 @@ association is `FAILED` because Amplify could not validate the required DNS
 records. Although an AWS Route 53 hosted zone exists, public DNS reports
 registrar nameservers (`dns1.registrar-servers.com` and
 `dns2.registrar-servers.com`), so the Route 53 zone is not authoritative for
-the domain. Public `agents.privatedao.org` resolves to the Stockholm API
-Gateway. Its health endpoint returns HTTP 200/version 1.7.6 and maps to
-Lambda alias `390`, running Node 22 from commit
-`9aacf579a21a532958b377a321c377ce900bf009`. GitHub Actions production run
-`44845448190` succeeded for Agent Exchange main commit
-`d0b029531c9e228c2c3293cd74838a03d1d1ca0a`; it deployed and smoke-tested
-Virginia Lambda version `10` on Node 26. The Virginia API's direct health
-endpoint returns HTTP 200/version 1.7.6. The deployed code hashes differ.
-Virginia deployment is complete, but the public hostname still routes to
-Stockholm. No DNS or Amplify changes were made.
+the domain. A fresh DNS lookup on 2026-11-21 confirms `agents.privatedao.org`
+still resolves to the Stockholm API Gateway. AWS API Gateway mapping and
+integration reads confirm the public route points at Lambda version 390 on
+Node 22. Virginia's API mapping points at Lambda version 10 on Node 26. Both
+regional health endpoints were previously observed returning HTTP 200/version
+1.7.6. GitHub Actions production run `44845448190` succeeded for Agent
+Exchange main commit `d0b029531c9e228c2c3293cd74838a03d1d1ca0a`, but that
+deployment does not perform the public DNS cutover. The domain remains served
+from Stockholm; no DNS or Amplify changes were made.
 
 The latest direct Amplify API read confirms app `d1yr54h1b2l04l` is the
 production `main` branch linked to the canonical repository, with automatic
@@ -105,6 +115,32 @@ unauthenticated probe returned HTTP 200 but no executable transaction because
 the disposable test wallet was unfunded. Provider production access remains
 unverified, and no Jupiter key should be embedded in a browser or extension.
 
+CloudFormation read-only inspection found the three Node 22 wallet functions
+in separate Virginia stacks, with source embedded in `ZipFile`. This branch
+now tracks the three corresponding templates and handler sources under
+`infra/stacks/` and `backend/`, plus a renderer that injects the source files.
+The beta handler matches the deployed code; the AI handler was normalized to a
+CommonJS canonical source with an ESM compatibility wrapper. The archiver source
+was recovered from its current CloudFormation template. Rendered templates
+target Node.js 26 and passed AWS `ValidateTemplate`. This closes the repository
+source gap for these three Virginia functions, but does not update their live
+Node.js 22 stacks. The separate Stockholm engineer is outside these templates.
+
+All three templates passed AWS `ValidateTemplate`. The live stacks remain on
+Node.js 22 until reviewed change sets are created and applied. The unrelated
+Stockholm `PrivateDAO-MagicBlock-Engineer` runtime still has no source in either
+selected GitHub repository, so its upgrade is not covered by these templates.
+
+A fresh read-only Lambda inventory on 2026-11-21 enumerated seven Node.js
+functions in the two relevant regions. In `us-east-1`, `pdao-wallet-source-archiver`,
+`pdao-wallet-ai-analysis`, and `pdao-wallet-beta-api` are Node 22;
+`PrivateDAOAgentExchange-Virginia-Standby` and `pdao-wallet-agent-identity`
+are Node 26. In `eu-north-1`, `PrivateDAO-MagicBlock-Engineer` is Node 22 and
+`PrivateDAOAgentExchange-Function-N2zgpQmMN41S` is Node 24. Therefore the
+requested Node 26 floor is not met across the inspected wallet and exchange
+resources. This is configuration inventory only; it does not establish which
+versions or aliases currently receive production traffic.
+
 ## Identity separation
 
 Auth0 authenticates people. Web3Auth creates/recovers an embedded wallet only
@@ -114,26 +150,29 @@ systems have distinct audiences and credentials; none substitutes for another.
 
 ## Decision
 
-The consolidation branch has passing static checks and focused boundary tests
-at the time of this report. Production readiness is not established until the
+The consolidation branch has passing static checks, focused boundary tests,
+and fresh web, Chrome, and Android debug builds. Production readiness is not established until the
 remaining evidence above is verified. In particular, do not describe
 autonomous funded trading, fees, or settlement as active based only on UI or
 provider configuration.
 
 ## Local verification for this branch
 
-- `npm run typecheck`, `npm test` (including Jupiter instruction-boundary
-  cases), and `npm run lint`: passed.
-- `npm run build` and `npm run build:chrome`: passed. Both report large
-  JavaScript chunks above 500 kB; reduce the bundle before a polished release.
+- With Node.js 26.13.1, `npm run typecheck`, `npm test` (including
+  Jupiter instruction-boundary cases), `npm run lint`, and the 9-case AI
+  handler Vitest suite: passed.
+- `npm run build` and `npm run build:chrome`: passed. Both report JavaScript
+  chunks above 500 kB; the Chrome build also reports the existing non-module
+  `pdao-config.js` script warning. Bundle sizing and that warning remain open.
 - Chrome MV3 manifest validation: passed; it has only the `identity`
   permission and no host permissions or content scripts.
-- `npm run android:sync`: passed with the current transaction-inspection code.
-- Local `:app:assembleDebug` and GitHub's Android debug workflow: passed with
-  JDK 21. The APK was installed over the existing package on the attached
-  Samsung SM-A235F; the same debug signing certificate was verified, and the
-  app opened to the expected start screen without an AndroidRuntime crash.
-  Package `org.privatedao.wallet`, version `0.1.1`, min SDK 26, target SDK 35,
-  compile SDK 36. This is a debug-signed APK, not an F-Droid/store release.
+- `npm run android:sync` and `:app:assembleDebug`: passed with Node.js 26 and
+  the installed Android SDK. The APK was installed over the existing package
+  on the attached Samsung SM-A235F and launched; no AndroidRuntime fatal
+  exception was found in the captured log. Package `org.privatedao.wallet`,
+  version `0.1.1`, min SDK 26, target SDK 35, compile SDK 36. This is a
+  debug-signed APK, not an F-Droid/store release.
+- All three rendered Virginia backend templates passed AWS CloudFormation
+  `ValidateTemplate`; no change set was created and no live stack was updated.
 - `npm audit --omit=dev --audit-level=critical`: command passed its critical
   threshold; the 19 low/moderate transitive findings above remain documented.

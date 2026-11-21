@@ -1,4 +1,38 @@
-# PDAO agent gateway
+# PDAO Wallet infrastructure
+
+This directory contains the wallet-owned CloudFormation source for the agent
+identity gateway and the wallet backend stacks. The stack templates under
+`infra/stacks/` were reconciled against the deployed Virginia templates on
+2026-11-21. They are prepared for Node.js 26; no stack update has been applied
+from these files.
+
+Lambda source is maintained once under `backend/`. Render a deployable
+CloudFormation JSON template from a stack template and its referenced source:
+
+```sh
+node scripts/render-cloudformation.mjs \
+  infra/stacks/pdao-wallet-ai-backend.template.json \
+  /tmp/pdao-wallet-ai-backend.rendered.json
+```
+
+Repeat for `pdao-wallet-source-archiver` and `pdao-wallet-beta-backend`.
+Review the rendered template and CloudFormation change set before any stack
+update. Preserve the existing physical names, IAM policy boundaries, API
+routes, DynamoDB retention settings, and runtime environment configuration.
+
+## Wallet backend stack ownership
+
+| Stack | Template | Lambda source | Live function |
+|---|---|---|---|
+| `pdao-wallet-security-source-archiver` | `stacks/pdao-wallet-source-archiver.template.json` | `../backend/source-archiver/index.cjs` | `pdao-wallet-source-archiver` |
+| `pdao-wallet-ai-backend` | `stacks/pdao-wallet-ai-backend.template.json` | `../backend/ai/handler.cjs` | `pdao-wallet-ai-analysis` |
+| `pdao-wallet-beta-backend` | `stacks/pdao-wallet-beta-backend.template.json` | `../backend/wallet/handler.cjs` | `pdao-wallet-beta-api` |
+
+These templates retain their deployed stack/resource names. Do not create a
+second stack from them. The stateful beta DynamoDB table must retain its
+deletion and replacement policies.
+
+## Agent identity gateway
 
 This separate API Gateway in `us-east-1` is for agent identity and future
 agent-only operations. It does not replace or proxy the Stockholm Agent
