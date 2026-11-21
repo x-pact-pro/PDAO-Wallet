@@ -144,7 +144,7 @@
           "AllowOrigins": [
             "https://wallet.privatedao.org",
             "https://main.d1yr54h1b2l04l.amplifyapp.com",
-            "http://localhost:5173"
+            "https://main.d2iwf2bo6lci0r.amplifyapp.com"
           ],
           "AllowMethods": [
             "GET",

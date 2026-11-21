@@ -19,7 +19,11 @@ const AUTH_AUDIENCE = process.env.AUTH_AUDIENCE || '';
 const QUOTA_LIMITS = { userMinute: 6, userDay: 60, allMinute: 100, allDay: 4000 };
 const ALLOWED = new Set(['market_summary', 'token_risk_explanation', 'portfolio_explanation', 'trade_plan_review']);
 const ASK_PATH = '/v1/ai/ask';
-const ASK_ALLOWED_ORIGIN = 'https://wallet.privatedao.org';
+const ASK_ALLOWED_ORIGINS = new Set([
+  'https://wallet.privatedao.org',
+  'https://main.d1yr54h1b2l04l.amplifyapp.com',
+  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+]);
 const ASK_QUOTA_LIMITS = { userMinute: 3, userDay: 30, allMinute: 60, allDay: 1200 };
 const ASK_KNOWLEDGE = [
   'PDAO Wallet is a B2C self-custody financial app, not an institutional wallet.',
@@ -27,6 +31,7 @@ const ASK_KNOWLEDGE = [
   'Agent Exchange supports finding agents and submitting structured jobs; paid flows require exact quotes and real confirmation. Never claim a listed service exists unless the live catalog supplied by the app confirms it.',
   'PrivatePAY x402 is a separate payment service; a prepared challenge does not mean the payment has settled. Do not claim private settlement from a public USDC transfer.',
   'Bot policy currently includes DCA, grid, momentum and risk review. Unattended cross-network execution is not yet live. Solana swap requires wallet authorization. Never describe a target stop-loss as a standing live exchange order.',
+  'Trade and bot reviews are analysis of browser-supplied quote or policy data. Treat it as unverified and potentially stale; ask the user to inspect the wallet quote and approve every transaction. Never claim a trade was executed.',
   'Support Solana, Base, Ethereum and Robinhood Chain as product goals; only describe a particular chain executor as working if verified by evidence.',
   'Answer in the user language. Be helpful and energetic like a skilled consumer-finance product guide. Recommend suitable real PDAO features when useful, without invented capabilities, endorsements, prices, live balances or guarantees.',
   'For trading strategies, discuss risk, position sizing, invalidation scenarios, slippage, liquidity, fees, and missing live market evidence. Do not assert specific live prices unless supplied and timestamped by a trusted feed.',
@@ -84,7 +89,7 @@ async function askPdao(event) {
   if (typeof sourceIp !== 'string' || !/^[a-f0-9:.]{3,48}$/i.test(sourceIp))
     return reply(403, { error: 'Gateway identity required' });
   const origin = event?.headers?.origin || event?.headers?.Origin;
-  if (origin && origin !== ASK_ALLOWED_ORIGIN)
+  if (origin && !ASK_ALLOWED_ORIGINS.has(origin))
     return reply(403, { error: 'Unrecognized application origin' });
   const raw = typeof event?.body === 'string' ? event.body : '';
   if (!raw || raw.length > 9000) return reply(413, { error: 'Message too large' });

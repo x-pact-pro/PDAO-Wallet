@@ -204,3 +204,32 @@ provider configuration.
   replaced. The unauthenticated wallet vault route returned 401 as expected.
 - `npm audit --omit=dev --audit-level=critical`: command passed its critical
   threshold; the 19 low/moderate transitive findings above remain documented.
+
+## 2026-11-21 — Ask PDAO and trading assistant correction (release pending)
+
+The screenshot review exposed that Trade lacked obvious shortcuts for Send,
+Receive, PrivatePAY, and Ask PDAO. Those navigation shortcuts and the receive
+address copy panel are now in the previously released UI. The next source
+change adds a Bedrock review action beside an inspected, fresh Jupiter quote
+and a policy review action in Bots. Both submit only sanitized user-provided
+quote/policy context to the existing Virginia `/v1/ai/ask` route. The response
+is advisory; it cannot sign or execute a swap, and each swap still requires
+wallet review and approval.
+
+Live inspection found that the AI route was present and integrated with the
+Virginia `pdao-wallet-ai-analysis` Lambda on Node.js 26, but its origin check
+accepted only `wallet.privatedao.org`; the actual d1 and d2 Amplify origins
+were rejected. The source now allows exactly the official wallet host and the
+two existing Amplify hosts. The wallet API CORS template is also narrowed from
+the deployed wildcard to those same three origins. This change has passed
+local typecheck, `npm test`, focused AI handler cases, lint, web build, and
+Chrome build. The CloudFormation update, GitHub CI, and production release are
+still pending; do not treat this correction as live until its API change set
+and Amplify release are verified.
+
+Descope remains intentionally disconnected: the resource/scope exists, but
+there is no verified machine-client access policy and scoped token. Bots remain
+policy review only; no autonomous trade executor is active. Human-initiated
+trading remains the supported Jupiter Solana SOL/USDC flow; a real funded
+transaction receipt, cross-chain trading, x402 settlement, and fee collection
+are not evidenced by this UI work.

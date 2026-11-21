@@ -692,6 +692,17 @@ function SendNative({ records, connectedWallets }: { records: WalletRecord[]; co
 
 function BufferlessBase64(bytes: Uint8Array): string { let binary = ''; bytes.forEach(byte => { binary += String.fromCharCode(byte) }); return btoa(binary) }
 
+async function requestPdaoInsight(message: string): Promise<string> {
+  const response = await fetch(`${window.PDAO_CONFIG.walletApi.origin}/v1/ai/ask`, {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ message }),
+  })
+  const result = await response.json() as { answer?: string; error?: string }
+  if (!response.ok || typeof result.answer !== 'string')
+    throw new Error(result.error || 'PDAO Intelligence is temporarily unavailable. Please try again.')
+  return result.answer
+}
+
 function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigate }: { prices: Market[]; amount: string; setAmount: (s: string) => void; onToast: (s: string) => void; connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void }) {
   const [from, setFrom] = useState<'SOL' | 'USDC'>('SOL')
   const [to, setTo] = useState<'SOL' | 'USDC'>('USDC')
@@ -705,6 +716,9 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [execution, setExecution] = useState<JupiterExecution | null>(null)
+  const [aiReview, setAiReview] = useState('')
+  const [aiReviewBusy, setAiReviewBusy] = useState(false)
+  const [aiReviewError, setAiReviewError] = useState('')
   const [outputAsset, setOutputAsset] = useState<'SOL' | 'USDC'>('USDC')
 
   useEffect(() => { void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(setLocalWallets).catch(() => setLocalWallets([])) }, [])
@@ -722,7 +736,24 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
     }
   }, [payerId, connectedSolana, localWallets])
 
-  const clearQuote = () => { setOrder(null); setInspection(null); setExecution(null); setAccepted(false); setError('') }
+  const clearQuote = () => { setOrder(null); setInspection(null); setExecution(null); setAccepted(false); setError(''); setAiReview(''); setAiReviewError('') }
+  const reviewTradeWithAI = async () => {
+    if (!order || !inspection || aiReviewBusy) return
+    if (Date.now() - orderTime > 25_000) {
+      setAiReviewError('This quote has expired. Request a fresh quote before asking for a review.')
+      return
+    }
+    setAiReviewBusy(true); setAiReviewError(''); setAiReview('')
+    const message = [
+      `Review this user-proposed spot swap on Solana Mainnet: ${amount} ${from} to ${formatTokenAmount(order.outAmount, outputDecimals)} ${to}.`,
+      `Provider: Jupiter ${order.router ?? 'route unavailable'}. Quote fee: ${order.feeBps ?? 0} basis points.`,
+      `Quote age at request: ${Math.max(0, Math.round((Date.now() - orderTime) / 1000))} seconds.`,
+      'Discuss quote freshness, slippage, fees, token concentration and what evidence is missing. Treat these browser-provided quote details as unverified. Do not execute or authorize anything; the user must inspect and approve the wallet transaction.',
+    ].join(' ')
+    try { setAiReview(await requestPdaoInsight(message)) }
+    catch (reason) { setAiReviewError(reason instanceof Error ? reason.message : 'Could not reach PDAO Intelligence.') }
+    finally { setAiReviewBusy(false) }
+  }
   const getQuote = async () => {
     setBusy(true); setError(''); setOrder(null); setInspection(null); setExecution(null); setAccepted(false)
     try {
@@ -807,7 +838,7 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
     <div className="trade-details"><span>Route <b>{order?.router ?? 'All Jupiter routers'}</b></span><span>Provider fee <b>{order ? `${order.feeBps ?? 0} bps${order.platformFee?.feeBps != null ? ` · Jupiter ${order.platformFee.feeBps} bps` : ''}` : 'Shown in quote'}</b></span><span>Fee asset <b>{order?.feeMint === swapAssets.SOL.mint ? 'SOL' : order?.feeMint === swapAssets.USDC.mint ? 'USDC' : order?.feeMint ?? '—'}</b></span></div>
     <label className="trade-payer-select">Signing wallet<select value={payerId} onChange={event => { setPayerId(event.target.value); clearQuote() }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select>{payerAddress && <small>{payerAddress}</small>}</label>
     {selectedLocal && <label className="trade-passphrase">Unlock this local wallet<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-    {order && inspection && <div className="swap-review"><div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>{order.router} · wallet transaction hash {inspection.messageHash.slice(0, 16)}… · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{amount} {from}</dd><dt>Expected output</dt><dd>{formatTokenAmount(order.outAmount, outputDecimals)} {to}</dd><dt>Programs</dt><dd>{inspection.programs.length} approved</dd><dt>Signature fee payer</dt><dd>{order.signatureFeePayer === payerAddress ? 'Your wallet' : order.signatureFeePayer ?? 'Jupiter quote'}</dd><dt>Transaction fee</dt><dd>{feeSponsored ? 'Sponsored / provider-paid' : 'Paid by signer as shown in wallet'}</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, inspected route and fee details.</label></div>}
+    {order && inspection && <div className="swap-review"><div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>{order.router} · wallet transaction hash {inspection.messageHash.slice(0, 16)}… · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{amount} {from}</dd><dt>Expected output</dt><dd>{formatTokenAmount(order.outAmount, outputDecimals)} {to}</dd><dt>Programs</dt><dd>{inspection.programs.length} approved</dd><dt>Signature fee payer</dt><dd>{order.signatureFeePayer === payerAddress ? 'Your wallet' : order.signatureFeePayer ?? 'Jupiter quote'}</dd><dt>Transaction fee</dt><dd>{feeSponsored ? 'Sponsored / provider-paid' : 'Paid by signer as shown in wallet'}</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, inspected route and fee details.</label><div className="trade-ai-review"><button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={aiReviewBusy}><Sparkles size={14} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>{aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}{aiReview && <p className="trade-ai-answer" aria-live="polite">{aiReview}</p>}<small>Bedrock analysis of quote details only. It cannot place or sign a trade.</small></div></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     {execution?.signature && <div className={`swap-result ${execution.status === 'Success' ? 'success' : 'failed'}`}><b>{execution.status === 'Success' ? 'Swap confirmed on Solana' : 'Swap did not confirm'}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a></div>}
     {!order && <button className="button-primary trade-submit" onClick={() => payerAddress ? void getQuote() : onNavigate('wallet')} disabled={busy || from === to}>{busy ? 'Fetching Jupiter route…' : !payerAddress ? 'Choose or connect a wallet' : 'Get live Jupiter quote'}{!busy && <ArrowRight size={16} />}</button>}
@@ -1025,6 +1056,9 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [autopilot, setAutopilot] = useState<{ state: 'loading' | 'ready' | 'unavailable'; enabled?: boolean; operational?: boolean; blockers?: number }>({ state: 'loading' })
+  const [botAiAnswer, setBotAiAnswer] = useState('')
+  const [botAiBusy, setBotAiBusy] = useState(false)
+  const [botAiError, setBotAiError] = useState('')
 
   const refreshVault = async () => {
     try { const { listBotSecrets } = await import('./lib/walletVault'); setSecrets(await listBotSecrets()) }
@@ -1092,6 +1126,34 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
     }
     saveTeam(team.map(item => item.id === bot.id ? { ...item, enabled: !item.enabled } : item))
   }
+  const reviewPolicyWithAI = async () => {
+    if (botAiBusy) return
+    setBotAiBusy(true); setBotAiError(''); setBotAiAnswer('')
+    const strategies = ['Momentum', 'DCA', 'Launch scout', 'Copy-trade research', 'Custom']
+    const networks = ['Solana Mainnet', 'Base', 'Ethereum']
+    const safeTokens = policy.tokens.split(/[\s,]+/).filter(token => /^\$?[A-Za-z][A-Za-z0-9.-]{0,11}$/.test(token)).slice(0, 6)
+    const boundedNumber = (raw: string, max: number) => {
+      const value = Number(raw)
+      return Number.isFinite(value) && value >= 0 && value <= max ? String(value) : 'not configured'
+    }
+    const marketHints = prices.slice(0, 4).map(asset => {
+      const symbol = /^[A-Za-z0-9]{1,12}$/.test(asset.symbol) ? asset.symbol : 'asset'
+      const change = Number(asset.change)
+      return Number.isFinite(change) ? `${symbol} ${change.toFixed(2)}% change (browser feed, timestamp not verified)` : ''
+    }).filter(Boolean).join('; ') || 'No market-change data available.'
+    const message = [
+      'Review this locally saved trading-bot policy as research only. Identify risk and missing evidence; do not place or authorize trades.',
+      `Network: ${networks.includes(policy.network) ? policy.network : 'not selected'}.`,
+      `Strategy: ${strategies.includes(policy.strategy) ? policy.strategy : 'Custom'}.`,
+      `Watch symbols: ${safeTokens.length ? safeTokens.join(', ') : 'none supplied'}.`,
+      `Maximum order USD: ${boundedNumber(policy.maxOrder, 1_000_000)}; daily budget USD: ${boundedNumber(policy.dailyBudget, 1_000_000)}; slippage bps: ${boundedNumber(policy.slippage, 10_000)}; stop-loss percent: ${boundedNumber(policy.stopLoss, 1_000)}; take-profit percent: ${boundedNumber(policy.takeProfit, 1_000)}.`,
+      `Unverified browser market-change hints: ${marketHints}. No timestamped prices, liquidity, balances or standing orders are supplied.`,
+      'Explain assumptions, drawdown and execution risks, and what the user should verify before considering a trade. Never claim this policy is executing automatically.',
+    ].join(' ')
+    try { setBotAiAnswer(await requestPdaoInsight(message)) }
+    catch (reason) { setBotAiError(reason instanceof Error ? reason.message : 'Could not reach PDAO Intelligence.') }
+    finally { setBotAiBusy(false) }
+  }
 
   return <section className="bots-workspace">
     <div className="bots-intro card-surface"><div className="bots-intro-icon"><Bot size={23} /></div><div><span className="small-label">PDAO TRADING DESK</span><h2>Fast ideas. Your call on every trade.</h2><p>Policies and team notes stay on this device. This workspace never receives your primary wallet key.</p></div><div className="bots-live-state"><i /> MAINNET</div></div>
@@ -1100,7 +1162,7 @@ function BotsWorkspace({ prices, services, onToast, onNavigate }: { prices: Mark
       <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">STRATEGY & SPENDING POLICY</span><h3>Set your bot’s playbook.</h3></div><span className="manual-badge"><ShieldCheck size={13} /> Manual approval</span></div>
         <div className="bot-form-grid"><label>Bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} /></label><label>Network<select value={policy.network} onChange={event => updatePolicy('network', event.target.value)}><option>Solana Mainnet</option><option>Base</option><option>Ethereum</option></select></label><label>Strategy<select value={policy.strategy} onChange={event => updatePolicy('strategy', event.target.value)}>{['Momentum', 'DCA', 'Launch scout', 'Copy-trade research', 'Custom'].map(option => <option key={option}>{option}</option>)}</select></label><label>Tokens to watch<input value={policy.tokens} onChange={event => updatePolicy('tokens', event.target.value)} placeholder="SOL, USDC" /></label><label>Maximum order (USD)<input inputMode="decimal" value={policy.maxOrder} onChange={event => updatePolicy('maxOrder', event.target.value)} /></label><label>Daily strategy budget (USD)<input inputMode="decimal" value={policy.dailyBudget} onChange={event => updatePolicy('dailyBudget', event.target.value)} /></label><label>Slippage (basis points)<input inputMode="numeric" value={policy.slippage} onChange={event => updatePolicy('slippage', event.target.value)} /></label><label>Stop-loss (%)<input inputMode="decimal" value={policy.stopLoss} onChange={event => updatePolicy('stopLoss', event.target.value)} /></label><label>Take-profit (%)<input inputMode="decimal" value={policy.takeProfit} onChange={event => updatePolicy('takeProfit', event.target.value)} /></label></div>
         <div className="bot-policy-actions"><span><LockKeyhole size={14} /> Saved locally · trades require your wallet approval</span><button className="button-primary" onClick={savePolicy}><ShieldCheck size={15} /> Save policy</button></div>
-        <div className="bot-suggestion"><Sparkles size={16} /><div><b>Live market context</b><p>{prices.length ? `${prices.slice(0, 3).map(asset => `${asset.symbol} ${asset.change >= 0 ? '+' : ''}${asset.change.toFixed(2)}%`).join(' · ')} · Review current signals before acting.` : 'Market signals will appear when the live feed is available.'}</p></div></div><button className="bot-ai-link" onClick={() => onNavigate('ask')}><Sparkles size={15} /><span><b>Ask PDAO AI to review a trade idea</b><small>Bedrock research only · it cannot place or sign trades</small></span><ArrowRight size={15} /></button>
+        <div className="bot-suggestion"><Sparkles size={16} /><div><b>Live market context</b><p>{prices.length ? `${prices.slice(0, 3).map(asset => `${asset.symbol} ${asset.change >= 0 ? '+' : ''}${asset.change.toFixed(2)}%`).join(' · ')} · Review current signals before acting.` : 'Market signals will appear when the live feed is available.'}</p></div></div><button className="bot-ai-link" onClick={() => void reviewPolicyWithAI()} disabled={botAiBusy}><Sparkles size={15} /><span><b>{botAiBusy ? 'Reviewing policy…' : 'Ask PDAO AI to review this bot policy'}</b><small>Bedrock analysis · no trade execution</small></span><ArrowRight size={15} /></button>{botAiError && <p className="form-error" role="alert">{botAiError}</p>}{botAiAnswer && <div className="bot-ai-answer" aria-live="polite"><b>Policy review</b><p>{botAiAnswer}</p><small>Analysis only. The bot is not executing trades.</small></div>}
       </section>
       <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.operational ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking live status…' : autopilot.state === 'unavailable' ? 'Status unavailable' : autopilot.operational ? 'Operational' : 'Awaiting activation'}</b><small>{autopilot.state === 'ready' ? `${autopilot.enabled ? 'Enabled' : 'Not enabled'}${autopilot.blockers === undefined ? '' : ` · ${autopilot.blockers} activation blockers`}` : 'Read-only Agent Exchange status'}</small></div></div><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
         <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">AGENT EXCHANGE</span><h3>Research capabilities</h3></div><span className="exchange-live-chip"><i /> {services.length ? `${services.length} LIVE` : 'CONNECTING'}</span></div>{relatedServices.length ? <div className="bot-service-list">{relatedServices.map((service, index) => <div key={service.id ?? index}><span><Bot size={15} /></span><div><b>{service.title ?? service.name ?? service.id}</b><small>{service.id ?? 'Agent service'}</small></div><button aria-label="Explore this service" onClick={() => onNavigate('exchange')}><ArrowUpRight size={15} /></button></div>)}</div> : <p>Live wallet research and risk services will appear here from the Agent Exchange catalog.</p>}<button className="text-action" onClick={() => onNavigate('exchange')}>View live services <ArrowRight size={14} /></button></section></aside>
