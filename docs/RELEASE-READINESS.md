@@ -34,17 +34,21 @@ including an elliptic cryptography advisory in the current Web3Auth dependency
 tree. The audit's configured critical-only CI threshold passes, but this is
 still an open dependency review item; do not apply a forced Web3Auth downgrade.
 
-The supplied Auth0 console capture shows the tenant marked Production. The
-`AUTH0_CLIENT_ID` in `auth0.env` is the Deploy CLI client configured in
-`auth0/config.json`; it is not the human-login SPA client ID and must never be
-copied into browser runtime configuration. A read-only Auth0 CLI inventory
-could not authenticate because that client does not allow the client-credentials
-grant. Separately, the SPA client ID in `public/pdao-config.js` differs from the
-`WALLET_CLIENT_ID` mapping in `auth0/config.json`. The supplied tenant CSV lists
-organizations, not Auth0 applications, and the tenant export names `PDAO Wallet`;
-the owner identified `Wallet Atelier` as the intended Auth0 application. Verify
-that app's public client ID, domain, and callbacks before release. No Auth0
-tenant changes were made.
+The supplied Auth0 console capture shows the tenant marked Production and
+identifies `PrivateDAO Wallet Atelier — Web` as the intended browser SPA and
+`PrivateDAO Wallet Atelier — Android` as the native app. Their public client IDs
+match `public/pdao-config.js`; the separate `PDAO Wallet` SPA shown in the same
+tenant has a different ID and is not selected by the wallet runtime. The
+`AUTH0_CLIENT_ID` in `auth0.env` is the Deploy CLI machine client configured in
+`auth0/config.json`; it is not a human-login client ID and must never be copied
+into browser runtime configuration. A read-only Auth0 CLI inventory could not
+authenticate because that client does not allow the client-credentials grant.
+`WALLET_CLIENT_ID` in `auth0/config.json` still names the separate `PDAO Wallet`
+SPA, but the mapping is not referenced in `auth0/tenant.yaml`. The owner-provided
+application-list screenshot verifies app selection and IDs, but not that the
+Wallet Atelier callback URLs, allowed origins, Google connection, and single
+provider-login behavior are configured and working. No Auth0 tenant changes
+were made.
 
 AWS read-only state confirms that Amplify app `d1yr54h1b2l04l` in `us-east-1`
 is connected to `x-pact-pro/PDAO-Wallet`; its latest listed production job
