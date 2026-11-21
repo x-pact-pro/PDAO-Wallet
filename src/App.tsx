@@ -3,7 +3,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import PersonaReact from 'persona-react'
-import { PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
+import { Connection, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
 import { formatEther, getAddress } from 'ethers'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
 import { connectEmbeddedWallet } from './lib/embeddedWallet'
+import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
 import './App.css'
 import './AppRefinements.css'
@@ -525,7 +526,7 @@ function NetworkHealth() {
   return <section className="network-health card-surface" aria-busy={state === 'loading'}><div className="network-health-head"><div><span className="small-label">NETWORK CONNECTIVITY</span><h2>Across the ecosystem.</h2></div><button className="refresh-inline" onClick={() => void refresh()}><RefreshCw size={13} /> Refresh</button></div>{state === 'live' ? <div className="network-health-grid">{items.map(item => <article key={item.network} className="network-health-item"><span className={`network-health-dot ${item.status === 'rpc_healthy' ? 'healthy' : ''}`} /><div><b>{item.label ?? item.network.replaceAll('-', ' ')}</b><small>{item.status.replaceAll('_', ' ')}{item.cluster ? ` · ${item.cluster}` : ''}</small></div><span className="network-latency">{typeof item.latency_ms === 'number' ? `${item.latency_ms} ms` : '—'}</span></article>)}</div> : <div className="network-health-empty" role="status" aria-live="polite">{state === 'loading' ? 'Checking live network endpoints…' : 'Network health is unavailable.'} <button onClick={() => void refresh()}>Retry</button></div>}<div className="network-health-foot"><span>Read-only RPC checks</span><span>{observed ? `Updated ${observed}` : 'Status pending'}</span></div></section>
 }
 
-type JupiterOrder = { transaction: string | null; requestId: string; inAmount?: string; outAmount?: string; router?: string; feeBps?: number; feeMint?: string; platformFee?: { amount?: string; feeBps?: number; feeMint?: string }; signatureFeePayer?: string; gasless?: boolean; transactionVersion?: number; lastValidBlockHeight?: number; expireAt?: string; errorCode?: number; errorMessage?: string }
+type JupiterOrder = { transaction: string | null; requestId: string; taker?: string; inputMint?: string; outputMint?: string; inAmount?: string; outAmount?: string; router?: string; feeBps?: number; feeMint?: string; platformFee?: { amount?: string; feeBps?: number; feeMint?: string }; signatureFeePayer?: string | null; gasless?: boolean; transactionVersion?: number; lastValidBlockHeight?: number; expireAt?: string; errorCode?: number; errorMessage?: string }
 type JupiterExecution = { status: 'Success' | 'Failed'; signature?: string; code?: number; error?: string; totalInputAmount?: string; totalOutputAmount?: string }
 const swapAssets = {
   SOL: { mint: 'So11111111111111111111111111111111111111112', decimals: 9 },
@@ -697,6 +698,7 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [order, setOrder] = useState<JupiterOrder | null>(null)
+  const [inspection, setInspection] = useState<InspectedSwap | null>(null)
   const [orderTime, setOrderTime] = useState(0)
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -719,23 +721,36 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
     }
   }, [payerId, connectedSolana, localWallets])
 
-  const clearQuote = () => { setOrder(null); setExecution(null); setAccepted(false); setError('') }
+  const clearQuote = () => { setOrder(null); setInspection(null); setExecution(null); setAccepted(false); setError('') }
   const getQuote = async () => {
-    setBusy(true); setError(''); setOrder(null); setExecution(null); setAccepted(false)
+    setBusy(true); setError(''); setOrder(null); setInspection(null); setExecution(null); setAccepted(false)
     try {
       if (!payerAddress) throw new Error('Connect or select a Solana wallet first.')
       const input = swapAssets[from], output = swapAssets[to]
       const units = parseTokenAmount(amount, input.decimals)
-      const params = new URLSearchParams({ inputMint: input.mint, outputMint: output.mint, amount: units, taker: payerAddress, maxSupportedTransactionVersion: '0' })
+      const params = new URLSearchParams({ inputMint: input.mint, outputMint: output.mint, amount: units, taker: payerAddress, maxSupportedTransactionVersion: '0', excludeRouters: 'jupiterz,dflow,okx' })
       const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, { headers: { accept: 'application/json' } })
       const body = await response.json() as JupiterOrder
       if (!response.ok) throw new Error(body.errorMessage || `Jupiter quote returned ${response.status}.`)
       if (!body.requestId || !body.transaction) throw new Error(body.errorMessage || `Jupiter could not build this route${body.errorCode ? ` (code ${body.errorCode})` : ''}.`)
+      if (body.taker !== payerAddress || body.inputMint !== input.mint || body.outputMint !== output.mint || body.inAmount !== units)
+        throw new Error('Jupiter order details do not match the selected wallet, assets and amount.')
+      if (body.router?.toLowerCase() !== 'metis') throw new Error(`Jupiter returned unsupported router “${body.router ?? 'unknown'}”. No transaction was signed.`)
+      if (body.signatureFeePayer && body.signatureFeePayer !== payerAddress)
+        throw new Error('This order uses a different transaction fee payer. Request a wallet-paid order instead.')
       const transaction = VersionedTransaction.deserialize(Uint8Array.from(atob(body.transaction), char => char.charCodeAt(0)))
       if (transaction.version !== 0) throw new Error(`This wallet flow supports Solana v0 transactions; Jupiter returned version ${transaction.version}.`)
       const signerKeys: string[] = transaction.message.staticAccountKeys.slice(0, transaction.message.header.numRequiredSignatures).map(key => String(key.toBase58()))
       if (!signerKeys.includes(payerAddress)) throw new Error('The returned transaction does not require the selected wallet to sign.')
-      setOrder(body); setOrderTime(Date.now()); setOutputAsset(to)
+      const rpcUrl = new URL(window.PDAO_CONFIG.alchemy.ethereumRpc)
+      if (rpcUrl.protocol !== 'https:' || rpcUrl.hostname !== 'eth-mainnet.g.alchemy.com') throw new Error('The configured Alchemy RPC is not an approved HTTPS Ethereum endpoint.')
+      rpcUrl.hostname = 'solana-mainnet.g.alchemy.com'
+      const checked = await inspectJupiterSwap({
+        connection: new Connection(rpcUrl.toString(), 'confirmed'), transaction,
+        payer: new PublicKey(payerAddress), inputMint: input.mint, outputMint: output.mint,
+        inputAmount: BigInt(units),
+      })
+      setInspection(checked); setOrder(body); setOrderTime(Date.now()); setOutputAsset(to)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.') }
     finally { setBusy(false) }
   }
@@ -749,6 +764,15 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
       const transaction = VersionedTransaction.deserialize(wire)
       const requiredSigners: string[] = transaction.message.staticAccountKeys.slice(0, transaction.message.header.numRequiredSignatures).map(key => String(key.toBase58()))
       if (!requiredSigners.includes(payerAddress)) throw new Error('The order signer no longer matches the selected wallet.')
+      const rpcUrl = new URL(window.PDAO_CONFIG.alchemy.ethereumRpc)
+      if (rpcUrl.protocol !== 'https:' || rpcUrl.hostname !== 'eth-mainnet.g.alchemy.com') throw new Error('The configured Alchemy RPC is not an approved HTTPS Ethereum endpoint.')
+      rpcUrl.hostname = 'solana-mainnet.g.alchemy.com'
+      const checked = await inspectJupiterSwap({
+        connection: new Connection(rpcUrl.toString(), 'confirmed'), transaction,
+        payer: new PublicKey(payerAddress), inputMint: swapAssets[from].mint,
+        outputMint: swapAssets[to].mint, inputAmount: BigInt(parseTokenAmount(amount, swapAssets[from].decimals)),
+      })
+      if (!inspection || checked.messageHash !== inspection.messageHash) throw new Error('The transaction changed after review. Request a fresh quote before signing.')
       const prepared: PreparedSolanaTransaction = { transactionBase64: order.transaction, version: 'v0', requiredSigners }
       let signedTransaction: string
       if (selectedExternal) signedTransaction = await signWithExternalSolanaWallet(selectedExternal, prepared)
@@ -781,11 +805,11 @@ function Trade({ prices, amount, setAmount, onToast, connectedWallets, onNavigat
     <div className="trade-details"><span>Route <b>{order?.router ?? 'All Jupiter routers'}</b></span><span>Provider fee <b>{order ? `${order.feeBps ?? 0} bps${order.platformFee?.feeBps != null ? ` · Jupiter ${order.platformFee.feeBps} bps` : ''}` : 'Shown in quote'}</b></span><span>Fee asset <b>{order?.feeMint === swapAssets.SOL.mint ? 'SOL' : order?.feeMint === swapAssets.USDC.mint ? 'USDC' : order?.feeMint ?? '—'}</b></span></div>
     <label className="trade-payer-select">Signing wallet<select value={payerId} onChange={event => { setPayerId(event.target.value); clearQuote() }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select>{payerAddress && <small>{payerAddress}</small>}</label>
     {selectedLocal && <label className="trade-passphrase">Unlock this local wallet<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-    {order && <div className="swap-review"><div><span className="status-light live" /><b>Review this exact live order</b><small>{order.router ?? 'Jupiter route'} · {feeSponsored ? 'sponsored network fee' : 'network fees may apply'} · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{amount} {from}</dd><dt>Expected output</dt><dd>{formatTokenAmount(order.outAmount, outputDecimals)} {to}</dd><dt>Signature fee payer</dt><dd>{order.signatureFeePayer === payerAddress ? 'Your wallet' : order.signatureFeePayer ?? 'Jupiter quote'}</dd><dt>Transaction fee</dt><dd>{feeSponsored ? 'Sponsored / provider-paid' : 'Paid by signer as shown in wallet'}</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, route and fee details.</label></div>}
+    {order && inspection && <div className="swap-review"><div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>{order.router} · wallet transaction hash {inspection.messageHash.slice(0, 16)}… · re-quote after 25 seconds</small></div><dl><dt>Input</dt><dd>{amount} {from}</dd><dt>Expected output</dt><dd>{formatTokenAmount(order.outAmount, outputDecimals)} {to}</dd><dt>Programs</dt><dd>{inspection.programs.length} approved</dd><dt>Signature fee payer</dt><dd>{order.signatureFeePayer === payerAddress ? 'Your wallet' : order.signatureFeePayer ?? 'Jupiter quote'}</dd><dt>Transaction fee</dt><dd>{feeSponsored ? 'Sponsored / provider-paid' : 'Paid by signer as shown in wallet'}</dd></dl><label className="swap-review-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amount, inspected route and fee details.</label></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     {execution?.signature && <div className={`swap-result ${execution.status === 'Success' ? 'success' : 'failed'}`}><b>{execution.status === 'Success' ? 'Swap confirmed on Solana' : 'Swap did not confirm'}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a></div>}
     {!order && <button className="button-primary trade-submit" onClick={() => payerAddress ? void getQuote() : onNavigate('wallet')} disabled={busy || from === to}>{busy ? 'Fetching Jupiter route…' : !payerAddress ? 'Choose or connect a wallet' : 'Get live Jupiter quote'}{!busy && <ArrowRight size={16} />}</button>}
-    {order && <button className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={busy || !accepted || Boolean(selectedLocal && !passphrase)}>{busy ? 'Waiting for wallet & Jupiter…' : 'Approve in wallet & execute'}<ArrowLeftRight size={16} /></button>}
+    {order && inspection && <button className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={busy || !accepted || Boolean(selectedLocal && !passphrase)}>{busy ? 'Inspecting & waiting for wallet…' : 'Approve in wallet & execute'}<ArrowLeftRight size={16} /></button>}
     <p className="trade-caption"><ShieldCheck size={14} /> The selected wallet signs locally. No transaction is sent before your approval.</p>
   </section><aside className="trade-aside card-surface"><span className="small-label">LIVE EXECUTION</span><div className="execution-item"><span><Activity size={18} /></span><div><b>Competing routes</b><p>Jupiter returns the selected live router and quote details for this exact wallet and amount.</p></div></div><div className="execution-item"><span><ShieldCheck size={18} /></span><div><b>Wallet approval first</b><p>Review the app quote and your wallet’s own transaction approval before signing.</p></div></div><div className="execution-item"><span><LockKeyhole size={18} /></span><div><b>Keys stay on-device</b><p>External wallets sign in their own approval surface; local vault signing stays in this device.</p></div></div><div className="aside-market"><div className="aside-market-head"><span>MARKET SNAPSHOT</span><span className="service-live"><i /> LIVE</span></div>{prices.slice(0,3).map(coin => <div className="aside-market-row" key={coin.id}><img src={coin.image} alt="" /><b>{coin.symbol}</b><span>{formatUsdPrice(coin.price)}</span><small className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</small></div>)}</div></aside></div>
 }

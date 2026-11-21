@@ -21,9 +21,10 @@ maintained and released separately from one reviewed repository commit.
 | Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
 | Agent Exchange | Client integration targets the exchange API | Confirm the approved Virginia/Stockholm production route and health through the public hostname |
 | Descope agents | Gateway integration/configuration is present | Scoped service client/policy, positive and negative token tests, and audit evidence; never expose service tokens to clients |
-| Human trading | User wallet quote/sign flow is present | Successful user-approved mainnet transaction and verified chain receipt; no fabricated success states |
-| Autonomous trading | No verified production agent authorization/execution evidence | Delegated signer, strict limits, revocation, monitoring, and capped canary before activation |
-| PrivatePAY / fees | x402/client checkout path exists | Funded, user-approved settlement and idempotent receipt evidence on supported rail; verify fee destination/accounting |
+| Human trading | Solana SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
+| Transfers and networks | Native SOL and ETH transfers are implemented; portfolio reads are configured for Solana and Ethereum | Add/verify the remaining intended network transfer and token routes; current trading is not cross-chain |
+| Autonomous trading | The Bots UI contains policy/profile controls; it does not independently sign or execute trades | No live agent signer or automated trading evidence. Requires scoped agent client/policy, strict limits, revocation, monitoring, and a capped canary |
+| PrivatePAY / fees | x402/client checkout path exists; no fee collection is proved by UI presence | Funded, user-approved settlement and idempotent receipt on supported rail; configure and verify service/affiliate fee destination and accounting |
 | Chrome extension | Separate MV3 package is built from canonical wallet source | Install/update checks, callback allowlist verification, store review, and artifact checksum |
 | Android | Capacitor Android module targets the requested API level family | Release signing, reproducible build, upgrade/install test, F-Droid metadata review, and artifact checksum |
 | Domain and TLS | Amplify/Route53 configuration is not established by repository files | Verify authoritative DNS, ACM validation, HTTPS hostname, and exact deployed commit |
@@ -33,11 +34,17 @@ including an elliptic cryptography advisory in the current Web3Auth dependency
 tree. The audit's configured critical-only CI threshold passes, but this is
 still an open dependency review item; do not apply a forced Web3Auth downgrade.
 
-The checked-in Auth0 runtime currently combines a tenant hostname beginning
-with `dev-` with an `environment: production` label. Treat it as a staging/dev
-tenant until the production tenant domain and dashboard callbacks are verified.
-The Descope frontend feature flag is false by design; agent authorization must
-be proven with backend credentials and policy before claiming it is enabled.
+The supplied Auth0 console capture shows the tenant marked Production. However,
+the browser runtime's client ID does not match `AUTH0_CLIENT_ID` in the supplied
+`auth0.env`, and the checked-in tenant export names `PDAO Wallet` while the
+requested application is `Wallet Atelier`. Reconcile the intended application
+ID and callback configuration before release; no Auth0 changes were made.
+The Descope frontend feature flag is false; the gateway resource exists, but a
+client policy and scoped token proof are missing. Agent authorization is not
+enabled. The Jupiter API key is not configured in the client; the live
+unauthenticated probe returned HTTP 200 but no executable transaction because
+the disposable test wallet was unfunded. Provider production access remains
+unverified, and no Jupiter key should be embedded in a browser or extension.
 
 ## Identity separation
 
@@ -56,14 +63,16 @@ provider configuration.
 
 ## Local verification for this branch
 
-- `npm run typecheck`, `npm test`, and `npm run lint`: passed.
+- `npm run typecheck`, `npm test` (including Jupiter instruction-boundary
+  cases), and `npm run lint`: passed.
 - `npm run build` and `npm run build:chrome`: passed. Both report large
   JavaScript chunks above 500 kB; reduce the bundle before a polished release.
 - Chrome MV3 manifest validation: passed; it has only the `identity`
   permission and no host permissions or content scripts.
-- `npm run android:sync`: passed; it synchronized the web build into the
-  Capacitor project.
-- `ANDROID_HOME=/home/x-pact/Android/Sdk ANDROID_SDK_ROOT=/home/x-pact/Android/Sdk ./gradlew :app:assembleDebug`:
-  passed. This is an unsigned debug APK, not an F-Droid or store release.
+- `npm run android:sync`: passed on the prior verified commit; rerun after the
+  current transaction-inspection changes before producing an APK.
+- The prior local unsigned debug APK build passed. CI failed because it used
+  JDK 17 while Capacitor's Android dependency requires Java 21; the workflow
+  now selects JDK 21 and must pass on the updated branch.
 - `npm audit --omit=dev --audit-level=critical`: command passed its critical
   threshold; the 19 low/moderate transitive findings above remain documented.

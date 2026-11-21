@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -b --pretty false",
-    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs",
+    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint src scripts",
     "preview": "vite preview",
