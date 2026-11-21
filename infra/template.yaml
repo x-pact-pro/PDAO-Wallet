@@ -9,7 +9,7 @@ Parameters:
     Description: Public Descope project identifier (not a management key).
   WalletOrigin:
     Type: String
-    Default: https://main.d2iwf2bo6lci0r.amplifyapp.com
+    Default: https://main.d1yr54h1b2l04l.amplifyapp.com
     AllowedPattern: '^https://[A-Za-z0-9.-]+$'
     Description: Exact HTTPS origin permitted to call the agent API from the wallet.
 
@@ -62,7 +62,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: pdao-wallet-agent-identity
-      Runtime: nodejs22.x
+      Runtime: nodejs26.x
       Handler: index.handler
       Role: !GetAtt AgentHandlerRole.Arn
       Timeout: 5
