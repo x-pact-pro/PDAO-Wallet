@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-21 — b758a32
+
+**Commit:** `b758a32` — Merge pull request #1 from x-pact-pro/codex/unify-experience-into-pdao-wallet
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-18 — 0bb8245
 
 **Commit:** `0bb8245` — Refresh Chrome extension package

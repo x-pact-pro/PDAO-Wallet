@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-18T22:16:24Z",
+    "generated": "2026-11-21T03:59:23Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "0bb82454b6a19fd50a4d1345e2bccf94b9f87e35",
-    "short": "0bb8245",
-    "message": "Refresh Chrome extension package",
-    "date": "2026-11-19T00:16:13+02:00",
+    "sha": "b758a32450c97916c296ba7422f9ac7bd9ce907e",
+    "short": "b758a32",
+    "message": "Merge pull request #1 from x-pact-pro/codex/unify-experience-into-pdao-wallet",
+    "date": "2026-11-21T05:59:13+02:00",
     "branch": "main",
-    "author": "X-PACT Agent",
-    "files_changed": 1
+    "author": "Fahd Kotb",
+    "files_changed": 0
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -23,7 +23,7 @@
   "auth0": {
     "tenant": "dev-xojmajo443e15z7n.us.auth0.com",
     "client_id": "AA7B5GNSIjiqY1gnzVbTrMIZcK3VYzbc",
-    "enabled_in_runtime_config": true,
+    "enabled_in_runtime_config": unknown,
     "callback_url_needed": "https://wallet.privatedao.org/callback",
     "logout_url_needed": "https://wallet.privatedao.org",
     "secret_location": "AWS SM eu-north-1 -> pdao/wallet/auth0"
@@ -35,12 +35,12 @@
     "ethereum_rpc": "https://ethereum-rpc.publicnode.com"
   },
   "file_hashes": {
-    "public/runtime-config.js": "721844f9347190c13a5d636d66b072219fb2cf6815b6b062d56a5a4e8f063ed1",
-    "src/trustedEndpoints.ts": "cf2c9225408e6aaed99290d0a71deec1bf58c8ab027a77af3d4fd0ee92d787f3",
-    "src/App.tsx": "56812098a37c1ebc4f29cb2454e1deacc46f2853ebda6cdfb99cf0df93b860f9",
-    "src/auth.ts": "5221678e836a1055f0b7ce5aca02d7996b05dc09b487dc7f3d28c95b4d1f9fd8",
+    "public/runtime-config.js": "missing",
+    "src/trustedEndpoints.ts": "missing",
+    "src/App.tsx": "b92161a5da2d465193a7b928980a1581a6c50802069265b26880a81279ed04e8",
+    "src/auth.ts": "missing",
     "AGENTS.md": "missing",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
-  "package_version": "0.3.0-beta.1"
+  "package_version": "0.1.1"
 }
