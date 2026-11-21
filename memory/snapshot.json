@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-21T05:32:17Z",
+    "generated": "2026-11-21T11:56:41Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "c0916c67c550414343a6fddeeb44551a006e3fe4",
-    "short": "c0916c6",
-    "message": "Allow Ask PDAO from Android WebView (#6)",
-    "date": "2026-11-21T07:32:08+02:00",
+    "sha": "bff10814bcf064daa6d7c998fcc55798dba73094",
+    "short": "bff1081",
+    "message": "Merge pull request #7 from x-pact-pro/consolidate/one-wallet-20261121",
+    "date": "2026-11-21T13:56:32+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 5
+    "files_changed": 0
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,9 +37,9 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "21a54383c8727efb7711ced3edbef581ac69fb4541efb81ccbb6b2c7eb961d68",
+    "src/App.tsx": "c9d6bfef4904c51e9b0a9357e60caf41a224b7d9b006ae87496803e65378e4e4",
     "src/auth.ts": "missing",
-    "AGENTS.md": "missing",
+    "AGENTS.md": "484f3e3e130421445e074d9a9514ec1f2fd410fca732f0b6cce49f00f5b7e1bf",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
   "package_version": "0.1.1"
