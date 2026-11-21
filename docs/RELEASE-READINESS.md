@@ -105,7 +105,11 @@ from Stockholm; no DNS or Amplify changes were made.
 The latest direct Amplify API read confirms app `d1yr54h1b2l04l` is the
 production `main` branch linked to the canonical repository, with automatic
 builds disabled. App `d2iwf2bo6lci0r` has no repository, no production branch,
-and automatic builds disabled. No Amplify deployment was started.
+and automatic builds disabled. Manual release job 118 was started after the
+main merge, then failed in preBuild because its Amplify image had no Node 26
+installed (`nvm use 26` returned “version v26 is not yet installed”). No
+artifact was deployed. This branch adds `nvm install 26` before `nvm use 26`;
+a new CI run and release attempt are pending.
 
 The Node 26 minimum remains unmet for the public Agent Exchange route and the
 separate Stockholm engineer. The public Stockholm Agent Exchange alias is Node
@@ -182,6 +186,9 @@ provider configuration.
 - `npm run build` and `npm run build:chrome`: passed. Both report JavaScript
   chunks above 500 kB; the Chrome build also reports the existing non-module
   `pdao-config.js` script warning. Bundle sizing and that warning remain open.
+- Amplify release job 118 failed before compilation because the build image did
+  not have Node 26 installed. `amplify.yml` now installs Node 26 before using
+  it; the follow-up CI and release job must confirm this fix.
 - Chrome MV3 manifest validation: passed; it has only the `identity`
   permission and no host permissions or content scripts.
 - `npm run android:sync` and `:app:assembleDebug`: passed with Node.js 26 and
