@@ -111,13 +111,14 @@ The supplied dashboard labels it Production; live client settings and actual
 sign-in verification are separate evidence. No MFA/tenant/client/key changes
 were made.
 
-The existing Descope management-key file was used in memory with its official
-Node SDK. Reads of the configured PrivateDAO project's access keys, roles,
-permissions and SSO applications succeeded. Two active access-key metadata
-records had empty role lists. **Listing all account projects failed with
-`E111009`**; other projects are not claimed to be audited. Broader coverage
-needs a supported account-level session or console access; no replacement key
-was generated.
+The existing Descope management-key file and the credential subsequently
+supplied by the owner were checked separately, in memory, using the official
+Node SDK. Both allowed reads of the configured PrivateDAO project's access
+keys, roles, permissions and SSO applications. Two active access-key metadata
+records had empty role lists. **Listing all account projects returned
+`403 / E111009` with the supplied credential as well**; other projects are not
+claimed to be audited. Broader coverage requires access that Descope accepts
+for that operation. No key, role, permission or project was created or changed.
 
 Virginia's gateway exposes public `GET /health` and JWT-protected
 `GET /v1/agent/identity`, with `agent.identity.read` and the API URL audience.
@@ -151,6 +152,10 @@ no Exchange source tree was copied into the wallet.
 - Typecheck, existing npm tests and lint passed with the existing Node.js 26
   toolchain and identical-lock dependency installation.
 - Web and Chrome builds passed; both backend test files passed, 18 tests.
+- GitHub PR #7's `verify` and `android-debug` jobs both passed for application
+  commit `343a09c8d140b1bf2d1f0f119651f860c38049de` in workflow run
+  `44900846039`. Subsequent reconciliation-document edits do not change that
+  application implementation.
 - Production dependency audit: 0 critical, 0 high, 13 moderate, 6 low.
   Passing its critical threshold is not a security certification.
 - Android/browser results, artifact hashes, exact cleanup and final GitHub
