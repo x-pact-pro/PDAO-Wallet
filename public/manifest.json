@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "PrivateDAO Wallet",
+  "version": "0.1.1",
+  "description": "A considered self-custody wallet and market intelligence workspace.",
+  "permissions": [
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://api.coingecko.com/*",
+    "https://api.jup.ag/*",
+    "https://api.mainnet.solana.com/*",
+    "https://solana-rpc.publicnode.com/*",
+    "https://cloudflare-eth.com/*",
+    "https://ethereum-rpc.publicnode.com/*",
+    "https://agents.privatedao.org/*",
+    "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open PrivateDAO Wallet"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "icons": {
+    "16": "icons/pdao-16.png",
+    "32": "icons/pdao-32.png",
+    "48": "icons/pdao-48.png",
+    "128": "icons/pdao-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.jup.ag https://api.mainnet.solana.com https://solana-rpc.publicnode.com https://cloudflare-eth.com https://ethereum-rpc.publicnode.com https://agents.privatedao.org https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com;"
+  }
+}

@@ -1,0 +1,55 @@
+# PDAO Wallet release readiness
+
+This report distinguishes implementation and build evidence from production
+operation. No claim below treats configuration alone as proof of a live
+transaction, settlement, or autonomous trading system.
+
+## Source consolidation
+
+The intended single source is `x-pact-pro/PDAO-Wallet`. The web SPA, Chrome
+extension (`platforms/chrome/`), and Capacitor Android app (`android/`) are
+maintained and released separately from one reviewed repository commit.
+`PDAO-Wallet-Experience` is an integration source, not a second product source.
+
+## Readiness matrix
+
+| Area | Evidence in this branch | Remaining release evidence |
+|---|---|---|
+| Web UI and shared configuration | Experience UI and runtime configuration are integrated in the wallet source | Production build and live Amplify commit verification |
+| Human sign-in | Auth0 browser/native/Chrome callback paths are implemented and boundary tests pass | Confirm production tenant/app callbacks, authorized origins, social connections, and one-provider-login UX |
+| Embedded and external wallets | Web3Auth and wallet-provider flows are implemented separately from Auth0 | Verify project/client configuration and browser/device connect, reject, disconnect, and recovery cases |
+| Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
+| Agent Exchange | Client integration targets the exchange API | Confirm the approved Virginia/Stockholm production route and health through the public hostname |
+| Descope agents | Gateway integration/configuration is present | Scoped service client/policy, positive and negative token tests, and audit evidence; never expose service tokens to clients |
+| Human trading | User wallet quote/sign flow is present | Successful user-approved mainnet transaction and verified chain receipt; no fabricated success states |
+| Autonomous trading | No verified production agent authorization/execution evidence | Delegated signer, strict limits, revocation, monitoring, and capped canary before activation |
+| PrivatePAY / fees | x402/client checkout path exists | Funded, user-approved settlement and idempotent receipt evidence on supported rail; verify fee destination/accounting |
+| Chrome extension | Separate MV3 package is built from canonical wallet source | Install/update checks, callback allowlist verification, store review, and artifact checksum |
+| Android | Capacitor Android module targets the requested API level family | Release signing, reproducible build, upgrade/install test, F-Droid metadata review, and artifact checksum |
+| Domain and TLS | Amplify/Route53 configuration is not established by repository files | Verify authoritative DNS, ACM validation, HTTPS hostname, and exact deployed commit |
+
+`npm audit --omit=dev` reports 19 transitive issues (6 low, 13 moderate),
+including an elliptic cryptography advisory in the current Web3Auth dependency
+tree. The audit's configured critical-only CI threshold passes, but this is
+still an open dependency review item; do not apply a forced Web3Auth downgrade.
+
+The checked-in Auth0 runtime currently combines a tenant hostname beginning
+with `dev-` with an `environment: production` label. Treat it as a staging/dev
+tenant until the production tenant domain and dashboard callbacks are verified.
+The Descope frontend feature flag is false by design; agent authorization must
+be proven with backend credentials and policy before claiming it is enabled.
+
+## Identity separation
+
+Auth0 authenticates people. Web3Auth creates/recovers an embedded wallet only
+through an explicit wallet action. MetaMask and other providers connect through
+wallet protocols. Descope authorizes machine clients at backend APIs. These
+systems have distinct audiences and credentials; none substitutes for another.
+
+## Decision
+
+The consolidation branch has passing static checks and focused boundary tests
+at the time of this report. Production readiness is not established until the
+remaining evidence above is verified. In particular, do not describe
+autonomous funded trading, fees, or settlement as active based only on UI or
+provider configuration.

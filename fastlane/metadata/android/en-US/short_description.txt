@@ -1,1 +1,1 @@
-Self-custody wallet, market data and agent services
+A self-custody wallet for on-chain assets, markets, and payments.

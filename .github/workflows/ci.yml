@@ -25,13 +25,13 @@ jobs:
         run: npm ci
       - name: Test encrypted vault
         run: npm test
-      - name: Test browser extension security boundary
-        run: node --test extension/background.test.mjs
-      - name: Validate browser extension manifest
-        run: |
-          node --input-type=module -e "import fs from 'node:fs'; const m=JSON.parse(fs.readFileSync('extension/manifest.json','utf8')); if(m.manifest_version!==3 || m.permissions.length!==0) process.exit(1)"
       - name: Build production bundle
         run: npm run build
+      - name: Build Chrome wallet app
+        run: npm run build:chrome
+      - name: Validate Chrome extension package
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const m=JSON.parse(fs.readFileSync('dist-chrome/manifest.json','utf8')); if(m.manifest_version!==3 || JSON.stringify(m.permissions)!=='[\"identity\"]' || m.content_scripts || m.host_permissions) process.exit(1)"
       - name: Audit critical production vulnerabilities
         run: npm audit --omit=dev --audit-level=critical
 
@@ -41,6 +41,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install web dependencies and sync shared app
+        run: |
+          npm ci
+          npm run android:sync
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -58,7 +67,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.13'
       - name: Build Android debug APK
         run: gradle -p android :app:assembleDebug --no-daemon
       - name: Upload unsigned-for-store debug APK

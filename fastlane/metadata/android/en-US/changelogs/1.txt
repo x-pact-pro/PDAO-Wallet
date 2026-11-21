@@ -1,1 +1,1 @@
-First Android release. Includes the locally packaged wallet interface, screen protection, Auth0 callback handling, and external-link routing.
+Initial release candidate: self-custody wallet, compatible wallet connections, portfolio, markets, and transaction review.

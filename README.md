@@ -1,61 +1,48 @@
-# PDAO Wallet
+# PrivateDAO Wallet
 
-PrivateDAO Wallet is a self-custody wallet interface for desktop browsers,
-Chrome, and Android. The project is licensed under MIT; third-party code and
-assets retain their own licenses.
+The canonical wallet source repository selected by the project owner. One React
+and TypeScript application feeds the AWS Amplify web app, the separately
+packaged Chrome Manifest V3 wallet app, and the Android Capacitor app.
 
 ## Applications
 
-- **Web:** React + TypeScript + Vite, deployed at
-  [wallet.privatedao.org](https://wallet.privatedao.org).
-- **Chrome:** a minimal Manifest V3 companion that opens the verified wallet
-  site. See [`extension/README.md`](extension/README.md).
-- **Android:** a WebView app that bundles the built interface locally. Native
-  code serves only packaged assets, protects the screen from screenshots,
-  handles the Auth0 return link, and opens external HTTPS links in the system
-  browser. It does not expose wallet keys through a JavaScript bridge. See
-  [`platforms/android/README.md`](platforms/android/README.md).
+- Web: AWS Amplify in `us-east-1`; deploys from this repository after the
+  production domain and Auth0 callbacks are verified.
+- Chrome: `npm run build:chrome` packages the app in `dist-chrome/` with its
+  own extension origin, memory-only Auth0 session, and Chrome Identity PKCE
+  callback. It does not inject a provider into other sites.
+- Android: `android/` is the single Capacitor application, with minimum SDK 26
+  and target SDK 35. The debug build is not a release-signed store artifact.
+- Agent Exchange and PrivatePAY remain owned by
+  [`PrivateDAO-Agent-Exchange`](https://github.com/x-pact-pro/PrivateDAO-Agent-Exchange);
+  this wallet calls its API and never duplicates x402 signing or settlement.
 
-## Local development
+## Identity boundaries
 
-Requirements: Node.js 26 recommended (Node 22+ supported), npm 10+, and JDK 17+
-for Android.
+- Auth0 is for human Google/email sign-in. Tokens remain in memory.
+- Web3Auth creates or connects an embedded wallet only when the user chooses
+  that option. MetaMask and other detected wallets are separate choices.
+- Descope is reserved for machine-agent authorization. The current runtime
+  flag remains disabled until scoped client authorization and live token
+  acceptance/rejection are verified.
+- Recovery phrases and private keys remain on the user's device.
+
+## Development and verification
+
+Requirements: Node.js 26, npm 10+, and JDK 17+ for Android.
 
 ```sh
 npm ci
-npm run dev
-```
-
-## Build and verify
-
-```sh
 npm run typecheck
 npm test
 npm run build
 npm run build:chrome
-npm run build:android-ui
-cd platforms/android && ./gradlew assembleDebug
+npm run android:sync
 ```
 
-Chrome and Android build instructions are in their platform READMEs. Android
-debug APKs are for device testing; they are not release-signed. F-Droid
-distribution requires a public source repository and a successful source build
-and maintainer review. This repository is currently private; no F-Droid listing
-or approval is claimed.
+Build Android with `cd android && ./gradlew assembleDebug`. A debug APK is for
+device verification; distribution requires release signing and store review.
+F-Droid acceptance and Chrome Web Store publication are not claimed.
 
-## Runtime and security boundaries
-
-- `public/runtime-config.js` contains public client identifiers and public
-  endpoints. Never add an Auth0 client secret or wallet key there.
-- Auth0 is enabled for the configured SPA, with platform callbacks registered
-  separately. Access tokens are held in memory.
-- Wallet private keys remain in the client. Do not send keys or seed phrases to
-  Auth0, Agent Exchange, or other APIs.
-- Prices and balances come from configured external APIs/RPCs. When a source is
-  unavailable the interface should show that state; it must not invent prices,
-  balances, or transaction results.
-- PrivatePAY uses the public Agent Exchange contract. This UI does not claim a
-  payment is settled until authenticated settlement evidence is returned.
-
-See [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for store and F-Droid
-distribution notes.
+See `docs/RELEASE-READINESS.md` and `docs/SECURITY-REVIEW-2026-11-20.md` for
+the current verified state and open release gates.

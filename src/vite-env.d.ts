@@ -2,28 +2,12 @@
 
 interface Window {
   PDAO_CONFIG: {
-    auth0Domain: string
-    auth0ClientId: string
-    auth0Enabled: boolean
-    solanaRpc: string
-    ethereumRpc: string
-    agentExchangeUrl: string
-    walletUrl: string
-    apiUrl: string
-    baseRpc?: string
-    robinhoodRpc?: string
-    xConnection?: string
-    telegramConnection?: string
+    auth0: { enabled: boolean; environment: 'development' | 'staging' | 'production'; productionHostname: string; domain: string; clientId: string; nativeClientId: string; nativeRedirectUri: string; callbackPath: string; dockConnection: string }
+    descope: { enabled: boolean; projectId: string; agentApiOrigin: string }
+    web3auth: { enabled: boolean; clientId: string; network: 'sapphire_mainnet' | 'sapphire_devnet' }
+    persona: { templateId: string; environmentId: string }
+    marketData: { origin: string }
+    walletApi: { origin: string }
+    alchemy: { ethereumRpc: string }
   }
-  ethereum?: { request(args: { method: string; params?: unknown[] | object }): Promise<unknown> }
-  solana?: SolanaWalletProvider
-  phantom?: { solana?: SolanaWalletProvider }
-  solflare?: SolanaWalletProvider
-}
-
-interface SolanaWalletProvider {
-  isPhantom?: boolean
-  isSolflare?: boolean
-  connect(): Promise<{ publicKey: { toString(): string } }>
-  signAndSendTransaction?(transaction: unknown): Promise<{ signature: string }>
 }

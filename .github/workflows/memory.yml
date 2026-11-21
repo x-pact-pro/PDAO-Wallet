@@ -27,7 +27,7 @@ jobs:
           COMMIT_SHORT=$(git rev-parse --short HEAD)
           COMMIT_MSG=$(git log -1 --pretty=%s)
           NOW=$(date -u +%Y-%m-%d)
-          AUTH0=$(grep -oP 'auth0Enabled:\s*\K(true|false)' public/runtime-config.js || echo "unknown")
+          AUTH0=$(python3 -c "import re; s=open('public/pdao-config.js').read(); m=re.search(r'auth0:\s*Object\.freeze\(\{\s*enabled:\s*(true|false)',s); print(m.group(1) if m else 'unknown')")
           ENTRY="## ${NOW} — ${COMMIT_SHORT}\n\n**Commit:** \`${COMMIT_SHORT}\` — ${COMMIT_MSG}\n**auth0Enabled:** ${AUTH0}\n**Triggered by:** ${{ github.actor }}\n\n---\n\n"
           # Prepend after the header (line 5)
           python3 - << PYEOF
