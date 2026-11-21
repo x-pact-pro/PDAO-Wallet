@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-21 — 86477f8
+
+**Commit:** `86477f8` — Install libatomic for Amplify Node 26 (#3)
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-21 — 2d13828
 
 **Commit:** `2d13828` — Merge pull request #2 from x-pact-pro/codex/unify-experience-into-pdao-wallet
