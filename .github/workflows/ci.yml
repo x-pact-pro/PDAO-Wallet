@@ -149,7 +149,11 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name pdao-candidate --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-candidate.avd"
-          test -s "$ANDROID_AVD_HOME/pdao-candidate.avd/config.ini"
+          avd_config="$ANDROID_AVD_HOME/pdao-candidate.avd/config.ini"
+          test -s "$avd_config"
+          # Keep enough host disk space for a cold boot after the APK build.
+          sed -i -E '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_config"
+          printf '\ndisk.dataPartition.size=2G\n' >> "$avd_config"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pdao-candidate
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check

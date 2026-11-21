@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
@@ -12,8 +12,8 @@ import { connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSola
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight,
   Bot, ChevronDown, CircleHelp, Command, Compass, CreditCard, ExternalLink,
-  Eye, EyeOff, FileJson, Fingerprint, LayoutDashboard, LockKeyhole, Menu,
-  MessageCircle, PanelLeftClose, Plus, RefreshCw, Search, ShieldCheck,
+  Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Mail, Menu,
+  MessageCircle, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck,
   Sparkles, Star, Trash2, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
@@ -39,6 +39,7 @@ import Payments from './Payments'
 import './App.css'
 import './AppRefinements.css'
 import './Ask.css'
+import './WalletPresentation.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 
@@ -52,7 +53,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon; group?: string }
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
   { id: 'markets', label: 'Markets', icon: Activity },
   { id: 'trade', label: 'Trade', icon: ArrowLeftRight },
-  { id: 'alpha', label: 'Alpha', icon: Sparkles, group: 'Discover' },
+  { id: 'alpha', label: 'Alpha', icon: Radar, group: 'Discover' },
   { id: 'exchange', label: 'Agent exchange', icon: Compass },
   { id: 'bots', label: 'Bots', icon: Bot, group: 'Automate' },
   { id: 'wallet', label: 'Wallets', icon: Wallet, group: 'Manage' },
@@ -79,7 +80,11 @@ function money(value: number, digits = 2) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)
 }
 function Mark({ size = 34 }: { size?: number }) {
-  return <img className="brand-mark" src={`${import.meta.env.BASE_URL}assets/PrivateDAO_Symbol_Vector_Reconstructed.svg`} width={size} height={size} alt="" />
+  return <img className="brand-mark" src={`${import.meta.env.BASE_URL}assets/private-dao-mark.png`} width={size} height={size} alt="" />
+}
+
+function BrandLockup({ detail, size }: { detail: string; size: number }) {
+  return <><Mark size={size} /><span className="brand-wordmark"><b>Private<span>DAO</span></b><small>{detail}</small></span></>
 }
 
 function Sparkline({ data, positive = true, large = false }: { data?: number[]; positive?: boolean; large?: boolean }) {
@@ -114,6 +119,8 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const askTrigger = useRef<HTMLButtonElement>(null)
+  const navigationTrigger = useRef<HTMLButtonElement>(null)
+  const navigationClose = useRef<HTMLButtonElement>(null)
   const [toast, setToast] = useState('')
   const [embeddedWalletBusy, setEmbeddedWalletBusy] = useState(false)
   const authRequestInFlight = useRef(false)
@@ -174,13 +181,24 @@ function App() {
     }
     const initialize = async () => {
       if (Capacitor.getPlatform() === 'android') {
-        const { createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, registerMwa } = await import('@solana-mobile/wallet-standard-mobile')
+        // Embed the packaged PNG so a pairing client can display it without reaching the app host.
+        const [mwa, icon] = await Promise.all([
+          import('@solana-mobile/wallet-standard-mobile'),
+          fetch(`${import.meta.env.BASE_URL}icons/pdao-128.png`)
+            .then(async response => {
+              if (!response.ok) return undefined
+              const bytes = new Uint8Array(await response.arrayBuffer())
+              return `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`
+            })
+            .catch(() => undefined),
+        ])
         if (!active) return
+        const { createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, registerMwa } = mwa
         registerMwa({
           appIdentity: {
             name: 'PrivateDAO Wallet',
             uri: 'https://github.com/x-pact-pro/PDAO-Wallet',
-            icon: 'https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/main/public/icons/pdao-128.png',
+            icon,
           },
           authorizationCache: createDefaultAuthorizationCache(),
           chains: ['solana:mainnet', 'solana:devnet'],
@@ -312,22 +330,40 @@ function App() {
   }, [])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
+    if (!mobileNav) return
+    navigationClose.current?.focus()
+    const drawerLayout = window.matchMedia('(max-width: 850px)')
+    const closeOnWideLayout = () => { if (!drawerLayout.matches) setMobileNav(false) }
+    drawerLayout.addEventListener('change', closeOnWideLayout)
+    return () => drawerLayout.removeEventListener('change', closeOnWideLayout)
+  }, [mobileNav])
+
+  const closeNavigation = useCallback(() => {
+    setMobileNav(false)
+    window.requestAnimationFrame(() => navigationTrigger.current?.focus())
+  }, [])
+
+  useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       const target = event.target
       const editing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
       if (event.key === 'Escape') {
+        if (mobileNav) {
+          closeNavigation()
+          return
+        }
         setMenuOpen(false)
         if (askOpen) { setAskOpen(false); askTrigger.current?.focus() }
         return
       }
-      if (!editing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (!mobileNav && !editing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setMenuOpen(open => !open)
       }
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [askOpen])
+  }, [askOpen, mobileNav, closeNavigation])
 
   const filteredServices = useMemo(() => services.filter(service => {
     const name = `${service.name ?? service.title ?? ''} ${service.id ?? ''} ${service.description ?? ''}`.toLowerCase()
@@ -405,25 +441,38 @@ function App() {
   })
 
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to main content</a>
-    <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
-      <div className="sidebar-brand"><Mark size={40} /><span><b>PrivateDAO</b><small>WALLET · MAINNET</small></span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
+    <a className="skip-link" href="#main-content" tabIndex={mobileNav ? -1 : undefined} onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to main content</a>
+    <aside id="wallet-navigation" className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}
+      role={mobileNav ? 'dialog' : undefined} aria-modal={mobileNav || undefined} aria-label={mobileNav ? 'Main navigation' : undefined}
+      onKeyDown={event => {
+        if (!mobileNav || event.key !== 'Tab') return
+        const first = navigationClose.current
+        const last = event.currentTarget.querySelector<HTMLAnchorElement>('.help-link')
+        if (event.shiftKey ? event.target !== first : event.target !== last) return
+        event.preventDefault()
+        const destination = event.shiftKey ? last : first
+        destination?.focus()
+      }}>
+      <div className="sidebar-brand"><BrandLockup size={39} detail="WALLET · MAINNET" /><button ref={navigationClose} className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18} /></button></div>
       <div className="workspace-select"><span className="workspace-avatar">P</span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span><ChevronDown size={15} /></div>
       <nav className="primary-nav" aria-label="Main navigation">
         {navItems.map((item, index) => <div key={item.id}>
           {item.group && <span className="nav-group">{item.group}</span>}
-          <button className={`nav-link ${section === item.id ? 'active' : ''}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => changeSection(item.id)}><item.icon size={18} strokeWidth={1.8} /><span>{item.label}</span></button>
+          <button className={`nav-link ${section === item.id ? 'active' : ''}`} aria-label={item.label} aria-current={section === item.id ? 'page' : undefined} title={sidebarCollapsed ? item.label : undefined} onClick={() => {
+            changeSection(item.id)
+            if (mobileNav) window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
+          }}><span className="nav-glyph"><item.icon size={18} strokeWidth={1.75} /></span><span>{item.label}</span></button>
           {index === 0 && <div className="nav-divider" />}
         </div>)}
       </nav>
       <div className="sidebar-bottom"><div className="privacy-card"><span className="privacy-emblem"><Fingerprint size={25} /></span><div><b>Private by design</b><p>Your assets. Your decisions.</p></div><ArrowUpRight size={16} /></div><a className="help-link" href="https://github.com/x-pact-pro/PDAO-Wallet/issues" target="_blank" rel="noreferrer"><CircleHelp size={16} /> Help & support <ExternalLink size={13} /></a></div>
     </aside>
-    {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
+    {mobileNav && <button className="scrim" aria-label="Close navigation" tabIndex={-1} onClick={closeNavigation} />}
 
-    <main id="main-content" tabIndex={-1} className="main-area">
+    <main id="main-content" tabIndex={-1} className="main-area" inert={mobileNav}>
       <header className="topbar">
-        <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
-        <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><b>{navItems.find(item => item.id === section)?.label}</b></div>
+        <button ref={navigationTrigger} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileNav} aria-controls="wallet-navigation" onClick={() => { setMenuOpen(false); setMobileNav(true) }}><Menu size={20} /></button>
+        <div className="breadcrumb"><span className="compact-brand"><Mark size={24} /></span><span>Workspace</span><span className="crumb-slash">/</span><b>{navItems.find(item => item.id === section)?.label}</b></div>
         <div className="topbar-actions"><button className="network-pill"><i /> MAINNET</button><button className="account-button" onClick={() => {
           if (isAuthenticated) void logout({
             logoutParams: { returnTo: nativeAuth ? nativeRedirectUri : extensionRuntime ? chromeAuthRedirectUri('') : `${window.location.origin}${import.meta.env.BASE_URL}` },
@@ -463,11 +512,11 @@ function App() {
         <footer className="page-footer"><span>PrivateDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>Prices from CoinGecko <span className="footer-dot">·</span> {priceState === 'live' ? 'Updated just now' : 'Market feed status shown above'}</span></footer>
       </div>
     </main>
-    <nav className="mobile-tabs" aria-label="Quick navigation">{(['overview','markets','trade','wallet'] as Section[]).map(id => { const item = navItems.find(nav => nav.id === id)!; return <button key={id} className={section === id ? 'selected' : ''} onClick={() => changeSection(id)}><item.icon size={19} /><span>{item.label}</span></button> })}</nav>
+    <nav className="mobile-tabs" aria-label="Quick navigation" inert={mobileNav}>{(['overview','markets','trade','wallet'] as Section[]).map(id => { const item = navItems.find(nav => nav.id === id)!; return <button key={id} className={section === id ? 'selected' : ''} aria-current={section === id ? 'page' : undefined} onClick={() => changeSection(id)}><item.icon size={19} strokeWidth={1.75} /><span>{item.label}</span></button> })}</nav>
     {menuOpen && <nav className="floating-menu" aria-label="Quick navigation"><div className="floating-menu-heading"><b>Go to</b><kbd>ESC</kbd></div>{navItems.map(item => <button key={item.id} onClick={() => { changeSection(item.id); setMenuOpen(false) }}><item.icon size={15} /><span>{item.label}</span></button>)}</nav>}
-    {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-mark"><Mark size={20} /></span>{toast}<button aria-label="Dismiss" onClick={() => setToast('')}><X size={15} /></button></div>}
-    {canFloatAsk && <button ref={askTrigger} className="ask-trigger" aria-expanded={askOpen} aria-controls="pdao-assistant" onClick={() => { setMenuOpen(false); setAskOpen(!askOpen) }}><MessageCircle size={16} /> Ask PDAO</button>}
-    <button className="shortcut-trigger" aria-label="Open quick navigation" aria-expanded={menuOpen} title="Quick navigation · Ctrl/⌘ K" onClick={() => setMenuOpen(open => !open)}><Command size={15} /></button>
+    {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-mark"><Mark size={20} /></span>{toast}<button aria-label="Dismiss" inert={mobileNav} onClick={() => setToast('')}><X size={15} /></button></div>}
+    {canFloatAsk && <button ref={askTrigger} className="ask-trigger" aria-expanded={askOpen} aria-controls="pdao-assistant" inert={mobileNav} onClick={() => { setMenuOpen(false); setAskOpen(!askOpen) }}><MessageCircle size={16} /> Ask PDAO</button>}
+    <button className="shortcut-trigger" aria-label="Open quick navigation" aria-expanded={menuOpen} inert={mobileNav} title="Quick navigation · Ctrl/⌘ K" onClick={() => setMenuOpen(open => !open)}><Command size={15} /></button>
     {featured && <span className="sr-only">Solana {formatUsdPrice(featured.price)} {featured.change.toFixed(2)} percent 24 hour change</span>}
   </div>
 }
@@ -504,7 +553,32 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
 }
 
 function Welcome({ onEnter, onGoogle, onEmail, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onEmail: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
-  return <main className="welcome-screen"><div className="welcome-grain" /><header className="welcome-top"><div className="welcome-brand"><Mark size={42} /><span><b>PrivateDAO</b><small>WALLET</small></span></div><div className="welcome-status"><i /> PRIVATE BY DESIGN</div></header><section className="welcome-content"><div className="welcome-copy"><div className="eyebrow welcome-eyebrow"><span className="eyebrow-dot" />A MORE CONSIDERED FINANCIAL WORLD</div><h1>A quieter way<br />to <em>hold value.</em></h1><p>Your assets and decisions, gathered in a private space made for clarity. Choose one way to begin; wallet approval is never requested automatically.</p><div className="welcome-choice-panel"><span className="welcome-choice-label">CHOOSE ONE WAY TO BEGIN</span><div className="welcome-choice-grid"><button onClick={onGoogle}><span className="choice-icon">G</span><span><b>Continue with Google</b><small>Human sign-in</small></span><ArrowRight size={15} /></button><button onClick={onEmail}><span className="choice-icon">@</span><span><b>Continue with email</b><small>Human sign-in</small></span><ArrowRight size={15} /></button><button onClick={onCreateWallet}><span className="choice-icon">✦</span><span><b>Create a wallet</b><small>Keys stay on this device</small></span><ArrowRight size={15} /></button><button onClick={onRestoreWallet}><span className="choice-icon">↺</span><span><b>Restore a wallet</b><small>Import or export locally</small></span><ArrowRight size={15} /></button><button className="choice-wide" onClick={onConnectWeb3}><span className="choice-icon">◈</span><span><b>Connect a Web3 wallet</b><small>Choose Phantom, Solflare, MetaMask and more</small></span><ArrowRight size={15} /></button></div></div><button className="welcome-cta welcome-quiet-entry" onClick={onEnter}>Explore privately without sign-in <ArrowRight size={18} /></button><div className="welcome-assurance"><ShieldCheck size={16} /><span>Self-custody, at the center</span><span className="assurance-sep">·</span><span>Your keys stay yours</span></div></div><div className="welcome-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" /><div className="art-glow" /><div className="welcome-plaque"><Mark size={82} /><span>PrivateDAO</span><small>Your world, in your hands.</small><div className="plaque-rule" /><div className="plaque-foot"><span>SELF CUSTODY</span><span>EST. ON CHAIN</span></div></div><div className="floating-stat stat-one"><span>ASSETS</span><b>Held by you</b><ShieldCheck size={17} /></div><div className="floating-stat stat-two"><span>DESIGNED FOR</span><b>Clarity <Sparkles size={14} /></b></div></div></section><div className="welcome-bottom"><span>PORTFOLIO <i /> MARKETS <i /> PRIVATEPAY <i /> INTELLIGENCE</span><span>SCROLL TO BEGIN <span className="scroll-line" /></span></div></main>
+  const options = [
+    { label: 'Continue with Google', detail: 'Human sign-in', icon: null, onClick: onGoogle },
+    { label: 'Continue with email', detail: 'Human sign-in', icon: Mail, onClick: onEmail },
+    { label: 'Create a wallet', detail: 'Keys stay on this device', icon: KeyRound, onClick: onCreateWallet },
+    { label: 'Restore a wallet', detail: 'Import or export locally', icon: RotateCcw, onClick: onRestoreWallet },
+    { label: 'Connect a Web3 wallet', detail: 'Choose Phantom, Solflare, MetaMask and more', icon: Wallet, onClick: onConnectWeb3, wide: true },
+  ]
+  return <main className="welcome-screen">
+    <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={42} detail="WALLET" /></div><div className="welcome-status"><i /> PRIVATE BY DESIGN</div></header>
+    <section className="welcome-content">
+      <div className="welcome-copy">
+        <h1>A quieter way<br />to hold value.</h1>
+        <p>Your assets and decisions, gathered in a private space made for clarity. Choose one way to begin; wallet approval is never requested automatically.</p>
+        <div className="welcome-choice-panel">
+          <div className="welcome-choice-grid">
+            {options.map(({ label, detail, icon: Icon, onClick, wide }) => <button key={label} className={wide ? 'choice-wide' : undefined} onClick={onClick}>
+              <span className="choice-icon" aria-hidden="true">{Icon ? <Icon size={17} strokeWidth={1.8} /> : 'G'}</span>
+              <span><b>{label}</b><small>{detail}</small></span><ArrowRight size={15} />
+            </button>)}
+          </div>
+        </div>
+        <button className="welcome-cta welcome-quiet-entry" onClick={onEnter}>Explore privately without sign-in <ArrowRight size={18} /></button>
+      </div>
+      <div className="welcome-art" aria-hidden="true"><div className="welcome-seal"><Mark size={176} /></div></div>
+    </section>
+  </main>
 }
 
 function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: string; refresh: () => void }) {

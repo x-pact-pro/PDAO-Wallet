@@ -1,0 +1,14 @@
+{
+  "name": "PrivateDAO Wallet",
+  "short_name": "PrivateDAO",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#080f1a",
+  "background_color": "#080f1a",
+  "icons": [
+    { "src": "icons/pdao-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/pdao-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/pdao-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
