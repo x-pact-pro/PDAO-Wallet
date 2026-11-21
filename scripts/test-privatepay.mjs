@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js'
 import {
@@ -686,4 +687,39 @@ test('payer and merchant must be different before creating a service checkout', 
   assert.match(f.session.getSnapshot().error, /different from the merchant/)
   assert.equal(f.calls.length, 0)
   assert.equal(f.session.getSnapshot().stage, 'idle')
+})
+
+test('fee disclosure preserves exact transfer authority and rejects additional debits or token approvals before signing', async () => {
+  const ui = await readFile(new URL('../src/Payments.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /data-privatepay-fee-disclosure>Signing authorizes only the displayed USDC transfer to this recipient/)
+  assert.match(ui, /COMMERCIAL FEE<\/small><b>Not itemized in this quote/)
+  assert.match(ui, /NETWORK FEE<\/small><b>Review the separate network fee estimate in your wallet when available/)
+  const extraTransfer = (await transaction({ recipient: stranger, amount: '1' })).instructions[0]
+  const approveData = Buffer.alloc(9)
+  approveData[0] = 4 // SPL Token Approve: a separate spending allowance is never part of checkout.
+  approveData.writeBigUInt64LE(1n, 1)
+  const extraApproval = new TransactionInstruction({
+    programId: token, data: approveData,
+    keys: [
+      { pubkey: await ata(owner.payer), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(stranger), isSigner: false, isWritable: false },
+      { pubkey: buyer.publicKey, isSigner: true, isWritable: false },
+    ],
+  })
+  for (const instruction of [extraTransfer, extraApproval]) {
+    let signatures = 0
+    const f = harness({ transport: async call => {
+      if (new URL(call.url).pathname.endsWith('/x402')) {
+        const value = await challenge({ ...baseAttempt(), nonce: call.body.nonce })
+        value.x402.accepts[0].extra.transaction = await wire((await transaction()).add(instruction))
+        return json(value, 402, { 'PAYMENT-REQUIRED': requiredHeader(value) })
+      }
+    } })
+    await f.session.requestQuote(intent)
+    assert.match(f.session.getSnapshot().error, /transaction does not match/)
+    await f.session.signAndVerify(async () => { signatures++; return '' })
+    assert.equal(signatures, 0)
+    assert.equal(signedCalls(f.calls).length, 0)
+    assert.equal(f.calls.some(call => new URL(call.url).pathname.endsWith('/verify')), false)
+  }
 })

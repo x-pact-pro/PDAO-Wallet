@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+package=org.privatedao.wallet
+
+case "${1:-}" in
+  check)
+    apk="${2:-$apk}"
+    test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = "$package"
+    python3 - "$apk" "$package" "${3:-dist}" <<'PY'
+import json
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+apk, app_id, dist = sys.argv[1:]
+dist = Path(dist)
+prefix = "assets/public/"
+expected = {path.relative_to(dist).as_posix(): path for path in dist.rglob("*") if path.is_file()}
+required = {"index.html", "pdao-config.js", "assets/private-dao-card-concept.webp",
+            ".well-known/aws/securityagent-domain-verification.json"}
+if not required <= expected.keys():
+    raise SystemExit(f"Web build is missing candidate assets: {sorted(required - expected.keys())}")
+with ZipFile(apk) as archive:
+    if json.loads(archive.read("assets/capacitor.config.json"))["appId"] != app_id:
+        raise SystemExit("APK has the wrong Capacitor app ID")
+    entries = [item.filename.removeprefix(prefix) for item in archive.infolist()
+               if item.filename.startswith(prefix) and not item.is_dir()]
+    if len(entries) != len(expected) or set(entries) != expected.keys():
+        raise SystemExit(f"APK asset inventory differs: missing={sorted(expected.keys() - set(entries))}, "
+                         f"extra={sorted(set(entries) - expected.keys())}, entries={len(entries)}")
+    for name, path in expected.items():
+        if archive.read(prefix + name) != path.read_bytes():
+            raise SystemExit(f"APK carries different candidate bytes for {name}")
+print(f"APK and Capacitor app ID {app_id}, {len(expected)} matching web assets")
+PY
+    ;;
+  run)
+    # Refuse to launch the app anywhere that has an interface besides loopback.
+    if [[ "$(ip -o link show | awk -F ': ' '{ print $2 }')" != lo ]]; then
+      echo 'Android smoke requires a loopback-only network namespace' >&2
+      exit 1
+    fi
+    export PATH="$ANDROID_HOME/platform-tools:$PATH"
+    export ANDROID_SERIAL=emulator-5554
+    emulator_log="$RUNNER_TEMP/pdao-candidate-emulator.log"
+    adb start-server
+    "$ANDROID_HOME/emulator/emulator" -avd pdao-candidate -port 5554 -no-window \
+      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 2 -memory 2048 \
+      >"$emulator_log" 2>&1 &
+    emulator_pid=$!
+    cleanup() {
+      result=$?
+      if (( result != 0 )); then
+        tail -60 "$emulator_log" >&2
+        timeout 5 adb logcat -d -t 120 -b crash >&2 || true
+      fi
+      kill "$emulator_pid" 2>/dev/null || true
+      timeout 5 adb kill-server || true
+    }
+    trap cleanup EXIT
+
+    timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+    adb shell cmd connectivity airplane-mode enable
+    adb shell svc wifi disable
+    adb shell svc data disable
+    test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    adb install "$apk"
+    adb shell pm path "$package" | grep -q '^package:'
+    adb logcat -b crash -c
+    launch="$(adb shell am start -W -n "$package/.MainActivity")"
+    printf '%s\n' "$launch"
+    grep -q 'Status: ok' <<<"$launch"
+    node scripts/android-candidate-smoke.mjs
+
+    crash_log="$(adb logcat -b crash -d)"
+    if grep -Fq "$package" <<<"$crash_log"; then
+      printf '%s\n' "$crash_log" >&2
+      exit 1
+    fi
+    ;;
+  *) echo "Usage: bash $0 check [APK [WEB_DIST]] | run" >&2; exit 2 ;;
+esac

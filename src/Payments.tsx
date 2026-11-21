@@ -196,6 +196,11 @@ export default function Payments({ amount, setAmount, onToast, onNavigate, conne
       {attempt && <div className="quote-result" aria-live="polite">
         <div className="quote-result-heading">Exact payment review <span>{state.stage.replaceAll('_', ' ')}</span></div>
         <div className="quote-value">{formatUsdc(attempt.intent.amount)} USDC</div>
+        <p data-privatepay-fee-disclosure>Signing authorizes only the displayed USDC transfer to this recipient. Extra transfers and token spending approvals are rejected.</p>
+        <section className="quote-detail-grid" aria-label="Fee disclosure">
+          <div><small>COMMERCIAL FEE</small><b>Not itemized in this quote</b></div>
+          <div><small>NETWORK FEE</small><b>Review the separate network fee estimate in your wallet when available</b></div>
+        </section>
         <section className="quote-detail-grid">
           <div><small>NETWORK</small><b>Solana Mainnet</b></div><div><small>SETTLEMENT</small><b>Private ephemeral rollup</b></div>
           <div className="quote-recipient"><small>RECIPIENT</small><code>{attempt.intent.recipient}</code><button className="quote-copy" onClick={() => void copyRecipient()}>Copy</button></div>
