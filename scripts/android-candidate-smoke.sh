@@ -27,9 +27,14 @@ with ZipFile(apk) as archive:
         raise SystemExit("APK has the wrong Capacitor app ID")
     entries = [item.filename.removeprefix(prefix) for item in archive.infolist()
                if item.filename.startswith(prefix) and not item.is_dir()]
-    if len(entries) != len(expected) or set(entries) != expected.keys():
+    # Capacitor writes two empty compatibility scripts when there are no Cordova plugins.
+    generated = {"cordova.js", "cordova_plugins.js"} - expected.keys()
+    extras = set(entries) - expected.keys()
+    if len(entries) != len(set(entries)) or expected.keys() - set(entries) or extras - generated:
         raise SystemExit(f"APK asset inventory differs: missing={sorted(expected.keys() - set(entries))}, "
                          f"extra={sorted(set(entries) - expected.keys())}, entries={len(entries)}")
+    if any(archive.read(prefix + name) != b"" for name in extras):
+        raise SystemExit("Expected empty Capacitor Cordova compatibility scripts")
     for name, path in expected.items():
         if archive.read(prefix + name) != path.read_bytes():
             raise SystemExit(f"APK carries different candidate bytes for {name}")
