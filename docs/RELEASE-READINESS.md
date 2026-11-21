@@ -50,6 +50,15 @@ Wallet Atelier callback URLs, allowed origins, Google connection, and single
 provider-login behavior are configured and working. No Auth0 tenant changes
 were made.
 
+A read-only fetch of `https://main.d2iwf2bo6lci0r.amplifyapp.com/pdao-config.js`
+on 2026-11-21 confirms that the live site has Auth0 enabled and uses the same
+Wallet Atelier web/native client IDs, domain, and Virginia agent API origin as
+this branch. The live site's `index.html` references
+`/assets/index-DCzrfbuL.js`, while this branch's local production build
+references `/assets/index-D0tETiR3.js`; this confirms the live site is not serving
+this branch's exact build artifact. The public config match does not verify the
+Auth0 callback allowlist or complete an interactive Google sign-in.
+
 AWS read-only state confirms that Amplify app `d1yr54h1b2l04l` in `us-east-1`
 is connected to `x-pact-pro/PDAO-Wallet`; its latest listed production job
 117 succeeded, and it has no custom-domain association. The supplied live URL
@@ -70,6 +79,11 @@ Virginia Lambda version `10` on Node 26. The Virginia API's direct health
 endpoint returns HTTP 200/version 1.7.6. The deployed code hashes differ.
 Virginia deployment is complete, but the public hostname still routes to
 Stockholm. No DNS or Amplify changes were made.
+
+The latest direct Amplify API read confirms app `d1yr54h1b2l04l` is the
+production `main` branch linked to the canonical repository, with automatic
+builds disabled. App `d2iwf2bo6lci0r` has no repository, no production branch,
+and automatic builds disabled. No Amplify deployment was started.
 
 The Node 26 minimum remains unmet across several resources. The public
 Stockholm Agent Exchange alias is Node 22 (its unqualified function
