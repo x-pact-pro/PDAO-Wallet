@@ -65,6 +65,13 @@ integration, but should be treated as an unused Auth0 application until its
 ownership and references are confirmed. A production label alone does not
 prove that the tenant uses a production Auth0 domain or that social login is
 configured correctly.
+A fresh read-only attempt to inspect the tenant's Guardian MFA policy through
+the local Auth0 CLI could not proceed because its management session is
+expired; no MFA policy was read or changed. In the wallet code, social sign-in
+redirects through Auth0 and Web3Auth opens only from the separate explicit
+embedded-wallet action. This confirms the two SDK flows are not chained by the
+wallet's login handler, but it does not identify the tenant-side reason for the
+reported additional authenticator challenge.
 
 A read-only fetch of `https://main.d2iwf2bo6lci0r.amplifyapp.com/pdao-config.js`
 on 2026-11-21 confirms that the live site has Auth0 enabled and uses the same
@@ -113,9 +120,13 @@ integration URI without replacing the integration. The gateway stack preserved
 the existing `main.d2iwf2bo6lci0r.amplifyapp.com` CORS origin until the
 consolidated Amplify app is deployed. The Stockholm
 `PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration remains Node 22.
-The Descope frontend feature flag is false; the gateway resource exists, but
-there are no resource policy rules, agentic clients, or scoped token proofs.
-Agent authorization is not enabled. The
+The Descope frontend feature flag is false. A fresh read-only check in the
+production `PrivateDAO` project confirms the API resource and
+`agent.identity.read` scope exist, but policy search returns zero rules and
+agent identity search returns zero identities. The connected Descope tool
+session exposes read-only buckets and has no write elevation, so client/policy
+creation is not available from this session. Agent authorization is not
+enabled. The
 Jupiter API key is not configured in the client; the live
 unauthenticated probe returned HTTP 200 but no executable transaction because
 the disposable test wallet was unfunded. Provider production access remains
