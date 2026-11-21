@@ -69,10 +69,12 @@ provider configuration.
   JavaScript chunks above 500 kB; reduce the bundle before a polished release.
 - Chrome MV3 manifest validation: passed; it has only the `identity`
   permission and no host permissions or content scripts.
-- `npm run android:sync`: passed on the prior verified commit; rerun after the
-  current transaction-inspection changes before producing an APK.
-- The prior local unsigned debug APK build passed. CI failed because it used
-  JDK 17 while Capacitor's Android dependency requires Java 21; the workflow
-  now selects JDK 21 and must pass on the updated branch.
+- `npm run android:sync`: passed with the current transaction-inspection code.
+- Local `:app:assembleDebug` and GitHub's Android debug workflow: passed with
+  JDK 21. The APK was installed over the existing package on the attached
+  Samsung SM-A235F; the same debug signing certificate was verified, and the
+  app opened to the expected start screen without an AndroidRuntime crash.
+  Package `org.privatedao.wallet`, version `0.1.1`, min SDK 26, target SDK 35,
+  compile SDK 36. This is a debug-signed APK, not an F-Droid/store release.
 - `npm audit --omit=dev --audit-level=critical`: command passed its critical
   threshold; the 19 low/moderate transitive findings above remain documented.
