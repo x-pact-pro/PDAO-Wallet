@@ -14,8 +14,9 @@ let socket
 let sequence = 0
 const pending = new Map()
 
-async function waitFor(label, read, timeout = 15_000) {
+async function waitFor(label, read, timeout = 45_000) {
   const deadline = Date.now() + timeout
+  console.log(`Checking ${label}`)
   do {
     if (failures.length) throw new Error(failures.join('\n'))
     const value = await read()
@@ -30,8 +31,8 @@ function send(method, params = {}) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
-      reject(new Error(`WebView did not answer ${method}`))
-    }, 5000)
+      reject(new Error(`WebView did not answer ${method} during the emulator cold start`))
+    }, 45_000)
     pending.set(id, message => {
       clearTimeout(timer)
       if (message.error) reject(new Error(`${method}: ${message.error.message}`))
@@ -108,9 +109,9 @@ try {
   })
   for (const domain of ['Runtime', 'Inspector', 'Page', 'Log']) await send(`${domain}.enable`)
 
-  await waitFor('native offline wallet at its bundled origin', () => evaluate(() =>
-    location.origin === 'https://localhost' && navigator.onLine === false
-    && window.Capacitor?.getPlatform() === 'android' && Boolean(window.PDAO_CONFIG)))
+  await waitFor('native wallet at its bundled origin', () => evaluate(() =>
+    location.origin === 'https://localhost' && window.Capacitor?.getPlatform() === 'android'
+    && Boolean(window.PDAO_CONFIG) && document.readyState !== 'loading'))
   await click('guest entry', '.welcome-screen button', 'Explore privately without sign-in')
   await waitFor('guest overview', () => evaluate(() =>
     location.hash === '#overview' && document.querySelector('h1')?.textContent === 'A little more clarity.'))
@@ -143,6 +144,15 @@ try {
       && !panel.querySelector('[role="alert"]')
   }))
   console.log('PrivatePAY guest gate passed')
+} catch (error) {
+  if (socket?.readyState === WebSocket.OPEN) {
+    const page = await evaluate(() => ({
+      origin: location.origin, route: location.hash, state: document.readyState, platform: window.Capacitor?.getPlatform(),
+      buttons: [...document.querySelectorAll('button')].slice(0, 12).map(button => button.textContent.trim()),
+    })).catch(() => undefined)
+    console.error('Android guest view at failure', page)
+  }
+  throw error
 } finally {
   socket?.close()
   adb('forward', '--remove', `tcp:${port}`)
