@@ -34,11 +34,28 @@ including an elliptic cryptography advisory in the current Web3Auth dependency
 tree. The audit's configured critical-only CI threshold passes, but this is
 still an open dependency review item; do not apply a forced Web3Auth downgrade.
 
-The supplied Auth0 console capture shows the tenant marked Production. However,
-the browser runtime's client ID does not match `AUTH0_CLIENT_ID` in the supplied
-`auth0.env`, and the checked-in tenant export names `PDAO Wallet` while the
-requested application is `Wallet Atelier`. Reconcile the intended application
-ID and callback configuration before release; no Auth0 changes were made.
+The supplied Auth0 console capture shows the tenant marked Production. The
+`AUTH0_CLIENT_ID` in `auth0.env` is the Deploy CLI client configured in
+`auth0/config.json`; it is not the human-login SPA client ID and must never be
+copied into browser runtime configuration. A read-only Auth0 CLI inventory
+could not authenticate because that client does not allow the client-credentials
+grant. Separately, the SPA client ID in `public/pdao-config.js` differs from the
+`WALLET_CLIENT_ID` mapping in `auth0/config.json`. The supplied tenant CSV lists
+organizations, not Auth0 applications, and the tenant export names `PDAO Wallet`;
+the owner identified `Wallet Atelier` as the intended Auth0 application. Verify
+that app's public client ID, domain, and callbacks before release. No Auth0
+tenant changes were made.
+
+AWS read-only state confirms that Amplify app `d1yr54h1b2l04l` in `us-east-1`
+is connected to `x-pact-pro/PDAO-Wallet`; its latest listed production job
+117 succeeded, and it has no custom-domain association. The supplied live URL
+uses a different app, `d2iwf2bo6lci0r` (`PDAO-Wallet-Atelier`), which has no
+GitHub repository configured and whose main branch is not marked production.
+Its latest listed job 119 succeeded, but its `privatedao.org` domain
+association is `FAILED` because Amplify could not validate the required DNS
+records. Route 53 currently points `wallet.privatedao.org` at the associated
+CloudFront hostname, but the TLS/domain association remains unverified. No DNS
+or Amplify changes were made.
 The Descope frontend feature flag is false; the gateway resource exists, but a
 client policy and scoped token proof are missing. Agent authorization is not
 enabled. The Jupiter API key is not configured in the client; the live
