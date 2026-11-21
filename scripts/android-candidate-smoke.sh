@@ -66,7 +66,12 @@ PY
     }
     trap cleanup EXIT
 
-    timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+    deadline=$((SECONDS + 240))
+    until [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; do
+      kill -0 "$emulator_pid" 2>/dev/null || { echo 'Android emulator stopped before boot' >&2; exit 1; }
+      (( SECONDS < deadline )) || { echo 'Android emulator boot timed out' >&2; exit 1; }
+      sleep 2
+    done
     adb shell cmd connectivity airplane-mode enable
     adb shell svc wifi disable
     adb shell svc data disable

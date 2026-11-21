@@ -144,7 +144,13 @@ jobs:
           image='system-images;android-35;default;x86_64'
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" 'platform-tools' 'platforms;android-36' 'build-tools;35.0.0' 'emulator' "$image"
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name pdao-candidate --package "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name pdao-candidate --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-candidate.avd"
+          test -s "$ANDROID_AVD_HOME/pdao-candidate.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pdao-candidate
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Build debug APK and check packaged candidate assets
@@ -164,6 +170,7 @@ jobs:
           sudo ip -n pdao-candidate link set lo up
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
+            "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
             bash scripts/android-candidate-smoke.sh run
           {
             echo '### Offline Android candidate smoke'
