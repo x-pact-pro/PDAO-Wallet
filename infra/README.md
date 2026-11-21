@@ -3,8 +3,10 @@
 This directory contains the wallet-owned CloudFormation source for the agent
 identity gateway and the wallet backend stacks. The stack templates under
 `infra/stacks/` were reconciled against the deployed Virginia templates on
-2026-11-21. They are prepared for Node.js 26; no stack update has been applied
-from these files.
+2026-11-21. Downloaded AI and vault Lambda handlers match their referenced
+source after the renderer's final-newline normalization. The identity handler
+matches `template.yaml`. This source-reconciliation task did not update a stack;
+see `../docs/RECONCILIATION-2026-11-21.md` for the observed deployment state.
 
 Lambda source is maintained once under `backend/`. Render a deployable
 CloudFormation JSON template from a stack template and its referenced source:

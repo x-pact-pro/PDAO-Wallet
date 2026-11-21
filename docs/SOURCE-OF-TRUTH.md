@@ -1,16 +1,25 @@
 # PDAO Wallet source of truth
 
+Reconciled on 2026-11-21. The working checkout is
+`/home/x-pact/PDAO-Wallet-Unified`. Read
+[the reconciliation evidence](RECONCILIATION-2026-11-21.md) for the actual
+source/deployment map, provider mismatches and remaining development work.
+
 ## Canonical ownership
 
 `https://github.com/x-pact-pro/PDAO-Wallet` is the only intended canonical
 repository for the wallet. The web app, Chrome extension, and Android app are
 separate release artifacts built from this same repository and commit.
 
-`PDAO-Wallet-Experience` is an integration/design source only. Its reviewed UI
-and Android implementation are being reconciled here; it is not a second
-release source. The deployment currently visible at
-`https://main.d2iwf2bo6lci0r.amplifyapp.com/` is not evidence that this branch
-has been deployed.
+`PDAO-Wallet-Experience` is historical integration/design source. Its reviewed
+UI and Android implementation are already integrated here. The d1 and d2
+Amplify deployments served identical assets at inspection, from d1 job 122 and
+d2 job 125. d2 remains a manual mirror without a repository connection.
+
+Continue subsequent wallet work in this checkout; fetch GitHub and inspect
+local changes first. Completing a task does not start another wallet project,
+design variant or replacement repository. The shared application is `src/`,
+and the actual public runtime configuration is `public/pdao-config.js`.
 
 | Surface | Source in this repository | Release destination |
 |---|---|---|
@@ -48,8 +57,18 @@ has been deployed.
 
 ## Reconciliation record
 
-This branch is an unmerged source consolidation. Before merging or deploying,
-review its CI results and confirm production Auth0 settings, Agent Exchange
-region/DNS ownership, Descope client policy, and signed extension/Android
-release evidence. The Experience source's previous claim to be canonical is
-superseded by this document after the consolidation is reviewed and merged.
+The selected GitHub baseline is
+`c8c2b660a20b868ce6fa4401af7a08b7bb0115d9`, including the merged Experience
+integration and Android-origin correction. Four existing uncommitted Trade
+lines were recovered from an older checkout. The reconciliation report and
+local final handoff identify the verified source, checks and cleanup.
+
+Agent Exchange remains separate. Public DNS currently invokes Stockholm
+Lambda version 390; Virginia invokes version 10 and matches the dedicated
+Exchange main application source. Do not embed another Exchange repository here.
+The recovered Trade change is not part of the inspected Amplify baseline.
+
+Source consolidation ends with one synchronized source and an evidence-based
+handoff. Remaining authentication, funded execution, DNS and store-release
+work requires subsequent owner-directed development; it must not trigger a
+new replacement application.
