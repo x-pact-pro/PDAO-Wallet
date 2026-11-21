@@ -186,9 +186,10 @@ provider configuration.
 - `npm run build` and `npm run build:chrome`: passed. Both report JavaScript
   chunks above 500 kB; the Chrome build also reports the existing non-module
   `pdao-config.js` script warning. Bundle sizing and that warning remain open.
-- Amplify release job 118 failed before compilation because the build image did
-  not have Node 26 installed. `amplify.yml` now installs Node 26 before using
-  it; the follow-up CI and release job must confirm this fix.
+- Amplify release job 118 failed because Node 26 was not installed. Job 119
+  confirmed that, after installing Node 26, the AL2023 image also lacked
+  `libatomic.so.1`. The current build spec installs the OS package with `sudo
+  yum` before selecting Node 26. Release job 120 must confirm the complete fix.
 - Chrome MV3 manifest validation: passed; it has only the `identity`
   permission and no host permissions or content scripts.
 - `npm run android:sync` and `:app:assembleDebug`: passed with Node.js 26 and
