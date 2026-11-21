@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-21 — d19f229
+
+**Commit:** `d19f229` — Merge pull request #8 from x-pact-pro/codex/descope-company-inventory-20261121
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-21 — bff1081
 
 **Commit:** `bff1081` — Merge pull request #7 from x-pact-pro/consolidate/one-wallet-20261121
