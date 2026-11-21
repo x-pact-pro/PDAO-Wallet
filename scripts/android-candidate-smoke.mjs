@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const appId = 'org.privatedao.wallet'
 const localOrigin = 'https://localhost'
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 5000 }).trim()
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 25_000 }).trim()
 const appPid = adb('shell', 'pidof', appId)
 if (!/^\d+$/.test(appPid)) throw new Error(`Expected one running ${appId} process`)
 const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${appPid}`)
@@ -45,24 +45,73 @@ function send(method, params = {}) {
 async function evaluate(fn, ...args) {
   const { result, exceptionDetails } = await send('Runtime.evaluate', {
     expression: `(${fn})(${args.map(value => JSON.stringify(value)).join(',')})`,
+    awaitPromise: true,
     returnByValue: true,
   })
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
   return result.value
 }
 
+function webViewBounds() {
+  const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
+  const webViews = (xml.match(/<node\b[^>]*>/g) ?? []).filter(node =>
+    node.includes(` package="${appId}"`) && node.includes(' class="android.webkit.WebView"'))
+  const nativeViews = webViews.filter(node => node.includes(` resource-id="${appId}:id/webview"`))
+  const matchingViews = nativeViews.length ? nativeViews : webViews
+  const rectangles = [...new Set(matchingViews.map(node => node.match(/ bounds="([^"]+)"/)?.[1]))]
+  const bounds = rectangles.length === 1 && rectangles[0]?.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)
+  if (!bounds) throw new Error(`Expected one unambiguous screen rectangle for ${appId} WebView`)
+  const [left, top, right, bottom] = bounds.slice(1).map(Number)
+  if (right <= left || bottom <= top) throw new Error('Wallet WebView has empty screen bounds')
+  return { left, top, right, bottom }
+}
+
 async function click(label, selector, text) {
-  const point = await waitFor(label, () => evaluate((query, expectedText) => {
+  // UIAutomator may initialize accessibility. Measure the CSS target after the dump.
+  const { left, top, right, bottom } = webViewBounds()
+  const point = await waitFor(label, () => evaluate(async (query, expectedText) => {
     const button = [...document.querySelectorAll(query)]
       .find(element => !expectedText || element.textContent.trim() === expectedText)
     if (!button || button.disabled) return null
+    const drawer = button.closest('.sidebar')
     button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
-    const { x, y, width, height } = button.getBoundingClientRect()
-    const center = { x: x + width / 2, y: y + height / 2 }
-    return width && height && button.contains(document.elementFromPoint(center.x, center.y)) ? center : null
+
+    let point
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      if (document.visibilityState !== 'visible' || !button.isConnected || button.disabled || !button.matches(query)
+        || drawer?.getAnimations().some(animation => animation.pending || animation.playState === 'running')) return null
+
+      const { x, y, width, height } = button.getBoundingClientRect()
+      const center = {
+        x: Math.round(x + width / 2), y: Math.round(y + height / 2),
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+      }
+      const viewport = window.visualViewport
+      // The unzoomed WebView maps its CSS viewport to the native screen rectangle.
+      if (!viewport || viewport.scale !== 1 || viewport.offsetLeft !== 0 || viewport.offsetTop !== 0
+        || width <= 0 || height <= 0 || center.x < 0 || center.y < 0
+        || center.x >= Math.min(center.viewportWidth, viewport.width)
+        || center.y >= Math.min(center.viewportHeight, viewport.height)
+        || !button.contains(document.elementFromPoint(center.x, center.y))) return null
+      if (point && (center.x !== point.x || center.y !== point.y
+        || center.viewportWidth !== point.viewportWidth || center.viewportHeight !== point.viewportHeight)) return null
+      point = center
+    }
+    return point
   }, selector, text ?? null))
-  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
-  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const focus = adb('shell', 'dumpsys', 'window', 'displays').split('\n')
+    .find(line => line.includes('mCurrentFocus='))
+  if (!focus?.split(/\s+/).some(part => part.startsWith(`${appId}/`))) {
+    throw new Error(`Wallet is not in the foreground for ${label}`)
+  }
+  const x = Math.round(left + point.x * (right - left) / point.viewportWidth)
+  const y = Math.round(top + point.y * (bottom - top) / point.viewportHeight)
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < left || x >= right || y < top || y >= bottom) {
+    throw new Error(`Tap for ${label} falls outside the wallet WebView`)
+  }
+  adb('shell', 'input', 'tap', String(x), String(y))
+  console.log(`Android tap ${label} at ${x},${y}`)
 }
 
 async function navigate(label, hash) {

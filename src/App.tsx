@@ -331,12 +331,21 @@ function App() {
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
     if (!mobileNav) return
-    const focusFrame = window.requestAnimationFrame(() => navigationClose.current?.focus({ preventScroll: true }))
+    const closeButton = navigationClose.current
+    if (!closeButton) return
+    const visibleCloseButton = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      if (!closeButton.closest('aside')?.contains(document.activeElement)) {
+        closeButton.focus({ preventScroll: true })
+      }
+      visibleCloseButton.disconnect()
+    })
+    visibleCloseButton.observe(closeButton)
     const drawerLayout = window.matchMedia('(max-width: 850px)')
     const closeOnWideLayout = () => { if (!drawerLayout.matches) setMobileNav(false) }
     drawerLayout.addEventListener('change', closeOnWideLayout)
     return () => {
-      window.cancelAnimationFrame(focusFrame)
+      visibleCloseButton.disconnect()
       drawerLayout.removeEventListener('change', closeOnWideLayout)
     }
   }, [mobileNav])
