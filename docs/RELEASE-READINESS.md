@@ -219,13 +219,15 @@ wallet review and approval.
 Live inspection found that the AI route was present and integrated with the
 Virginia `pdao-wallet-ai-analysis` Lambda on Node.js 26, but its origin check
 accepted only `wallet.privatedao.org`; the actual d1 and d2 Amplify origins
-were rejected. The source now allows exactly the official wallet host and the
-two existing Amplify hosts. The wallet API CORS template is also narrowed from
-the deployed wildcard to those same three origins. This change has passed
-local typecheck, `npm test`, focused AI handler cases, lint, web build, and
-Chrome build. The CloudFormation update, GitHub CI, and production release are
-still pending; do not treat this correction as live until its API change set
-and Amplify release are verified.
+were rejected. The source now allows exactly the official wallet host, the
+two existing Amplify hosts, and Capacitor Android's `https://localhost`
+WebView origin. The wallet API CORS template is narrowed to those four origins.
+The localhost entry is limited to the native WebView; the development server
+origin and wildcard are not allowed. This change has passed local typecheck,
+`npm test`, focused AI handler cases, lint, web build, and Chrome build. The
+CloudFormation update, GitHub CI, and production release are still pending; do
+not treat this correction as live until its API change set and Amplify release
+are verified.
 
 Descope remains intentionally disconnected: the resource/scope exists, but
 there is no verified machine-client access policy and scoped token. Bots remain

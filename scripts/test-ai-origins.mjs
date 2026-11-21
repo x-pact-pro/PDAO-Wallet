@@ -36,6 +36,7 @@ const allowedOrigins = [
   'https://wallet.privatedao.org',
   'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+  'https://localhost',
 ]
 for (const [index, origin] of allowedOrigins.entries()) {
   const response = await moduleExports.handler({
