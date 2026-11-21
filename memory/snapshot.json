@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-21T05:20:01Z",
+    "generated": "2026-11-21T05:32:17Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "8bfacdc1d71df02747c3af37734898a0ca4a8892",
-    "short": "8bfacdc",
-    "message": "Fix Ask PDAO origins and add trade policy reviews (#5)",
-    "date": "2026-11-21T07:19:52+02:00",
+    "sha": "c0916c67c550414343a6fddeeb44551a006e3fe4",
+    "short": "c0916c6",
+    "message": "Allow Ask PDAO from Android WebView (#6)",
+    "date": "2026-11-21T07:32:08+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 8
+    "files_changed": 5
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

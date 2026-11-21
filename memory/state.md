@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-21 — c0916c6
+
+**Commit:** `c0916c6` — Allow Ask PDAO from Android WebView (#6)
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-21 — 8bfacdc
 
 **Commit:** `8bfacdc` — Fix Ask PDAO origins and add trade policy reviews (#5)
