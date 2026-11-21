@@ -67,18 +67,22 @@ endpoint returns HTTP 200/version 1.7.6. The deployed code hashes differ.
 Virginia deployment is complete, but the public hostname still routes to
 Stockholm. No DNS or Amplify changes were made.
 
-A read-only Lambda inventory shows the Node 26 minimum is unmet across several
-resources. The public Stockholm Agent Exchange alias is Node 22 (its
-unqualified function configuration is Node 24); Virginia's API integration
-invokes Lambda version 10 on Node 26. The `$LATEST` configurations for wallet functions
-`pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`,
-`pdao-wallet-agent-identity`, and `pdao-wallet-beta-api` are Node 22. The
-separate Stockholm `PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration is
-also Node 22. No function runtimes were changed; upgrade each from its owning
-source and verify compatibility before routing production traffic to it.
-The Descope frontend feature flag is false; the gateway resource exists, but a
-client policy and scoped token proof are missing. Agent authorization is not
-enabled. The Jupiter API key is not configured in the client; the live
+The Node 26 minimum remains unmet across several resources. The public
+Stockholm Agent Exchange alias is Node 22 (its unqualified function
+configuration is Node 24); Virginia's API integration invokes Lambda version
+10 on Node 26. On 2026-11-21, the existing `pdao-wallet-agent-gateway` stack
+was updated from the canonical `infra/template.yaml`; its
+`pdao-wallet-agent-identity` Lambda now runs Node 26. The stack update preserved
+the existing `main.d2iwf2bo6lci0r.amplifyapp.com` CORS origin until the
+consolidated Amplify app is deployed. Wallet functions
+`pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`, and
+`pdao-wallet-beta-api` remain on Node 22. The separate Stockholm
+`PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration is also Node 22.
+Upgrade each from its owning source and verify compatibility before routing
+production traffic to it. The Descope frontend feature flag is false; the
+gateway resource exists, but there are no resource policy rules, agentic
+clients, or scoped token proofs. Agent authorization is not enabled. The
+Jupiter API key is not configured in the client; the live
 unauthenticated probe returned HTTP 200 but no executable transaction because
 the disposable test wallet was unfunded. Provider production access remains
 unverified, and no Jupiter key should be embedded in a browser or extension.
