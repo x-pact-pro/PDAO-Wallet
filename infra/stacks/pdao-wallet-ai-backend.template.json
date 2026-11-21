@@ -1,0 +1,48 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "PDAO Wallet low-cost guarded Qwen analysis",
+  "Resources": {
+    "WalletAI": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "pdao-wallet-ai-analysis",
+        "Runtime": "nodejs26.x",
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::535182441609:role/pdao-wallet-ai-lambda-role",
+        "Description": "Qwen3 32B research with JWT API; no wallet signing",
+        "Code": {
+          "ZipFile": "__PDAO_SOURCE_FILE__:backend/ai/handler.cjs"
+        },
+        "Timeout": 25,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "PDAO_AI_MODEL_ID": "qwen.qwen3-32b-v1:0",
+            "PDAO_AI_GUARDRAIL_ID": "vig4cgkhvaan",
+            "PDAO_AI_GUARDRAIL_VERSION": "1",
+            "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
+            "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
+            "PDAO_AI_QUOTA_TABLE": "pdao-wallet-ai-quotas"
+          }
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "PDAO-Wallet"
+          },
+          {
+            "Key": "Component",
+            "Value": "AI-Research"
+          }
+        ]
+      }
+    },
+    "AILogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/pdao-wallet-ai-analysis",
+        "RetentionInDays": 14
+      }
+    }
+  }
+}

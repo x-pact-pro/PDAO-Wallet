@@ -200,15 +200,21 @@ clients:
     allowed_clients: []
     allowed_logout_urls:
       - https://main.d1yr54h1b2l04l.amplifyapp.com
+      - https://main.d2iwf2bo6lci0r.amplifyapp.com
       - https://wallet.privatedao.org
+      - https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/
       - http://localhost:5173
     allowed_origins:
       - https://wallet.privatedao.org
       - https://main.d1yr54h1b2l04l.amplifyapp.com
+      - https://main.d2iwf2bo6lci0r.amplifyapp.com
+      - chrome-extension://abaojepdpaahppmjjiaclbpldkccpide
     app_type: spa
     callbacks:
-      - https://wallet.privatedao.org/callback
-      - https://main.d1yr54h1b2l04l.amplifyapp.com/callback
+      - https://wallet.privatedao.org/auth/callback
+      - https://main.d1yr54h1b2l04l.amplifyapp.com/auth/callback
+      - https://main.d2iwf2bo6lci0r.amplifyapp.com/auth/callback
+      - https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/callback
       - http://localhost:5173/callback
       - http://localhost:5173/auth/callback
     client_aliases: []

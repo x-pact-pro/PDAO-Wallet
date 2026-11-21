@@ -1,0 +1,11 @@
+include ':capacitor-android'
+project(':capacitor-android').projectDir = new File('./capacitor-android')
+
+include ':capacitor-app'
+project(':capacitor-app').projectDir = new File('./capacitor-app')
+
+include ':capacitor-browser'
+project(':capacitor-browser').projectDir = new File('./capacitor-browser')
+
+include ':capacitor-splash-screen'
+project(':capacitor-splash-screen').projectDir = new File('./capacitor-splash-screen')

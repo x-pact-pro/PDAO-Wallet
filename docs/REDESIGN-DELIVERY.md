@@ -1,5 +1,10 @@
 # Wallet redesign delivery
 
+> Historical delivery record from the earlier redesign baseline. Its URLs,
+> paths, and release evidence describe that snapshot only; use
+> `RELEASE-READINESS.md`, `SOURCE-OF-TRUTH.md`, and `PUBLISHING.md` for the
+> current consolidated release state.
+
 Source baseline: fresh clone of `x-pact-pro/PDAO-Wallet`, starting at
 `8ff693d`. The changes in this delivery are based on that checkout.
 

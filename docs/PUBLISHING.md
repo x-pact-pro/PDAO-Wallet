@@ -1,80 +1,80 @@
-# PDAO Wallet publishing runbook
+# PDAO Wallet release and publishing guide
+
+All three artifacts are built from the canonical `x-pact-pro/PDAO-Wallet`
+repository. Release the same reviewed commit to each destination and record
+the commit and artifact checksums.
 
 ## Chrome Web Store
 
-### Prepare the package
-
-```bash
-cd extension
-test -f manifest.json
-test -f popup.html
-test -f popup.css
-test -f icon-128.png
-rm -f ../PDAO-Wallet-Chrome-0.3.0.zip
-zip -9 -r ../PDAO-Wallet-Chrome-0.3.0.zip manifest.json popup.html popup.css icon-128.png README.md
-unzip -t ../PDAO-Wallet-Chrome-0.3.0.zip
-```
-
-### First submission
-
-1. Enable two-step verification on the publisher Google account.
-2. Register the developer account and pay Google's one-time registration fee.
-3. Open Chrome Web Store Developer Dashboard and select **New item**.
-4. Upload `PDAO-Wallet-Chrome-0.3.0.zip`.
-5. Set category to **Productivity** or **Finance**, language to English and the supported regions.
-6. Use the single-purpose statement: `Open the verified PDAO Wallet Mainnet web application.`
-7. Upload a 128×128 icon, 440×280 small promo tile, and at least one 1280×800 or 640×400 screenshot.
-8. Enter `https://wallet.privatedao.org` as homepage and `https://privatedao.org` as support site.
-9. In Privacy, disclose zero extension permissions and zero extension-side data collection. Link the hosted application's privacy policy.
-10. Save draft, run the automated checks, then submit for review. The first item must be created manually; later versions may use Chrome Web Store API v2.
-
-### Updates with API v2
-
-1. Increment `version` in `manifest.json` and rebuild the ZIP.
-2. Enable Chrome Web Store API in a Google Cloud project.
-3. Obtain OAuth credentials with `https://www.googleapis.com/auth/chromewebstore`.
-4. Upload to `POST https://chromewebstore.googleapis.com/upload/v2/publishers/PUBLISHER_ID/items/EXTENSION_ID:upload` with the ZIP as the request body.
-5. Poll `:fetchStatus`, then call `:publish` and poll review status.
-
-## F-Droid
-
-The Android application is at `platforms/android` and has application ID
-`org.privatedao.wallet.mobile`. It packages the React interface locally in a
-WebView; native code applies `FLAG_SECURE`, routes the Auth0 callback, and
-opens external HTTPS links in the system browser. The root `LICENSE` is MIT.
-
-An unsigned Android release APK builds locally with:
+The current extension source is `platforms/chrome/`; the build output is
+`dist-chrome/`. Package that output only; do not use older website-wrapper
+packaging examples.
 
 ```sh
 npm ci
-npm run build:android-ui
-cd platforms/android
-ANDROID_HOME=/usr/lib/android-sdk ./gradlew assembleRelease
+npm run typecheck
+npm run build:chrome
+cd dist-chrome
+zip -9 -r ../PDAO-Wallet-Chrome-1.0.0.zip .
+unzip -t ../PDAO-Wallet-Chrome-1.0.0.zip
 ```
 
-F-Droid readiness is not established by this local build. The Gradle release
-build passed, but the app has not yet been built through `fdroidserver` in an
-isolated environment, and no device QA or maintainer review has occurred. The
-official repository requires publicly accessible current source, FOSS code and
-assets, a buildable source package, and metadata; reviewers also evaluate
-privacy, service dependencies, and native value for apps that wrap websites.
-The project source repository is currently private. The official F-Droid
-inclusion policy permits WebView apps only when they provide native features
-or enhancements and otherwise meet review requirements; inclusion is decided
-by maintainers.
+The manifest uses MV3, the `identity` permission, locally packaged application
+code, and the PDAO icons. The extension ID is pinned in the manifest. Verify
+that the Chrome Web Store accepts the package and preserves this ID before
+relying on the corresponding Auth0 callback. The Auth0 SPA client selection
+and its exact callback/origin entries remain a release check; never use
+wildcards.
 
-Before submission:
+Before submission, test installation, update, sign-in, sign-out, wallet import
+and creation, and transaction review in a real Chrome profile. Confirm the
+store listing describes the identity permission and every network service
+accurately. Prepare the required store screenshots and promo artwork; the
+public wallet domain and support URL must be verified before listing them.
+Submit through the Chrome Web Store Developer Dashboard and track Google's
+review result. A successful local package build is not publication approval.
 
-1. Make the source repository public and tag a release matching Android's
-   `versionName` and `versionCode` (`1.0.0`, `1`).
-2. Add F-Droid upstream listing metadata and screenshots, and document all
-   third-party services and assets.
-3. Add and validate a `fdroiddata` build recipe that runs the web UI build from
-   the npm lockfile and then builds the Android package. Confirm that it works
-   in the official isolated build environment.
-4. Run `fdroid lint` and `fdroid build`, submit a merge request to `fdroiddata`,
-   and address reviewer feedback.
+## Android and F-Droid
 
-F-Droid builds and signs the APK it distributes. The debug APK in the desktop
-release folder is for local installation and is not a store submission. No
-F-Droid listing or approval is claimed.
+The canonical Android project is `android/`, with application ID
+`org.privatedao.wallet`, version `0.1.1` / version code `2`, min SDK `26`,
+target SDK `35`, and compile SDK `36`.
+
+```sh
+npm ci
+npm run android:sync
+cd android
+./gradlew assembleRelease
+```
+
+The current Gradle release build has no release signing configuration, so its
+APK is unsigned. Do not distribute it as a signed release. For F-Droid, the
+repository builds and signs from source after accepting the app; prepare
+metadata and a reproducible `fdroiddata` recipe, make the source repository
+public, and pass `fdroid lint`, isolated `fdroid build`, and maintainer review.
+No F-Droid listing or acceptance is established yet.
+
+For any other Android store, configure an organization-controlled release
+keystore through protected signing infrastructure, keep it out of Git and
+build artifacts, and verify the resulting signature and upgrade path. Treat
+the existing debug APK as a device-test build only.
+
+## AWS Amplify web app
+
+The web SPA is built with `npm run build` and published to the canonical
+Amplify app in `us-east-1` from the reviewed `main` commit. Auto-build is
+disabled, so use the repository's documented manual Amplify release job only
+after the branch is merged and the production Auth0 app/client settings are
+confirmed. Verify the deployed commit and custom-domain TLS/DNS separately;
+the current custom domain is not yet proven active.
+
+## Evidence to attach to a release
+
+- Reviewed source commit and passing CI run for web, extension, and Android.
+- Checksums for the exact ZIP/APK submitted or distributed.
+- Chrome profile sign-in and wallet-approval results.
+- Android release signature and install/upgrade results, or F-Droid build and
+  review state.
+- Auth0 callback/origin verification, live Amplify commit, TLS and DNS status.
+- Descope client policy and scoped-token acceptance/rejection evidence before
+  claiming agent authorization is active.

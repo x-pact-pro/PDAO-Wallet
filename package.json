@@ -1,41 +1,57 @@
 {
-  "name": "pdao-wallet-auth0-beta",
+  "name": "pdao-wallet",
   "private": true,
-  "version": "0.3.0-beta.1",
+  "version": "0.1.1",
+  "engines": {
+    "node": ">=26"
+  },
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "build:chrome": "node scripts/build-chrome.mjs",
-    "build:android-ui": "node scripts/build-android-ui.mjs",
     "dev": "vite",
+    "typecheck": "tsc -b --pretty false",
+    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs",
     "build": "tsc -b && vite build",
+    "lint": "oxlint src scripts",
     "preview": "vite preview",
-    "test": "vitest run --exclude 'extension/**'"
+    "android:sync": "npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
+    "android:open": "cap open android",
+    "build:chrome": "node scripts/build-chrome.mjs"
   },
   "dependencies": {
-    "@auth0/auth0-spa-js": "2.30.0",
-    "@scure/bip39": "2.4.0",
-    "@solana/web3.js": "1.98.4",
-    "micro-key-producer": "0.10.2",
-    "ethers": "6.17.0",
-    "lucide-react": "0.468.0",
-    "react": "19.2.0",
-    "react-dom": "19.2.0"
-  },
-  "overrides": {
-    "stream-json": "3.9.0",
-    "uuid": "11.1.1"
+    "@auth0/auth0-react": "^2.30.0",
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@fontsource/dm-mono": "^5.3.0",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/playfair-display": "^5.3.0",
+    "@noble/ed25519": "^3.2.0",
+    "@scure/bip39": "^2.4.0",
+    "@solana-mobile/wallet-standard-mobile": "^0.7.1",
+    "@solana/wallet-standard-features": "^1.5.0",
+    "@solana/web3.js": "^3.2.1",
+    "@wallet-standard/app": "^1.1.1",
+    "@wallet-standard/base": "^1.1.1",
+    "@wallet-standard/features": "^1.1.1",
+    "@web3auth/modal": "11.4.3",
+    "bs58": "^6.0.0",
+    "ed25519-hd-key": "^2.0.0",
+    "ethers": "^6.17.0",
+    "lucide-react": "^1.75.0",
+    "persona-react": "^6.8.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2",
-    "@vitejs/plugin-react": "5.1.1",
-    "typescript": "5.9.3",
-    "vite": "7.3.8",
-    "vitest": "4.0.8"
-  },
-  "engines": {
-    "node": ">=22.0.0",
-    "npm": ">=10.0.0"
+    "@capacitor/cli": "^8.6.2",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "oxlint": "^1.90.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6"
   }
 }

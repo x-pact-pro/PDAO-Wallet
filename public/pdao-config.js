@@ -1,0 +1,34 @@
+window.PDAO_CONFIG = Object.freeze({
+  auth0: Object.freeze({
+    enabled: true,
+    environment: 'production',
+    productionHostname: 'wallet.privatedao.org',
+    domain: 'dev-xojmajo443e15z7n.us.auth0.com',
+    clientId: 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh',
+    nativeClientId: 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5',
+    nativeRedirectUri: 'org.privatedao.wallet://dev-xojmajo443e15z7n.us.auth0.com/capacitor/org.privatedao.wallet/callback',
+    callbackPath: '/auth/callback',
+    dockConnection: '',
+  }),
+  descope: Object.freeze({
+    enabled: false,
+    projectId: 'P3LeEm9CWaHUiGrt0hNS1Xglk2Mt',
+    resourceId: 'RS3MMqZWGRlX86xgpf8MzQ30nqSJp',
+    agentApiOrigin: 'https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com',
+  }),
+  web3auth: Object.freeze({
+    enabled: true,
+    clientId: 'BL_AEOxkGYVBTRb8CC1VBLGsBBMUWur402THpI3FgTRViP5Z4-L-Jq_hUBdXa07JfQQq-HicKujugvLPGYfGBzo',
+    network: 'sapphire_mainnet',
+  }),
+  persona: Object.freeze({ templateId: '', environmentId: '' }),
+  marketData: Object.freeze({
+    origin: 'https://api.coingecko.com',
+  }),
+  walletApi: Object.freeze({
+    origin: 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com',
+  }),
+  alchemy: Object.freeze({
+    ethereumRpc: 'https://eth-mainnet.g.alchemy.com/v2/alch_PGMjc0gxPGQsRvNMnR2G5',
+  }),
+})

@@ -14,3 +14,8 @@ await mkdir(output, { recursive: true })
 for (const filename of ['manifest.json', 'open-wallet.js']) {
   await copyFile(new URL(`../platforms/chrome/${filename}`, import.meta.url), new URL(filename, output))
 }
+const icons = new URL('icons/', output)
+await mkdir(icons, { recursive: true })
+for (const filename of ['pdao-16.png', 'pdao-32.png', 'pdao-48.png', 'pdao-128.png']) {
+  await copyFile(new URL(`../public/icons/${filename}`, import.meta.url), new URL(filename, icons))
+}

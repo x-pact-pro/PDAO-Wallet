@@ -1,0 +1,30 @@
+Categories:
+  - Finance Manager
+AntiFeatures:
+  - NonFreeNet
+License: MIT
+WebSite: https://wallet.privatedao.org
+SourceCode: https://github.com/x-pact-pro/PDAO-Wallet-Experience
+IssueTracker: https://github.com/x-pact-pro/PDAO-Wallet-Experience/issues
+Summary: Self-custody wallet with multi-network portfolio and market tools
+Description: |
+  A self-custody wallet for managing on-chain assets, viewing live market
+  information, and preparing wallet-authorized transactions.
+
+  Private keys and recovery phrases are encrypted and kept on the user's
+  device. Network features use public blockchain RPC endpoints and published
+  service APIs.
+
+  Live market data and connected services require network access to their
+  respective providers.
+RepoType: git
+Repo: https://github.com/x-pact-pro/PDAO-Wallet-Experience
+Builds:
+  - versionName: 0.1.1
+    versionCode: 2
+    commit: 9a664fc
+    subdir: android
+    gradle: yes
+UpdateCheckMode: RepoManifest/main
+CurrentVersion: 0.1.1
+CurrentVersionCode: 2

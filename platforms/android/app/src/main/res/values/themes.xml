@@ -1,9 +1,0 @@
-<resources>
-    <style name="WalletTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">@color/wallet_blue</item>
-        <item name="android:statusBarColor">@color/wallet_navy</item>
-        <item name="android:navigationBarColor">@color/wallet_navy</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowActionModeOverlay">true</item>
-    </style>
-</resources>
