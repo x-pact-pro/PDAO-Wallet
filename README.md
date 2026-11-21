@@ -4,6 +4,11 @@ The canonical wallet source repository selected by the project owner. One React
 and TypeScript application feeds the AWS Amplify web app, the separately
 packaged Chrome Manifest V3 wallet app, and the Android Capacitor app.
 
+Working checkout: `/home/x-pact/PDAO-Wallet-Unified`. The
+[source map](docs/SOURCE-OF-TRUTH.md) and
+[2026-11-21 reconciliation](docs/RECONCILIATION-2026-11-21.md) identify the
+selected implementation, deployed versions and remaining provider gaps.
+
 ## Applications
 
 - Web: AWS Amplify in `us-east-1`; deploys from this repository after the
