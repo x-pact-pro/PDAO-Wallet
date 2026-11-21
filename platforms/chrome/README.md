@@ -20,9 +20,10 @@ application. Do not use wildcard callbacks. Keep the matching signing key at
 commit it. A Chrome Web Store upload may assign a different ID and require its
 own exact Auth0 entries.
 
-The callbacks and extension origin are registered in the configured Auth0 SPA
-application. The current ZIP is an unpacked-install package, not a signed CRX
-or Chrome Web Store release.
+The selected Auth0 SPA application's extension callback and origin must be
+verified before release; the current repository has conflicting SPA client ID
+references, so do not assume the existing registration matches this build. The
+current ZIP is an unpacked-install package, not a Chrome Web Store release.
 
 Authentication uses the Auth0 SDK's authorization code flow with PKCE through
 Chrome identity. Tokens stay in memory; closing the page ends the local session.
