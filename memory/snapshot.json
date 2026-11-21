@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-21T04:11:55Z",
+    "generated": "2026-11-21T04:47:46Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "86477f8cf105d698775e4fb781d80292b6f550e6",
-    "short": "86477f8",
-    "message": "Install libatomic for Amplify Node 26 (#3)",
-    "date": "2026-11-21T06:11:41+02:00",
+    "sha": "9d98ed17f537d3a85604405067d621cd0a038058",
+    "short": "9d98ed1",
+    "message": "Surface wallet actions and AI entry points",
+    "date": "2026-11-21T06:47:32+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
     "files_changed": 2
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "b92161a5da2d465193a7b928980a1581a6c50802069265b26880a81279ed04e8",
+    "src/App.tsx": "09bfdeda0b46519a37d03923a03795da2350af8bfb273a85a0ed4170ffacda91",
     "src/auth.ts": "missing",
     "AGENTS.md": "missing",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"

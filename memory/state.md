@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-21 — 9d98ed1
+
+**Commit:** `9d98ed1` — Surface wallet actions and AI entry points
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-21 — 86477f8
 
 **Commit:** `86477f8` — Install libatomic for Amplify Node 26 (#3)
