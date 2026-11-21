@@ -10,6 +10,11 @@ The intended single source is `x-pact-pro/PDAO-Wallet`. The web SPA, Chrome
 extension (`platforms/chrome/`), and Capacitor Android app (`android/`) are
 maintained and released separately from one reviewed repository commit.
 `PDAO-Wallet-Experience` is an integration source, not a second product source.
+The current consolidation branch is
+`codex/unify-experience-into-pdao-wallet` at commit `89ff121`, pushed to the
+existing draft PR #1. This checkpoint adds source ownership and Node.js 26
+CloudFormation templates for three Virginia wallet backend stacks; it does not
+claim the remaining production gates in this report are complete.
 
 ## Readiness matrix
 
