@@ -19,7 +19,7 @@ maintained and released separately from one reviewed repository commit.
 | Human sign-in | Auth0 browser/native/Chrome callback paths are implemented and boundary tests pass | Confirm production tenant/app callbacks, authorized origins, social connections, and one-provider-login UX |
 | Embedded and external wallets | Web3Auth and wallet-provider flows are implemented separately from Auth0 | Verify project/client configuration and browser/device connect, reject, disconnect, and recovery cases |
 | Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
-| Agent Exchange | Client integration targets the exchange API | Confirm the approved Virginia/Stockholm production route and health through the public hostname; production Lambda remains Node 24 in Stockholm while Virginia is Node 26 standby |
+| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to the Stockholm Lambda alias (Node 22); Virginia's healthy alias uses Node 26 but is not DNS-active |
 | Descope agents | Gateway integration/configuration is present | Scoped service client/policy, positive and negative token tests, and audit evidence; never expose service tokens to clients |
 | Human trading | Solana SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
 | Transfers and networks | Native SOL and ETH transfers are implemented; portfolio reads are configured for Solana and Ethereum | Add/verify the remaining intended network transfer and token routes; current trading is not cross-chain |
@@ -53,19 +53,28 @@ uses a different app, `d2iwf2bo6lci0r` (`PDAO-Wallet-Atelier`), which has no
 GitHub repository configured and whose main branch is not marked production.
 Its latest listed job 119 succeeded, but its `privatedao.org` domain
 association is `FAILED` because Amplify could not validate the required DNS
-records. Route 53 currently points `wallet.privatedao.org` at the associated
-CloudFront hostname, but the TLS/domain association remains unverified. No DNS
-or Amplify changes were made.
+records. Although an AWS Route 53 hosted zone exists, public DNS reports
+registrar nameservers (`dns1.registrar-servers.com` and
+`dns2.registrar-servers.com`), so the Route 53 zone is not authoritative for
+the domain. Public `agents.privatedao.org` resolves to the Stockholm API
+Gateway. Its health endpoint returns HTTP 200/version 1.7.6 and maps to
+Lambda alias `390`, running Node 22 from commit
+`9aacf579a21a532958b377a321c377ce900bf009`. Virginia's API Gateway also
+returns HTTP 200/version 1.7.6 and maps to alias `10`, running Node 26 from
+current Agent Exchange main commit `d0b029531c9e228c2c3293cd74838a03d1d1ca0a`.
+The deployed code hashes differ. Virginia is a responding standby with the
+current source revision, not yet the public production route. No DNS or
+Amplify changes were made.
 
-A read-only Lambda inventory of `us-east-1` and `eu-north-1` shows the requested
-Node 26 minimum is not met across the production resources: the Stockholm
-`PrivateDAOAgentExchange-Function-N2zgpQmMN41S` runs Node 24, Virginia's
-`PrivateDAOAgentExchange-Virginia-Standby` runs Node 26, and the four wallet
-functions `pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`,
-`pdao-wallet-agent-identity`, and `pdao-wallet-beta-api` run Node 22. The
-separate Stockholm `PrivateDAO-MagicBlock-Engineer` function also runs Node 22.
-No function runtimes were changed; upgrade each from its owning source and
-verify compatibility before routing production traffic to it.
+A read-only Lambda inventory shows the Node 26 minimum is unmet across several
+resources. The public Stockholm Agent Exchange alias is Node 22 (its
+unqualified function configuration is Node 24); the Virginia standby alias is
+Node 26. The `$LATEST` configurations for wallet functions
+`pdao-wallet-source-archiver`, `pdao-wallet-ai-analysis`,
+`pdao-wallet-agent-identity`, and `pdao-wallet-beta-api` are Node 22. The
+separate Stockholm `PrivateDAO-MagicBlock-Engineer` `$LATEST` configuration is
+also Node 22. No function runtimes were changed; upgrade each from its owning
+source and verify compatibility before routing production traffic to it.
 The Descope frontend feature flag is false; the gateway resource exists, but a
 client policy and scoped token proof are missing. Agent authorization is not
 enabled. The Jupiter API key is not configured in the client; the live
