@@ -140,6 +140,22 @@ describe('Ask PDAO real Bedrock consumer assistant API', () => {
     expect((await handler(noSource)).statusCode).toBe(403)
     expect(bedrockCalls).toHaveLength(0)
   })
+  it('allows only the exact wallet production and Amplify origins', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    for (const origin of [
+      'https://wallet.privatedao.org',
+      'https://main.d1yr54h1b2l04l.amplifyapp.com',
+      'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+    ]) {
+      const request = askEvent('203.0.113.22')
+      request.headers.origin = origin
+      expect((await handler(request)).statusCode).toBe(200)
+    }
+    const request = askEvent('203.0.113.23')
+    request.headers.origin = 'https://attacker.example'
+    expect((await handler(request)).statusCode).toBe(403)
+    expect(bedrockCalls).toHaveLength(3)
+  })
   it('enforces three public questions per IP per minute with an atomic quota', async () => {
     const { handler, bedrockCalls } = testRuntime()
     for (let i = 0; i < 3; i++) expect((await handler(askEvent())).statusCode).toBe(200)
