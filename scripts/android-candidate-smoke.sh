@@ -68,6 +68,12 @@ PY
       if (( result != 0 )); then
         tail -60 "$emulator_log" >&2
         timeout 5 adb logcat -d -t 120 -b crash >&2 || true
+        echo 'Wallet process and Android lifecycle evidence at smoke failure:' >&2
+        timeout 5 adb shell pidof "$package" >&2 || true
+        timeout 5 adb logcat -b events -d -s am_crash am_anr am_kill am_proc_died lmk_kill_occurred \
+          | grep -Ei 'org\.privatedao\.wallet|webview.*sandboxed_process' | tail -20 >&2 || true
+        timeout 5 adb logcat -b main -d -s chromium:E \
+          | grep -Ei 'renderer process|RenderProcessGone|crash' | tail -12 >&2 || true
       fi
       kill "$emulator_pid" 2>/dev/null || true
       timeout 5 adb kill-server || true
