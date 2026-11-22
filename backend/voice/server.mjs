@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createAuthenticator, createQuota } from './access.mjs'
-import { createNovaClient, openNovaConversation } from './nova.mjs'
+import { createNovaClient, isVoicePrivacyMode, openNovaConversation } from './nova.mjs'
 
 const protocol = 'pdao.voice.v1'
 const ticketPath = '/v1/voice/tickets'
@@ -69,8 +69,11 @@ function startOptions(value) {
       Object.keys(value).some(key => !['type', 'role', 'language', 'captions', 'policy', 'quote'].includes(key))) return null
   if (value.policy !== undefined) {
     if (value.role !== 'bot' || !value.policy || Array.isArray(value.policy) || typeof value.policy !== 'object' ||
-        Object.entries(value.policy).some(([key, amount]) => !['maxOrderUsd', 'dailyBudgetUsd'].includes(key) ||
-          typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 1_000_000)) return null
+        Object.entries(value.policy).some(([key, field]) => {
+          if (key === 'privacyMode') return !isVoicePrivacyMode(field)
+          return !['maxOrderUsd', 'dailyBudgetUsd'].includes(key) ||
+            typeof field !== 'number' || !Number.isFinite(field) || field < 0 || field > 1_000_000
+        })) return null
   }
   const quote = value.quote === undefined ? undefined : validateVoiceQuote(value.quote)
   if (quote === null) return null

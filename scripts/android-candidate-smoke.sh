@@ -27,9 +27,14 @@ dist = Path(dist)
 prefix = "assets/public/"
 expected = {path.relative_to(dist).as_posix(): path for path in dist.rglob("*") if path.is_file()}
 required = {"index.html", "pdao-config.js", "assets/private-dao-card-concept.webp",
+            "assets/helius-privacy-icon.svg",
             ".well-known/aws/securityagent-domain-verification.json"}
 if not required <= expected.keys():
     raise SystemExit(f"Web build is missing candidate assets: {sorted(required - expected.keys())}")
+if expected["assets/helius-privacy-icon.svg"].read_bytes() != Path("public/assets/helius-privacy-icon.svg").read_bytes():
+    raise SystemExit("Bundled Helius Privacy icon differs from the reviewed asset")
+if len(list(dist.glob("assets/sprPrivateRead.worker-*.js"))) != 1:
+    raise SystemExit("Expected the private balance worker in the Android web build")
 with ZipFile(apk) as archive:
     if json.loads(archive.read("assets/capacitor.config.json"))["appId"] != app_id:
         raise SystemExit("APK has the wrong Capacitor app ID")

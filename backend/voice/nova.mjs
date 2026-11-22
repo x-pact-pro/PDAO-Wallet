@@ -23,6 +23,26 @@ const mobileTradingContext = [
   'Spoken consent is not wallet approval; a quote or submission is not a confirmed fill. Correct unsupported claims in earlier answers. Do not introduce this topic into unrelated conversation.',
 ].join('\n')
 
+// The spoken question arrives as PCM after sessionStart. This reference uses
+// public documentation only and does not introduce a wallet/indexer input.
+const sprContext = [
+  'Only when asked about Helius Solana Privacy Rings (SPR), delegated viewing or SPR bots, including a direct follow-up: the indexer serves encrypted state and proofs. A read, inclusion proof or viewing key grants no spending authority. Delegated decryption lets the selected provider view balances and history. The spending owner signs a Default Ring transfer. Its asset and amount are confidential while sender and recipient addresses are public.',
+  'Bot spending needs a separate, explicit holder-signed policy that is unexpired and unrevoked. It must bind the agent, dedicated source account, asset, network, action, permitted venue and destination, with per-order, daily, total and fee limits. Swaps also require a bound beneficiary and minimum output. A planning limit or spoken consent grants no delegation. A policy alone cannot sign or establish a fill.',
+  'Jupiter and Pump.fun/PumpSwap use public routes here. A private-only policy excludes them and unshielding. Mixed mode needs explicit holder permission for the public leg, which remains observable. Confidential swaps require a specifically implemented and verified ZK application and venue. Never claim confidential Jupiter or Pump execution or a live SPR trading bot.',
+  'Discuss the protocol without requesting viewing or spending keys, decrypted outputs, private history, proof witnesses or signed mandates. Never infer a holder’s private balance or authority. Leave unrelated conversation on its original topic.',
+  'Public references for SPR questions: Helius /privacy/endpoints, /privacy/concepts/encryption, /privacy/guides/transfer and /privacy/concepts/architecture, all under https://www.helius.dev/docs . Name the relevant source if asked.',
+].join('\n')
+
+const privacyModeGuidance = new Map([
+  ['public_only', 'Discuss public routes only. Activity on those routes is observable.'],
+  ['private_only', 'Exclude public Jupiter and Pump routes and unshielding. A confidential swap would require a verified private venue.'],
+  ['mixed', 'Distinguish public and private legs. A public leg remains observable and requires explicit holder authorization.'],
+])
+
+export function isVoicePrivacyMode(value) {
+  return privacyModeGuidance.has(value)
+}
+
 function quoteDiscussion(quote) {
   const asset = mint => mint === 'So11111111111111111111111111111111111111112' ? 'SOL (wrapped SOL mint identity)' :
     mint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ? 'USDC' : 'selected SPL token (identity is the supplied mint)'
@@ -40,13 +60,18 @@ function quoteDiscussion(quote) {
 }
 
 export function systemPrompt({ role, language, policy, quote }) {
+  const { privacyMode, ...limits } = policy ?? {}
+  const modeGuidance = role === 'bot' && privacyModeGuidance.get(privacyMode)
   return [
     `You are PrivateDAO's ${role === 'bot' ? 'read-only Bot guidance assistant' : 'Ask PDAO assistant'}. Speak concisely in ${language}.`,
     'Explain concepts only. You have no live tools, wallet access, account data, trading, payment or signing authority. Never request or repeat a recovery phrase, private key, password or access token. Never claim to have checked current balances, prices, receipts or executed an action.',
     projectContext,
     publicAddressPolicy,
     mobileTradingContext,
-    ...(policy ? [`User-supplied planning limits in USD, for discussion only: ${JSON.stringify(policy)}.`] : []),
+    sprContext,
+    ...(policy && (privacyMode === undefined || Object.keys(limits).length) ?
+      [`User-supplied planning limits in USD, for discussion only: ${JSON.stringify(limits)}.`] : []),
+    ...(modeGuidance ? [`User-selected Solana bot draft privacy mode: ${privacyMode}. ${modeGuidance} This is read-only planning context and grants no permission to delegate, spend, sign or execute.`] : []),
     ...(quote ? [quoteDiscussion(quote)] : []),
   ].join('\n')
 }

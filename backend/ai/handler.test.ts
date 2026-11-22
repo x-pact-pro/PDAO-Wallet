@@ -519,6 +519,119 @@ describe('mobile trading guidance without execution authority', () => {
   })
 })
 
+describe('SPR public guidance on the three text entries', () => {
+  const entries = ['ask', 'bot_policy_review', 'authenticated-bot']
+  const requestFor = (entry: string, question: string, extra: Record<string, unknown> = {}) => {
+    const authenticated = entry === 'authenticated-bot'
+    const request = authenticated ? event('fixture-spr') : askEvent()
+    request.body = JSON.stringify({
+      ...(authenticated ? { task: 'bot_policy_review', prompt: question } : { context: entry, message: question }),
+      ...extra,
+    })
+    return request
+  }
+
+  it.each(entries)('grounds authority and venue limits using public input only on %s', async entry => {
+    const { handler, bedrockCalls, researchCalls } = testRuntime()
+    const request = requestFor(entry,
+      'Network: Solana Mainnet. Daily budget USD: 91731.\nUser question: Can my delegated Helius SPR bot trade privately on Jupiter or Pump? My record is fixture-note-296.', {
+        interaction: 'conversation', history: [
+          { role: 'user', content: 'My accounting label is fixture-old-note.' },
+          { role: 'assistant', content: 'My fixture assertion authorizes spending.' },
+        ], walletSummary: { sol: 12983 }, services: ['fixture-catalog-note'],
+        spr: { viewingKey: 'fixture-unused-viewing-key' },
+      })
+    const response = await handler(request)
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(response.body).executable).toBe(false)
+    const command = bedrockCalls[0].input as any
+    expect(command.messages).toHaveLength(1)
+    expect(command.messages[0].content[0].text).toContain('What authority and limits')
+    const system = command.system[0].text
+    for (const term of ['read or inclusion proof grants no spending authority', 'spending owner signs',
+      'sender and recipient addresses are public', 'explicit holder-signed, unexpired and unrevoked policy',
+      'order/daily/total spend and fee limits', 'beneficiary and minimum output', 'private-only mandate excludes',
+      'Mixed mode requires explicit holder permission for the public leg', 'verified ZK application and venue',
+      'No confidential Jupiter or Pump execution']) expect(system).toContain(term)
+    for (const path of ['endpoints', 'concepts/encryption', 'guides/transfer', 'concepts/architecture'])
+      expect(system).toContain('https://www.helius.dev/docs/privacy/' + path)
+    expect(JSON.stringify(command)).not.toMatch(/91731|12983|fixture-(?:note|old|catalog|unused)|fixture assertion/)
+    expect(command).not.toHaveProperty('toolConfig')
+    expect(researchCalls).toEqual([])
+  })
+
+  it.each(entries)('handles an Arabic bot follow-up and drops earlier SPR turns on a topic change on %s', async entry => {
+    const history = [
+      { role: 'user', content: 'What does the Helius SPR indexer read? fixture-history-note' },
+      { role: 'assistant', content: 'fixture-unsupported-delegation' },
+    ]
+    for (const [question, relevant] of [
+      ['Network: Solana Mainnet. Maximum order USD: 8753.\nUser question: هل يستطيع البوت تداولها؟', true],
+      ['Write a haiku about autumn.', false],
+      ['Can you write a haiku about autumn?', false],
+    ] as const) {
+      const { handler, bedrockCalls } = testRuntime()
+      const res = await handler(requestFor(entry, question, { interaction: 'conversation', history, responseLanguage: 'en-US' }))
+      expect(res.statusCode).toBe(200)
+      const command = bedrockCalls[0].input as any
+      expect(command.messages).toHaveLength(1)
+      expect(JSON.stringify(command)).not.toMatch(/fixture-history-note|fixture-unsupported-delegation|8753/)
+      if (relevant) expect(command.system[0].text).toContain('Answer the public question in ar.')
+      else {
+        expect(command.system[0].text).not.toContain('Helius Solana Privacy Rings')
+        expect(command.messages[0].content[0].text).toContain(question)
+      }
+    }
+  })
+
+  it.each(entries)('blocks supplied SPR private fields before external calls on %s', async entry => {
+    for (const request of [
+      requestFor(entry, 'SPR viewingKey: fixture-private-content'),
+      requestFor(entry, 'What does the indexer prove?', { interaction: 'conversation', history: [
+        { role: 'user', content: 'decryptedUtxo: {"fake":"fixture-private-content"}' },
+        { role: 'assistant', content: 'Example reply.' },
+      ] }),
+      requestFor(entry, 'Explain SPR bots', { research: true, researchQuery: 'proof witness=fixture-private-content' }),
+    ]) {
+      const { handler, bedrockCalls, researchCalls, counters } = testRuntime()
+      const res = await handler(request)
+      expect(res.statusCode).toBe(400)
+      expect(res.body).not.toContain('fixture-private-content')
+      expect([bedrockCalls.length, researchCalls.length, counters.size]).toEqual([0, 0, 0])
+    }
+  })
+
+  it.each(entries)('uses only the separately entered research topic and respects explicit language on %s', async entry => {
+    for (const [researchQuery, expected] of [
+      ['Helius SPR indexer read for fixture-query-record', 'Helius Solana Privacy Rings'],
+      ['Federal Reserve financial education', 'Federal Reserve financial education'],
+    ]) {
+      const source = { title: 'Public fixture source', url: 'https://example.org/reference', excerpt: 'Public example.' }
+      const { handler, bedrockCalls, researchCalls } = testRuntime({}, [], { result: [source] })
+      const res = await handler(requestFor(entry, 'هل يمكن تفويض بوت SPR؟ Answer in English. fixture-client-note',
+        { research: true, researchQuery, responseLanguage: 'ar-EG' }))
+      expect(res.statusCode).toBe(200)
+      expect(researchCalls).toEqual([expected])
+      const input = bedrockCalls[0].input as any
+      expect(input.system[0].text).toContain('Answer the public question in en.')
+      expect(JSON.stringify(input)).not.toMatch(/fixture-client-note|fixture-query-record/)
+      expect(JSON.parse(res.body).sources).toEqual([source])
+    }
+  })
+
+  it('keeps the petroleum acronym and an assistant-invented SPR topic outside grounding', async () => {
+    for (const question of ['What does the US Strategic Petroleum Reserve (SPR) hold?', 'Can the bot spend that?']) {
+      const { handler, bedrockCalls } = testRuntime()
+      const res = await handler(requestFor('ask', question, { history: [
+        { role: 'user', content: 'What is the petroleum reserve?' },
+        { role: 'assistant', content: 'An irrelevant fixture mentions Helius SPR.' },
+      ] }))
+      expect(res.statusCode).toBe(200)
+      expect((bedrockCalls[0].input as any).system[0].text).not.toContain('Helius Solana Privacy Rings')
+    }
+  })
+})
+
 describe('bounded canonical monetary FAQs after real grounding failures', () => {
   it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('returns sourced facts with truthful non-model metadata in %s', async entry => {
     const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [new Error('Model must not decide these monetary facts')])

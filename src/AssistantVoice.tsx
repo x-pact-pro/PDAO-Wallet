@@ -42,13 +42,14 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
   const notify = useRef(props.onActiveChange)
   notify.current = props.onActiveChange
   const maxOrder = props.policy?.maxOrderUsd, dailyBudget = props.policy?.dailyBudgetUsd
+  const privacyMode = props.policy?.privacyMode
   const session = useMemo(() => createDirectVoiceSession({
     allowed, origin: origin ?? '', role: props.role, language,
-    policy: props.role === 'bot' ? { maxOrderUsd: maxOrder, dailyBudgetUsd: dailyBudget } : undefined,
+    policy: props.role === 'bot' ? { maxOrderUsd: maxOrder, dailyBudgetUsd: dailyBudget, privacyMode } : undefined,
     quote,
     getToken: options => getAccessTokenSilently(options),
     onActiveChange: active => notify.current?.(active),
-  }), [allowed, origin, props.role, language, owner, maxOrder, dailyBudget, getAccessTokenSilently, quote])
+  }), [allowed, origin, props.role, language, owner, maxOrder, dailyBudget, privacyMode, getAccessTokenSilently, quote])
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
   const activity = useSyncExternalStore(subscribeVoiceActivity, getVoiceActivity, () => null)
   // Replacing a quote/account/route stops its audio before the next controls paint.

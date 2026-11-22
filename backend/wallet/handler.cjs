@@ -54,6 +54,11 @@ exports.handler = async event => {
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
+    if (method === 'POST' && path.startsWith('/v1/spr/')) {
+      const { sprRead } = require('./sprGateway.cjs')
+      return await sprRead(event, path.slice('/v1/spr/'.length), { db, table: TABLE,
+        issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+    }
     if (method === 'GET' && path === '/v1/billing/status') {
       // API Gateway verifies the JWT. Never trust a principal, receipt or paid
       // flag from the body/headers. No simulation service or database is invoked.

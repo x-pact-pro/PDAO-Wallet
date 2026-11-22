@@ -34,7 +34,7 @@ for (const connection of ['google-oauth2', 'email']) {
   assert.equal(f.calls[0].authorizationParams.connection, connection)
   assert.equal(f.calls[0].authorizationParams.audience, undefined)
 }
-for (const destination of ['cards', 'ask', 'bots', 'trade']) {
+for (const destination of ['cards', 'ask', 'bots', 'trade', 'wallet']) {
   const f = fixture({ isAuthenticated: true })
   assert.equal(f.calls.length, 0, 'Rendering does not authorize')
   f.invoke(undefined, destination)
@@ -43,7 +43,7 @@ for (const destination of ['cards', 'ask', 'bots', 'trade']) {
   assert.equal(f.calls[0].appState.walletSection, destination)
   assert.equal(f.calls[0].authorizationParams.audience, audience)
 }
-for (const destination of ['overview', 'wallet', 'identity']) {
+for (const destination of ['overview', 'identity', 'markets']) {
   const f = fixture({ isAuthenticated: true })
   f.invoke(undefined, destination)
   assert.equal(f.calls.length, 0, 'No unrelated account reauthorization')

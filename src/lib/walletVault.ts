@@ -145,6 +145,19 @@ async function deriveSolanaSigningSeed(record: WalletRecord, passphrase: string)
   } finally { seed.fill(0) }
 }
 
+/** Used inside the private read worker. Keep the account seed inside its synchronous derivation. */
+export async function deriveLocalReadAuthority<T>(
+  record: WalletRecord, passphrase: string, signal: AbortSignal, derive: (seed: Uint8Array) => T,
+): Promise<T> {
+  signal.throwIfAborted()
+  const seed = await deriveSolanaSigningSeed(record, passphrase)
+  try {
+    if (bs58.encode(await getPublicKeyAsync(seed)) !== record.solanaAddress) throw new Error('Wallet address mismatch.')
+    signal.throwIfAborted()
+    return derive(seed)
+  } finally { seed.fill(0) }
+}
+
 export async function signPrivatePayStatus(record: WalletRecord, passphrase: string, proof: PrivatePayStatusProof, signal: AbortSignal): Promise<Uint8Array> {
   const message = privatePayStatusMessage(proof)
   if (record.solanaAddress !== proof.payer) throw new Error('Select the original payer to read this purchase.')

@@ -1,0 +1,17 @@
+.local-mandate { max-width: 52rem; min-width: 0; }
+.local-mandate h4 { margin: 1.25rem 0 .5rem; }
+.mandate-file { display: grid; gap: .5rem; font-weight: 600; }
+.mandate-file input { min-width: 0; max-width: 100%; }
+.mandate-terms dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: .8rem 1.25rem; }
+.mandate-terms dt { font-weight: 600; }
+.mandate-terms dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mandate-terms table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mandate-terms caption { text-align: start; padding-block: .4rem; }
+.mandate-terms td, .mandate-terms th { padding: .45rem .25rem; border-bottom: 1px solid currentColor; text-align: start; overflow-wrap: anywhere; }
+.mandate-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.mandate-actions button, .mandate-file input::file-selector-button { min-height: 44px; padding: .5rem .85rem; cursor: pointer; }
+.mandate-actions button:disabled { cursor: default; }
+.local-mandate :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.local-mandate [role="status"]:empty { display: none; }
+.mandate-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.mandate-digest dd { margin-inline-start: 0; overflow-wrap: anywhere; }

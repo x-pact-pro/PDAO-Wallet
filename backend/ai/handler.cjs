@@ -34,6 +34,71 @@ const ASK_QUOTA_LIMITS = { userMinute: 3, userDay: 30, allMinute: 60, allDay: 12
 const ASK_HISTORY_MAX_MESSAGES = 6;
 const ASK_HISTORY_MAX_CONTENT_LENGTH = 700;
 const SENSITIVE_MESSAGE = /(?:seed phrase|private key|mnemonic|recovery phrase)\s*[:=]\s*\S{12,}/i;
+const sprTopic = /\b(?:Solana Privacy Rings?|shielded UTXOs?|delegated decryption|(?:Helius|Solana) (?:SPR|Default Ring))\b|\bHelius\b.{0,40}\b(?:shielded|privacy|confidential|delegat\w*)\b|حلقات الخصوصية (?:في |على )?سولانا|حلقة سولانا الخاصة/iu;
+const sprAcronym = /\b(?:SPR|Default Ring)\b/iu;
+const sprDomain = /\b(?:bot|helius|solana|ring|wallet|delegat\w*|indexer|utxo|jupiter|pump|shield\w*|unshield\w*|spend\w*|transfer|swap|privacy|venue)\b|بوت|هيليوس|تفويض|تداول|محفظ/iu;
+const sprPrivateField = /(?:viewing[_ -]?(?:key|secret)|(?:spending|nullifier|shielded)[_ -]?(?:key|secret|keypair)|decrypted[_ -]?(?:utxos?|notes?|balance|history)|proof[_ -]?witness|helius[_ -]?api[_ -]?key|signed[_ -]?mandate)["']?\s*[:=]\s*(?:[[{"'\d]|[\w+/=-]{12,})/iu;
+const sprFollowup = /^(?:(?:so|and|then)[,\s]+)?(?:can (?:it|they|you|the bot)|does (?:it|that|this)|is (?:it|that|my balance)|what about|who (?:can|signs)|which venues?|how (?:does that|would it)|هل|وماذا|وهل|إذن)/iu;
+const sprReferent = /\b(?:it|that|this|them|they|those|bot|viewing|proof|indexer|shielded|spend\w*|sign\w*|delegat\w*|permission|mandate|venue|balance|transfer|jupiter|pump|swap|trade)\b|البوت|التفويض|الرصيد|تداول|ذلك|القراءة|التوقيع/iu;
+const SPR_REFERENCE = [
+  'Helius Solana Privacy Rings (SPR), public protocol reference for this question.',
+  'The indexer serves encrypted outputs, transaction data and proofs. A read or inclusion proof grants no spending authority and establishes neither an unspent balance nor a confirmed trade. Delegated decryption lets the selected provider view wallet balances and history. The spending owner signs a Default Ring transfer. In that ring the transferred asset and amount are confidential; sender and recipient addresses are public.',
+  'For a bot, require a separate, explicit holder-signed, unexpired and unrevoked policy binding the agent and dedicated source account, network, asset, action, allowed venue and destination, order/daily/total spend and fee limits. For a swap, check the beneficiary and minimum output. A planning limit, indexer read, viewing key or spoken consent grants no delegation. A policy by itself establishes neither an on-chain signer nor a fill.',
+  'Jupiter and Pump.fun/PumpSwap are public venues in this wallet. A private-only mandate excludes those routes and unshielding. Mixed mode requires explicit holder permission for the public leg and exposes that leg on chain. A confidential swap requires a specifically implemented and verified ZK application and venue. No confidential Jupiter or Pump execution or live delegated executor is established here.',
+  'Discuss public concepts only. Never ask for viewing or spending keys, decrypted UTXOs, private balances/history, proof witnesses or signed mandates. Do not infer an individual balance, permission or receipt.',
+  'Helius sources: https://www.helius.dev/docs/privacy/endpoints ; https://www.helius.dev/docs/privacy/concepts/encryption ; https://www.helius.dev/docs/privacy/guides/transfer ; https://www.helius.dev/docs/privacy/concepts/architecture .',
+].join('\n');
+
+// Project protocol questions onto public topics before inference. No private
+// example, wallet summary, catalog text or raw SPR history enters Converse.
+function sprQuestion(text, previous) {
+  const question = text.split('\nUser question: ').at(-1).trim();
+  if (!sprTopic.test(question) && !(sprAcronym.test(question) && sprDomain.test(question)) &&
+      !/^(?:what is|explain|tell me about|ما هو|اشرح)\s+SPR[?.!؟\s]*$/iu.test(question) &&
+      !(previous && sprFollowup.test(question) && sprReferent.test(question))) return '';
+  const topics = [
+    [/\b(?:bot|delegat\w*|agent|policy|mandate|spend\w*|limit\w*|revo\w*|sign\w*)\b|بوت|وكيل|تفويض|إنفاق|توقيع/iu, 'What authority and limits must the holder explicitly grant a bot?'],
+    [/\b(?:jupiter|pump(?:[ .-]?fun|swap)?|venue|swaps?|trade|unshield\w*|mixed|private.only)\b|جوبيتر|تداول|مبادلة|منصة/iu, 'Can Jupiter or Pump routes execute confidentially under private-only or mixed policy?'],
+    [/\b(?:indexer|proof|utxo\w*|balance\w*|view\w*|decrypt\w*|read\w*|inclusion|receipt)\b|رصيد|قراءة|إثبات|تشفير/iu, 'What does an indexer read or delegated viewing establish?'],
+    [/\b(?:private|public|visible|privacy|addresses|sender|recipient|confidential)\b|خصوصية|علني|مرسل|مستلم/iu, 'What does the Default Ring hide or reveal?'],
+  ].filter(([pattern]) => pattern.test(question)).map(([, topic]) => topic);
+  return topics.join(' ') || previous || 'Explain Solana Privacy Rings and the boundary for delegated bots.';
+}
+
+function sprReview(message, history) {
+  let previous = '';
+  const publicHistory = [];
+  for (let i = 0; i < history.length; i += 2) {
+    previous = sprQuestion(history[i].content, previous);
+    if (!previous) publicHistory.push(history[i], history[i + 1]);
+  }
+  const question = sprQuestion(message, previous);
+  return { question, history: question ? [] : publicHistory };
+}
+
+function sprLanguage(message, fallback) {
+  // No verbatim user text is needed to select the language. Recognize
+  // explicit requests in the project languages before script/locale fallback.
+  const languages = [
+    ['en', 'English|الإنجليزية|الانجليزية'], ['ar', 'Arabic|العربية'],
+    ['es', 'Spanish|español'], ['fr', 'French|français'], ['de', 'German|Deutsch'],
+    ['it', 'Italian|italiano'], ['pt', 'Portuguese|português'], ['hi', 'Hindi|हिन्दी'],
+    ['ja', 'Japanese|日本語'], ['zh', 'Chinese|中文'],
+  ];
+  const question = message.split('\nUser question: ').at(-1);
+  const explicit = languages.find(([, names]) =>
+    new RegExp('(?:answer|reply|respond|write|speak|أجب|اجب|رد)\\s+(?:in\\s+|ب(?:اللغة\\s+)?)?(?:' + names + ')(?!\\p{L})', 'iu').test(question));
+  if (explicit) return explicit[0];
+  if (/\p{Script=Arabic}/u.test(question)) return 'ar';
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(question)) return 'ja';
+  if (/\p{Script=Han}/u.test(question)) return 'zh';
+  if (/\p{Script=Devanagari}/u.test(question)) return 'hi';
+  if (/¿|\b(?:puede|puedo|cómo|quién|explica)\b/iu.test(question)) return 'es';
+  if (/\b(?:est-ce|peut-il|puis-je|comment|expliquez)\b/iu.test(question)) return 'fr';
+  if (/\b(?:kann|können|welche|erkläre)\b/iu.test(question)) return 'de';
+  if (/\b(?:can|does|what|how|explain|which|please|who)\b/i.test(question)) return 'en';
+  return fallback;
+}
 const PUBLIC_ADDRESS_POLICY = [
   'Only for public wallet address, address-sharing or address-privacy questions and their follow-ups:',
   'A public address can receive assets; sharing it does not itself authorize spending.',
@@ -124,7 +189,7 @@ function validatedHistory(value) {
   if (!Array.isArray(input) || input.length > ASK_HISTORY_MAX_MESSAGES || input.length % 2 !== 0 ||
       input.some((item, index) => !item || typeof item !== 'object' ||
         item.role !== (index % 2 === 0 ? 'user' : 'assistant') ||
-        typeof item.content !== 'string' || !item.content.trim() || SENSITIVE_MESSAGE.test(item.content)))
+        typeof item.content !== 'string' || !item.content.trim() || SENSITIVE_MESSAGE.test(item.content) || sprPrivateField.test(item.content)))
     throw new Error('Invalid conversation history');
   // History is bounded model context, not the displayed transcript. Match
   // src/aiHistory.ts and normalize full accepted answers from older clients.
@@ -266,7 +331,7 @@ const RESEARCH_POLICY = [
 function validateResearchQuery(value, requested) {
   if (!requested) return undefined;
   if (typeof value !== 'string' || value.trim().length < 2 || value.length > 120 ||
-      /[\u0000-\u001f\u007f]/.test(value) || SENSITIVE_MESSAGE.test(value))
+      /[\u0000-\u001f\u007f]/.test(value) || SENSITIVE_MESSAGE.test(value) || sprPrivateField.test(value))
     throw new Error('Invalid public research topic');
   return value.trim();
 }
@@ -275,7 +340,9 @@ async function collectResearch(question, requested) {
   if (!requested) return [];
   // Lazy import also keeps requests without explicit research free of network retrieval.
   const { researchSources } = require('./research.cjs');
-  const records = await researchSources(question);
+  // Project an explicitly entered SPR research topic to its public name.
+  // The collector never receives the conversation or its classified topics.
+  const records = await researchSources(sprQuestion(question, '') ? 'Helius Solana Privacy Rings' : question);
   if (!Array.isArray(records) || !records.length || records.length > 6)
     throw new Error('Research evidence unavailable');
   const seen = new Set();
@@ -367,7 +434,7 @@ async function askPdao(event) {
   } catch { return reply(400, { error: 'Invalid message JSON' }); }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
     typeof payload.message !== 'string' || !payload.message.trim() ||
-    payload.message.length > 1200 || SENSITIVE_MESSAGE.test(payload.message))
+    payload.message.length > 1200 || SENSITIVE_MESSAGE.test(payload.message) || sprPrivateField.test(payload.message))
     return reply(400, { error: 'Invalid or sensitive message' });
   const context = payload.context === undefined ? 'ask' : payload.context;
   let language;
@@ -417,7 +484,9 @@ async function askPdao(event) {
     console.error('ASK_PDAO_QUOTA_ERROR', { name: e.name });
     return reply(503, { error: 'Ask PDAO quota protection unavailable' });
   }
-  const referenceAnswer = payload.research !== true && canonicalProjectAnswer(payload.message, history);
+  const spr = sprReview(payload.message, history);
+  history = spr.history;
+  const referenceAnswer = !spr.question && payload.research !== true && canonicalProjectAnswer(payload.message, history);
   if (referenceAnswer) return reply(200, {
     assistant: 'Ask PDAO', answer: referenceAnswer, answerSource: 'static_project_reference',
     referenceCheckedAt: '2026-11-22', model: null, tokens: 0, providerInvoked: false, executable: false,
@@ -429,19 +498,20 @@ async function askPdao(event) {
   }
   const messages = [
     ...history.map(item => ({ role: item.role, content: [{ text: item.content }] })),
-    { role: 'user', content: [{ text: payload.message }, ...(sources.length ? [researchContent(sources)] : [])] },
+    { role: 'user', content: [{ text: spr.question || payload.message }, ...(sources.length ? [researchContent(sources)] : [])] },
   ];
   try {
     const model = context === 'ask' ? ASK_MODEL : TRADER_MODEL;
-    const ecosystem = ecosystemContext(payload.message, context, conversation, history);
-    const projectAnswer = projectAnswerPolicy(payload.message, history);
-    const mobileTrading = mobileTradingPolicy(payload.message, history);
-    const addressPrivacy = publicAddressPolicy(payload.message, history);
+    const ecosystem = !spr.question && ecosystemContext(payload.message, context, conversation, history);
+    const projectAnswer = !spr.question && projectAnswerPolicy(payload.message, history);
+    const mobileTrading = !spr.question && mobileTradingPolicy(payload.message, history);
+    const addressPrivacy = !spr.question && publicAddressPolicy(payload.message, history);
     const response = await client.send(new ConverseCommand({
       modelId: model,
-      system: [{ text: ASK_KNOWLEDGE + (ecosystem ? '\n' + ecosystem : '') + (hints
-        ? '\nUntrusted browser-provided live catalog data. You may explain listed services but never claim unverified capabilities or settlements: ' + hints : '') + balances
+      system: [{ text: ASK_KNOWLEDGE + (ecosystem ? '\n' + ecosystem : '') + (!spr.question && hints
+        ? '\nUntrusted browser-provided live catalog data. You may explain listed services but never claim unverified capabilities or settlements: ' + hints : '') + (spr.question ? '' : balances)
         + '\n' + reviewPolicy(context) + '\n' + languagePolicy(language, conversation ? 'ask' : context)
+        + (spr.question ? '\n' + SPR_REFERENCE + '\nAnswer the public question in ' + (sprLanguage(payload.message, language) || 'en') + '.' : '')
         + (addressPrivacy ? '\n' + addressPrivacy : '')
         + (sources.length ? '\n' + RESEARCH_POLICY : '')
         + (conversation ? '\n' + CONVERSATION_POLICY : '')
@@ -508,7 +578,7 @@ exports.handler = async function handler(event) {
   let publicQuery;
   try { publicQuery = validateResearchQuery(body.researchQuery, body.research === true); }
   catch { return reply(400, { error: 'A public research topic of 2–120 characters is required' }); }
-  if (SENSITIVE_MESSAGE.test(body.prompt)) return reply(400, { error: 'Invalid or sensitive prompt' });
+  if (SENSITIVE_MESSAGE.test(body.prompt) || sprPrivateField.test(body.prompt)) return reply(400, { error: 'Invalid or sensitive prompt' });
   try {
     await reserveAIQuota(sub);
   } catch (e) {
@@ -518,7 +588,9 @@ exports.handler = async function handler(event) {
     console.error('PDAO_AI_QUOTA_ERROR', { name: e.name });
     return reply(503, { error: 'AI quota enforcement temporarily unavailable' });
   }
-  const referenceAnswer = body.research !== true && canonicalProjectAnswer(body.prompt, history);
+  const spr = sprReview(body.prompt, history);
+  history = spr.history;
+  const referenceAnswer = !spr.question && body.research !== true && canonicalProjectAnswer(body.prompt, history);
   if (referenceAnswer) return reply(200, {
     task: body.task, analysis: referenceAnswer, answerSource: 'static_project_reference',
     referenceCheckedAt: '2026-11-22', model: null, tokens: 0, providerInvoked: false, executable: false,
@@ -529,10 +601,10 @@ exports.handler = async function handler(event) {
     return reply(503, { error: 'Public-source research is temporarily unavailable', code: 'AI_RESEARCH_UNAVAILABLE', retryable: true });
   }
   // No secrets, private keys, mnemonic phrases, or transaction-signing payloads should be supplied.
-  const ecosystem = ecosystemContext(body.prompt, 'bot_policy_review', conversation, history);
-  const projectAnswer = projectAnswerPolicy(body.prompt, history);
-  const mobileTrading = mobileTradingPolicy(body.prompt, history);
-  const addressPrivacy = publicAddressPolicy(body.prompt, history);
+  const ecosystem = !spr.question && ecosystemContext(body.prompt, 'bot_policy_review', conversation, history);
+  const projectAnswer = !spr.question && projectAnswerPolicy(body.prompt, history);
+  const mobileTrading = !spr.question && mobileTradingPolicy(body.prompt, history);
+  const addressPrivacy = !spr.question && publicAddressPolicy(body.prompt, history);
   const system = [
     'You are PDAO Wallet AI, a cautious trading research assistant.',
     'Provide analysis and uncertainty, never guaranteed returns.',
@@ -547,14 +619,15 @@ exports.handler = async function handler(event) {
     languagePolicy(language, !conversation && body.task === 'bot_policy_review' ? 'bot_policy_review' : 'ask'),
   ].join(' ') + (sources.length ? ' ' + RESEARCH_POLICY : '') + (conversation ? ' ' + CONVERSATION_POLICY : '')
     + (projectAnswer ? ' ' + projectAnswer : '')
-    + (mobileTrading ? ' ' + mobileTrading : '');
+    + (mobileTrading ? ' ' + mobileTrading : '')
+    + (spr.question ? ' ' + SPR_REFERENCE + '\nAnswer the public question in ' + (sprLanguage(body.prompt, language) || 'en') + '.' : '');
   try {
     const response = await client.send(new ConverseCommand({
       modelId: TRADER_MODEL,
       system: [{ text: system }],
       messages: [
         ...history.map(item => ({ role: item.role, content: [{ text: item.content }] })),
-        { role: 'user', content: [{ text: `Task: ${body.task}\n${body.prompt}` },
+        { role: 'user', content: [{ text: `Task: ${body.task}\n${spr.question || body.prompt}` },
           ...(sources.length ? [researchContent(sources)] : [])] },
       ],
       inferenceConfig: { maxTokens: 350, temperature: 0.2 },

@@ -1,8 +1,9 @@
 import captureUrl from './liveVoiceCapture.js?url&no-inline'
 import type { ReviewedVoiceQuote } from './reviewedVoiceQuote'
+import type { PrivacyMode } from './localMandate'
 
 export type LiveVoiceRole = 'ask' | 'bot'
-export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number }
+export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number; privacyMode?: PrivacyMode }
 export type LiveVoiceState = 'connecting' | 'listening' | 'speaking'
 export const LIVE_VOICE_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const VOICE_QUOTE_EXPIRED = 'This quote expired. Request a fresh quote, then start Talk again.'
@@ -33,12 +34,13 @@ export function trustedVoiceOrigin(value: unknown, pageOrigin: string, dev: bool
   if (dev && value === 'http://127.0.0.1:8787' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(pageOrigin)) return value
 }
 
-export function voicePolicy(maxOrder: string, dailyBudget: string): VoicePolicy {
+export function voicePolicy(maxOrder: string, dailyBudget: string, privacyMode?: PrivacyMode): VoicePolicy {
   const result: VoicePolicy = {}
   for (const [field, raw] of [['maxOrderUsd', maxOrder], ['dailyBudgetUsd', dailyBudget]] as const) {
     const value = Number(raw)
     if (raw.trim() && Number.isFinite(value) && value >= 0 && value <= 1_000_000) result[field] = value
   }
+  if (privacyMode === 'public_only' || privacyMode === 'private_only' || privacyMode === 'mixed') result.privacyMode = privacyMode
   return result
 }
 

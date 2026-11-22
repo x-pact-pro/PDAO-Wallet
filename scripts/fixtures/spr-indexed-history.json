@@ -1,0 +1,161 @@
+{
+  "scope": "Synthetic public indexer wire fixture. Transaction identifiers are placeholder labels.",
+  "owner": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+  "transactionGroups": {
+    "context": {
+      "slot": 3,
+      "blockTime": 3
+    },
+    "data": [
+      {
+        "slot": 1,
+        "signature": "2AXDGYSE4f2sz7tvMMzyHvUfcoJmxudvdhBcmiUSo6ijwfYmfZYsKRxboQMPh3R4kUhXRVdtSXFXMheka4Rc4P2",
+        "events": [
+          {
+            "slot": 1,
+            "txSignature": "2AXDGYSE4f2sz7tvMMzyHvUfcoJmxudvdhBcmiUSo6ijwfYmfZYsKRxboQMPh3R4kUhXRVdtSXFXMheka4Rc4P2",
+            "eventIndex": 0,
+            "proofless": false,
+            "txViewingPk": "BMv/i3yKALSNa6O9YVBfKpNXAD8oRldcigfOtz8ajSlT",
+            "salt": "BQUFBQUFBQUFBQUFBQUFBQ==",
+            "outputSlots": [
+              {
+                "viewTag": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+                "payload": "AVUAAAAFUuZfHvSloiHU0eSRyTXyPL/RM8xYkIe6AwkY72h9tE2OmKvQz2QINR5U1pn+SQlnbS7HVyi7VQy7LIQ3jBCJrAEfgERFLPQKjsidG3LeKKUKG6VH",
+                "outputContext": {
+                  "treeId": 0,
+                  "tree": "777pvSGe5LaBd9nCczvE2FXEauiwtfGJ5XRpjKyniGor",
+                  "leafIndex": 0,
+                  "hash": "14CFfBL3hxYbrk3tDRFPBgneUb5X6oSchURjGEQvD2u"
+                }
+              },
+              {
+                "viewTag": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+                "payload": "",
+                "outputContext": {
+                  "treeId": 0,
+                  "tree": "777pvSGe5LaBd9nCczvE2FXEauiwtfGJ5XRpjKyniGor",
+                  "leafIndex": 1,
+                  "hash": "DAmx2DcF3iN8PDxvAmtQ6MMhx7SRTkN4ZHq8EMWkchg"
+                }
+              }
+            ],
+            "messages": [],
+            "nullifiers": [
+              "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+            ]
+          }
+        ]
+      },
+      {
+        "slot": 2,
+        "signature": "3L3RY5sT8K4kyEnqhizwaqxLEbcYvpGrGPNEYRwtbCSUtL6YL86jdrvCbohnP5q8VxQ3qzGmt3W3iQJW97rD7m3",
+        "events": [
+          {
+            "slot": 2,
+            "txSignature": "3L3RY5sT8K4kyEnqhizwaqxLEbcYvpGrGPNEYRwtbCSUtL6YL86jdrvCbohnP5q8VxQ3qzGmt3W3iQJW97rD7m3",
+            "eventIndex": 0,
+            "proofless": false,
+            "outputSlots": [
+              {
+                "viewTag": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+                "payload": "AnEAAAAGCwsLCwsLCwsLCwsLCwsLCycJ74LORJ6OKaNxR3GuVUORmxcHAqIzTz9M53f8B6UQFHLUEF4wjxI13V5TbmJOuTzioeeTo24WzRpalXbmcX4q7ljZwi3jPBVs07lBihDK66POuxC/H+j7wYcr3i9hzQ==",
+                "outputContext": {
+                  "treeId": 0,
+                  "tree": "777pvSGe5LaBd9nCczvE2FXEauiwtfGJ5XRpjKyniGor",
+                  "leafIndex": 2,
+                  "hash": "TiyxEDNzjCpjkad4k4mBuzYpYiGHLuoCMFp7qapMtub"
+                }
+              }
+            ],
+            "messages": [],
+            "nullifiers": [
+              "ukLEXxfvJ3cytTqs9XuWZqsbAhUnLtyDhN1WHWxtkpr",
+              "3kqganPJfFgo4phEH9fkrSpiWMnZ5drFVc1AJzHcz9oS",
+              "3mVEdfRvXLhYZVQ7CfmeEvshN9cDQE5qFVTtyQUQyyLm",
+              "3GDK5p3KURSphq8DHwB2Uwswvx49opqPmRj84rQuAyB7",
+              "3KaRJC2ZR7WRfvbZVBfEtZrtCz3HRnRRtKHUztu3Hm7i",
+              "t6ooUBi2H1PTwhJBx8ME8XCx9vMYTeJjK1a4gAiqrrP",
+              "Mzuq1NjC4dDyzyMc4nWrUWYEpVjFJWcUP86DfoJcYzh",
+              "Pgg7EbwCbVCBctkMc3SjbeoW5m3o8rZbuu7Vc4GQFq7"
+            ]
+          }
+        ]
+      },
+      {
+        "slot": 3,
+        "signature": "4VZdodJgBy6dxMgm45zusmRzrPvKtiumu5YrK9RLPJADpzeJzgebxHsoQD4B58FCFS6aGUufKZka56xFiBGpB94",
+        "events": [
+          {
+            "slot": 3,
+            "txSignature": "4VZdodJgBy6dxMgm45zusmRzrPvKtiumu5YrK9RLPJADpzeJzgebxHsoQD4B58FCFS6aGUufKZka56xFiBGpB94",
+            "eventIndex": 0,
+            "proofless": false,
+            "outputSlots": [
+              {
+                "viewTag": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+                "payload": "AnEAAAAGCwsLCwsLCwsLCwsLCwsLCww/50VRgj03xMxgFhbrZJPTKudTOSRDM/pOaiuAmpyODO9QcLZJ3Je5lpHypHIMyNugs14zMrdReCVFdl8PopQLHifgSUyOXRFMCMBDbmTOBJTKo1mFNcSQsgORUncMYQ==",
+                "outputContext": {
+                  "treeId": 0,
+                  "tree": "777pvSGe5LaBd9nCczvE2FXEauiwtfGJ5XRpjKyniGor",
+                  "leafIndex": 3,
+                  "hash": "41bwZnUnYaBG1ppq3yLzqa8JGMy6p6mHLMwEfbHi2D3V"
+                }
+              }
+            ],
+            "messages": [],
+            "nullifiers": [
+              "21jobwckNfw7Cndfggmrtru3EZC4MT7VFMyxsoxRo9XF",
+              "GDyXUfSZEL4dBZx6mFry2DjRBCneKCTwYyi3eiFSut5",
+              "3YhZc9MdtARxyBgHn6ZQjwCntZQGHpx3ReMqwSdg7u4U",
+              "2ZTxYE8Y3XS1yYhmiUejSuELqzwXWdxf6uymwAZ58aVQ",
+              "e8x3tBChJ3dtoGDcyE2Qzaag5Dce5LPQVvotECKZvsj",
+              "bpzLBEph6nGuPhzfAT3GW7rVyK2fh3FQvAgbsrzTT7q",
+              "2aJnpuCZ3v54bsTYk4sq2becLHe75JujJ7ebCwyg1skG",
+              "Np7eSnJcQFTTnNMQ9Xu71VP4Fw9go8q1PLxtpFn58Cp"
+            ]
+          }
+        ]
+      }
+    ],
+    "paginationToken": null
+  },
+  "emptyPage": {
+    "context": {
+      "slot": 3,
+      "blockTime": 3
+    },
+    "data": [],
+    "paginationToken": null
+  },
+  "expected": {
+    "balanceBaseUnits": "42",
+    "newNotes": 4,
+    "spentNotes": 3,
+    "activeNotes": 1,
+    "replayNewNotes": 0,
+    "historyCount": 2,
+    "history": [
+      {
+        "signature": "3L3RY5sT8K4kyEnqhizwaqxLEbcYvpGrGPNEYRwtbCSUtL6YL86jdrvCbohnP5q8VxQ3qzGmt3W3iQJW97rD7m3",
+        "slot": "2",
+        "index": "2",
+        "kind": "merge",
+        "direction": "selfTransfer",
+        "status": "confirmed",
+        "asset": "11111111111111111111111111111111",
+        "amount": "42"
+      },
+      {
+        "signature": "4VZdodJgBy6dxMgm45zusmRzrPvKtiumu5YrK9RLPJADpzeJzgebxHsoQD4B58FCFS6aGUufKZka56xFiBGpB94",
+        "slot": "3",
+        "index": "3",
+        "kind": "merge",
+        "direction": "selfTransfer",
+        "status": "confirmed",
+        "asset": "11111111111111111111111111111111",
+        "amount": "42"
+      }
+    ]
+  }
+}

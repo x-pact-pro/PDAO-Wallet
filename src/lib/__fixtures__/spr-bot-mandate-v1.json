@@ -1,0 +1,70 @@
+{
+  "description": "Public offline interoperability vector. Synthetic identities; this fixture has no transaction authority.",
+  "asOf": 1795305601000,
+  "envelope": {
+    "mandate": {
+      "owner": "AtM4AurMtgctZ7x7Eb2icN9WSEu4z9zPtp2xf2iFPUku",
+      "agent": "B7JBqQyLmmtrrgeCgD6nk8YEnHWWPwTbbeJFZvkucyGP",
+      "sourceAccount": "7W1Kr96L4UDKqmTHhLepBsoTrtUmcVRUNdTgiqM3g3Fi",
+      "mandateId": "interop-v1",
+      "network": "solana-mainnet",
+      "ringProgram": "ring1GaLCuJnkUMVkX2JeZLTTX17wKsV4fZmPVzXANW",
+      "privacy": "private_only",
+      "action": "private_transfer",
+      "venue": "default-ring",
+      "assetMint": "11111111111111111111111111111111",
+      "destination": "9VoQB25Fxhd3g89SzNsguGkR6KNmT3AnWDQa5Zh7G7Nh",
+      "maxOrderUnits": "10000",
+      "maxDailyUnits": "20000",
+      "maxTotalUnits": "30000",
+      "feeCurrency": "SOL-lamports",
+      "maxOrderFee": "100",
+      "maxDailyFee": "200",
+      "maxTotalFee": "300",
+      "maxOrders": 4,
+      "validFrom": 1795305600000,
+      "expiresAt": 1795651200000
+    },
+    "ownerSignature": "zmoAK5ndEbcexxBvdRVKCn0tsW6sqiLEpHtg+RrNlavN6w1PGkFDMWkpLp0yf54yZLluYvtCY9bQAfw1q1yYDw==",
+    "sourceSignature": "itVAH5MDH9/T8DC7WJlWVzdIJIbR0sgeM2q+7NXgIprtQr1xiRmMgR+MKe3su8/ZXq/FI/MmzaHylr1rzQRLDg=="
+  },
+  "scope": {
+    "owner": "AtM4AurMtgctZ7x7Eb2icN9WSEu4z9zPtp2xf2iFPUku",
+    "agent": "B7JBqQyLmmtrrgeCgD6nk8YEnHWWPwTbbeJFZvkucyGP",
+    "mandateId": "interop-v1",
+    "mandateDigest": "7dd30dc292f9c8fa295921ea45d47d1be48184a7dcf74120f73bcf55797fde50"
+  },
+  "operation": {
+    "request": {
+      "owner": "AtM4AurMtgctZ7x7Eb2icN9WSEu4z9zPtp2xf2iFPUku",
+      "agent": "B7JBqQyLmmtrrgeCgD6nk8YEnHWWPwTbbeJFZvkucyGP",
+      "sourceAccount": "7W1Kr96L4UDKqmTHhLepBsoTrtUmcVRUNdTgiqM3g3Fi",
+      "mandateId": "interop-v1",
+      "network": "solana-mainnet",
+      "ringProgram": "ring1GaLCuJnkUMVkX2JeZLTTX17wKsV4fZmPVzXANW",
+      "privacy": "private_only",
+      "action": "private_transfer",
+      "venue": "default-ring",
+      "assetMint": "11111111111111111111111111111111",
+      "destination": "9VoQB25Fxhd3g89SzNsguGkR6KNmT3AnWDQa5Zh7G7Nh",
+      "feeCurrency": "SOL-lamports",
+      "mandateDigest": "7dd30dc292f9c8fa295921ea45d47d1be48184a7dcf74120f73bcf55797fde50",
+      "reference": "interop-request",
+      "amountUnits": "9000",
+      "maxFee": "100",
+      "expiresAt": 1795651200000
+    },
+    "agentSignature": "GMo0+jzWTp3RtHQTDT7dg+cusZ17fLsgP49Hegj3wUS6hqjz2iMHZbWdJ5tSg84IxUaEaIGmBsCVAxiKgafCBA=="
+  },
+  "revocation": {
+    "scope": {
+      "owner": "AtM4AurMtgctZ7x7Eb2icN9WSEu4z9zPtp2xf2iFPUku",
+      "agent": "B7JBqQyLmmtrrgeCgD6nk8YEnHWWPwTbbeJFZvkucyGP",
+      "mandateId": "interop-v1",
+      "mandateDigest": "7dd30dc292f9c8fa295921ea45d47d1be48184a7dcf74120f73bcf55797fde50"
+    },
+    "ownerSignature": "x+1cfGb8AEA0gn2V0WnX7ORkc+ZP4XUV9NqABzNqP4o735FSxR3pGY4Z1Qd12oZOHwThevAS352LrhB38iZJAg=="
+  },
+  "mandateBytesSha256": "aa1bbc77b98d38518d3efe98ecee572a77881ac9587de510881606fe24ea31cc",
+  "sourceBytesSha256": "eb314e2a4462f98ec5f7c364c90f24aed30a75523ceceb90b3ec9505442157f5"
+}

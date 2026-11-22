@@ -197,6 +197,7 @@ it('pins the production voice origin and confines the development exception to l
 it('bounds user-supplied planning amounts and preserves a zero limit', () => {
   expect(voicePolicy('0', '1000000')).toEqual({ maxOrderUsd: 0, dailyBudgetUsd: 1000000 })
   expect(voicePolicy('25.50', '100')).toEqual({ maxOrderUsd: 25.5, dailyBudgetUsd: 100 })
+  expect(voicePolicy('25', '100', 'private_only')).toEqual({ maxOrderUsd: 25, dailyBudgetUsd: 100, privacyMode: 'private_only' })
   for (const value of ['', ' ', '-1', 'NaN', 'Infinity', '1000001']) expect(voicePolicy(value, value)).toEqual({})
 })
 

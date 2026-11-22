@@ -162,6 +162,69 @@ test('rejects invalid bot policy and fails closed on quota outage', async t => {
   assert.equal(unavailable.calls.length, 0)
 })
 
+test('bot voice accepts each draft privacy mode and keeps USD limits separate', async t => {
+  const { ticket, connect, calls } = await fixture(t, { reserveQuota: async () => true })
+  for (const [privacyMode, limits, meaning] of [
+    ['public_only', {}, /public routes only.*observable/],
+    ['private_only', { maxOrderUsd: 15 }, /Exclude public Jupiter and Pump routes and unshielding/],
+    ['mixed', { dailyBudgetUsd: 50, maxOrderUsd: 10 }, /public leg remains observable and requires explicit holder authorization/],
+  ]) {
+    const ws = connect(await ticketValue(ticket()))
+    await once(ws, 'open')
+    const policy = { privacyMode, ...limits }
+    ws.send(JSON.stringify({ ...start, role: 'bot', policy }))
+    assert.deepEqual(await nextMessage(ws), { type: 'ready' })
+    const { options } = calls.at(-1)
+    assert.deepEqual(options.policy, policy)
+    const prompt = systemPrompt(options)
+    const draft = prompt.split('\n').find(line => line.startsWith('User-selected Solana bot draft privacy mode:'))
+    assert.ok(draft?.includes(`draft privacy mode: ${privacyMode}.`))
+    assert.match(draft, meaning)
+    assert.match(draft, /read-only planning context and grants no permission to delegate, spend, sign or execute/)
+    const usd = prompt.split('\n').find(line => line.startsWith('User-supplied planning limits in USD'))
+    assert.equal(usd, Object.keys(limits).length ?
+      `User-supplied planning limits in USD, for discussion only: ${JSON.stringify(limits)}.` : undefined)
+    const closed = once(ws, 'close')
+    ws.send(JSON.stringify({ type: 'stop' }))
+    await closed
+  }
+  assert.equal(calls.length, 3)
+})
+
+test('rejects invalid privacy modes, misplaced fields and non-bot roles before opening a model session', async t => {
+  const { ticket, connect, calls } = await fixture(t, { reserveQuota: async () => true })
+  const requests = [
+    ...[null, false, 1, {}, ['mixed'], '', 'MIXED', 'mixed ', 'private', 'toString'].map(privacyMode => ({
+      role: 'bot', policy: { privacyMode },
+    })),
+    ...['public_only', 'private_only', 'mixed'].map(privacyMode => ({ role: 'ask', policy: { privacyMode } })),
+    { role: 'trader', policy: { privacyMode: 'mixed' } },
+    { role: 'bot', privacyMode: 'mixed' },
+    { role: 'bot', policy: { privacyMode: 'mixed', maxOrderUsd: -1 } },
+    { role: 'bot', policy: { privacyMode: 'private_only', viewingKey: 'synthetic-test-only' } },
+  ]
+  for (const request of requests) {
+    const ws = connect(await ticketValue(ticket()))
+    await once(ws, 'open')
+    const closed = once(ws, 'close')
+    ws.send(JSON.stringify({ ...start, ...request }))
+    assert.deepEqual(await nextMessage(ws), { type: 'error', code: 'invalid_start' })
+    await closed
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('omitting privacyMode preserves the original bot planning line including empty and ordered limits', () => {
+  const bot = { role: 'bot', language: 'en-US' }
+  const base = systemPrompt(bot)
+  assert.doesNotMatch(base, /User-selected Solana bot draft privacy mode|User-supplied planning limits in USD/)
+  assert.doesNotMatch(systemPrompt(start), /User-selected Solana bot draft privacy mode/)
+  for (const policy of [{}, { maxOrderUsd: 10 }, { dailyBudgetUsd: 30, maxOrderUsd: 10 }]) {
+    assert.equal(systemPrompt({ ...bot, policy }),
+      `${base}\nUser-supplied planning limits in USD, for discussion only: ${JSON.stringify(policy)}.`)
+  }
+})
+
 test('applies per-user limits with subject-hashed counters', async () => {
   const quota = createQuota({ local: true })
   assert.equal(await quota('example-user'), true)
@@ -238,7 +301,7 @@ test('loads project context for voice without asking the model to execute action
   assert.match(context, /Fahd Kotb as founder and owner/)
 })
 
-test('both audio roles actually send address-privacy and mobile-trading boundaries without execution tools', async () => {
+test('both audio roles send public address, mobile trading and SPR authority references without execution tools', async () => {
   for (const role of ['ask', 'bot']) {
     const events = []
     const controller = new AbortController()
@@ -282,8 +345,38 @@ test('both audio roles actually send address-privacy and mobile-trading boundari
     assert.match(prompt, /never select or inject mints, size, funding, recipients, routes or transaction payloads/)
     assert.match(prompt, /Spoken consent is not wallet approval/)
     assert.match(prompt, /Do not introduce this topic into unrelated conversation/)
+    assert.match(prompt, /Only when asked about Helius Solana Privacy Rings/)
+    assert.match(prompt, /inclusion proof or viewing key grants no spending authority/)
+    assert.match(prompt, /spending owner signs a Default Ring transfer/)
+    assert.match(prompt, /sender and recipient addresses are public/)
+    assert.match(prompt, /explicit holder-signed policy that is unexpired and unrevoked/)
+    assert.match(prompt, /per-order, daily, total and fee limits/)
+    assert.match(prompt, /Jupiter and Pump\.fun\/PumpSwap use public routes here/)
+    assert.match(prompt, /private-only policy excludes them and unshielding/)
+    assert.match(prompt, /explicit holder permission for the public leg/)
+    assert.match(prompt, /specifically implemented and verified ZK application and venue/)
+    for (const path of ['endpoints', 'concepts/encryption', 'guides/transfer', 'concepts/architecture']) {
+      assert.ok(prompt.includes('/privacy/' + path))
+    }
     assert.ok(!events.find(event => event.promptStart).promptStart.toolUseOutputConfiguration)
   }
+})
+
+test('rejects SPR view material, private records and delegated mandates before opening an audio model session', async t => {
+  const { ticket, connect, calls } = await fixture(t, { reserveQuota: async () => true })
+  for (const role of ['ask', 'bot']) {
+    for (const addition of [
+      { spr: { viewingKey: 'synthetic-test-only' } },
+      { policy: { maxOrderUsd: 10, signedMandate: 'synthetic-test-only' } },
+      { quote: { ...quoteFixture(), decryptedUtxos: ['synthetic-test-only'] } },
+    ]) {
+      const ws = connect(await ticketValue(ticket()))
+      await once(ws, 'open')
+      ws.send(JSON.stringify({ ...start, role, ...addition }))
+      assert.deepEqual(await nextMessage(ws), { type: 'error', code: 'invalid_start' })
+    }
+  }
+  assert.equal(calls.length, 0)
 })
 
 test('accepts canonical quote display values, both SOL directions, SPL identity and bounded clock skew', () => {
