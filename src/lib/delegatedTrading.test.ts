@@ -267,3 +267,81 @@ it('binds the beneficiary, validates caps and lifetime, and refuses expired appr
   await expect(approveDelegation(sourceProof(old), owner.context)).rejects.toThrow('expired')
   expect(owner.signMessage).not.toHaveBeenCalled()
 })
+
+function receiptFixture() {
+  const approval = signed(), m = approval.mandate, reference = 'original-order'
+  const review = { venue: m.venue, router: 'metis', network: m.network, strategy: m.strategy,
+    beneficiary: m.sourceAccount, assetMint: m.assetMint, destination: m.destination,
+    inputUnits: '900', quotedOutputUnits: '1200', minimumOutputUnits: '1190', requestMinOutputUnits: '1170',
+    maxNetworkFeeLamports: '75', maxRentLamports: '25', platformFeeBps: 100, platformFeeMint: m.destination, slippageBps: 50 }
+  const outcome = { state: 'finalized', slot: 105, effectiveAt: Date.now(), spentUnits: '900', receivedUnits: '1194',
+    grossReceivedUnits: '1200', outputFeeUnits: '6', feeLamports: '64', networkFeeLamports: '59', rentLamports: '5' }
+  const body = { mode: 'public_trade', reference, requestDigest: 'd'.repeat(64), mandateDigest: delegationScope(m).mandateDigest,
+    signature: bs58.encode(new Uint8Array(64).fill(4)), state: 'finalized', review, outcome }
+  const fetcher = vi.fn<typeof fetch>(), exchange = createDelegatedTradingClient(fetcher)
+  const read = (value: object) => {
+    fetcher.mockResolvedValueOnce(Response.json(value))
+    return exchange.receipt(approval, { reference }, signal)
+  }
+  return { approval, body, fetcher, exchange, read, reference }
+}
+
+it('authenticates the original reference and derives prices from finalized base units, including older receipts', async () => {
+  const f = receiptFixture()
+  const receipt = await f.read(f.body)
+  expect(f.fetcher.mock.calls[0][0]).toBe(`${route}/receipt`)
+  expect(JSON.parse(String(f.fetcher.mock.calls[0][1]?.body))).toEqual({ mandateEnvelope: f.approval, reference: f.reference })
+  expect(receipt.prices).toMatchObject({ direction: 'USDC per 1 SOL', quoted: '≈ 1333.333333', minimum: '≈ 1322.222222', realized: '≈ 1326.666667' })
+  expect(receipt.outcome).toMatchObject({ net: '1194', gross: '1200', outputFee: '6', networkFee: '59', rent: '5', slot: 105 })
+  const historical = await f.read({ ...f.body, review: { ...f.body.review, requestMinOutputUnits: undefined, slippageBps: undefined },
+    outcome: { ...f.body.outcome, grossReceivedUnits: undefined, outputFeeUnits: undefined, slot: undefined } })
+  expect(historical.outcome).toMatchObject({ net: '1194', gross: null, outputFee: null })
+  expect(historical.prices?.realized).toBe(receipt.prices?.realized)
+})
+
+it('leaves pending and failed prices unknown and preserves a failed transaction’s network fee', async () => {
+  const { read, body } = receiptFixture()
+  const pending = await read({ ...body, state: 'outcome_unknown', outcome: null })
+  expect(pending.prices?.realized).toBeNull()
+  expect(pending.signature).toBe(body.signature)
+  expect((await read({ ...body, state: 'reserved', signature: null, review: null, outcome: null })).prices).toBeNull()
+  const failed = await read({ ...body, state: 'failed', outcome: { state: 'failed', effectiveAt: Date.now(),
+    spentUnits: '0', receivedUnits: '0', feeLamports: '59', networkFeeLamports: '59', rentLamports: '0' } })
+  expect(failed.prices?.realized).toBeNull()
+  expect(failed.outcome?.networkFee).toBe('59')
+})
+
+it('rejects mismatched scope, unauthorized prices, contradictory fees and unverified settlement', async () => {
+  const { read, body } = receiptFixture()
+  for (const changes of [
+    { reference: 'substitute' }, { mandateDigest: undefined }, { mandateDigest: 'f'.repeat(64) },
+    { signature: 'invalid' }, { review: { ...body.review, beneficiary: draft.agent } },
+    { review: { ...body.review, strategy: 'dca' } }, { review: { ...body.review, assetMint: body.review.destination } },
+    { review: { ...body.review, requestMinOutputUnits: '1' } }, { review: { ...body.review, inputUnits: '999' } },
+    { review: { ...body.review, maxRentLamports: '26' } }, { review: { ...body.review, platformFeeMint: draft.agent } },
+    { state: 'outcome_unknown' }, { outcome: null }, { outcome: { ...body.outcome, spentUnits: '890' } },
+    { outcome: { ...body.outcome, receivedUnits: '1180' } }, { outcome: { ...body.outcome, outputFeeUnits: '7' } },
+    { outcome: { ...body.outcome, grossReceivedUnits: undefined } }, { outcome: { ...body.outcome, feeLamports: '0' } },
+  ]) await expect(read({ ...body, ...changes })).rejects.toThrow()
+})
+
+it('handles missing, ambiguous, replaced and cancelled receipt reads without issuing any other action', async () => {
+  const { approval, body, fetcher, exchange, reference } = receiptFixture()
+  const lookup = () => exchange.receipt(approval, { reference }, signal)
+  await expect(exchange.receipt(approval, { reference: 'other/reference' }, signal)).rejects.toThrow('original')
+  expect(fetcher).not.toHaveBeenCalled()
+  fetcher.mockResolvedValueOnce(Response.json({ executable: false, error: 'SPR_NOT_RESERVED' }, { status: 404 }))
+  await expect(lookup()).rejects.toThrow('No trade receipt')
+  fetcher.mockResolvedValueOnce(Response.json({ executable: false, error: 'SPR_INVALID_SIGNATURE' }, { status: 403 }))
+  await expect(lookup()).rejects.toThrow('signatures')
+  fetcher.mockRejectedValueOnce(new Error('ambiguous response'))
+  await expect(lookup()).rejects.toThrow('same reference')
+  for (const pin of [{ requestDigest: 'e'.repeat(64) }, { signature: bs58.encode(new Uint8Array(64).fill(9)) }]) {
+    fetcher.mockResolvedValueOnce(Response.json(body))
+    await expect(exchange.receipt(approval, { reference, ...pin }, signal)).rejects.toThrow('original mandate')
+  }
+  const controller = new AbortController()
+  fetcher.mockImplementationOnce(async () => { controller.abort(); return Response.json(body) })
+  await expect(exchange.receipt(approval, { reference }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(fetcher.mock.calls.every(([url]) => url === `${route}/receipt`)).toBe(true)
+})

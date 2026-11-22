@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
 import { inspectFinalizedSwap } from './finalizedSwap'
 import {
-  jupiterMessageHash, jupiterReceiptKey, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
+  describeJupiterPriceReview, jupiterMessageHash, jupiterReceiptKey, readJupiterIntent, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
 } from './jupiterOrder'
 
 async function fixture() {
@@ -30,8 +30,10 @@ async function fixture() {
   const storage = {
     getItem: vi.fn((key: string) => contents.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { contents.set(key, value) }),
+    removeItem: vi.fn((key: string) => { contents.delete(key) }),
   }
-  const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash }
+  const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash,
+    priceReview: describeJupiterPriceReview(order) }
   const request = vi.fn<typeof fetch>(async () => Response.json({ status: 'Success', code: 0, signature }))
   return {
     order, inspection, signedTransaction, receipt, storage, request,
@@ -86,6 +88,39 @@ describe('Jupiter keyless execution', () => {
     expect(f.sign).toHaveBeenCalledWith({ transactionBase64: f.order.transactionBase64, version: 'v0', requiredSigners: [f.order.payer] })
   })
 
+  it('captures the exact signed price units and preserves old or malformed optional receipt data safely', async () => {
+    const f = await fixture()
+    expect(f.receipt.priceReview).toEqual({
+      inputMint: SOL_MINT, outputMint: USDC_MINT, inputDecimals: 9, outputDecimals: 6,
+      inputLabel: 'SOL', outputLabel: 'USDC', inputUnits: '100', expectedOutputUnits: '20', minimumOutputUnits: '19',
+    })
+    const { priceReview, ...oldReceipt } = f.receipt
+    for (const metadata of [undefined, { ...priceReview, minimumOutputUnits: '21' }, { ...priceReview, inputMint: 'bad' }]) {
+      f.storage.setItem(jupiterReceiptKey, JSON.stringify({ ...oldReceipt, priceReview: metadata }))
+      expect(readJupiterReceipt(f.storage)).toEqual(oldReceipt)
+    }
+    f.storage.setItem(jupiterReceiptKey, JSON.stringify({ ...f.receipt, messageHash: undefined }))
+    expect(readJupiterReceipt(f.storage)?.priceReview).toBeUndefined()
+  })
+
+  it('rejects a provider minimum above or below the floor encoded by the quoted output and slippage', async () => {
+    const { order } = await fixture()
+    const fields = {
+      router: 'metis', swapMode: 'ExactIn', taker: order.payer, signatureFeePayer: order.payer,
+      inputMint: order.inputMint, outputMint: order.outputMint, inAmount: '100', outAmount: '10000',
+      slippageBps: 100, transaction: order.transactionBase64, requestId: order.requestId,
+      feeBps: 0, signatureFeeLamports: 5000, prioritizationFeeLamports: 0, lastValidBlockHeight: '120',
+    }
+    expect(readJupiterIntent({ ...fields, otherAmountThreshold: '9900' }, order, 100).minimumOutput).toBe(9900n)
+    for (const otherAmountThreshold of ['9899', '9901']) {
+      expect(() => readJupiterIntent({ ...fields, otherAmountThreshold }, order, 100)).toThrow(/minimum output/)
+    }
+    const strict = { ...fields, slippageBps: 0, otherAmountThreshold: '10000' }
+    expect(readJupiterIntent(strict, { ...order, slippageBps: 0 }, 100).minimumOutput).toBe(10000n)
+    expect(() => readJupiterIntent({ ...fields, otherAmountThreshold: '9900' }, { ...order, slippageBps: 0 }, 100))
+      .toThrow(/different slippage limit/)
+  })
+
   it.each([
     [401, 'failed', /authorization/], [403, 'failed', /authorization/], [429, 'failed', /rate-limited/],
     [400, 'failed', /payload/], [503, 'unknown', /unknown/], [409, 'unknown', /unknown/],
@@ -111,7 +146,7 @@ describe('Jupiter keyless execution', () => {
     expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
   })
 
-  it.each(['changed inspection', 'wallet denial', 'changed signature', 'expired blockhash', 'storage denied', 'corrupt saved receipt'])(
+  it.each(['changed inspection', 'wallet denial', 'changed signature', 'expired blockhash', 'expired order block height', 'storage denied', 'corrupt saved receipt'])(
     'refuses submission before provider I/O for %s', async reason => {
       const f = await fixture()
       switch (reason) {
@@ -119,6 +154,7 @@ describe('Jupiter keyless execution', () => {
         case 'wallet denial': f.sign.mockRejectedValueOnce(new Error('Wallet declined approval')); break
         case 'changed signature': f.sign.mockResolvedValueOnce(f.order.transactionBase64); break
         case 'expired blockhash': f.connection.isBlockhashValid.mockResolvedValueOnce({ context: { slot: 1n }, value: false }); break
+        case 'expired order block height': f.connection.getBlockHeight.mockResolvedValueOnce(121n); break
         case 'storage denied': f.storage.setItem.mockImplementationOnce(() => { throw new Error('No storage') }); break
         case 'corrupt saved receipt': f.storage.setItem(jupiterReceiptKey, '{bad'); break
       }
@@ -127,6 +163,28 @@ describe('Jupiter keyless execution', () => {
       expect(f.onReceipt).not.toHaveBeenCalled()
     },
   )
+
+  it.each(['wallet approval', 'receipt persistence'])('blocks execution when the review expires during %s', async stage => {
+    const f = await fixture()
+    const now = vi.spyOn(Date, 'now')
+    try {
+      if (stage === 'wallet approval') {
+        f.sign.mockImplementationOnce(async () => { now.mockReturnValue(f.order.expiresAt); return f.signedTransaction })
+      } else {
+        const store = f.storage.setItem.getMockImplementation()!
+        f.storage.setItem.mockImplementationOnce((key, value) => {
+          store(key, value)
+          now.mockReturnValue(f.order.expiresAt)
+        })
+      }
+      await expect(executeJupiterSwap(f)).rejects.toThrow(/expired/)
+      expect(readJupiterReceipt(f.storage)).toBeNull()
+      expect(f.request).not.toHaveBeenCalled()
+      expect(f.onReceipt).not.toHaveBeenCalled()
+    } finally {
+      now.mockRestore()
+    }
+  })
 
   it('rejects after account changes during signing and before asking a provider to execute', async () => {
     const f = await fixture()

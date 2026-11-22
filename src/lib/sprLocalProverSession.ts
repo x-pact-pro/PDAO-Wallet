@@ -1,4 +1,5 @@
 import { proverRequestBody, type ProverInputs } from '@heliuslabs/spr/client'
+import { Capacitor } from '@capacitor/core'
 import assets from '../../scripts/spr-prover/assets.lock.json'
 
 type Asset = typeof assets.wasm
@@ -89,8 +90,12 @@ export async function openLocalSolProver(action: 'transfer' | 'self-withdrawal',
   signal.addEventListener('abort', close, { once: true })
   const init = AbortSignal.any([lifetime.signal, AbortSignal.timeout(initializationMs)])
   try {
+    const extension = location.protocol === 'chrome-extension:'
+    // A static .bin URL avoids hosted HTML redirects. Both names must pass the same byte pins.
+    const sandbox = extension || Capacitor.isNativePlatform() || import.meta.env.DEV
+      ? assets.sandbox : { ...assets.sandbox, file: 'sandbox.bin' }
     const [source, wasm, key, html] = await Promise.all([
-      loadAsset(assets.worker, init), loadAsset(assets.wasm, init), loadAsset(assets.key, init), loadAsset(assets.sandbox, init),
+      loadAsset(assets.worker, init), loadAsset(assets.wasm, init), loadAsset(assets.key, init), loadAsset(sandbox, init),
     ])
     init.throwIfAborted()
     frame.addEventListener('load', () => {
@@ -98,7 +103,7 @@ export async function openLocalSolProver(action: 'transfer' | 'self-withdrawal',
       frame.contentWindow?.postMessage({ action, source, wasm, key }, '*', [channel.port2, source, wasm, key])
     }, { once: true, signal: init })
     const ready = receive(channel.port1, init)
-    if (location.protocol === 'chrome-extension:') frame.src = assetUrl(assets.sandbox.file).href
+    if (extension) frame.src = assetUrl(assets.sandbox.file).href
     else frame.srcdoc = new TextDecoder().decode(html)
     document.body.append(frame)
     if ((await ready)?.type !== 'ready') throw new Error('The local SOL prover could not initialize.')

@@ -45,7 +45,8 @@ function replay(fixture) {
       return { value: result }
     },
   }
-  const selection = { payer: order.taker, inputMint: order.inputMint, outputMint: order.outputMint, inputAmount: BigInt(order.inAmount) }
+  const selection = { payer: order.taker, inputMint: order.inputMint, outputMint: order.outputMint,
+    inputAmount: BigInt(order.inAmount), slippageBps: order.slippageBps }
   const intent = readJupiterIntent(order, selection, 100)
   const transaction = decodeJupiterTransaction(intent.transactionBase64)
   return { order, selection, intent, transaction, connection, result, tables }

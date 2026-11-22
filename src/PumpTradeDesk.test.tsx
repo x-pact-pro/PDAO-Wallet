@@ -33,6 +33,37 @@ describe('PumpTradeDesk review', () => {
     expect(pumpTradeReviewCurrent(quote, quote.selection, expiresAt)).toBe(false)
   })
 
+  it('requires the current tolerance to match the selected and prepared quote', () => {
+    for (const slippageBps of [0, 50, 100] as const) {
+      const selection = { ...quote.selection, slippageBps }
+      const reviewed = { ...quote, selection, slippageBps }
+      expect(pumpTradeReviewCurrent(reviewed, selection, expiresAt - 1)).toBe(true)
+      const changed = slippageBps === 0 ? 50 : 0
+      expect(pumpTradeReviewCurrent(reviewed, { ...selection, slippageBps: changed }, expiresAt - 1)).toBe(false)
+      expect(pumpTradeReviewCurrent({ ...reviewed, slippageBps: changed }, selection, expiresAt - 1)).toBe(false)
+    }
+  })
+
+  it.each([
+    {
+      side: 'buy' as const, input: { units: 2_000_000_000n, decimals: 9, asset: 'SOL' as const },
+      output: { units: 100_000_000n, decimals: 6, asset: 'token' as const }, minimum: 99_000_000n,
+      quotedRate: '50 Selected token per 1 SOL', minimumRate: '49.5 Selected token per 1 SOL',
+    },
+    {
+      side: 'sell' as const, input: { units: 100_000_000n, decimals: 6, asset: 'token' as const },
+      output: { units: 2_000_000_000n, decimals: 9, asset: 'SOL' as const }, minimum: 1_980_000_000n,
+      quotedRate: '0.02 SOL per 1 Selected token', minimumRate: '0.0198 SOL per 1 Selected token',
+    },
+  ])('displays the quoted and instruction minimum rates in the $side direction', entry => {
+    const reviewed = { ...quote, selection: { ...quote.selection, side: entry.side }, input: entry.input,
+      output: entry.output, minimum: { ...entry.output, units: entry.minimum } }
+    const html = renderToStaticMarkup(<PumpTradeQuoteDetails quote={reviewed} expired={false} />)
+    expect(html).toContain(`<dt>Expected execution rate</dt><dd><bdi dir="ltr">${entry.quotedRate}</bdi></dd>`)
+    expect(html).toContain(`<dt>Minimum execution rate</dt><dd><bdi dir="ltr">${entry.minimumRate}</bdi></dd>`)
+    expect(html).toContain('<dt>Network fee ceiling</dt><dd>0.000005 SOL</dd>')
+  })
+
   it.each([
     { mint: 'different' }, { payer: 'different' }, { side: 'sell' as const }, { amount: '0.000000002' },
   ])('invalidates authority when the selection changes: %o', change => {
@@ -44,6 +75,9 @@ describe('PumpTradeDesk review', () => {
     const html = renderToStaticMarkup(<PumpTradeDeskView adapter={adapter} connectedWallets={[]} onOpenWallets={vi.fn()} />)
     expect(html).toContain('Open Wallets')
     expect(html).toContain('Amount in SOL')
+    expect(html).toContain('<option value="0" selected="">Quoted price or better (0%)</option>')
+    expect(html).toContain('<option value="50">Allow up to 0.5% lower</option>')
+    expect(html).toContain('<option value="100">Allow up to 1% lower</option>')
     expect(html).not.toMatch(/Approve in wallet|Solscan|Ask PDAO to review/)
     for (const call of Object.values(adapter)) expect(call).not.toHaveBeenCalled()
   })

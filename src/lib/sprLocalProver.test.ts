@@ -1,7 +1,21 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { hasNativeSol1x2, hasNativeSolWithdrawal1x2 } from './sprLocalProver'
+
+it('emits the redirect-free hosted bootstrap from the canonical MV3 sandbox in a production build', async () => {
+  const { build } = await import('vite')
+  const root = mkdtempSync(join(tmpdir(), 'pdao-spr-bootstrap-'))
+  try {
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>Wallet fixture</title>')
+    await build({ root, configFile: fileURLToPath(new URL('../../vite.config.ts', import.meta.url)), publicDir: false, logLevel: 'silent' })
+    expect(readFileSync(join(root, 'dist/spr-prover/sandbox.bin'))).toEqual(
+      readFileSync(new URL('../../public/spr-prover/sandbox.html', import.meta.url)))
+  } finally { rmSync(root, { recursive: true, force: true }) }
+}, 30_000)
 
 // Exercise the guard from the exact packaged worker with public shape data only.
 const worker = readFileSync(new URL('../../public/spr-prover/worker.js', import.meta.url), 'utf8')

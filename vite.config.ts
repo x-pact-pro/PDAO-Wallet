@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { localVoiceDevPlugin } from './scripts/voice-local-dev.ts'
 import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
@@ -7,7 +8,14 @@ import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
 export default defineConfig({
   base: process.env.PDAO_GITHUB_PAGES === '1' ? '/PDAO-Wallet-Experience/' : '/',
   plugins: [react(), localVoiceDevPlugin(process.env.PDAO_VOICE_LOCAL_DEV === '1'),
-    voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN)],
+    voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN), {
+      name: 'spr-hosted-bootstrap',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'spr-prover/sandbox.bin',
+          source: readFileSync(new URL('./public/spr-prover/sandbox.html', import.meta.url)) })
+      },
+    }],
   build: {
     sourcemap: false,
     target: 'es2022',

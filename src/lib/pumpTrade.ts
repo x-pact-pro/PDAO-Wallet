@@ -1,9 +1,11 @@
 import { verifyAsync } from '@noble/ed25519'
 import { Connection, VersionedTransaction } from '@solana/web3.js'
 import bs58 from 'bs58'
-import { readJupiterChainStatus, readJupiterReceipt, saveJupiterReceipt, type JupiterReceipt } from './jupiterOrder'
+import { jupiterMessageHash, readJupiterChainStatus, readJupiterReceipt, saveJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterReceipt } from './jupiterOrder'
+import { parseTradePriceReview, type TradePriceReview } from './executionPrice'
 import { bytesToNativeBase64 } from './nativeSend'
 import { preparePumpCurve, simulatePump, type PumpQuote, type PumpQuoteRpc, type PumpSelection } from './pumpCurve'
+import { solanaMainnetRpcUrl } from './solanaMainnet'
 import type { PreparedSolanaTransaction } from './walletVault'
 
 type PumpRpc = PumpQuoteRpc & Pick<Connection, 'sendRawTransaction' | 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid'>
@@ -15,6 +17,24 @@ type PumpExecution = {
 }
 type PumpLock = (action: () => Promise<void>) => Promise<void>
 const receiptKey = 'pdao-pump-curve-receipt-v1'
+
+export function describePumpPriceReview(quote: PumpQuote): TradePriceReview {
+  const buy = quote.selection.side === 'buy'
+  const tokenLabel = quote.selection.mint === USDC_MINT ? 'USDC' : 'Selected token'
+  const review = parseTradePriceReview({
+    inputMint: buy ? SOL_MINT : quote.selection.mint,
+    outputMint: buy ? quote.selection.mint : SOL_MINT,
+    inputLabel: buy ? 'SOL' : tokenLabel,
+    outputLabel: buy ? tokenLabel : 'SOL',
+    inputDecimals: quote.input.decimals,
+    outputDecimals: quote.output.decimals,
+    inputUnits: quote.input.units.toString(),
+    expectedOutputUnits: quote.output.units.toString(),
+    minimumOutputUnits: quote.minimum.units.toString(),
+  })
+  if (!review) throw new Error('The execution price could not be reviewed for this Pump trade.')
+  return review
+}
 
 export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage, 'getItem' | 'setItem'>,
   withLock: PumpLock, now = Date.now) {
@@ -51,6 +71,9 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
         current()
         quotes.delete(quote)
         const unsigned = prepared.transaction
+        const priceReview = describePumpPriceReview(prepared.quote)
+        const messageHash = await jupiterMessageHash(unsigned)
+        current()
         const signedBase64 = await options.sign({ version: 'v0', requiredSigners: [quote.selection.payer],
           transactionBase64: bytesToNativeBase64(unsigned.serialize()) })
         current()
@@ -68,10 +91,14 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
         if (validity.value !== true) throw new Error('The Solana blockhash expired while waiting for approval. Request a fresh quote.')
         current()
         const receipt = Object.freeze({ signature: bs58.encode(signature), blockhash: prepared.blockhash,
-          lastValidBlockHeight: prepared.lastValidBlockHeight.toString() })
+          lastValidBlockHeight: prepared.lastValidBlockHeight.toString(), messageHash, priceReview })
         const store = storage()
         saveJupiterReceipt({ setItem: (_, value) => store.setItem(receiptKey, value) }, receipt)
-        if (readReceipt()?.signature !== receipt.signature) throw new Error('Could not persist the Pump receipt. Transaction was not submitted.')
+        const saved = readReceipt()
+        if (saved?.signature !== receipt.signature || saved.messageHash !== receipt.messageHash ||
+          JSON.stringify(saved.priceReview) !== JSON.stringify(priceReview)) {
+          throw new Error('Could not persist the Pump receipt. Transaction was not submitted.')
+        }
         options.onReceipt(receipt)
         try {
           const accepted = await rpc.sendRawTransaction(signedWire, { skipPreflight: false, preflightCommitment: 'confirmed',
@@ -86,7 +113,7 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
   }
 }
 
-const connection = new Connection('https://api.mainnet-beta.solana.com', { commitment: 'confirmed', disableRetryOnRateLimit: true })
+const connection = new Connection(solanaMainnetRpcUrl, { commitment: 'confirmed', disableRetryOnRateLimit: true })
 export const pumpTradeAdapter = createPumpTradeAdapter(connection, () => globalThis.localStorage, async action => {
   const locks = globalThis.navigator?.locks
   if (!locks) throw new Error('This browser cannot safely coordinate Pump trades across tabs.')

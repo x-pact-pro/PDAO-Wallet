@@ -1,6 +1,7 @@
 import { verifyAsync } from '@noble/ed25519'
 import { PublicKey, VersionedTransaction, type Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
+import { parseTradePriceReview, type TradePriceReview } from './executionPrice.ts'
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
@@ -30,6 +31,7 @@ export type SwapSelection = Readonly<{
   inputMint: string
   outputMint: string
   inputAmount: bigint
+  slippageBps: number
   token?: VerifiedSwapMint
 }>
 
@@ -48,12 +50,30 @@ export type JupiterIntent = SwapSelection & Readonly<{
   expiresAt: number
   quotedOutput: bigint
   minimumOutput: bigint
-  slippageBps: number
   platformFeeBps: number
   feeMint: string | null
   maxSignatureFee: bigint
   maxPriorityFee: bigint
 }>
+
+export function describeJupiterPriceReview(intent: JupiterIntent): TradePriceReview {
+  const token = jupiterSwapToken(intent)
+  const inputIsSol = intent.inputMint === SOL_MINT
+  const tokenLabel = token.mint === USDC_MINT ? 'USDC' : 'Selected token'
+  const review = parseTradePriceReview({
+    inputMint: intent.inputMint,
+    outputMint: intent.outputMint,
+    inputDecimals: inputIsSol ? 9 : token.decimals,
+    outputDecimals: inputIsSol ? token.decimals : 9,
+    inputLabel: inputIsSol ? 'SOL' : tokenLabel,
+    outputLabel: inputIsSol ? tokenLabel : 'SOL',
+    inputUnits: intent.inputAmount.toString(),
+    expectedOutputUnits: intent.quotedOutput.toString(),
+    minimumOutputUnits: intent.minimumOutput.toString(),
+  })
+  if (!review) throw new Error('The execution price could not be reviewed for this order.')
+  return review
+}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -86,7 +106,9 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   const quotedOutput = units(row.outAmount, 'estimated output')
   const minimumOutput = units(row.otherAmountThreshold, 'minimum output')
   const slippageBps = integer(row.slippageBps, MAX_SWAP_BPS, 'slippage')
-  if (minimumOutput <= 0n || minimumOutput > quotedOutput || minimumOutput < quotedOutput * BigInt(10_000 - slippageBps) / 10_000n)
+  if (slippageBps !== selection.slippageBps)
+    throw new Error('Jupiter returned a different slippage limit. Request a fresh quote.')
+  if (minimumOutput <= 0n || minimumOutput !== quotedOutput * BigInt(10_000 - slippageBps) / 10_000n)
     throw new Error('Jupiter minimum output does not match the quoted slippage.')
   const platformFeeBps = integer(row.feeBps, MAX_SWAP_BPS, 'swap fee')
   const platform = record(row.platformFee)
@@ -108,7 +130,8 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
 export function assertJupiterReviewCurrent(intent: JupiterIntent, selection: SwapSelection, now = Date.now()) {
   if (now >= intent.expiresAt) throw new Error('This Jupiter order expired. Request a fresh quote.')
   if (intent.payer !== selection.payer || intent.inputMint !== selection.inputMint ||
-      intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount || intent.token !== selection.token)
+      intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount ||
+      intent.slippageBps !== selection.slippageBps || intent.token !== selection.token)
     throw new Error('The wallet or swap selection changed. Request a fresh quote.')
 }
 
@@ -150,7 +173,9 @@ export function normalizeJupiterExecution(body: unknown, httpOk: boolean, signat
 
 export type JupiterChainState = 'pending' | 'confirmed' | 'finalized' | 'failed' | 'expired' | 'unavailable'
 type Blockhash = Parameters<Connection['isBlockhashValid']>[0]
-export type JupiterReceipt = Readonly<{ signature: string; blockhash: Blockhash; lastValidBlockHeight: string; messageHash?: string }>
+export type JupiterReceipt = Readonly<{
+  signature: string; blockhash: Blockhash; lastValidBlockHeight: string; messageHash?: string; priceReview?: TradePriceReview
+}>
 export const jupiterReceiptKey = 'pdao-jupiter-swap-receipt-v1'
 
 export function readJupiterReceipt(storage?: Pick<Storage, 'getItem'>): JupiterReceipt | null {
@@ -162,9 +187,11 @@ export function readJupiterReceipt(storage?: Pick<Storage, 'getItem'>): JupiterR
         typeof row.blockhash !== 'string' || row.blockhash.length > 44 || bs58.decode(row.blockhash).length !== 32 ||
         typeof row.lastValidBlockHeight !== 'string' || units(row.lastValidBlockHeight, 'last valid block height') === 0n) return null
     const messageHash = typeof row.messageHash === 'string' && /^[0-9a-f]{64}$/.test(row.messageHash) ? row.messageHash : undefined
+    const priceReview = messageHash ? parseTradePriceReview(row.priceReview) : null
     return {
       signature: row.signature, blockhash: row.blockhash as Blockhash, lastValidBlockHeight: row.lastValidBlockHeight,
       ...(messageHash && { messageHash }),
+      ...(priceReview && { priceReview }),
     }
   } catch {
     return null

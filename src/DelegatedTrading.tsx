@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { formatUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import { ownerSigner } from './lib/localMandate'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationAsset, delegationScope, readDelegationApprovals,
   saveDelegationApproval, signDelegationRevocation, strategyFromSavedPolicy, tradeStrategyLabels,
   type ApprovedDelegation, type DelegationAvailability, type DelegationDraft, type DelegationStatus,
-  type PreparedDelegation, type PublicTradeMandate, type TradeStrategy,
+  validTradeReference, type DelegatedTradeReceipt, type OriginalTradeReference, type PreparedDelegation, type PublicTradeMandate, type TradeStrategy,
 } from './lib/delegatedTrading'
 
 export type DelegatedTradingProps = {
@@ -79,6 +80,101 @@ function Terms({ mandate: m }: { mandate: PublicTradeMandate }) {
       {row('Expires (UTC)', new Date(m.expiresAt).toISOString())}
     </dl>
   </div>
+}
+
+const receiptStates: Record<DelegatedTradeReceipt['state'], string> = {
+  reserved: 'Order reserved', signing: 'Signing outcome unresolved', expired: 'Reservation expired',
+  revoked: 'Reservation revoked', not_submitted: 'Order was not submitted', submitted: 'Submitted · awaiting finality',
+  outcome_unknown: 'Submission outcome unresolved', finalized: 'Finalized on Solana', failed: 'Failed on Solana',
+}
+
+function ReceiptDetails({ receipt }: { receipt: DelegatedTradeReceipt }) {
+  const { order, outcome, prices } = receipt
+  const row = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value}</dd></div>
+  return <div className="mandate-terms">
+    <p role="status">{receiptStates[receipt.state]}</p>
+    {receipt.signature && <p>Original transaction <bdi dir="ltr">{receipt.signature}</bdi></p>}
+    {order && prices && <dl>
+      {row('Quoted output per input', `${prices.quoted} ${prices.direction}`)}
+      {row('Minimum net output per input', `${prices.minimum} ${prices.direction}`)}
+      {row('Effective net output per input', prices.realized === null
+        ? receipt.state === 'failed' ? 'No fill' : 'Awaiting finalized trade amounts'
+        : `${prices.realized} ${prices.direction}`)}
+      {order.requestMinimum !== null && row('Signed order minimum', `${formatUnits(order.requestMinimum, order.review.outputDecimals)} ${order.review.outputLabel}`)}
+      {order.slippageBps !== null && row('Reviewed slippage', `${order.slippageBps} bps`)}
+      {row('Platform fee terms', `${order.feeBps} bps${order.feeAsset ? ` in ${order.feeAsset}` : ''}`)}
+      {order.feeAsset === order.review.inputLabel && row('Input platform fee', 'Included in total input. Exact fee is not itemized.')}
+      {row('Reviewed network fee ceiling', `${order.maxNetworkFee} lamports`)}
+      {row('Reviewed account rent ceiling', `${order.maxRent} lamports`)}
+      {outcome && <>
+        {receipt.state === 'finalized' && <>
+          {row('Total input spent', `${formatUnits(outcome.spent, order.review.inputDecimals)} ${order.review.inputLabel}`)}
+          {row('Gross output', outcome.gross === null ? 'Not itemized in this receipt' : `${formatUnits(outcome.gross, order.review.outputDecimals)} ${order.review.outputLabel}`)}
+          {row('Output fee', outcome.outputFee === null ? 'Not itemized in this receipt' : `${formatUnits(outcome.outputFee, order.review.outputDecimals)} ${order.review.outputLabel}`)}
+          {row('Net received', `${formatUnits(outcome.net, order.review.outputDecimals)} ${order.review.outputLabel}`)}
+        </>}
+        {row('Actual network fee', `${outcome.networkFee} lamports`)}
+        {row('Actual account rent', `${outcome.rent} lamports`)}
+        {row('Finalized trade time (UTC)', new Date(outcome.effectiveAt).toISOString())}
+        {outcome.slot !== undefined && row('Finalized slot', outcome.slot)}
+      </>}
+    </dl>}
+  </div>
+}
+
+function TradeReceiptLookup({ approval, accountScope }: { approval: ApprovedDelegation; accountScope: string }) {
+  const storageKey = `pdao-bot-receipt-v2:${encodeURIComponent(accountScope)}:${delegationScope(approval.mandate).mandateDigest}`
+  const [reference, setReference] = useState('')
+  const [result, setResult] = useState<DelegatedTradeReceipt>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const active = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    try { setReference(localStorage.getItem(storageKey) ?? '') } catch { /* The read action reports storage failures. */ }
+    return () => { active.current?.abort(); active.current = null }
+  }, [storageKey])
+
+  async function lookup(event: FormEvent) {
+    event.preventDefault()
+    if (active.current || !validTradeReference(reference)) return
+    const controller = new AbortController()
+    active.current = controller
+    setBusy(true); setError(''); setResult(undefined)
+    try {
+      const key = `${storageKey}:${reference}`
+      const saved = localStorage.getItem(key)
+      const original: OriginalTradeReference = saved === null ? { reference } : JSON.parse(saved)
+      if (original?.reference !== reference) throw new Error('The saved trade reference could not be verified.')
+      localStorage.setItem(storageKey, reference)
+      const receipt = await createDelegatedTradingClient().receipt(approval, original, controller.signal)
+      controller.signal.throwIfAborted()
+      const latest = localStorage.getItem(key)
+      if (latest !== null) {
+        const observed = JSON.parse(latest) as OriginalTradeReference
+        if (observed.reference !== reference || observed.requestDigest !== receipt.requestDigest ||
+            (observed.signature && observed.signature !== receipt.signature)) throw new Error('The original receipt identity changed.')
+      }
+      localStorage.setItem(key, JSON.stringify({ reference, requestDigest: receipt.requestDigest, signature: receipt.signature ?? undefined }))
+      setResult(receipt)
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error && !(reason instanceof SyntaxError) && !(reason instanceof DOMException)
+        ? reason.message : 'Could not read the saved receipt. Check browser storage and the original trade reference.')
+    } finally {
+      if (active.current === controller) { active.current = null; setBusy(false) }
+    }
+  }
+  return <section aria-label="Delegated trade receipt">
+    <form onSubmit={lookup}>
+      <label className="modal-field">Original Exchange trade reference
+        <input value={reference} disabled={busy} maxLength={64} autoComplete="off" spellCheck={false}
+          onChange={event => { setReference(event.target.value); setResult(undefined); setError('') }} /></label>
+      <button className="button-secondary" type="submit" disabled={busy || !validTradeReference(reference)}>
+        {busy ? 'Checking receipt…' : 'Check trade receipt'}
+      </button>
+    </form>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {result && <ReceiptDetails receipt={result} />}
+  </section>
 }
 
 export function DelegatedTrading(props: DelegatedTradingProps) {
@@ -282,6 +378,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
           : status === 'revoked' ? 'Agent Exchange confirmed revocation.'
             : status === 'not-found' ? 'Exchange has no recorded installation for this approval.' : 'Current Exchange status is unverified.'}</p>
         <button className="button-secondary" type="button" disabled={!!activity || capability.state !== 'available'} onClick={() => checkStatus(approval)}>Check mandate status</button>
+        {capability.state === 'available' && <TradeReceiptLookup key={JSON.stringify([accountScope, id, owners])} approval={approval} accountScope={accountScope} />}
         {!revoked && revokeId !== id && <button className="text-action" type="button"
           disabled={!!activity || capability.state !== 'available' || !ownerSigner(connectedWallets, m.owner)}
           onClick={() => { setRevokeId(id); setMessage('') }}>Review revocation</button>}

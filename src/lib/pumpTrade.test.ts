@@ -1,10 +1,11 @@
 import { getPublicKeyAsync, signAsync } from '@noble/ed25519'
-import { PublicKey, TransactionMessage, VersionedTransaction, type AccountInfoWithSpace, type Connection } from '@solana/web3.js'
+import { PublicKey, TransactionMessage, VersionedTransaction, type AccountInfoWithSpace, type Connection, type TransactionError } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { expect, it, vi } from 'vitest'
 import { bytesToNativeBase64 } from './nativeSend'
-import { PUMP, PUMP_FEES, pumpUnits, quotePumpCurve, type PumpSelection } from './pumpCurve'
-import { createPumpTradeAdapter } from './pumpTrade'
+import { PUMP, PUMP_FEES, pumpUnits, quotePumpCurve, type PumpSelection, type PumpSlippageBps } from './pumpCurve'
+import { createPumpTradeAdapter, describePumpPriceReview } from './pumpTrade'
+import { SOL_MINT } from './jupiterOrder'
 import type { PreparedSolanaTransaction } from './walletVault'
 
 const key = (fill: number) => new PublicKey(new Uint8Array(32).fill(fill))
@@ -26,13 +27,13 @@ const tokenAccount = (owner: PublicKey) => {
 const state = { virtualTokens: 1_000_000_000_000_000n, virtualSol: 30_000_000_000n,
   realTokens: 800_000_000_000_000n, realSol: 10_000_000_000n, protocol: 100n, creator: 25n }
 
-async function fixture({ side = 'buy', missingAta = false, simulatedMismatch = false, maliciousOwner = false, complete = false }:
-  { side?: PumpSelection['side']; missingAta?: boolean; simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean } = {}) {
+async function fixture({ side = 'buy', slippageBps, missingAta = false, simulatedMismatch = false, maliciousOwner = false, complete = false }:
+  { side?: PumpSelection['side']; slippageBps?: PumpSlippageBps; missingAta?: boolean; simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean } = {}) {
   const payer = new PublicKey(await getPublicKeyAsync(seed))
   const [curve] = await PublicKey.findProgramAddress([new TextEncoder().encode('bonding-curve'), mint.toBytes()], PUMP)
-  const selection = { payer: payer.toBase58(), mint: mint.toBase58(), side, amount: side === 'buy' ? '0.010000000' : '100' }
+  const selection = { payer: payer.toBase58(), mint: mint.toBase58(), side, amount: side === 'buy' ? '0.010000000' : '100', slippageBps }
   const amount = pumpUnits(selection.amount, side === 'buy' ? 9 : 6)
-  const economics = quotePumpCurve(amount, side, state)
+  const economics = quotePumpCurve(amount, side, state, slippageBps)
   const mintData = new Uint8Array(82); mintData[44] = 6; mintData[45] = 1
   const curveData = new Uint8Array(166)
   curveData.set([23, 183, 248, 55, 96, 216, 172, 96]); curveData[48] = Number(complete); curveData.set(key(58).toBytes(), 49)
@@ -65,7 +66,7 @@ async function fixture({ side = 'buy', missingAta = false, simulatedMismatch = f
         uiTokenAmount: { amount: units.toString(), decimals: 6, uiAmount: null, uiAmountString: units.toString() } })
       const preAmount = missingAta ? 0n : 900_000_000_000_000n
       const delta = simulatedMismatch ? 1n : side === 'buy' ? economics.out : -amount
-      return { context, value: { err: null, fee: 5000n, logs: [], preBalances: pre, postBalances: post,
+      return { context, value: { err: null as TransactionError | null, fee: 5000n, logs: [], preBalances: pre, postBalances: post,
         preTokenBalances: missingAta ? [] : [balance(preAmount)], postTokenBalances: [balance(preAmount + delta)] } }
     }),
     sendRawTransaction: vi.fn(async (wire: Uint8Array) => bs58.encode(VersionedTransaction.deserialize(wire).signatures[0])),
@@ -81,17 +82,22 @@ async function fixture({ side = 'buy', missingAta = false, simulatedMismatch = f
     return bytesToNativeBase64(tx.serialize())
   })
   const execution = { signal, assertCurrent: vi.fn(), sign, onReceipt: vi.fn() }
-  return { adapter, rpc, selection, execution, economics, amount, advance: () => { now += 25_000 } }
+  return { adapter, rpc, selection, execution, economics, amount, storage, advance: () => { now += 25_000 } }
 }
 
-it.each(['buy', 'sell'] as const)('builds and simulates one exact-in Pump v2 %s with the reviewed recipient and threshold', async side => {
-  const fx = await fixture({ side, missingAta: side === 'buy' })
+const choices = [0, 50, 100, undefined] as const
+const terms = (['buy', 'sell'] as const).flatMap(side => choices.map(slippageBps => ({ side, slippageBps })))
+it.each(terms)('builds and simulates a $side instruction with the selected $slippageBps bps', async ({ side, slippageBps }) => {
+  const fx = await fixture({ side, slippageBps, missingAta: side === 'buy' })
   const quote = await fx.adapter.quote(fx.selection, signal)
   expect(quote.selection).toEqual(fx.selection)
   expect(quote.route).toBe('Pump.fun bonding curve')
   expect(quote.input.units).toBe(fx.amount)
   expect(quote.output.units).toBe(fx.economics.out)
-  expect(quote.minimum.units).toBe(fx.economics.minimum)
+  expect(quote.slippageBps).toBe(slippageBps ?? 100)
+  const numerator = quote.output.units * BigInt(10_000 - (slippageBps ?? 100))
+  expect(quote.minimum.units * 10_000n >= numerator).toBe(true)
+  expect((quote.minimum.units - 1n) * 10_000n < numerator).toBe(true)
   const wire = fx.rpc.simulateTransaction.mock.calls[0][0]
   expect(wire.serialize().length).toBeLessThanOrEqual(1232)
   const { instructions } = TransactionMessage.decompile(wire.message)
@@ -102,8 +108,18 @@ it.each(['buy', 'sell'] as const)('builds and simulates one exact-in Pump v2 %s 
   expect(trade.keys[13].pubkey.toBase58()).toBe(fx.selection.payer)
   expect(trade.keys).toHaveLength(side === 'buy' ? 27 : 26)
   const data = new DataView(trade.data.buffer, trade.data.byteOffset)
+  // Pump IDL buy_exact_quote_in_v2 and sell_v2 use different discriminators and the same two u64 offsets.
+  expect(Array.from(trade.data.slice(0, 8))).toEqual(side === 'buy'
+    ? [194, 171, 28, 70, 104, 77, 91, 47] : [93, 246, 130, 60, 231, 233, 64, 178])
   expect(data.getBigUint64(8, true)).toBe(fx.amount)
   expect(data.getBigUint64(16, true)).toBe(quote.minimum.units)
+  const price = describePumpPriceReview(quote)
+  expect(price).toMatchObject({
+    inputMint: side === 'buy' ? SOL_MINT : mint.toBase58(), outputMint: side === 'buy' ? mint.toBase58() : SOL_MINT,
+    inputDecimals: side === 'buy' ? 9 : 6, outputDecimals: side === 'buy' ? 6 : 9,
+    inputUnits: String(data.getBigUint64(8, true)), minimumOutputUnits: String(data.getBigUint64(16, true)),
+    expectedOutputUnits: String(fx.economics.out),
+  })
   if (side === 'buy') expect(trade.data[24]).toBe(0)
   expect(fx.rpc.sendRawTransaction).not.toHaveBeenCalled()
 })
@@ -116,21 +132,58 @@ it('rejects unowned or completed curves, unusable simulation and amounts above r
   const failed = await fixture({ simulatedMismatch: true })
   await expect(failed.adapter.quote(failed.selection, signal)).rejects.toThrow(/minimum output/)
   expect(() => quotePumpCurve(1_000_000_000_000n, 'buy', state)).toThrow(/remaining/)
+  for (const invalid of [-1, 1, 51, 101, '50', null]) {
+    expect(() => quotePumpCurve(10_000_000n, 'buy', state, invalid as PumpSlippageBps)).toThrow(/tolerance/)
+  }
   expect(() => pumpUnits('1.0000000001', 9)).toThrow(/decimal/)
 })
 
-it('stores the signed receipt before a single submission and keeps it across a transport error', async () => {
-  const fx = await fixture()
+it.each(['buy', 'sell'] as const)('reopens the original %s price and signed message hash after a lost submission response', async side => {
+  const fx = await fixture({ side })
   const quote = await fx.adapter.quote(fx.selection, signal)
+  const priceReview = describePumpPriceReview(quote)
   fx.rpc.sendRawTransaction.mockImplementationOnce(async wire => {
-    expect(fx.adapter.readReceipt()?.signature).toBe(bs58.encode(VersionedTransaction.deserialize(wire).signatures[0]))
+    const transaction = VersionedTransaction.deserialize(wire)
+    const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(transaction.message.serialize()))
+    expect(fx.adapter.readReceipt()).toMatchObject({
+      signature: bs58.encode(transaction.signatures[0]), messageHash: Buffer.from(digest).toString('hex'), priceReview,
+    })
     throw new Error('fixture network loss')
   })
   await expect(fx.adapter.execute(quote, fx.execution)).rejects.toThrow(/outcome is unknown/)
-  expect(fx.adapter.readReceipt()).toEqual(fx.execution.onReceipt.mock.calls[0][0])
+  const reopened = createPumpTradeAdapter(fx.rpc, () => fx.storage, action => action()).readReceipt()
+  expect(reopened).toEqual(fx.execution.onReceipt.mock.calls[0][0])
+  expect(reopened?.priceReview).toEqual(priceReview)
   expect(fx.rpc.sendRawTransaction.mock.calls).toHaveLength(1)
   await expect(fx.adapter.execute(quote, fx.execution)).rejects.toThrow(/fresh Pump quote/)
   expect(fx.execution.sign).toHaveBeenCalledOnce()
+})
+
+it.each(['buy', 'sell'] as const)('requires a successful second %s simulation and allows output above the reviewed quote', async side => {
+  for (const improved of [false, true]) {
+    const fx = await fixture({ side, slippageBps: 0 })
+    const original = await fx.adapter.quote(fx.selection, signal)
+    const simulate = fx.rpc.simulateTransaction.getMockImplementation()!
+    fx.rpc.simulateTransaction.mockImplementationOnce(async wire => {
+      const response = await simulate(wire)
+      if (!improved) {
+        response.value.err = { InstructionError: [0, { Custom: 6003 }] }
+      } else if (side === 'buy') {
+        const owner = response.value.postTokenBalances[0].uiTokenAmount
+        owner.amount = (BigInt(owner.amount) + 1n).toString()
+      } else {
+        response.value.postBalances[0] += 1n
+      }
+      return response
+    })
+    fx.execution.sign.mockRejectedValueOnce(new Error('Wallet declined'))
+    await expect(fx.adapter.execute(original, fx.execution)).rejects.toThrow(improved ? /Wallet declined/ : /successful, inspectable Pump simulation/)
+    expect(fx.execution.sign).toHaveBeenCalledTimes(improved ? 1 : 0)
+    expect(original.minimum.units).toBe(original.output.units)
+    expect(original.output.units).toBe(fx.economics.out)
+    expect(fx.rpc.sendRawTransaction).not.toHaveBeenCalled()
+    expect(fx.adapter.readReceipt()).toBeNull()
+  }
 })
 
 it('rejects changed signed bytes, expired review and signer cancellation before any submission', async () => {
@@ -150,6 +203,7 @@ it('rejects changed signed bytes, expired review and signer cancellation before 
   const reviewed = await cancelled.adapter.quote(cancelled.selection, signal)
   cancelled.execution.sign.mockRejectedValueOnce(new Error('Wallet cancelled'))
   await expect(cancelled.adapter.execute(reviewed, cancelled.execution)).rejects.toThrow('Wallet cancelled')
+  expect(cancelled.execution.onReceipt).not.toHaveBeenCalled()
   expect(expired.execution.sign).not.toHaveBeenCalled()
   for (const { rpc, adapter } of [fx, expired, cancelled]) {
     expect(rpc.sendRawTransaction).not.toHaveBeenCalled()

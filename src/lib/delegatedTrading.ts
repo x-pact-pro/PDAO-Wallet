@@ -4,6 +4,8 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { SolanaSignMessage, type SolanaSignMessageFeature } from '@solana/wallet-standard-features'
 import bs58 from 'bs58'
 import type { ConnectedExternalWallet } from './externalWallets'
+import { parseTradePriceReview, tradePriceSummary } from './executionPrice'
+import { SOL_MINT } from './jupiterOrder'
 import { ownerSigner, supportsOwnerMessage, type LocalMandate, type MandateScope } from './localMandate'
 import { decodeBase64, encodeBase64, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC } from './privatepay'
 import { exact, SOL_ASSET, validateMandate } from './spr-bot-wire.mjs'
@@ -230,8 +232,99 @@ function parseCapability(value: unknown): DelegationCapability {
   return value as DelegationCapability
 }
 
+const receiptStates = ['reserved', 'signing', 'expired', 'revoked', 'not_submitted', 'outcome_unknown', 'submitted', 'finalized', 'failed'] as const
+export type TradeReceiptState = typeof receiptStates[number]
+export type OriginalTradeReference = Readonly<{ reference: string; requestDigest?: string; signature?: string }>
+export const validTradeReference = (value: string) => /^[A-Za-z0-9_-]{1,64}$/.test(value)
+const invalidReceipt = 'Exchange returned inconsistent receipt details. Check the original reference again.'
+
+function receiptObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(invalidReceipt)
+  return value as Record<string, unknown>
+}
+function receiptUnits(value: unknown) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(value) || BigInt(value) >= 1n << 64n) throw new Error(invalidReceipt)
+  return value
+}
+function basisPoints(value: unknown) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100) throw new Error(invalidReceipt)
+  return value
+}
+function validTradeSignature(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value)) return false
+  return bs58.decode(value).length === 64
+}
+
+function reviewedOrder(value: unknown, mandate: PublicTradeMandate) {
+  const r = receiptObject(value)
+  if (r.network !== mandate.network || r.venue !== mandate.venue || r.router !== 'metis' || r.strategy !== mandate.strategy ||
+      r.beneficiary !== mandate.beneficiary || r.assetMint !== mandate.assetMint || r.destination !== mandate.destination) {
+    throw new Error('Exchange returned a trade outside the saved mandate.')
+  }
+  const inputSol = mandate.assetMint === SOL_ASSET
+  const review = parseTradePriceReview({
+    inputMint: mandate.assetMint, outputMint: mandate.destination, inputDecimals: inputSol ? 9 : 6, outputDecimals: inputSol ? 6 : 9,
+    inputLabel: delegationAsset(mandate.assetMint), outputLabel: delegationAsset(mandate.destination),
+    inputUnits: r.inputUnits, expectedOutputUnits: r.quotedOutputUnits, minimumOutputUnits: r.minimumOutputUnits,
+  })
+  if (!review) throw new Error(invalidReceipt)
+  const maxNetworkFee = receiptUnits(r.maxNetworkFeeLamports), maxRent = receiptUnits(r.maxRentLamports)
+  const feeCap = BigInt(maxNetworkFee) + BigInt(maxRent)
+  const requestMinimum = r.requestMinOutputUnits === undefined ? null : receiptUnits(r.requestMinOutputUnits)
+  const slippageBps = r.slippageBps === undefined ? null : basisPoints(r.slippageBps)
+  const feeBps = basisPoints(r.platformFeeBps), feeMint = r.platformFeeMint
+  if ((feeBps === 0 ? feeMint !== null : feeMint !== SOL_MINT && feeMint !== PRIVATEPAY_USDC) ||
+      feeCap > BigInt(mandate.maxOrderFee) || BigInt(review.inputUnits) + (inputSol ? feeCap : 0n) > BigInt(mandate.maxOrderUnits) ||
+      BigInt(requestMinimum ?? review.minimumOutputUnits) * BigInt(mandate.minRateDenominator) < BigInt(review.inputUnits) * BigInt(mandate.minRateNumerator) ||
+      (requestMinimum !== null && BigInt(requestMinimum) > BigInt(review.minimumOutputUnits))) throw new Error(invalidReceipt)
+  const feeAsset = feeMint === SOL_MINT ? 'SOL' : feeMint === PRIVATEPAY_USDC ? 'USDC' : null
+  return { review, requestMinimum, slippageBps, maxNetworkFee, maxRent, feeBps, feeAsset }
+}
+
+function settledOrder(value: unknown, state: 'finalized' | 'failed', order: ReturnType<typeof reviewedOrder>) {
+  const o = receiptObject(value)
+  const spent = receiptUnits(o.spentUnits), net = receiptUnits(o.receivedUnits)
+  const networkFee = receiptUnits(o.networkFeeLamports), rent = receiptUnits(o.rentLamports)
+  const gross = o.grossReceivedUnits === undefined ? null : receiptUnits(o.grossReceivedUnits)
+  const outputFee = o.outputFeeUnits === undefined ? null : receiptUnits(o.outputFeeUnits)
+  const { effectiveAt, slot } = o
+  if (o.state !== state || typeof effectiveAt !== 'number' || !Number.isSafeInteger(effectiveAt) || effectiveAt < 0 || effectiveAt > 8.64e15 ||
+      (slot !== undefined && (typeof slot !== 'number' || !Number.isSafeInteger(slot) || slot < 0)) ||
+      BigInt(networkFee) + BigInt(rent) !== BigInt(receiptUnits(o.feeLamports)) ||
+      BigInt(networkFee) > BigInt(order.maxNetworkFee) || BigInt(rent) > BigInt(order.maxRent)) throw new Error(invalidReceipt)
+  if (state === 'failed') {
+    if (spent !== '0' || net !== '0' || rent !== '0' || gross !== null || outputFee !== null) throw new Error(invalidReceipt)
+  } else if (spent !== order.review.inputUnits || BigInt(net) < BigInt(order.review.minimumOutputUnits) ||
+      (gross === null) !== (outputFee === null) || (gross !== null && outputFee !== null &&
+        (BigInt(net) + BigInt(outputFee) !== BigInt(gross) || BigInt(outputFee) > BigInt(gross) * BigInt(order.feeBps) / 10_000n ||
+          (outputFee !== '0' && order.feeAsset !== order.review.outputLabel)))) throw new Error(invalidReceipt)
+  return { effectiveAt, slot, spent, net, gross, outputFee, rent, networkFee }
+}
+
+function parseReceipt(value: unknown, mandate: PublicTradeMandate, original: OriginalTradeReference) {
+  const r = receiptObject(value)
+  if (r.mode !== 'public_trade' || r.reference !== original.reference || r.mandateDigest !== delegationScope(mandate).mandateDigest ||
+      typeof r.requestDigest !== 'string' || !/^[0-9a-f]{64}$/.test(r.requestDigest) ||
+      (original.requestDigest !== undefined && original.requestDigest !== r.requestDigest) ||
+      (original.signature !== undefined && original.signature !== r.signature)) {
+    throw new Error('Exchange could not verify the original mandate and trade reference.')
+  }
+  const state = receiptStates.find(s => s === r.state)
+  if (!state) throw new Error(invalidReceipt)
+  const signed = ['submitted', 'outcome_unknown', 'finalized', 'failed'].includes(state)
+  if (signed ? !validTradeSignature(r.signature) || r.review == null : r.signature !== null || r.review !== null) throw new Error(invalidReceipt)
+  const order = signed ? reviewedOrder(r.review, mandate) : null
+  const settled = state === 'finalized' || state === 'failed'
+  if (!settled && r.outcome !== null) throw new Error(invalidReceipt)
+  const outcome = settled && order ? settledOrder(r.outcome, state, order) : null
+  const prices = order ? tradePriceSummary(order.review, state === 'finalized' && outcome ?
+    { ...order.review, inputUnits: outcome.spent, outputUnits: outcome.net } : null) : null
+  return { state, reference: original.reference, requestDigest: r.requestDigest, signature: signed ? r.signature as string : null, order, outcome, prices }
+}
+export type DelegatedTradeReceipt = ReturnType<typeof parseReceipt>
+
 export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
-  async function request(action: 'capabilities' | 'prepare' | 'install' | 'status' | 'revoke', signal: AbortSignal, body?: object) {
+  async function request(action: 'capabilities' | 'prepare' | 'install' | 'status' | 'revoke' | 'receipt', signal: AbortSignal, body?: object) {
     signal.throwIfAborted()
     const response = await fetcher(`${route}/${action}`, {
       method: body ? 'POST' : 'GET', headers: body ? { accept: 'application/json', 'content-type': 'application/json' } : { accept: 'application/json' },
@@ -294,6 +387,22 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
         throw new Error('Invalid Exchange mandate status.')
       }
       return Object.freeze({ state, asOf, orders, totalUnits, totalFee, dailyUnits, dailyFee })
+    },
+    async receipt(approval: ApprovedDelegation, original: OriginalTradeReference, signal: AbortSignal): Promise<DelegatedTradeReceipt> {
+      const checked = validateApproval(approval)
+      if (!validTradeReference(original.reference)) throw new Error('Enter the original Exchange trade reference.')
+      let data: unknown
+      try { data = await request('receipt', signal, { mandateEnvelope: checked, reference: original.reference }) }
+      catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof DelegationError) {
+          if (error.status === 404 && error.code === 'SPR_NOT_RESERVED') throw new Error('No trade receipt was found for this mandate and reference.')
+          if (error.status === 403) throw new Error('Exchange did not accept the saved mandate signatures.')
+          if (error.status === 404 && error.code === 'SPR_UNKNOWN_MANDATE') throw new Error('Exchange could not find the saved mandate.')
+        }
+        throw new Error('Receipt lookup unavailable. Check the same reference again.')
+      }
+      return parseReceipt(data, checked.mandate, original)
     },
     async revoke(approval: ApprovedDelegation, revocation: Revocation, signal: AbortSignal) {
       const expected = delegationScope(validateApproval(approval).mandate)

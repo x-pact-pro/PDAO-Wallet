@@ -4,10 +4,10 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import bs58 from 'bs58'
 import { canonical, decodeBase64, encodeBase64, formatUsdc, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC } from './privatepay'
+import { solanaMainnetRpcUrl } from './solanaMainnet'
 import type { PreparedSolanaTransaction } from './walletVault'
 
 const mainnet = 'solana-mainnet-beta'
-const rpcUrl = 'https://api.mainnet-beta.solana.com'
 const tokenProgram = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const ataProgram = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 const memoProgram = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
@@ -374,7 +374,7 @@ async function buildTransaction(quote: ExchangeQuote, payer: string, value: unkn
 
 export function createExchangePaymentRpc(fetcher: typeof fetch = fetch) {
   async function rpc(method: string, params: unknown[], signal: AbortSignal) {
-    const response = await fetcher(rpcUrl, {
+    const response = await fetcher(solanaMainnetRpcUrl, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
     })

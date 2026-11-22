@@ -48,6 +48,88 @@
   color: #ead09a;
 }
 
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel {
+  padding: 1rem var(--disclosure-inset);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel + .bot-panel {
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > h2 {
+  margin: 0 0 .45rem;
+  color: var(--wallet-silver);
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > p:not([role], .form-error),
+.app-shell .routed-trade-help > p,
+.app-shell [aria-labelledby="agent-client-heading"] > p,
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure > p {
+  max-inline-size: 65ch;
+  margin-block: .5rem;
+  color: var(--wallet-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > p:last-child {
+  margin-block-end: 0;
+}
+
+.app-shell .routed-trade-help[open] > p,
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure[open] > :is(p, pre) {
+  margin: .75rem;
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure + .wallet-disclosure {
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--wallet-blue);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure a:focus-visible {
+  outline: 2px solid #f3cb89;
+  outline-offset: 2px;
+}
+
+.app-shell .payment-intro > .payment-disclosure {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: .75rem;
+  max-inline-size: 65ch;
+  margin-block-start: 1rem;
+  padding-block: .65rem;
+  color: var(--wallet-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.app-shell .payment-intro > .payment-disclosure + .payment-disclosure {
+  margin-block-start: 0;
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell .payment-intro > .payment-disclosure svg {
+  justify-self: center;
+  margin-block-start: .16rem;
+  color: var(--wallet-blue);
+}
+
 /* Focus stays inside horizontally scrolling tab strips. */
 .app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button:focus-visible {
   outline: 2px solid #f3cb89;

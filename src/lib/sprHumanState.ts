@@ -8,9 +8,10 @@ import { resolveRegisteredAddress } from '@heliuslabs/spr/wallet'
 import { type MerkleProof, type NonInclusionProof, type RpcAccount } from '@heliuslabs/spr/client'
 import { address, getBase58Decoder, type Address, type createSolanaRpc } from '@solana/kit'
 import { createSprReadGateway, sprEndpoint } from './sprReadGateway'
+import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 export const defaultTree = getTreeAddress(DEFAULT_TREE_ID)
-export const humanRpcUrl = 'https://solana-rpc.publicnode.com'
+export const humanRpcUrl = solanaMainnetRpcUrl
 export type HumanRpc = ReturnType<typeof createSolanaRpc<typeof humanRpcUrl>>
 const genesis = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const loader = address('BPFLoaderUpgradeab1e11111111111111111111111')

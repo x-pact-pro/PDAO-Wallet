@@ -30,6 +30,9 @@ describe('routed Trade wallet entry', () => {
       onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
+    expect(html).toContain('<option value="0" selected="">Quoted price or better (0%)</option>')
+    expect(html).toContain('<option value="50">Allow up to 0.5% worse</option>')
+    expect(html).toContain('<option value="100">Allow up to 1% worse</option>')
     expect(html).toMatch(/<button type="button" class="button-primary trade-submit">Choose or connect a wallet/)
     expect(html).toContain('<details class="routed-trade-help">')
     expect(html).not.toContain('Approve in wallet')

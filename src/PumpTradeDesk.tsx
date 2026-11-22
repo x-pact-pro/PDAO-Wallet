@@ -5,7 +5,9 @@ import { canSignMainnetSwap, signWithExternalSolanaWallet, type ConnectedExterna
 import type { JupiterChainState, JupiterReceipt } from './lib/jupiterOrder'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
-import { pumpTradeAdapter } from './lib/pumpTrade'
+import { PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
+import { describePumpPriceReview, pumpTradeAdapter } from './lib/pumpTrade'
+import { tradePriceSummary } from './lib/executionPrice'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import './PumpTradeDesk.css'
 
@@ -16,18 +18,9 @@ type TradeWallet = {
   address: string
 } & ({ external: ExternalWallet; local?: never } | { local: WalletRecord; external?: never })
 
-export type PumpTradeSelection = Readonly<{ mint: string; side: 'buy' | 'sell'; amount: string; payer: string }>
-export type Amount = Readonly<{ units: bigint; decimals: number; asset: 'SOL' | 'token' }>
-export type PumpDeskQuote = Readonly<{
-  selection: PumpTradeSelection
-  expiresAt: number
-  route: string
-  input: Amount
-  output: Amount
-  minimum: Amount
-  slippageBps: number
-  fees: readonly { label: string; amount: Amount }[]
-}>
+export type PumpTradeSelection = PumpSelection
+export type Amount = PumpAmount
+export type PumpDeskQuote = PumpQuote
 
 type PumpTradeAdapter = {
   quote(selection: PumpTradeSelection, signal: AbortSignal): Promise<PumpDeskQuote>
@@ -74,9 +67,12 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 export function pumpTradeReviewCurrent(quote: PumpDeskQuote, selection: PumpTradeSelection, now: number) {
   return now < quote.expiresAt && quote.selection.mint === selection.mint && quote.selection.payer === selection.payer
     && quote.selection.side === selection.side && quote.selection.amount === selection.amount
+    && quote.slippageBps === (quote.selection.slippageBps ?? PUMP_SLIPPAGE_BPS)
+    && quote.slippageBps === (selection.slippageBps ?? PUMP_SLIPPAGE_BPS)
 }
 
 export function PumpTradeQuoteDetails({ quote, expired }: { quote: PumpDeskQuote; expired: boolean }) {
+  const price = tradePriceSummary(describePumpPriceReview(quote))
   return <>
     <h3>Review transaction</h3>
     {expired && <p role="alert">This quote expired. Request a fresh quote.</p>}
@@ -84,9 +80,11 @@ export function PumpTradeQuoteDetails({ quote, expired }: { quote: PumpDeskQuote
       <dt>Route</dt><dd>{quote.route}</dd>
       <dt>Token mint</dt><dd><code dir="ltr">{quote.selection.mint}</code></dd>
       <dt>Signing wallet</dt><dd><code dir="ltr">{quote.selection.payer}</code></dd>
-      <dt>You pay</dt><dd>{formatAmount(quote.input)}</dd>
+      <dt>{quote.selection.side === 'buy' ? 'SOL spend budget' : 'Tokens to sell'}</dt><dd>{formatAmount(quote.input)}</dd>
       <dt>Expected output</dt><dd>{formatAmount(quote.output)}</dd>
       <dt>Minimum received</dt><dd>{formatAmount(quote.minimum)}</dd>
+      <dt>Expected execution rate</dt><dd><bdi dir="ltr">{price.quoted} {price.direction}</bdi></dd>
+      <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{price.minimum} {price.direction}</bdi></dd>
       <dt>Slippage limit</dt><dd>{quote.slippageBps / 100}%</dd>
       {quote.fees.map(fee => <Fee key={fee.label} fee={fee} />)}
       <dt>Quote expires</dt><dd><time dateTime={new Date(quote.expiresAt).toISOString()}>{new Date(quote.expiresAt).toLocaleTimeString()}</time></dd>
@@ -107,6 +105,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [tokenInput, setTokenInput] = useState('')
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [amount, setAmount] = useState('')
+  const [slippageBps, setSlippageBps] = useState<PumpSlippageBps>(0)
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -265,7 +264,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       return
     }
     const startRevision = revision.current
-    const selection = { mint: identity.mint, side, amount: exactAmount, payer: wallet.address }
+    const selection = { mint: identity.mint, side, amount: exactAmount, payer: wallet.address, slippageBps }
     void run('quote', async signal => {
       const quote = await adapter.quote(selection, signal)
       signal.throwIfAborted()
@@ -287,7 +286,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         signal.throwIfAborted()
         if (revision.current !== reviewRevision || !sameWallet(wallet, activeWallet.current) ||
             (wallet.external && !canSignMainnetSwap(wallet.external)) ||
-            !pumpTradeReviewCurrent(quote, { mint: parseLaunchTokenInput(tokenInput)?.mint ?? '', side, amount: amount.trim(), payer: wallet.address }, Date.now())) {
+            !pumpTradeReviewCurrent(quote, { mint: parseLaunchTokenInput(tokenInput)?.mint ?? '', side, amount: amount.trim(), payer: wallet.address, slippageBps }, Date.now())) {
           throw new Error('This quote expired or the signing wallet changed. Request a fresh quote.')
         }
       }
@@ -365,6 +364,19 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         <label>{side === 'buy' ? 'Amount in SOL' : 'Amount in tokens'}
           <input value={amount} inputMode="decimal" maxLength={39} disabled={inputsLocked}
             onChange={event => { edit(); setAmount(event.target.value) }} />
+        </label>
+        <label className="pump-trade-wide">Price protection
+          <select value={slippageBps} disabled={inputsLocked} onChange={event => {
+            const value = Number(event.target.value)
+            if (value === 0 || value === 50 || value === 100) {
+              edit()
+              setSlippageBps(value)
+            }
+          }}>
+            <option value={0}>Quoted price or better (0%)</option>
+            <option value={50}>Allow up to 0.5% lower</option>
+            <option value={100}>Allow up to 1% lower</option>
+          </select>
         </label>
         <label className="pump-trade-wide">Signing wallet
           <select value={walletId} disabled={inputsLocked} onChange={event => { edit(); setWalletId(event.target.value) }}>

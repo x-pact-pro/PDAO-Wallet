@@ -1,5 +1,5 @@
 import {
-  decodeJupiterTransaction, jupiterReceiptKey, normalizeJupiterExecution, readJupiterChainStatus, readJupiterReceipt,
+  decodeJupiterTransaction, describeJupiterPriceReview, jupiterReceiptKey, normalizeJupiterExecution, readJupiterChainStatus, readJupiterReceipt,
   saveJupiterReceipt, verifySignedJupiterOrder,
   type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
 } from './jupiterOrder'
@@ -22,8 +22,7 @@ export async function withJupiterExecutionLock<T>(action: () => Promise<T>): Pro
   })
 }
 
-function readSavedReceipt(storage: Pick<Storage, 'getItem'>) {
-  const raw = storage.getItem(jupiterReceiptKey)
+function readSavedReceipt(raw: string | null) {
   if (raw === null) return null
   const receipt = readJupiterReceipt({ getItem: () => raw })
   if (!receipt) throw new Error('The saved swap receipt could not be read. Verify the previous trade before continuing.')
@@ -59,7 +58,7 @@ export async function executeJupiterSwap({
   order: JupiterIntent
   inspection: InspectedSwap
   connection: ReceiptConnection
-  storage: Pick<Storage, 'getItem' | 'setItem'>
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   assertCurrent(): void
   reinspect(transaction: ReturnType<typeof decodeJupiterTransaction>): Promise<InspectedSwap>
   sign(transaction: PreparedSolanaTransaction): Promise<string>
@@ -77,7 +76,8 @@ export async function executeJupiterSwap({
         !/^[1-9]\d{0,19}$/.test(order.lastValidBlockHeight) || BigInt(order.lastValidBlockHeight) > (1n << 64n) - 1n) {
       throw new Error('The Jupiter order is missing valid execution details. Request a fresh quote.')
     }
-    const previous = readSavedReceipt(storage)
+    const priceReview = describeJupiterPriceReview(order)
+    const previous = readSavedReceipt(storage.getItem(jupiterReceiptKey))
     if (previous) {
       if (previous.messageHash === inspection.messageHash) {
         onReceipt(previous)
@@ -104,18 +104,31 @@ export async function executeJupiterSwap({
       onReceipt(previous)
       throw new Error('This transaction was already recorded. Check its Solana status.')
     }
-    if (!(await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value)
+    const [blockhashStatus, blockHeight] = await Promise.all([
+      connection.isBlockhashValid(blockhash, { commitment: 'confirmed' }),
+      connection.getBlockHeight('confirmed'),
+    ])
+    if (!blockhashStatus.value || blockHeight > BigInt(order.lastValidBlockHeight))
       throw new Error('The signed transaction blockhash expired. Request a new quote.')
     current()
-    const concurrent = readSavedReceipt(storage)
+    const priorValue = storage.getItem(jupiterReceiptKey)
+    const concurrent = readSavedReceipt(priorValue)
     if (concurrent && concurrent.signature !== previous?.signature) {
       onReceipt(concurrent)
       throw new Error('A previous swap is awaiting a Solana chain check.')
     }
-    const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash }
+    const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash, priceReview }
     saveJupiterReceipt(storage, receipt)
-    if (readSavedReceipt(storage)?.signature !== signature) throw new Error('Could not save the transaction receipt.')
+    if (storage.getItem(jupiterReceiptKey) !== JSON.stringify(receipt)) throw new Error('Could not save the transaction receipt.')
+    try {
+      current()
+    } catch (error) {
+      if (priorValue === null) storage.removeItem(jupiterReceiptKey)
+      else storage.setItem(jupiterReceiptKey, priorValue)
+      throw error
+    }
+    const submitted = submitOnce(request, signed, order, signature)
     onReceipt(receipt)
-    return submitOnce(request, signed, order, signature)
+    return submitted
   })
 }

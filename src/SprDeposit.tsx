@@ -113,6 +113,14 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
       <button type="button" className="button-secondary" disabled={busy} onClick={() => void checkStatus()}>Check deposit status</button>
       {(status === 'confirmed' || status === 'failed') && <button type="button" className="button-secondary" disabled={busy} onClick={finish}>Done</button>}
     </div> : record && <>
+      <p>A deposit can confirm on Solana while the private indexer is unavailable. To view your private balance in PDAO, you need to sign in, unlock your wallet and reach the indexer. To withdraw in PDAO, your device must also generate a proof.</p>
+      <button type="button" className="button-secondary" aria-controls="private-ring-balances" onClick={() => {
+        const panel = document.getElementById('private-ring-balances')
+        if (panel instanceof HTMLDetailsElement) {
+          panel.open = true
+          panel.querySelector('summary')?.focus()
+        }
+      }}>Check private balance and history</button>
       <label className="modal-field">On-device Solana account
         <select disabled={busy || Boolean(quote)} value={record.id} onChange={event => { setSelected(event.target.value); resetReview() }}>
           {records.map((item, index) => <option key={item.id} value={item.id}>Wallet {index + 1} · {item.solanaAddress.slice(0, 6)}…{item.solanaAddress.slice(-6)}</option>)}

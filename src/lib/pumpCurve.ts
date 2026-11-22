@@ -3,9 +3,9 @@ import { PublicKey, TransactionInstruction, TransactionMessage, VersionedTransac
 import { SOL_MINT } from './jupiterOrder'
 
 // Fixed Pump v2 account order and discriminators from the publisher's IDL.
-// https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump.json
+// https://github.com/pump-fun/pump-public-docs/blob/bc35796152027d2744ca02066d305438e34b67e7/idl/pump.json
 // v2 refuses a buy across the curve boundary with partial_fill=false.
-// https://github.com/pump-fun/pump-public-docs/blob/main/docs/SYNTHETIC_MIGRATION.md
+// https://github.com/pump-fun/pump-public-docs/blob/bc35796152027d2744ca02066d305438e34b67e7/docs/SYNTHETIC_MIGRATION.md
 export const PUMP = new PublicKey('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P')
 export const PUMP_FEES = new PublicKey('pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ')
 const SPL = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
@@ -30,7 +30,8 @@ const u64 = (data: Uint8Array, offset: number) => view(data).getBigUint64(offset
 const keyAt = (data: Uint8Array, offset: number) => new PublicKey(data.slice(offset, offset + 32))
 const ceilFee = (amount: bigint, bps: bigint) => (amount * bps + BS - 1n) / BS
 
-export type PumpSelection = Readonly<{ mint: string; side: 'buy' | 'sell'; amount: string; payer: string }>
+export type PumpSlippageBps = 0 | 50 | 100
+export type PumpSelection = Readonly<{ mint: string; side: 'buy' | 'sell'; amount: string; payer: string; slippageBps?: PumpSlippageBps }>
 export type PumpAmount = Readonly<{ units: bigint; decimals: number; asset: 'SOL' | 'token' }>
 export type PumpQuote = Readonly<{
   selection: PumpSelection; expiresAt: number; route: string; input: PumpAmount; output: PumpAmount; minimum: PumpAmount
@@ -95,7 +96,8 @@ function feeRates(data: Uint8Array, marketCap: bigint) {
 
 export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state: {
   virtualSol: bigint; virtualTokens: bigint; realSol: bigint; realTokens: bigint; protocol: bigint; creator: bigint
-}) {
+}, slippageBps: PumpSlippageBps = PUMP_SLIPPAGE_BPS) {
+  if (slippageBps !== 0 && slippageBps !== 50 && slippageBps !== 100) throw new Error('Choose a supported Pump price tolerance.')
   const { virtualSol, virtualTokens, realSol, realTokens, protocol, creator } = state
   if (input <= 0n || input > U64_MAX || virtualSol <= 0n || virtualTokens <= 0n || realTokens <= 0n ||
       protocol < 0n || creator < 0n || protocol + creator >= BS) throw new Error('The active Pump curve cannot quote this amount.')
@@ -109,7 +111,8 @@ export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state
   const creatorFee = ceilFee(net, creator)
   const out = side === 'buy' ? (net - 1n) * virtualTokens / (virtualSol + net - 1n) : net - protocolFee - creatorFee
   if (side === 'buy' ? out >= realTokens : net > realSol) throw new Error('This trade exceeds the remaining Pump curve liquidity.')
-  const minimum = out * (BS - BigInt(PUMP_SLIPPAGE_BPS)) / BS
+  // Round the allowed loss down to whole base units so the signed floor always meets the selected tolerance.
+  const minimum = out - out * BigInt(slippageBps) / BS
   if (minimum <= 0n || out > U64_MAX) throw new Error('The trade does not have a usable minimum output.')
   return { out, minimum, protocolFee, creatorFee }
 }
@@ -117,7 +120,7 @@ export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state
 export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelection, signal: AbortSignal, now: () => number) {
   const expiresAt = now() + PUMP_REVIEW_MS
   signal.throwIfAborted()
-  const { side } = selection
+  const { side, slippageBps = PUMP_SLIPPAGE_BPS } = selection
   if (side !== 'buy' && side !== 'sell') throw new Error('Select buy or sell.')
   const mint = new PublicKey(selection.mint), user = new PublicKey(selection.payer)
   if (mint.toBase58() !== selection.mint || user.toBase58() !== selection.payer || mint.equals(SOL) || mint.equals(SYSTEM)) {
@@ -161,7 +164,7 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   const economics = quotePumpCurve(amount, side, {
     virtualSol, virtualTokens, realSol, realTokens, protocol: rate.protocol,
     creator: creator.equals(SYSTEM) ? 0n : customCreatorBps || rate.creator,
-  })
+  }, slippageBps)
   const vault = await pda(PUMP, 'creator-vault', creator)
   const [curveToken, userToken, feeQuote, buybackQuote, curveQuote, userQuote, vaultQuote, volumeQuote] = await Promise.all([
     associated(curve, tokenProgram, mint), associated(user, tokenProgram, mint), associated(feeRecipient, SPL, SOL),
@@ -219,7 +222,7 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   if (maxRent < 0n || maxRent > 10_000_000n) throw new Error('Pump account rent exceeds the supported ceiling.')
   const feeLine = (label: string, units: bigint) => Object.freeze({ label, amount: Object.freeze({ units, decimals: 9, asset: 'SOL' as const }) })
   const quote: PumpQuote = Object.freeze({ selection: Object.freeze({ ...selection }), expiresAt, route: 'Pump.fun bonding curve',
-    slippageBps: PUMP_SLIPPAGE_BPS, input: amountIn, output: amountOut, minimum: Object.freeze({ ...amountOut, units: economics.minimum }),
+    slippageBps, input: amountIn, output: amountOut, minimum: Object.freeze({ ...amountOut, units: economics.minimum }),
     fees: Object.freeze([feeLine('Estimated Pump protocol fee (included)', economics.protocolFee),
       feeLine('Estimated creator fee (included)', economics.creatorFee), feeLine('Solana network fee', fee.value),
       ...(maxRent ? [feeLine('Maximum account rent', maxRent)] : [])]),
