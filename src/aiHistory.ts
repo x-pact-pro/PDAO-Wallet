@@ -3,6 +3,27 @@ export type AskHistoryMessage = { role: 'user' | 'assistant'; content: string }
 export const ASK_HISTORY_MAX_MESSAGES = 6
 export const ASK_HISTORY_MAX_CONTENT_LENGTH = 700
 
+export function appendDictation(draft: string, transcript: string, limit: number): string {
+  const next = [draft.trimEnd(), transcript.trim()].filter(Boolean).join(' ')
+  if (next.length > limit) throw new Error(`Your draft and dictation exceed ${limit} characters. Shorten the draft and try again.`)
+  return next
+}
+
+/** Use the preferred browser or WebView language without sending its full language list. */
+export function preferredResponseLanguage(locales: readonly string[] = navigator.languages?.length
+  ? navigator.languages
+  : [navigator.language]): string | undefined {
+  for (const locale of locales) {
+    try {
+      const tag = new Intl.Locale(locale).baseName
+      if (tag.length <= 63 && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(tag)) return tag
+    } catch {
+      // A malformed platform preference must not prevent the user from asking.
+    }
+  }
+  return undefined
+}
+
 /**
  * Build request context from the prior visible transcript, excluding the pending
  * question. Keep only the latest three completed turns; never mutate the UI's
@@ -40,7 +61,7 @@ export function prepareAskHistory(messages: readonly unknown[]): AskHistoryMessa
 
 type CatalogService = {
   title?: string; name?: string; id?: string; description?: string; summary?: string
-  category?: string; price?: number | string; currency?: string
+  category?: string; price?: number | string | null; currency?: string
 }
 
 function boundedText(value: unknown, limit: number) {
@@ -50,7 +71,10 @@ function boundedText(value: unknown, limit: number) {
 }
 
 /** Match the standalone Lambda's limits, including JSON escaping in its body cap. */
-export function buildAskBody(message: string, messages: readonly unknown[], catalog: readonly CatalogService[]) {
+export function buildAskBody(message: string, messages: readonly unknown[], catalog: readonly CatalogService[], responseLanguage?: string, researchQuery?: string, options?: {
+  interaction?: 'conversation'
+  context?: 'bot_policy_review' | 'trade_quote_review'
+}) {
   const history = prepareAskHistory(messages)
   const services = catalog.slice(0, 12).filter(service => service && typeof service === 'object').map(service => ({
     title: boundedText(service.title ?? service.name ?? service.id, 80) || 'Agent service',
@@ -60,7 +84,10 @@ export function buildAskBody(message: string, messages: readonly unknown[], cata
       && service.price >= 0 && service.price <= 10_000 ? service.price : null,
     currency: boundedText(service.currency, 12) || 'USDC',
   }))
-  const serialize = () => JSON.stringify({ message, history, services })
+  const serialize = () => JSON.stringify({ message, history, services, responseLanguage,
+    ...(researchQuery && { research: true, researchQuery }),
+    ...options,
+  })
   let body = serialize()
   while (body.length > 9_000 && (services.length || history.length)) {
     if (services.length) services.pop()

@@ -1,0 +1,164 @@
+import captureUrl from './liveVoiceCapture.js?url&no-inline'
+
+export type LiveVoiceRole = 'ask' | 'bot'
+export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number }
+export type LiveVoiceState = 'connecting' | 'listening' | 'speaking'
+export const LIVE_VOICE_AUDIENCE = 'https://wallet.privatedao.org/api'
+
+export function trustedVoiceOrigin(value: unknown, pageOrigin: string, dev: boolean): string | undefined {
+  if (value === 'https://voice.privatedao.org') return value
+  if (dev && value === 'http://127.0.0.1:8787' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(pageOrigin)) return value
+}
+
+export function voicePolicy(maxOrder: string, dailyBudget: string): VoicePolicy {
+  const result: VoicePolicy = {}
+  for (const [field, raw] of [['maxOrderUsd', maxOrder], ['dailyBudgetUsd', dailyBudget]] as const) {
+    const value = Number(raw)
+    if (raw.trim() && Number.isFinite(value) && value >= 0 && value <= 1_000_000) result[field] = value
+  }
+  return result
+}
+
+type LiveVoiceOptions = {
+  origin: string
+  role: LiveVoiceRole
+  language: string
+  policy?: VoicePolicy
+  token: () => Promise<string>
+  signal: AbortSignal
+  onState: (state: LiveVoiceState) => void
+  onCaption?: (role: 'user' | 'assistant', text: string) => void
+}
+
+// Resolves on a deliberate stop, rejects on a transport or device failure.
+// The signal also owns resources acquired after an in-flight permission prompt.
+export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
+  const { origin, role, language, signal, onState, onCaption } = options
+  signal.throwIfAborted()
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) throw new Error('This device needs microphone access and Web Audio for live voice.')
+  const context = new AudioContext()
+  let resolveSession: () => void
+  let rejectSession: (error: Error) => void
+  const finished = new Promise<void>((resolve, reject) => {
+    resolveSession = resolve
+    rejectSession = reject
+  })
+  // A close/error can arrive while the microphone setup is still pending.
+  void finished.catch(() => {})
+  const outputs = new Set<AudioBufferSourceNode>()
+  let stream: MediaStream | undefined, socket: WebSocket | undefined, input: AudioWorkletNode | undefined
+  let ready = false, playbackAt = 0, closed = false
+  const flush = () => {
+    for (const source of outputs) {
+      source.onended = null
+      source.stop()
+      source.disconnect()
+    }
+    outputs.clear()
+    playbackAt = 0
+  }
+  const close = () => {
+    if (closed) return
+    closed = true
+    ready = false
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'stop' }))
+    socket?.close()
+    stream?.getTracks().forEach(track => track.stop())
+    if (input) { input.port.onmessage = null; input.disconnect() }
+    flush()
+    if (context.state !== 'closed') void context.close().catch(() => {})
+  }
+  const stop = () => { close(); resolveSession() }
+  const fail = (message: string) => { if (!closed) { close(); rejectSession(new Error(message)) } }
+  signal.addEventListener('abort', stop, { once: true })
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const setup = async () => {
+    await context.resume()
+    if (closed) return
+    const media = await navigator.mediaDevices.getUserMedia({ audio: {
+      channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+    }, video: false })
+    if (closed) { media.getTracks().forEach(track => track.stop()); return }
+    stream = media
+    for (const track of media.getAudioTracks()) track.onended = () => fail('The microphone was disconnected.')
+    await context.audioWorklet.addModule(captureUrl)
+    if (closed) return
+    input = new AudioWorkletNode(context, 'pdao-live-voice')
+    context.createMediaStreamSource(media).connect(input)
+    input.connect(context.destination) // Worklet output is silent. Only the remote model plays.
+    const bearer = await options.token()
+    if (closed) return
+    const response = await fetch(`${origin}/v1/voice/tickets`, {
+      method: 'POST', headers: { Authorization: `Bearer ${bearer}` }, credentials: 'omit',
+      redirect: 'error', cache: 'no-store', signal,
+    })
+    if (!response.ok) throw new Error(response.status === 429 ? 'Live voice usage limit reached.' :
+      response.status === 401 || response.status === 403 ? 'Sign in to use live voice.' : 'The live voice service is unavailable.')
+    const { ticket } = await response.json()
+    if (!/^[A-Za-z0-9_-]{20,256}$/.test(typeof ticket === 'string' ? ticket : '')) throw new Error('The voice service returned an invalid session.')
+    if (closed) return
+    const url = new URL('/v1/voice', origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    const connection = new WebSocket(url, ['pdao.voice.v1', `pdao.ticket.${ticket}`])
+    socket = connection
+    connection.binaryType = 'arraybuffer'
+    deadline = setTimeout(() => fail('The live voice service took too long to connect.'), 20000)
+    connection.onopen = () => {
+      if (closed) return
+      if (connection.protocol !== 'pdao.voice.v1') { fail('The voice service did not accept the audio protocol.'); return }
+      connection.send(JSON.stringify({ type: 'start', role, language, captions: Boolean(onCaption),
+        ...(role === 'bot' && options.policy ? { policy: options.policy } : {}) }))
+    }
+    connection.onclose = () => fail('The live voice connection closed.')
+    connection.onerror = () => fail('The live voice service could not be reached.')
+    input.port.onmessage = event => {
+      if (!ready || closed || connection.readyState !== WebSocket.OPEN) return
+      if (connection.bufferedAmount > 128000) { fail('The connection is too slow for live voice.'); return }
+      connection.send(event.data)
+    }
+    connection.onmessage = event => {
+      if (closed) return
+      if (typeof event.data === 'string') {
+        try {
+          const message = JSON.parse(event.data)
+          if (message.type === 'ready') {
+            clearTimeout(deadline); ready = true; onState('listening')
+          } else if (message.type === 'interrupted' && ready) {
+            flush(); onState('listening')
+          } else if (message.type === 'caption' && ready && onCaption &&
+            ['assistant', 'user'].includes(message.role) && typeof message.text === 'string' && message.text.length <= 6000) {
+            onCaption(message.role, message.text)
+          } else if (message.type === 'error') fail('The voice service could not continue this session.')
+        } catch { fail('The voice service sent an unreadable message.') }
+        return
+      }
+      if (!ready || !(event.data instanceof ArrayBuffer) || !event.data.byteLength || event.data.byteLength % 2 || event.data.byteLength > 192000) {
+        fail('The voice service sent invalid audio.')
+        return
+      }
+      const pcm = new Int16Array(event.data)
+      const buffer = context.createBuffer(1, pcm.length, 24000)
+      const out = buffer.getChannelData(0)
+      for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(context.destination)
+      playbackAt = Math.max(context.currentTime, playbackAt)
+      if (playbackAt - context.currentTime > 12) { source.disconnect(); fail('Playback fell behind. Start a new voice session.'); return }
+      outputs.add(source)
+      source.onended = () => {
+        outputs.delete(source); source.disconnect()
+        if (!outputs.size && !closed) onState('listening')
+      }
+      source.start(playbackAt)
+      playbackAt += buffer.duration
+      onState('speaking')
+    }
+  }
+  try {
+    void setup().catch(reason => fail(reason?.name === 'NotAllowedError' ?
+      'Allow microphone access to start live voice.' : reason instanceof TypeError ?
+        'The voice service or device audio is unavailable.' : reason?.message || 'Could not start live voice.'))
+    await finished
+  } finally { clearTimeout(deadline); signal.removeEventListener('abort', stop); close() }
+}

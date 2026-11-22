@@ -3,10 +3,20 @@ import {
   ASK_HISTORY_MAX_CONTENT_LENGTH,
   ASK_HISTORY_MAX_MESSAGES,
   buildAskBody,
+  preferredResponseLanguage,
   prepareAskHistory,
 } from '../../src/aiHistory'
 
 describe('Ask request history from the visible transcript', () => {
+  it('retains the current question unchanged and sends one canonical fallback language', () => {
+    const language = preferredResponseLanguage(['invalid locale', 'ar-eg-u-nu-arab', 'fr'])
+    expect(language).toBe('ar-EG')
+    expect(preferredResponseLanguage([' '])).toBeUndefined()
+    expect(preferredResponseLanguage(['zh-hant-tw'])).toBe('zh-Hant-TW')
+    const question = 'أجب بالفرنسية. ما هي رسوم الشبكة؟'
+    expect(JSON.parse(buildAskBody(question, [], [], language))).toMatchObject({ message: question, responseLanguage: 'ar-EG' })
+    expect(JSON.parse(buildAskBody(question, [], []))).not.toHaveProperty('responseLanguage')
+  })
   it('accounts for escaping when fitting the question, catalog and complete turns into the Lambda body limit', () => {
     const message = 'س'.repeat(1200)
     const turns = Array.from({ length: 3 }, () => [

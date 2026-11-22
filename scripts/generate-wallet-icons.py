@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Generate wallet artwork from the supplied transparent symbol and lockup PNGs.
 
-Run with Python 3 and Pillow, passing the symbol path followed by the lockup path.
+Run with Python 3 and Pillow. Pass the transparent symbol and optionally a lockup
+to regenerate the splash and shared in-app mark.
 """
 
 import argparse
 import base64
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / 'public'
@@ -54,10 +55,15 @@ def save(image, path):
     image.save(path, optimize=True)
 
 
-def generate(symbol, lockup):
-    save(center(symbol, (256, 256), (240, 240)), PUBLIC / 'assets/private-dao-mark.png')
+def generate_icons(symbol):
+    # Lift the blue ribbon on dark browser toolbars without changing the mark's silhouette.
+    small_symbol = ImageEnhance.Color(symbol).enhance(0.87)
+    small_symbol = ImageEnhance.Brightness(small_symbol).enhance(1.16)
+    small_symbol.putalpha(symbol.getchannel('A'))
     for size in (16, 32, 48, 128, 192, 512):
-        save(badge(symbol, size, 'rounded', 0.82), PUBLIC / f'icons/pdao-{size}.png')
+        small = size <= 48
+        save(badge(small_symbol if small else symbol, size, 'rounded', 0.89 if small else 0.82),
+             PUBLIC / f'icons/pdao-{size}.png')
     save(badge(symbol, 180, 'square', 0.75), PUBLIC / 'icons/pdao-apple-180.png')
     save(badge(symbol, 512, 'square', 0.68), PUBLIC / 'icons/pdao-maskable-512.png')
     save(badge(symbol, 512, 'square', 0.75), ROOT / 'fastlane/metadata/android/en-US/images/icon.png')
@@ -73,17 +79,20 @@ def generate(symbol, lockup):
     for density, multiplier in DENSITIES.items():
         launcher = RES / f'mipmap-{density}'
         size = round(48 * multiplier)
-        save(badge(symbol, size, 'rounded', 0.78), launcher / 'ic_launcher.png')
-        save(badge(symbol, size, 'round', 0.76), launcher / 'ic_launcher_round.png')
+        save(badge(small_symbol, size, 'rounded', 0.84), launcher / 'ic_launcher.png')
+        save(badge(small_symbol, size, 'round', 0.80), launcher / 'ic_launcher_round.png')
         canvas = round(108 * multiplier)
-        extent = round(58 * multiplier)
-        foreground = center(symbol, (canvas, canvas), (extent, extent))
+        extent = round(60 * multiplier)
+        foreground = center(small_symbol, (canvas, canvas), (extent, extent))
         save(foreground, launcher / 'ic_launcher_foreground.png')
         monochrome = Image.new('RGBA', foreground.size, 'white')
         monochrome.putalpha(foreground.getchannel('A'))
         save(monochrome, launcher / 'ic_launcher_monochrome.png')
 
-        landscape = SPLASH_SIZES[density]
+
+def generate_splashes(symbol, lockup):
+    save(center(symbol, (256, 256), (240, 240)), PUBLIC / 'assets/private-dao-mark.png')
+    for density, landscape in SPLASH_SIZES.items():
         for orientation, dimensions in (('land', landscape), ('port', landscape[::-1])):
             limit = round(min(dimensions) * 0.63)
             splash = center(lockup, dimensions, (limit, limit), BACKGROUND).convert('RGB')
@@ -97,6 +106,10 @@ def generate(symbol, lockup):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('symbol', type=Path)
-    parser.add_argument('lockup', type=Path)
+    parser.add_argument('lockup', type=Path, nargs='?',
+                        help='Also refresh the in-app mark and splash art from a transparent lockup.')
     arguments = parser.parse_args()
-    generate(load_artwork(arguments.symbol), load_artwork(arguments.lockup))
+    symbol = load_artwork(arguments.symbol)
+    generate_icons(symbol)
+    if arguments.lockup:
+        generate_splashes(symbol, load_artwork(arguments.lockup))

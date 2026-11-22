@@ -1,0 +1,14 @@
+{
+  "name": "pdao-wallet-voice",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "scripts": { "start": "node server.mjs", "test": "node --test *.test.mjs" },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "3.1175.0",
+    "@aws-sdk/client-dynamodb": "3.1175.0",
+    "@smithy/node-http-handler": "4.14.2",
+    "jose": "6.2.18",
+    "ws": "8.21.0"
+  }
+}

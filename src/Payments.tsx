@@ -171,9 +171,9 @@ export default function Payments({ amount, setAmount, onToast, onNavigate, conne
   }
   return <div className="payments-layout">
     <section className="payment-intro">
-      <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY · X402</span>
-      <h2>Private payment,<br />from inside your wallet.</h2>
-      <p>Review the merchant and exact USDC amount, sign on this device, then confirm the payment.</p>
+      <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
+      <h2>Private payments</h2>
+      <p>PrivatePAY is the payment service. It uses x402, an HTTP protocol for payment requests. Review the exact USDC amount and merchant before signing and confirming settlement.</p>
       <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b>{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small></div><ShieldCheck size={19} /></div>
       <div className="payment-disclosure"><ShieldCheck size={17} /><span>Your recovery phrase stays in the local vault. Wallet approval signs this payment; only your separate confirmation requests settlement.</span></div>
       <div className="payment-disclosure"><LockKeyhole size={16} /><span>The facilitator can see payment details. Private settlement is on the ephemeral rollup; deposits and withdrawals have a separate public-chain boundary.</span></div>

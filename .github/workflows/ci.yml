@@ -39,6 +39,10 @@ jobs:
         run: npm test
       - name: Wallet client and backend test suites
         run: ./node_modules/.bin/vitest run src backend/ai backend/wallet
+      - name: Voice gateway tests
+        run: |
+          npm ci --prefix backend/voice --no-audit --ignore-scripts
+          npm --prefix backend/voice test
       - name: Audit critical production vulnerabilities
         run: npm audit --omit=dev --audit-level=critical
 

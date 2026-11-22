@@ -4,6 +4,7 @@ import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solan
 import { getWallets } from '@wallet-standard/app'
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import { StandardConnect, StandardDisconnect, StandardEvents, type StandardConnectFeature, type StandardDisconnectFeature, type StandardEventsFeature } from '@wallet-standard/features'
+import bs58 from 'bs58'
 
 type Eip1193Event = 'accountsChanged' | 'chainChanged' | 'disconnect'
 export type Eip1193Provider = {
@@ -55,7 +56,36 @@ export function onSolanaWalletsChanged(listener: (wallets: readonly Wallet[]) =>
 }
 
 function accountOnChain(accounts: Wallet['accounts'], chains: Wallet['chains'], chain: SolanaChain): WalletAccount | undefined {
-  return chains.includes(chain) ? accounts.find(account => account.address && account.chains.includes(chain)) : undefined
+  return chains.includes(chain) && Array.isArray(accounts) ? accounts.find(account => account?.chains?.includes(chain) &&
+    account.publicKey instanceof Uint8Array && account.publicKey.length === 32 && bs58.encode(account.publicKey) === account.address) : undefined
+}
+
+function connectionError(error: unknown, name: string): Error {
+  let cause = error
+  for (let depth = 0; depth < 5 && cause && typeof cause === 'object'; depth++) {
+    const { code, name: kind, cause: nested } = cause as { code?: unknown; name?: unknown; cause?: unknown }
+    if (code === 4001 || code === 'ERROR_ASSOCIATION_CANCELLED' ||
+        (kind === 'SolanaMobileWalletAdapterProtocolError' && code === -1)) {
+      return new Error(`${name} connection was declined or cancelled. You can try again.`, { cause: error })
+    }
+    if (code === -32002 || code === 'ERROR_ASSOCIATION_PENDING') return new Error(`${name} already has a pending request. Open the wallet to approve or cancel it.`, { cause: error })
+    if (code === 4100) return new Error(`${name} did not grant this app account access. Review permissions in the wallet and try again.`, { cause: error })
+    if (code === 4900 || code === 4901) return new Error(`${name} is disconnected. Open the wallet and try again.`, { cause: error })
+    if (code === 'ERROR_ANDROID_IDENTITY') {
+      return new Error(`${name} requires verification of this Android app. Try another installed Solana wallet or watch a public address.`, { cause: error })
+    }
+    if (kind === 'SolanaMobileWalletAdapterProtocolError' && code === -100) {
+      return new Error(`${name} requires app identity verification. Try connecting from the hosted wallet inside your wallet’s browser.`, { cause: error })
+    }
+    if (code === 'ERROR_WALLET_NOT_FOUND' || code === 'ERROR_SESSION_TIMEOUT' || code === 'ERROR_SESSION_CLOSED') {
+      return new Error(`${name} could not complete pairing. Unlock a compatible wallet and try again.`, { cause: error })
+    }
+    if (code === 'ERROR_LOOPBACK_ACCESS_BLOCKED') {
+      return new Error('Allow local network access in this browser to connect your Solana mobile wallet.', { cause: error })
+    }
+    cause = nested
+  }
+  return new Error(`Could not connect ${name}. Open the wallet and try again.`, { cause: error })
 }
 
 export function subscribeToStandardAccountChanges(
@@ -86,12 +116,21 @@ export async function connectSolanaWallet(
     throw new Error(`${wallet.name} does not expose the standard wallet connection feature.`)
   }
   const { silent, authorizedNetworks } = typeof options === 'boolean' ? { silent: options, authorizedNetworks: undefined } : options ?? {}
-  const { accounts } = await connect.connect(silent ? { silent: true } : {})
   const requested: SolanaChain[] = []
   if (authorizedNetworks?.mainnet !== false) requested.push('solana:mainnet')
   if (authorizedNetworks?.devnet) requested.push('solana:devnet')
   if (authorizedNetworks?.testnet) requested.push('solana:testnet')
-  for (const chain of requested) {
+  const available = requested.filter(chain => wallet.chains.includes(chain))
+  if (!available.length) {
+    throw new Error(`${wallet.name} does not support ${requested.join(', ') || 'an enabled Solana network'}.`)
+  }
+  let accounts: Wallet['accounts']
+  try {
+    ({ accounts } = await connect.connect(silent ? { silent: true } : {}))
+  } catch (error) {
+    throw connectionError(error, wallet.name)
+  }
+  for (const chain of available) {
     const account = accountOnChain(accounts, wallet.chains, chain)
     if (account) return withSolanaAccount({ name: wallet.name, icon: wallet.icon, wallet, solanaChain: chain }, account)
   }
@@ -199,24 +238,44 @@ export function discoverEvmWallets(listener: (option: EvmProviderOption) => void
   const announce = (event: Event) => {
     const detail = (event as CustomEvent<Partial<EvmProviderOption>>).detail
     const { provider, info } = detail ?? {}
-    if (!active || typeof provider?.request !== 'function' || !info?.uuid || typeof info.name !== 'string' ||
-        typeof info.icon !== 'string' || typeof info.rdns !== 'string' || seen.get(provider) === 'announced') return
+    if (!active || typeof provider?.request !== 'function' || typeof info?.uuid !== 'string' || !info.uuid ||
+        typeof info.name !== 'string' || !info.name.trim() || typeof info.rdns !== 'string' || seen.get(provider) === 'announced') return
     seen.set(provider, 'announced')
-    listener({ provider, info: { uuid: info.uuid, name: info.name, icon: info.icon, rdns: info.rdns } })
+    const icon = typeof info.icon === 'string' && /^data:image\/[\w.+-]+[;,]/i.test(info.icon) ? info.icon : ''
+    listener({ provider, info: { uuid: info.uuid, name: info.name, icon, rdns: info.rdns } })
   }
   window.addEventListener('eip6963:announceProvider', announce)
 
+  const readInjected = () => {
+    if (!active) return
+    const ethereum = (window as Window & { ethereum?: Eip1193Provider & { providers?: unknown } }).ethereum
+    const listed = Array.isArray(ethereum?.providers) ? ethereum.providers.filter(isEip1193Provider) : []
+    const candidates = [...new Set(listed.length ? listed : isEip1193Provider(ethereum) ? [ethereum] : [])]
+    candidates.forEach((provider, index) => {
+      if (seen.has(provider)) return
+      seen.set(provider, 'fallback')
+      const name = candidates.length > 1 ? `Injected Wallet ${index + 1}` : 'Injected Wallet'
+      listener({ provider, info: { uuid: getWalletProviderId(provider), name, icon: '', rdns: 'window.ethereum' } })
+    })
+  }
   const refresh = () => {
     if (!active) return
     window.dispatchEvent(new Event('eip6963:requestProvider'))
-    const provider = (window as Window & { ethereum?: Eip1193Provider }).ethereum
-    if (typeof provider?.request === 'function' && !seen.has(provider)) {
-      seen.set(provider, 'fallback')
-      listener({ provider, info: { uuid: getWalletProviderId(provider), name: 'Injected Wallet', icon: '', rdns: 'window.ethereum' } })
-    }
+    readInjected()
   }
+  window.addEventListener('ethereum#initialized', readInjected)
+  window.addEventListener('focus', refresh)
   refresh()
-  return { refresh, dispose: () => { active = false; window.removeEventListener('eip6963:announceProvider', announce) } }
+  return { refresh, dispose: () => {
+    active = false
+    window.removeEventListener('eip6963:announceProvider', announce)
+    window.removeEventListener('ethereum#initialized', readInjected)
+    window.removeEventListener('focus', refresh)
+  } }
+}
+
+function isEip1193Provider(value: unknown): value is Eip1193Provider {
+  return typeof value === 'object' && value !== null && 'request' in value && typeof value.request === 'function'
 }
 
 function subscribeEvm(provider: Eip1193Provider, event: Eip1193Event, listener: (...args: unknown[]) => void): () => void {
@@ -253,9 +312,12 @@ function withEvmAccount(connection: Pick<EvmConnection, 'provider' | 'name' | 'i
 
 async function readEvmAccount(option: EvmProviderOption, method: 'eth_accounts' | 'eth_requestAccounts'): Promise<EvmConnection> {
   const { provider, info: { name, icon } } = option
-  const [address] = evmAccounts(await provider.request({ method }))
+  const request = async (rpcMethod: typeof method | 'eth_chainId') => {
+    try { return await provider.request({ method: rpcMethod }) } catch (error) { throw connectionError(error, name) }
+  }
+  const [address] = evmAccounts(await request(method))
   if (!address) throw new Error(`${name} did not authorize a valid EVM account.`)
-  const chainId = evmChainId(await provider.request({ method: 'eth_chainId' }))
+  const chainId = evmChainId(await request('eth_chainId'))
   if (!chainId) throw new Error(`${name} did not return a valid EVM chain ID.`)
   return withEvmAccount({ provider, name, icon }, address, chainId)
 }

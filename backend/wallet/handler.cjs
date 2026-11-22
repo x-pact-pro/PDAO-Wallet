@@ -53,6 +53,15 @@ exports.handler = async event => {
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
+    if (path.startsWith('/v1/exchange/coinbase/')) {
+      // The renderer bundles this local module into the single-file Lambda.
+      const { createCoinbaseOAuthRouter, createDynamoOAuthStore } = require('./coinbaseOAuth.cjs')
+      const { getCoinbaseConfig } = require('./coinbaseConfig.cjs')
+      return await createCoinbaseOAuthRouter({ authSubject,
+        store: createDynamoOAuthStore(db, TABLE, require('@aws-sdk/client-dynamodb')),
+        getConfig: getCoinbaseConfig,
+      })(event)
+    }
     if (method === 'POST' && path === '/v1/vaults') {
       const sub = authSubject(event)
       if (!sub) { audit('vault_write', 'denied', ''); return reply(401, { error: 'authentication_required' }) }

@@ -21,6 +21,8 @@ window.PDAO_CONFIG = Object.freeze({
     clientId: 'BL_AEOxkGYVBTRb8CC1VBLGsBBMUWur402THpI3FgTRViP5Z4-L-Jq_hUBdXa07JfQQq-HicKujugvLPGYfGBzo',
     network: 'sapphire_mainnet',
   }),
+  walletConnect: Object.freeze({ projectId: '' }),
+  voice: Object.freeze({ origin: '' }),
   persona: Object.freeze({ templateId: '', environmentId: '' }),
   marketData: Object.freeze({
     origin: 'https://api.coingecko.com',

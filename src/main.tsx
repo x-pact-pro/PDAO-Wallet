@@ -17,6 +17,7 @@ import App from './App.tsx'
 import { listenForNativeAuth } from './authNative'
 import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime } from './lib/chromeAuth'
+import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
 
 const auth0 = window.PDAO_CONFIG.auth0
 const nativeRuntime = Capacitor.isNativePlatform()
@@ -29,7 +30,7 @@ function NativeAuthRedirectHandler() {
   const { handleRedirectCallback } = useAuth0()
   useEffect(() => {
     if (!nativeRuntime) return
-    return listenForNativeAuth(nativeAuth, handleRedirectCallback, {
+    return listenForNativeAuth(nativeAuth, url => finishManualSignIn(url, handleRedirectCallback), {
       onUrl: listener => CapacitorApp.addListener('appUrlOpen', ({ url }) => listener(url)),
       onFinished: listener => Browser.addListener('browserFinished', listener),
       getLaunchUrl: () => CapacitorApp.getLaunchUrl(),
@@ -53,23 +54,7 @@ createRoot(document.getElementById('root')!).render(
       // the Capacitor app is resumed after Google/email authentication.
       skipRedirectCallback={nativeRuntime || extensionRuntime}
       authorizationParams={{ redirect_uri: callbackUri, scope: 'openid profile email' }}
-      onRedirectCallback={appState => {
-        const defaultPath = import.meta.env.BASE_URL === './' ? '/index.html' : import.meta.env.BASE_URL
-        const returnTo = appState?.returnTo
-        let path = defaultPath
-        if (typeof returnTo === 'string' && returnTo.startsWith('/')) {
-          try {
-            const destination = new URL(returnTo, window.location.href)
-            if (destination.protocol === window.location.protocol && destination.host === window.location.host) {
-              path = destination.pathname + destination.hash
-            }
-          } catch {
-            // A malformed saved destination returns to the app's entry point.
-          }
-        }
-        window.history.replaceState({}, document.title, path)
-        window.dispatchEvent(new Event('hashchange'))
-      }}
+      onRedirectCallback={finishWalletSignIn}
     >
       <NativeAuthRedirectHandler />
       <App />

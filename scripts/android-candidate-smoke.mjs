@@ -52,23 +52,82 @@ async function evaluate(fn, ...args) {
   return result.value
 }
 
-function webViewBounds() {
-  const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
-  const webViews = (xml.match(/<node\b[^>]*>/g) ?? []).filter(node =>
-    node.includes(` package="${appId}"`) && node.includes(' class="android.webkit.WebView"'))
-  const nativeViews = webViews.filter(node => node.includes(` resource-id="${appId}:id/webview"`))
+function walletIsForeground() {
+  const focus = adb('shell', 'dumpsys', 'window', 'displays').split('\n')
+    .find(line => line.includes('mCurrentFocus='))
+  return focus?.split(/\s+/).some(part => part.startsWith(`${appId}/`))
+}
+
+function webViewBounds(xml) {
+  const nodes = (xml.match(/<node\b[^>]*>/g) ?? []).filter(node => node.includes(` package="${appId}"`))
+  const webViews = nodes.filter(node => / class="(?:android\.webkit\.WebView|com\.getcapacitor\.CapacitorWebView)"/.test(node))
+  const nativeViews = nodes.filter(node => node.includes(` resource-id="${appId}:id/webview"`))
   const matchingViews = nativeViews.length ? nativeViews : webViews
-  const rectangles = [...new Set(matchingViews.map(node => node.match(/ bounds="([^"]+)"/)?.[1]))]
-  const bounds = rectangles.length === 1 && rectangles[0]?.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)
-  if (!bounds) throw new Error(`Expected one unambiguous screen rectangle for ${appId} WebView`)
-  const [left, top, right, bottom] = bounds.slice(1).map(Number)
-  if (right <= left || bottom <= top) throw new Error('Wallet WebView has empty screen bounds')
-  return { left, top, right, bottom }
+  const rectangles = [...new Set(matchingViews.map(node => node.match(/ bounds="([^"]+)"/)?.[1]).filter(Boolean))]
+  const bounds = rectangles.length === 1 && rectangles[0].match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)
+  if (bounds) {
+    const [left, top, right, bottom] = bounds.slice(1).map(Number)
+    if (right > left && bottom > top) return { left, top, right, bottom }
+  }
+  return null
+}
+
+function nativeHierarchyBounds(dump) {
+  const activities = dump.split(/^\s*ACTIVITY /m)
+  const wallet = activities.find(activity => activity.startsWith(`${appId}/`))
+  if (!wallet) return null
+  const frames = []
+  let rectangle
+  for (const line of wallet.split('\n')) {
+    const match = line.match(/^(\s+)([\w.$]+)\{[^\n]*?\s(-?\d+),(-?\d+)-(-?\d+),(-?\d+)(?:\s|\})/)
+    if (!match) continue
+    const [, whitespace, className, ...coordinates] = match
+    const indent = whitespace.length
+    const [x, y, right, bottom] = coordinates.map(Number)
+    while (frames.at(-1)?.indent >= indent) frames.pop()
+    if (className.endsWith('.DecorView')) frames.length = 0
+    const parent = frames.at(-1)
+    frames.push({ indent, left: (parent?.left ?? 0) + x, top: (parent?.top ?? 0) + y,
+      decor: parent?.decor ?? className.endsWith('.DecorView') })
+    if (!line.includes(`${appId}:id/webview`) && !line.includes('app:id/webview')) continue
+    if (!frames.at(-1).decor || !className.endsWith('WebView')
+      || right <= x || bottom <= y) continue
+    if (rectangle) return null
+    const { left, top } = frames.at(-1)
+    rectangle = { left, top, right: left + right - x, bottom: top + bottom - y }
+  }
+  return rectangle ?? null
+}
+
+async function getWebViewBounds() {
+  let diagnosis = 'wallet did not come to foreground'
+  try {
+    return await waitFor('foreground native WebView bounds', () => {
+      if (!walletIsForeground()) return null
+      // Inspect the Activity first so a cold accessibility tree cannot hold up
+      // the WebView renderer. Only use its view offsets at screen origin.
+      const window = adb('shell', 'dumpsys', 'window', 'windows').split(/^\s*Window #\d+ /m)
+        .find(block => block.split('\n', 1)[0].includes(`${appId}/.MainActivity`))
+      if (window && /\b(?:mFrame|frame)=\[0,0\]\[\d+,\d+\]/.test(window.replaceAll(' ', ''))) {
+        const bounds = nativeHierarchyBounds(adb('shell', 'dumpsys', 'activity', 'top'))
+        if (bounds) return bounds
+      }
+      const xml = adb('shell', 'file=/data/local/tmp/pdao-candidate-ui.xml; rm -f "$file"; '
+        + 'uiautomator dump "$file" 2>&1; if [ -s "$file" ]; then cat "$file"; fi; rm -f "$file"')
+      const bounds = webViewBounds(xml)
+      if (bounds) return bounds
+      diagnosis = xml.match(/^ERROR:[^\n]*/m)?.[0] ??
+        `UIAutomator returned ${xml.match(/<node\b/g)?.length ?? 0} nodes and no unambiguous wallet WebView`
+      return null
+    }, 30_000)
+  } catch (error) {
+    throw new Error(`${error.message}. ${diagnosis}`)
+  }
 }
 
 async function click(label, selector, text) {
   // UIAutomator may initialize accessibility. Measure the CSS target after the dump.
-  const { left, top, right, bottom } = webViewBounds()
+  const { left, top, right, bottom } = await getWebViewBounds()
   const point = await waitFor(label, () => evaluate(async (query, expectedText) => {
     const button = [...document.querySelectorAll(query)]
       .find(element => !expectedText || element.textContent.trim() === expectedText)
@@ -100,9 +159,7 @@ async function click(label, selector, text) {
     }
     return point
   }, selector, text ?? null))
-  const focus = adb('shell', 'dumpsys', 'window', 'displays').split('\n')
-    .find(line => line.includes('mCurrentFocus='))
-  if (!focus?.split(/\s+/).some(part => part.startsWith(`${appId}/`))) {
+  if (!walletIsForeground()) {
     throw new Error(`Wallet is not in the foreground for ${label}`)
   }
   const x = Math.round(left + point.x * (right - left) / point.viewportWidth)
@@ -163,7 +220,9 @@ try {
     && Boolean(window.PDAO_CONFIG) && document.readyState !== 'loading'))
   await click('guest entry', '.welcome-screen button', 'Explore privately without sign-in')
   await waitFor('guest overview', () => evaluate(() =>
-    location.hash === '#overview' && document.querySelector('h1')?.textContent === 'A little more clarity.'))
+    location.hash === '#overview' && Boolean(document.querySelector('h1')?.textContent.trim())
+    && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
+    && !document.querySelector('.welcome-screen')))
   console.log('Guest overview passed')
 
   await navigate('Ask PDAO', '#ask')

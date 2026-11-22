@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { isNativeAuthCallback } from '../src/lib/authCallback.ts'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from '../src/lib/chromeAuth.ts'
+import { finishManualSignIn, signInSection } from '../src/lib/signInDestination.ts'
 
 const redirect = 'org.privatedao.wallet://tenant.us.auth0.com/capacitor/org.privatedao.wallet/callback'
 assert.equal(isNativeAuthCallback(`${redirect}?code=example&state=transaction`, redirect), true)
@@ -29,6 +30,24 @@ assert.equal(chromeAuthRedirectUri(), 'https://abaojepdpaahppmjjiaclbpldkccpide.
 assert.equal(await openChromeAuthUrl('https://tenant.example/authorize'), nextCallback)
 nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
 await assert.rejects(openChromeAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
+assert.equal(signInSection(undefined), 'overview')
+assert.equal(signInSection({ returnTo: 'https://other.example/', walletSection: 'markets' }), 'overview')
+for (const walletSection of ['cards', 'wallet', 'identity']) {
+  assert.equal(signInSection({ walletSection }), walletSection)
+}
+const destinations = []
+const navigate = appState => destinations.push(signInSection(appState))
+const verified = Promise.withResolvers()
+const completion = finishManualSignIn(redirect, async url => {
+  assert.equal(url, redirect)
+  return verified.promise
+}, navigate)
+assert.deepEqual(destinations, [])
+verified.resolve({})
+await completion
+await finishManualSignIn(redirect, async () => ({ appState: { walletSection: 'cards' } }), navigate)
+await assert.rejects(finishManualSignIn(redirect, async () => { throw new Error('Invalid state') }, navigate))
+assert.deepEqual(destinations, ['overview', 'cards'])
 console.log('Native and Chrome Auth0 callback boundary checks passed.')
 
 // Run the native lifecycle/SDK regressions from the existing npm test entrypoint.

@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { catalogCounts, catalogNetworks, catalogPrice, privatePayServiceId } from './exchangeCatalog'
+
+describe('Exchange catalog presentation', () => {
+  it('distinguishes a quoted payment service, paid capability and explicitly free capability', () => {
+    const services = [
+      { id: privatePayServiceId, price: null, free: false, currency: 'USDC' },
+      { id: 'risk.score', price: '0.10', free: false, currency: 'USDC' },
+      { id: 'verify.basic', price: 0, free: true, currency: 'USDC' },
+    ]
+    expect(services.map(catalogPrice)).toEqual([
+      { kind: 'variable', label: 'Quoted in PrivatePAY' },
+      { kind: 'paid', label: '0.10 USDC' },
+      { kind: 'free', label: 'Free' },
+    ])
+    expect(catalogCounts(services)).toEqual({ capabilities: 2, paid: 1, free: 1, paymentService: true })
+  })
+
+  it.each([
+    { price: null, free: true }, { price: 0, free: false }, { price: 1, free: true, currency: 'USDC' },
+    { price: 'variable' }, { price: '' }, { price: 2 }, { price: -1, currency: 'USDC' }, {},
+  ])('does not promote an unspecified or inconsistent price to free (%o)', service => {
+    expect(catalogPrice(service).kind).toBe('unavailable')
+  })
+
+  it('uses the specific listed targets independently of the payment network', () => {
+    expect(catalogNetworks({ supported_target_networks: ['base-mainnet'], payment_network: 'solana-mainnet-beta' }))
+      .toEqual({ targets: 'Base Mainnet', payment: 'Solana Mainnet' })
+    expect(catalogNetworks({ supported_target_networks: [], payment_network: 'solana-mainnet-beta' }))
+      .toEqual({ targets: 'No blockchain target', payment: 'Solana Mainnet' })
+    expect(catalogNetworks({ supported_target_networks: [null] })).toEqual({ targets: 'Unavailable', payment: 'Unavailable' })
+  })
+})

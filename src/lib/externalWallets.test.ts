@@ -97,6 +97,7 @@ it('selects mainnet by default, allows explicit devnet and passes through silent
   const account = await solanaAccount(1, devnet)
   const fixture = standardFixture([account], { chains: devnet })
   await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow('solana:mainnet')
+  expect(fixture.connect).not.toHaveBeenCalled()
   await expect(connectSolanaWallet(fixture.wallet, { silent: true, authorizedNetworks: { mainnet: false, devnet: true } })).resolves.toMatchObject({ solanaChain: 'solana:devnet', account })
   expect(fixture.connect).toHaveBeenLastCalledWith({ silent: true })
   await disconnectSolanaWallet(fixture.wallet)
@@ -192,6 +193,64 @@ it('dedupes a synchronous announcement before fallback without losing its metada
   const discovery = discoverEvmWallets(listener)
   expect(listener.mock.calls).toEqual([[option]])
   discovery.dispose()
+})
+
+it('picks up late legacy injection and enumerates individual providers behind a shared wrapper', () => {
+  const first = evmFixture()
+  const second = evmFixture()
+  const window = new EventTarget()
+  vi.stubGlobal('window', window)
+  const listener = vi.fn<(option: EvmProviderOption) => void>()
+  const discovery = discoverEvmWallets(listener)
+  expect(listener).not.toHaveBeenCalled()
+  Object.assign(window, { ethereum: { request: first.provider.request, providers: [null, first.provider, second.provider, first.provider] } })
+  window.dispatchEvent(new Event('ethereum#initialized'))
+  window.dispatchEvent(new Event('focus'))
+  expect(listener.mock.calls.map(([option]) => option.provider)).toEqual([first.provider, second.provider])
+  expect(first.provider.request).not.toHaveBeenCalled()
+  discovery.dispose()
+})
+
+it('keeps a provider discoverable without loading its remote icon', () => {
+  const { option } = evmFixture()
+  const window = new EventTarget()
+  vi.stubGlobal('window', window)
+  const listener = vi.fn<(option: EvmProviderOption) => void>()
+  const discovery = discoverEvmWallets(listener)
+  window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+    detail: { ...option, info: { ...option.info, icon: 'https://fixture.invalid/icon.png' } },
+  }))
+  expect(listener).toHaveBeenCalledWith({ ...option, info: { ...option.info, icon: '' } })
+  discovery.dispose()
+})
+
+it('surfaces provider cancellation as a retryable error and requests accounts again only on retry', async () => {
+  const { option, provider } = evmFixture()
+  provider.request.mockRejectedValueOnce({ code: 4001, message: 'User denied' })
+  await expect(connectEvmWallet(option)).rejects.toThrow('connection was declined or cancelled')
+  expect(provider.request).toHaveBeenCalledTimes(1)
+  await expect(connectEvmWallet(option)).resolves.toMatchObject({ address: addressA })
+})
+
+it('rejects a Solana account with mismatched public key and exposes nested MWA cancellation', async () => {
+  const account = await solanaAccount(1)
+  const mismatch = { ...account, publicKey: (await solanaAccount(2)).publicKey }
+  const fixture = standardFixture([mismatch, account])
+  fixture.connect.mockRejectedValueOnce(new Error('SDK encapsulated error', {
+    cause: new Error('Inner SDK error', { cause: { code: 'ERROR_ASSOCIATION_CANCELLED' } }),
+  }))
+  await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow('connection was declined or cancelled')
+  await expect(connectSolanaWallet(fixture.wallet)).resolves.toMatchObject({ account })
+})
+
+it('keeps native Android identity recovery inside the app', async () => {
+  const fixture = standardFixture([])
+  fixture.connect.mockRejectedValueOnce({ code: 'ERROR_ANDROID_IDENTITY' })
+  await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow(
+    'requires verification of this Android app. Try another installed Solana wallet or watch a public address.',
+  )
+  fixture.connect.mockRejectedValueOnce({ name: 'SolanaMobileWalletAdapterProtocolError', code: -100 })
+  await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow('hosted wallet inside your wallet’s browser')
 })
 
 it('accepts valid EVM RPC responses, preserves address display and rejects malformed chain IDs', async () => {
