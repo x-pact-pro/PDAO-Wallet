@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js'
 import {
   PRIVATEPAY_NETWORK, PRIVATEPAY_ORIGIN, PRIVATEPAY_RESOURCE, PRIVATEPAY_USDC, PRIVATEPAY_VALIDATOR,
   canonical, decodeBase64, encodeBase64, encodeProof, expectedRequestId, formatUsdc,
-  paymentBody, paymentIntent, reviewChallenge, signPayment, usdcUnits,
+  paymentBody, paymentIntent, reviewChallenge, reviewServiceQuote, signPayment, usdcUnits,
 } from '../src/lib/privatepay.ts'
 import { PRIVATEPAY_STATUS_ENDPOINT, createPrivatePayClient, createPrivatePayStatusReader, privatePayStatusMessage, signExternalPrivatePayStatus } from '../src/lib/privatepayClient.ts'
 import { signAsync, verifyAsync } from '@noble/ed25519'
@@ -87,8 +88,8 @@ const reviewedFixture = async () => {
 }
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 const receipt = attempt => ({
-  status: 'paid', request_id: attempt.requestId,
-  payment_response: { success: true, network: PRIVATEPAY_NETWORK, transaction: `privatepay:${'b'.repeat(32)}` },
+  status: 'paid', request_id: attempt.requestId, payment_id: attempt.paymentId,
+  payment_response: { success: true, network: PRIVATEPAY_NETWORK, transaction: `privatepay:${'b'.repeat(32)}`, extensions: {request_id: attempt.requestId} },
 })
 const statusBody = (attempt, status) => ({
   version: 1, read_only: true, request_id: attempt.requestId, payment_id: attempt.paymentId,
@@ -118,14 +119,17 @@ function harness({ transport, storage = memoryStorage(), statusReader, sessionOw
       read_only: true, asset: PRIVATEPAY_USDC, merchant_pay_to_matches_treasury: true,
       treasury: merchant, privatepay_x402_pay_to: merchant,
     })
-    if (parsed.pathname.endsWith('/verify')) return json({ operation: 'verify', isValid: true })
+    if (parsed.pathname.endsWith('/verify')) {
+      const body = calls.at(-1).body
+      return json({ operation: 'verify', status: 'valid', isValid: true, request_id: body.request_id, payment_id: body.paymentPayload.payload.paymentId })
+    }
     if (parsed.pathname.endsWith('/x402')) {
       const body = calls.at(-1).body
       const attempt = {
         ...baseAttempt(), owner: sessionOwner,
         intent: { resource: body.resource, providerId: body.provider_id, amount: body.amount_base_units, recipient: merchant }, nonce: body.nonce,
       }
-      if (options.headers['PAYMENT-SIGNATURE']) return json(receipt({ ...attempt, requestId: await expectedRequestId(attempt) }))
+      if (options.headers['PAYMENT-SIGNATURE']) return json(receipt({ ...attempt, requestId: await expectedRequestId(attempt), paymentId: body.payment_id }))
       const value = await challenge(attempt)
       return json(value, 402, { 'PAYMENT-REQUIRED': requiredHeader(value) })
     }
@@ -149,6 +153,43 @@ test('USDC uses exact integer units and rejects unsupported precision and overfl
   assert.throws(() => usdcUnits('18446744073709.551615'))
   assert.equal(formatUsdc('9007199254740993'), '9007199254.740993')
   for (const value of ['0', '-1', '1e6', '0.0000001', '18446744073709.551616', 'NaN']) assert.throws(() => usdcUnits(value))
+})
+
+test('read-only quote checks the payer and provider commitments, exact merchant and units, fees, and freshness', async () => {
+  const attempt = baseAttempt()
+  const requestId = await expectedRequestId(attempt)
+  const hash = value => createHash('sha256').update(canonical(value)).digest('hex')
+  const accept = { scheme: 'exact-magicblock', network: PRIVATEPAY_NETWORK, asset: PRIVATEPAY_USDC, amount: intent.amount,
+    payTo: merchant, maxTimeoutSeconds: 300, extra: { cluster: 'mainnet-private', settlement: 'ephemeral-rollup', paymentFlow: 'upfront',
+      request_id: requestId, provider_commitment: hash(intent.providerId), pdao_required: false, pdao_benefits_selected: false,
+      paymentId: hash({ requestId, payer: owner.payer, resource: intent.resource, providerId: intent.providerId, amount: intent.amount }) } }
+  const envelope = value => {
+    const requirements = { x402Version: 2, resource: {url: intent.resource}, accepts: [value] }
+    return { request_id: requestId, requirements, header: btoa(JSON.stringify(requirements)), pdao: {selected: false} }
+  }
+  const quote = await reviewServiceQuote(attempt, envelope(accept), clockStart)
+  assert.equal(quote.expiresAt, clockStart + 300000)
+  assert.equal(quote.nonce, attempt.nonce)
+  for (const change of [a => { a.extra.provider_commitment = hash('another provider') }, a => { a.extra.paymentId = id },
+    a => { a.amount = '2' }, a => { a.payTo = stranger }, a => { a.extra.pdao_benefits_selected = true }]) {
+    const changed = structuredClone(accept)
+    change(changed)
+    await assert.rejects(reviewServiceQuote(attempt, envelope(changed), clockStart), /differs/)
+  }
+  const f = harness()
+  f.advance(300000)
+  await f.session.requestQuote(intent, quote)
+  assert.equal(f.calls.length, 0)
+})
+
+test('verification must explicitly confirm the original request and checkout before settlement is offered', async () => {
+  const f = harness({ transport: call => call.url.endsWith('/verify') ? json({ isValid: true, operation: 'verify', status: 'rejected' }) : undefined })
+  await f.session.requestQuote(intent)
+  await f.session.signAndVerify(fixtureSign)
+  assert.equal(f.session.getSnapshot().stage, 'verification_pending')
+  assert.match(f.session.getSnapshot().error, /rejected/)
+  await f.session.submit()
+  assert.equal(signedCalls(f.calls).length, 0)
 })
 
 test('canonical challenge, transaction inspection, proof and Base64 round trip', async () => {
@@ -303,7 +344,7 @@ test('same-purchase quote retry and reload preserve nonce; deliberate new purcha
 test('unsigned checkout 202 resumes by payment ID and original nonce', async () => {
   let first = true
   const f = harness({ transport: async call => {
-    if (call.url.endsWith('/x402') && first) { first = false; return json({ status: 'pending', payment_id: id, retry_after_seconds: 2 }, 202) }
+    if (call.url.endsWith('/x402') && first) { first = false; return json({ status: 'pending', request_id: await expectedRequestId(baseAttempt()), payment_id: id, retry_after_seconds: 2 }, 202) }
   } })
   await f.session.requestQuote(intent)
   assert.equal(f.session.getSnapshot().stage, 'challenge')
@@ -578,6 +619,79 @@ test('status discovering an already pending payment locks reset even before a lo
   await f.session.signAndVerify(async () => { assert.fail('Pending payment cannot be signed again') })
   assert.equal(signedCalls(f.calls).length, 0)
   assert.equal(createPrivatePaySession(f.sessionOptions).getSnapshot().stage, 'pending')
+})
+
+test('paid submission requires bound IDs, matching receipt header, and a separately verified status before reset', async () => {
+  const { attempt } = await reviewedFixture()
+  const paid = receipt(attempt)
+  const mutations = [
+    value => { delete value.payment_id },
+    value => { value.payment_response.extensions.request_id = `pp_${'0'.repeat(32)}` },
+    value => { value.payment_response.success = false },
+  ]
+  for (const mutate of mutations) {
+    const value = structuredClone(paid)
+    mutate(value)
+    const f = harness({ transport: call => call.options.headers?.['PAYMENT-SIGNATURE'] ? json(value) : undefined })
+    await f.session.requestQuote(intent)
+    await f.session.signAndVerify(fixtureSign)
+    await f.session.submit()
+    assert.equal(f.session.getSnapshot().stage, 'pending')
+    assert.throws(() => f.session.reset(), /unresolved/)
+  }
+  const client = createPrivatePayClient(async () => json(paid, 200, { 'PAYMENT-RESPONSE': btoa('{"success":false}') }))
+  const { review } = await reviewedFixture()
+  const proof = await signPayment(attempt, review, fixtureSign, () => true, () => clockStart)
+  await assert.rejects(client.submit(attempt, proof, new AbortController().signal), /disagree/)
+  let reference = `privatepay:${'c'.repeat(32)}`
+  const f = harness({ statusReader: async () => ({ status: 'paid', reference }) })
+  await f.session.requestQuote(intent)
+  await f.session.signAndVerify(fixtureSign)
+  await f.session.submit()
+  assert.equal(f.session.getSnapshot().stage, 'paid')
+  assert.equal(f.session.getSnapshot().receiptVerified, false)
+  assert.throws(() => f.session.reset(), /unresolved/)
+  const resumed = createPrivatePaySession({ ...f.sessionOptions, owner: { ...owner, walletId: 'rediscovered-provider' } })
+  await resumed.readStatus()
+  assert.equal(resumed.getSnapshot().stage, 'pending')
+  assert.match(resumed.getSnapshot().error, /disagree/)
+  reference = paid.payment_response.transaction
+  await resumed.readStatus()
+  assert.equal(resumed.getSnapshot().receiptVerified, true)
+  assert.equal(signedCalls(f.calls).length, 1)
+})
+
+test('ambiguous settlement body timeout allows only status recovery, including after reopen', async () => {
+  const f = harness()
+  let movingRequests = 0
+  const stalled = createPrivatePayClient(async (_url, init) => {
+    assert.ok(init.headers['PAYMENT-SIGNATURE'])
+    movingRequests++
+    return { json: () => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))) }
+  }, undefined, 15)
+  const session = createPrivatePaySession({ ...f.sessionOptions, client: { ...f.client, submit: stalled.submit } })
+  await session.requestQuote(intent)
+  await session.signAndVerify(fixtureSign)
+  await session.submit()
+  assert.match(session.getSnapshot().error, /timed out/)
+  await session.submit()
+  const reopened = createPrivatePaySession(f.sessionOptions)
+  assert.equal(reopened.getSnapshot().stage, 'pending')
+  assert.throws(() => reopened.reset(), /unresolved/)
+  assert.equal(movingRequests, 1)
+})
+
+test('reopening retains the original checkout ID when the challenge identity changes', async () => {
+  let change = false
+  const f = harness({ transport: call => change && call.url.endsWith('/x402')
+    ? json({ status: 'pending', request_id: f.session.getSnapshot().attempt.requestId, payment_id: 'c'.repeat(64) }, 202) : undefined })
+  await f.session.requestQuote(intent)
+  change = true
+  const reopened = createPrivatePaySession(f.sessionOptions)
+  await reopened.requestQuote(intent)
+  assert.equal(reopened.getSnapshot().attempt.paymentId, id)
+  assert.match(reopened.getSnapshot().error, /ID changed/)
+  assert.equal(signedCalls(f.calls).length, 0)
 })
 
 test('account switch during signature discards it; recovery is isolated by user and wallet', async () => {

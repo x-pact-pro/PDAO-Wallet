@@ -1,7 +1,7 @@
 import {
-  PRIVATEPAY_NETWORK, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC, address, canonical, encodeBase64, encodeProof, object, paymentBody,
+  PRIVATEPAY_NETWORK, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC, address, canonical, decodeBase64, encodeBase64, encodeProof, expectedRequestId, object, paymentBody, paymentIntent, reviewServiceQuote,
 } from './privatepay.ts'
-import type { PaymentAttempt, PaymentProof } from './privatepay.ts'
+import type { PaymentAttempt, PaymentIntent, PaymentOwner, PaymentProof } from './privatepay.ts'
 import { verifyAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { SolanaSignMessage, type SolanaSignMessageFeature } from '@solana/wallet-standard-features'
@@ -13,7 +13,7 @@ export type PaymentObservation = {
   retryAfterSeconds?: number
 }
 export type Verification = { status: 'valid' | 'pending' | 'rejected' | 'unknown'; retryAfterSeconds?: number }
-export type PaymentHttpResponse = { status: number; body: Record<string, unknown>; paymentRequired: string | null; retryAfterSeconds?: number }
+export type PaymentHttpResponse = { status: number; body: Record<string, unknown>; paymentRequired: string | null; paymentResponse: string | null; retryAfterSeconds?: number }
 export type PaymentStatusReader = (attempt: PaymentAttempt, signal: AbortSignal) => Promise<PaymentObservation>
 
 const retryDelay = (body: Record<string, unknown>, header: string | null): number | undefined => {
@@ -26,6 +26,28 @@ function safeReference(value: unknown): string | undefined {
 function matchOptional(body: Record<string, unknown>, attempt: PaymentAttempt) {
   for (const [key, expected] of [['request_id', attempt.requestId], ['payment_id', attempt.paymentId], ['payer', attempt.owner.payer]]) {
     if (body[key!] != null && body[key!] !== expected) throw new Error('The payment response belongs to a different attempt.')
+  }
+}
+
+// Bound both response headers and body. A user's time in a signing prompt is separate.
+async function requestJson(fetchImpl: typeof fetch, url: URL | string, init: RequestInit, signal: AbortSignal, timeoutMs = 30_000) {
+  signal.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal.reason)
+  signal.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(() => controller.abort(new Error('PrivatePAY timed out. Check the original attempt before making another payment.')), timeoutMs)
+  try {
+    const response = await fetchImpl(url, { ...init, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal })
+    const body = object(await response.json())
+    controller.signal.throwIfAborted()
+    return { response, body }
+  } catch (error) {
+    controller.signal.throwIfAborted()
+    if (error instanceof SyntaxError) throw new Error('The provider returned an unreadable response. The original attempt is retained.')
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', abort)
   }
 }
 
@@ -66,6 +88,7 @@ export function createPrivatePayStatusReader(endpoint: string, sign: PrivatePayS
   return async (attempt, signal) => {
     const query = new URL(url)
     if (!attempt.paymentId || !attempt.requestId) throw new Error('This checkout has no recoverable payment reference yet.')
+    if (attempt.requestId !== await expectedRequestId(attempt)) throw new Error('The stored request does not match the original purchase terms.')
     query.searchParams.set('payment_id', attempt.paymentId)
     query.searchParams.set('request_id', attempt.requestId)
     const proof = Object.freeze({ payer: attempt.owner.payer, requestId: attempt.requestId, paymentId: attempt.paymentId, issuedAt: Math.floor(Date.now() / 1000) })
@@ -76,16 +99,14 @@ export function createPrivatePayStatusReader(endpoint: string, sign: PrivatePayS
       throw new Error('The status signature does not match the original payer.')
     }
     signal.throwIfAborted()
-    const response = await fetchImpl(query, {
-      method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      headers: { accept: 'application/json', authorization: `PrivatePAY-Status ${proof.payer}.${proof.issuedAt}.${encodeBase64(signature)}` }, signal,
-    })
+    const { response, body } = await requestJson(fetchImpl, query, {
+      method: 'GET', headers: { accept: 'application/json', authorization: `PrivatePAY-Status ${proof.payer}.${proof.issuedAt}.${encodeBase64(signature)}` },
+    }, signal)
     if (response.status === 401 || response.status === 403) {
       throw new Error('Payer authorization was declined or expired. Sign a new status message to check again.')
     }
     if (response.status === 404 || response.status === 501) throw new Error('A matching Exchange checkout is unavailable. The original attempt is retained.')
     if (![200, 202].includes(response.status)) throw new Error(`Payment status is unavailable (HTTP ${response.status}). The original attempt is retained.`)
-    const body = object(await response.json())
     const expected = {
       version: 1, read_only: true, request_id: attempt.requestId, payment_id: attempt.paymentId,
       payer: attempt.owner.payer, resource: attempt.intent.resource, provider_id: attempt.intent.providerId,
@@ -97,6 +118,7 @@ export function createPrivatePayStatusReader(endpoint: string, sign: PrivatePayS
     if (response.status === 202 && body.status !== 'pending') throw new Error('The pending response contains a conflicting payment state.')
     const reference = safeReference(body.reference)
     if (body.status === 'paid' && !reference) throw new Error('The paid status lacks a valid private receipt reference.')
+    if (body.status !== 'paid' && body.reference != null) throw new Error('The receipt and reported payment state disagree.')
     return {
       status: body.status as PaymentObservation['status'], reference,
       retryAfterSeconds: retryDelay(body, response.headers.get('retry-after')),
@@ -104,32 +126,43 @@ export function createPrivatePayStatusReader(endpoint: string, sign: PrivatePayS
   }
 }
 
-export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusReader?: PaymentStatusReader) {
+export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusReader?: PaymentStatusReader, timeoutMs = 30_000) {
   async function request(path: string, body: unknown, signal: AbortSignal, proof?: PaymentProof): Promise<PaymentHttpResponse> {
-    const response = await fetchImpl(`${PRIVATEPAY_ORIGIN}/api/privatepay/${path}`, {
-      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+    const { response, body: result } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/${path}`, {
+      method: 'POST',
       headers: {
         'content-type': 'application/json', accept: 'application/json',
         ...(proof ? { 'PAYMENT-SIGNATURE': encodeProof(proof) } : {}),
       },
       body: JSON.stringify(body),
-    })
-    const result = object(await response.json())
+    }, signal, timeoutMs)
     return {
       status: response.status, body: result, paymentRequired: response.headers.get('PAYMENT-REQUIRED'),
-      retryAfterSeconds: retryDelay(result, response.headers.get('retry-after')),
+      paymentResponse: response.headers.get('PAYMENT-RESPONSE'), retryAfterSeconds: retryDelay(result, response.headers.get('retry-after')),
     }
   }
   return {
+    async railReady(signal: AbortSignal) {
+      const { response, body } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, { method: 'GET' }, signal, timeoutMs)
+      return response.ok && body.enabled === true && body.operational === true
+    },
     async route(signal: AbortSignal): Promise<string> {
-      const response = await fetchImpl(`${PRIVATEPAY_ORIGIN}/api/privatepay/route-audit`, {
-        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' }, signal,
-      })
-      const value = object(await response.json())
+      const { response, body: value } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/route-audit`, {
+        method: 'GET', headers: { accept: 'application/json' },
+      }, signal, timeoutMs)
       if (!response.ok || value.read_only !== true || value.asset !== PRIVATEPAY_USDC
         || value.merchant_pay_to_matches_treasury !== true || value.privatepay_x402_pay_to !== value.treasury
         || typeof value.treasury !== 'string') throw new Error('The service merchant destination could not be verified.')
       return value.treasury
+    },
+    async quote(owner: PaymentOwner, input: PaymentIntent, signal: AbortSignal) {
+      const intent = paymentIntent(input)
+      address(owner.payer)
+      if (owner.payer === intent.recipient) throw new Error('Select a paying wallet different from the merchant wallet.')
+      const attempt: PaymentAttempt = { version: 1, owner, intent, nonce: crypto.randomUUID(), createdAt: Date.now(), submitted: false }
+      const result = await request('x402/requirements', paymentBody(attempt), signal)
+      if (result.status !== 200) throw new Error(`Service quote unavailable (HTTP ${result.status}).`)
+      return reviewServiceQuote(attempt, result.body, attempt.createdAt)
     },
     challenge: (attempt: PaymentAttempt, signal: AbortSignal) => request('x402', paymentBody(attempt), signal),
     async verify(attempt: PaymentAttempt, proof: PaymentProof, signal: AbortSignal): Promise<Verification> {
@@ -140,8 +173,9 @@ export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusRe
       if (result.status === 202 || result.body.status === 'pending' || result.body.provider_status === 202) {
         return { status: 'pending', retryAfterSeconds: result.retryAfterSeconds ?? 2 }
       }
-      if (result.status >= 200 && result.status < 300 && result.body.isValid === true) return { status: 'valid' }
-      if ([400, 401, 403, 422].includes(result.status) || result.body.status === 'rejected') return { status: 'rejected' }
+      if ([400, 401, 403, 422].includes(result.status) || result.body.status === 'rejected' || result.body.isValid === false) return { status: 'rejected' }
+      if (result.status === 200 && result.body.operation === 'verify' && result.body.status === 'valid' && result.body.isValid === true
+        && result.body.request_id === attempt.requestId && result.body.payment_id === attempt.paymentId) return { status: 'valid' }
       return { status: 'unknown', retryAfterSeconds: result.retryAfterSeconds ?? 2 }
     },
     async submit(attempt: PaymentAttempt, proof: PaymentProof, signal: AbortSignal): Promise<PaymentObservation> {
@@ -150,8 +184,12 @@ export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusRe
       if (result.status === 200 && result.body.status === 'paid') {
         const receipt = object(result.body.payment_response)
         const reference = safeReference(receipt.transaction)
-        if (result.body.request_id !== attempt.requestId || receipt.success !== true
+        if (!attempt.paymentId || result.body.payment_id !== attempt.paymentId || result.body.request_id !== attempt.requestId
+          || object(receipt.extensions).request_id !== attempt.requestId || receipt.success !== true
           || receipt.network !== PRIVATEPAY_NETWORK || !reference) throw new Error('Settlement returned an incomplete or mismatched receipt.')
+        if (result.paymentResponse && canonical(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decodeBase64(result.paymentResponse)))) !== canonical(receipt)) {
+          throw new Error('The settlement receipt header and body disagree. Check this payment’s status.')
+        }
         return { status: 'paid', reference }
       }
       if (result.status === 202 || result.body.status === 'pending' || result.status >= 500) {

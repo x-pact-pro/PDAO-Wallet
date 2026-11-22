@@ -1,0 +1,185 @@
+/* Shared wallet controls. Keep the closed field and disclosures in the shell palette. */
+.app-shell {
+  --choice-field: #142437;
+  --choice-border: #526a80;
+  --choice-focus: var(--wallet-blue, #93c9ff);
+  --choice-popup: #101d2c;
+  --choice-ink: #eef4fa;
+  --choice-divider: #33475c;
+  --choice-hover: #203449;
+  --choice-selected: #253e53;
+  --choice-indicator: #a6d3ff;
+  --choice-disabled: #a7b7c5;
+}
+
+/* The shell is navy in both system modes. The top-layer picker follows the user’s preference. */
+@media (prefers-color-scheme: light) {
+  .app-shell {
+    --choice-popup: #f8fafc;
+    --choice-ink: #182b3b;
+    --choice-divider: #c4cfd9;
+    --choice-hover: #e8eef4;
+    --choice-selected: #dbe9f5;
+    --choice-indicator: #235880;
+    --choice-disabled: #596b79;
+  }
+}
+
+.app-shell select:not([multiple]):is(:not([size]), [size="1"]) {
+  appearance: auto;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  padding: .52rem .75rem;
+  border: 1px solid var(--choice-border);
+  border-radius: .65rem;
+  background: var(--choice-field);
+  color: var(--wallet-silver, #e9f2fc);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.app-shell select:disabled {
+  cursor: default;
+  opacity: .66;
+}
+
+.app-shell details > summary {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: .65rem .75rem;
+  border-radius: .6rem;
+  align-content: center;
+  color: var(--wallet-silver, #e9f2fc);
+  font-size: .9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.app-shell details > summary::marker {
+  color: var(--choice-focus);
+}
+
+.app-shell details[open] > summary {
+  background-color: rgb(147 201 255 / 7%);
+  box-shadow: inset 0 -1px rgb(147 201 255 / 20%);
+}
+
+.app-shell select:focus-visible,
+.app-shell details > summary:focus-visible {
+  outline: 2px solid var(--choice-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-shell select:enabled:hover {
+    border-color: var(--choice-focus);
+  }
+
+  .app-shell details > summary:hover {
+    background-color: rgb(147 201 255 / 10%);
+  }
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .app-shell select:not([multiple]):is(:not([size]), [size="1"]) {
+    &, &::picker(select) {
+      appearance: base-select;
+    }
+
+    &::picker-icon {
+      flex: none;
+      color: var(--choice-focus);
+    }
+
+    &:open {
+      border-color: var(--choice-focus);
+    }
+
+    &::picker(select) {
+      box-sizing: border-box;
+      max-inline-size: calc(100vi - 1rem);
+      max-block-size: min(22rem, 50dvb);
+      margin-block: .25rem;
+      padding: .25rem;
+      overflow: auto;
+      overscroll-behavior: contain;
+      border: 1px solid var(--choice-divider);
+      border-radius: .8rem;
+      background: var(--choice-popup);
+      color: var(--choice-ink);
+      box-shadow: 0 8px 24px rgb(4 13 23 / 24%);
+    }
+
+    & option {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      min-block-size: 44px;
+      padding: .6rem .75rem;
+      border-radius: .45rem;
+      background: var(--choice-popup);
+      color: var(--choice-ink);
+      font: 500 .9375rem/1.4 'DM Sans', system-ui, sans-serif;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & option:checked {
+      background: var(--choice-selected);
+      font-weight: 650;
+    }
+
+    & option::checkmark {
+      color: var(--choice-indicator);
+    }
+
+    & option:focus-visible {
+      outline: 2px solid var(--choice-indicator);
+      outline-offset: -2px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      & option:enabled:hover {
+        background: var(--choice-hover);
+      }
+    }
+
+    & option:disabled {
+      color: var(--choice-disabled);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell select::picker-icon,
+  .app-shell details > summary > svg {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-shell {
+    --choice-field: Canvas;
+    --choice-border: ButtonText;
+    --choice-focus: Highlight;
+    --choice-popup: Canvas;
+    --choice-ink: CanvasText;
+    --choice-divider: ButtonText;
+    --choice-hover: Canvas;
+    --choice-selected: Canvas;
+    --choice-indicator: Highlight;
+    --choice-disabled: GrayText;
+  }
+
+  .app-shell select:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+}

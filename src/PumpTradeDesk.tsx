@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { SolanaSignTransaction } from '@solana/wallet-standard-features'
 import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/features'
-import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
+import { canSignMainnetSwap, signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import type { JupiterChainState, JupiterReceipt } from './lib/jupiterOrder'
+import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { pumpTradeAdapter } from './lib/pumpTrade'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
@@ -124,9 +124,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const revision = useRef(0)
   const mounted = useRef(false)
   const wallets = useMemo<TradeWallet[]>(() => [
-    ...connectedWallets.flatMap(wallet => wallet.chain === 'solana' && (wallet.solanaChain ?? 'solana:mainnet') === 'solana:mainnet'
-      && wallet.account.chains.includes('solana:mainnet') && wallet.account.features.includes(SolanaSignTransaction)
-      ? [{ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address, external: wallet }] : []),
+    ...connectedWallets.filter(canSignMainnetSwap).map(wallet =>
+      ({ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address, external: wallet })),
     ...localWallets.map(wallet => ({ id: `local:${wallet.id}`, name: 'PrivateDAO local wallet', address: wallet.solanaAddress, local: wallet })),
   ], [connectedWallets, localWallets])
   const wallet = wallets.find(option => option.id === walletId)
@@ -287,6 +286,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       const assertCurrent = () => {
         signal.throwIfAborted()
         if (revision.current !== reviewRevision || !sameWallet(wallet, activeWallet.current) ||
+            (wallet.external && !canSignMainnetSwap(wallet.external)) ||
             !pumpTradeReviewCurrent(quote, { mint: parseLaunchTokenInput(tokenInput)?.mint ?? '', side, amount: amount.trim(), payer: wallet.address }, Date.now())) {
           throw new Error('This quote expired or the signing wallet changed. Request a fresh quote.')
         }
@@ -355,11 +355,11 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     <form onSubmit={requestQuote}>
       <div className="pump-trade-fields">
         <label className="pump-trade-wide">Token mint or verified share link
-          <input value={tokenInput} onChange={event => { edit(); setTokenInput(event.target.value) }} disabled={inputsLocked}
+          <input value={tokenInput} onChange={event => { edit(); setAmount(''); setTokenInput(event.target.value) }} disabled={inputsLocked}
             dir="ltr" spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={2048} placeholder="Solana mint or supported share link" />
           <small>Share links identify the mint. This desk quotes active Pump.fun bonding curves.</small>
         </label>
-        <label>Side<select value={side} disabled={inputsLocked} onChange={event => { edit(); setSide(event.target.value === 'sell' ? 'sell' : 'buy') }}>
+        <label>Side<select value={side} disabled={inputsLocked} onChange={event => { edit(); setAmount(''); setSide(event.target.value === 'sell' ? 'sell' : 'buy') }}>
           <option value="buy">Buy</option><option value="sell">Sell</option>
         </select></label>
         <label>{side === 'buy' ? 'Amount in SOL' : 'Amount in tokens'}
@@ -407,6 +407,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       <h3>{chainLabel[observation.status]}</h3>
       <a href={`https://solscan.io/tx/${encodeURIComponent(receipt.signature)}`} target="_blank" rel="noopener noreferrer">View transaction on Solscan</a>
       <code dir="ltr">{receipt.signature}</code>
+      {(observation.status === 'finalized' || observation.status === 'failed') && <SwapReceiptDetails key={receipt.signature} receipt={receipt} />}
     </section>}
   </section>
 }

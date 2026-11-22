@@ -1,9 +1,23 @@
 import captureUrl from './liveVoiceCapture.js?url&no-inline'
+import type { BotPolicy } from './botPolicy'
 import type { ReviewedVoiceQuote } from './reviewedVoiceQuote'
 import type { PrivacyMode } from './localMandate'
 
 export type LiveVoiceRole = 'ask' | 'bot'
-export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number; privacyMode?: PrivacyMode }
+const strategies = ['Momentum', 'DCA', 'Mean reversion', 'Launch scout', 'Copy-trade research', 'Custom'] as const
+const networks = ['Solana Mainnet', 'Base', 'Ethereum'] as const
+const tickers = ['SOL', 'USDC', 'ETH', 'BTC', 'USDT', 'PDAO'] as const
+type WatchSymbol = typeof tickers[number]
+export type VoiceBotPlanning = Readonly<{
+  status: 'saved' | 'draft'
+  strategy?: typeof strategies[number]
+  network?: typeof networks[number]
+  slippageBps?: number
+  stopLossPct?: number
+  takeProfitPct?: number
+  watchSymbols?: readonly WatchSymbol[]
+}>
+export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number; privacyMode?: PrivacyMode; planning?: VoiceBotPlanning }
 export type LiveVoiceState = 'connecting' | 'listening' | 'speaking'
 export const LIVE_VOICE_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const VOICE_QUOTE_EXPIRED = 'This quote expired. Request a fresh quote, then start Talk again.'
@@ -44,6 +58,57 @@ export function voicePolicy(maxOrder: string, dailyBudget: string, privacyMode?:
   return result
 }
 
+function bounded(value: unknown, maximum: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= maximum
+}
+
+type PlanningInput = Partial<Record<keyof VoiceBotPlanning, unknown>>
+type PolicyInput = Omit<VoicePolicy, 'planning'> & { planning?: PlanningInput }
+
+/** Project just the allowed values, including when a JS caller supplies extra properties. */
+export function copyBotVoicePolicy(policy: PolicyInput): VoicePolicy {
+  const result: VoicePolicy = {}
+  if (bounded(policy.maxOrderUsd, 1_000_000)) result.maxOrderUsd = policy.maxOrderUsd
+  if (bounded(policy.dailyBudgetUsd, 1_000_000)) result.dailyBudgetUsd = policy.dailyBudgetUsd
+  const p = policy.planning
+  if ((!p || p.network === 'Solana Mainnet') &&
+      (policy.privacyMode === 'public_only' || policy.privacyMode === 'private_only' || policy.privacyMode === 'mixed')) {
+    result.privacyMode = policy.privacyMode
+  }
+  if (p?.status === 'saved' || p?.status === 'draft') {
+    const strategy = strategies.find(s => s === p.strategy)
+    const network = networks.find(n => n === p.network)
+    const symbols = Array.isArray(p.watchSymbols) && p.watchSymbols.length <= tickers.length
+      ? [...new Set(p.watchSymbols.filter((s): s is WatchSymbol => tickers.some(ticker => ticker === s)))] : []
+    result.planning = {
+      status: p.status, ...(strategy && { strategy }), ...(network && { network }),
+      ...(bounded(p.slippageBps, 10_000) && { slippageBps: p.slippageBps }),
+      ...(bounded(p.stopLossPct, 1_000) && { stopLossPct: p.stopLossPct }),
+      ...(bounded(p.takeProfitPct, 1_000) && { takeProfitPct: p.takeProfitPct }),
+      ...(symbols.length > 0 && { watchSymbols: symbols }),
+    }
+  }
+  return result
+}
+
+type BotVoiceFields = Pick<BotPolicy, 'strategy' | 'network' | 'maxOrder' | 'dailyBudget' | 'slippage' | 'stopLoss' | 'takeProfit' | 'privacyMode'>
+export function buildBotVoicePolicy(policy: BotVoiceFields & { tokens?: string }, saved: boolean): VoicePolicy {
+  const number = (raw: string) => {
+    const value = raw.trim()
+    return /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : undefined
+  }
+  // Match whole symbolic labels. A mint, unsupported symbol or prose never enters a frame.
+  const watch = new Set(policy.tokens?.split(/[\s,]+/).map(symbol => symbol.replace(/^\$/, '').toUpperCase()))
+  return copyBotVoicePolicy({
+    maxOrderUsd: number(policy.maxOrder), dailyBudgetUsd: number(policy.dailyBudget), privacyMode: policy.privacyMode,
+    planning: {
+      status: saved ? 'saved' : 'draft', strategy: policy.strategy, network: policy.network,
+      slippageBps: number(policy.slippage), stopLossPct: number(policy.stopLoss), takeProfitPct: number(policy.takeProfit),
+      watchSymbols: tickers.filter(ticker => watch.has(ticker)),
+    },
+  })
+}
+
 type LiveVoiceOptions = {
   origin: string
   role: LiveVoiceRole
@@ -67,6 +132,7 @@ const playbackSourceLimit = 12
 export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
   const { origin, role, language, signal, onState, onCaption } = options
   signal.throwIfAborted()
+  const policy = role === 'bot' && options.policy ? copyBotVoicePolicy(options.policy) : undefined
   const quote = options.quote ? copyVoiceQuote(options.quote) : undefined
   if (quote && !voiceQuoteIsCurrent(quote)) throw new Error(VOICE_QUOTE_EXPIRED)
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) throw new Error('This device needs microphone access and Web Audio for live voice.')
@@ -199,7 +265,7 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
       if (!canContinue()) return
       if (connection.protocol !== 'pdao.voice.v1') { fail('The voice service did not accept the audio protocol.'); return }
       connection.send(JSON.stringify({ type: 'start', role, language, captions: Boolean(onCaption),
-        ...(role === 'bot' && options.policy ? { policy: options.policy } : {}),
+        ...(policy ? { policy } : {}),
         ...(quote ? { quote } : {}) }))
     }
     connection.onclose = () => fail('The live voice connection closed.')

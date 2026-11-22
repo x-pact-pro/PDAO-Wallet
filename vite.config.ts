@@ -15,6 +15,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'privacy-rings', test: /node_modules[\\/](?:@heliuslabs[\\/]spr|@lightprotocol[\\/]hasher\.rs|@phala[\\/]dcap-qvl)[\\/]/, priority: 36, includeDependenciesRecursively: false },
             { name: 'mobile-wallet', test: /node_modules[\\/](?:@solana-mobile[\\/]|@solana[\\/]wallet-standard-chains[\\/]|@wallet-standard[\\/]wallet[\\/]|lit[\\/]|qrcode[\\/])/, priority: 35 },
             { name: 'react-core', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
             { name: 'auth0', test: /node_modules[\\/]@auth0[\\/]/, priority: 25 },

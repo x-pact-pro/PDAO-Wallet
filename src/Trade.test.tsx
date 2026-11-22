@@ -26,8 +26,8 @@ function fixtureWallet(name: string, version: 0 | 'legacy', chain: 'solana:mainn
 describe('routed Trade wallet entry', () => {
   it('offers wallet selection for an empty custom amount with no implicit quote or navigation', () => {
     const navigate = vi.fn()
-    const props = { prices: [], priceState: 'unavailable' as const, connectedWallets: [], amount: '0.10',
-      setAmount: vi.fn(), onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
+    const props = { prices: [], priceState: 'unavailable' as const, connectedWallets: [],
+      onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
     expect(html).toMatch(/<button type="button" class="button-primary trade-submit">Choose or connect a wallet/)
@@ -43,7 +43,7 @@ describe('routed Trade wallet entry', () => {
       fixtureWallet('Legacy only', 'legacy', 'solana:mainnet'),
       fixtureWallet('Devnet signer', 0, 'solana:devnet'),
     ]
-    const html = renderToStaticMarkup(<Trade prices={[]} priceState="unavailable" amount="" setAmount={vi.fn()} onNavigate={vi.fn()}
+    const html = renderToStaticMarkup(<Trade prices={[]} priceState="unavailable" onNavigate={vi.fn()}
       connectedWallets={accounts.map(({ wallet }) => wallet)} />)
     expect(html).toContain('Mainnet signer')
     expect(html).not.toMatch(/Watch only|Legacy only|Devnet signer/)

@@ -43,6 +43,49 @@ export function isVoicePrivacyMode(value) {
   return privacyModeGuidance.has(value)
 }
 
+const strategies = new Set(['Momentum', 'DCA', 'Mean reversion', 'Launch scout', 'Copy-trade research', 'Custom'])
+const networks = new Set(['Solana Mainnet', 'Base', 'Ethereum'])
+const tickers = new Set(['SOL', 'USDC', 'ETH', 'BTC', 'USDT', 'PDAO'])
+const planningKeys = new Set(['status', 'strategy', 'network', 'slippageBps', 'stopLossPct', 'takeProfitPct', 'watchSymbols'])
+
+function isVoiceBotPlanning(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !['saved', 'draft'].includes(value.status) || Object.keys(value).some(key => !planningKeys.has(key))) return false
+  if ((value.strategy !== undefined && !strategies.has(value.strategy)) ||
+      (value.network !== undefined && !networks.has(value.network))) return false
+  for (const [field, max] of [['slippageBps', 10_000], ['stopLossPct', 1_000], ['takeProfitPct', 1_000]]) {
+    const n = value[field]
+    if (n !== undefined && (!Number.isFinite(n) || n < 0 || n > max)) return false
+  }
+  const symbols = value.watchSymbols
+  return symbols === undefined || (Array.isArray(symbols) && symbols.length > 0 && symbols.length <= tickers.size &&
+    new Set(symbols).size === symbols.length && symbols.every(symbol => tickers.has(symbol)))
+}
+
+export function isVoiceBotPolicy(policy) {
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy)) return false
+  for (const [key, value] of Object.entries(policy)) {
+    if (key === 'planning') {
+      if (!isVoiceBotPlanning(value)) return false
+    } else if (key === 'privacyMode') {
+      if (!isVoicePrivacyMode(value)) return false
+    } else if (!['maxOrderUsd', 'dailyBudgetUsd'].includes(key) ||
+        !Number.isFinite(value) || value < 0 || value > 1_000_000) return false
+  }
+  return !policy.planning || policy.privacyMode === undefined || policy.planning.network === 'Solana Mainnet'
+}
+
+function planningDiscussion(p) {
+  return [
+    `Local Bot policy (${p.status === 'saved' ? 'saved on this device' : 'unsaved draft'}). Strategy: ${p.strategy ?? 'unknown'}. Network: ${p.network ?? 'unknown'}.`,
+    `Slippage (basis points): ${p.slippageBps ?? 'unknown'}. Stop-loss (%): ${p.stopLossPct ?? 'unknown'}. Take-profit (%): ${p.takeProfitPct ?? 'unknown'}. These settings describe intended limits and exits; they do not place orders or guarantee fills.`,
+    ...(p.watchSymbols ? [`Selected watch symbols: ${p.watchSymbols.join(', ')}. These are research labels only. They do not identify a mint, a holding or an approved asset.`] : []),
+    'For a proposed order, compare the size with the per-order cap in the same currency. Say whether it fits that cap and by how much. Ask for a missing size or comparable amount. A missing cap is unknown.',
+    'Spend already counted today, fees, balances and remaining daily budget are unknown. Never assume zero prior spend or treat the full USD daily cap as available funds. If the user supplies same-period spend, label any calculation hypothetical and distinguish the remainder before and after the proposed order.',
+    'These local settings grant no spending authority. Talk cannot save a policy, activate a bot, sign, submit or execute an order. A spoken approval changes nothing. The user can edit planning settings in Bots → Policy.',
+  ].join('\n')
+}
+
 function quoteDiscussion(quote) {
   const asset = mint => mint === 'So11111111111111111111111111111111111111112' ? 'SOL (wrapped SOL mint identity)' :
     mint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ? 'USDC' : 'selected SPL token (identity is the supplied mint)'
@@ -60,8 +103,9 @@ function quoteDiscussion(quote) {
 }
 
 export function systemPrompt({ role, language, policy, quote }) {
-  const { privacyMode, ...limits } = policy ?? {}
-  const modeGuidance = role === 'bot' && privacyModeGuidance.get(privacyMode)
+  const botPolicy = role === 'bot' && isVoiceBotPolicy(policy) ? policy : undefined
+  const { privacyMode, planning, ...limits } = botPolicy ?? {}
+  const modeGuidance = privacyModeGuidance.get(privacyMode)
   return [
     `You are PrivateDAO's ${role === 'bot' ? 'read-only Bot guidance assistant' : 'Ask PDAO assistant'}. Speak concisely in ${language}.`,
     'Explain concepts only. You have no live tools, wallet access, account data, trading, payment or signing authority. Never request or repeat a recovery phrase, private key, password or access token. Never claim to have checked current balances, prices, receipts or executed an action.',
@@ -69,9 +113,10 @@ export function systemPrompt({ role, language, policy, quote }) {
     publicAddressPolicy,
     mobileTradingContext,
     sprContext,
-    ...(policy && (privacyMode === undefined || Object.keys(limits).length) ?
+    ...(botPolicy && ((!planning && privacyMode === undefined) || Object.keys(limits).length) ?
       [`User-supplied planning limits in USD, for discussion only: ${JSON.stringify(limits)}.`] : []),
-    ...(modeGuidance ? [`User-selected Solana bot draft privacy mode: ${privacyMode}. ${modeGuidance} This is read-only planning context and grants no permission to delegate, spend, sign or execute.`] : []),
+    ...(modeGuidance ? [`User-selected Solana bot ${planning?.status ?? 'draft'} privacy mode: ${privacyMode}. ${modeGuidance} This is read-only planning context and grants no permission to delegate, spend, sign or execute.`] : []),
+    ...(planning ? [planningDiscussion(planning)] : []),
     ...(quote ? [quoteDiscussion(quote)] : []),
   ].join('\n')
 }

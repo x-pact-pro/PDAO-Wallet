@@ -7,6 +7,7 @@ package=org.privatedao.wallet
 case "${1:-}" in
   check)
     apk="${2:-$apk}"
+    node scripts/spr-prover/verify.mjs "${3:-dist}"
     analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
     test "$("$analyzer" manifest application-id "$apk")" = "$package"
     permissions="$("$analyzer" manifest permissions "$apk")"

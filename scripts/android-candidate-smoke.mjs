@@ -361,7 +361,7 @@ async function runSmoke() {
     const click = async (label, selector, text) => tap(await measureTap(readWalletTarget, label, selector, text))
     console.log('Guest overview passed')
 
-    await navigate(click, 'Ask PDAO', '#ask')
+    await navigate(click, 'PDAO Agent', '#ask')
     await waitFor('Ask composer', () => evaluate(() => {
       const panel = document.querySelector('#pdao-assistant.ask-full')
       return panel && !panel.hidden && panel.querySelector('textarea[aria-label="Your question"]')

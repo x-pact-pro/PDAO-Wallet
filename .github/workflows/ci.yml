@@ -40,6 +40,7 @@ jobs:
           npm test
           node --test scripts/android-candidate-smoke.test.mjs
           node --test scripts/test-helius-spr-readiness.mjs
+          node scripts/spr-prover/verify.mjs
       - name: Wallet client and backend test suites
         run: ./node_modules/.bin/vitest run src backend/ai backend/wallet
       - name: Voice gateway tests
@@ -105,6 +106,8 @@ jobs:
             rm -rf dist dist-chrome android/app/src/main/assets/public
             npm run android:sync
             npm run build:chrome
+            node scripts/spr-prover/verify.mjs dist
+            node scripts/spr-prover/verify.mjs dist-chrome dist-chrome/manifest.json
             ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
             python3 scripts/release-manifest.py "$RUNNER_TEMP/pdao-$pass"
           done

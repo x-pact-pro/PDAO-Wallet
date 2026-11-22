@@ -17,7 +17,7 @@ def smoke(page, context):
     page.goto(ORIGIN, wait_until='domcontentloaded')
     page.get_by_role('button', name='Explore privately without sign-in').click()
     nav = page.locator('#wallet-navigation')
-    nav.get_by_role('button', name='Ask PDAO', exact=True).click()
+    nav.get_by_role('button', name='PDAO Agent', exact=True).click()
     plans = page.locator('.assistant-plans')
     plans.locator('summary').click()
     expect(plans.get_by_text('Local billing SIMULATION', exact=True)).to_be_visible()

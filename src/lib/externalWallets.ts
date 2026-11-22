@@ -25,6 +25,15 @@ type SolanaConnection = {
 type EvmConnection = { id: string; chain: 'evm'; name: string; address: string; icon: string; chainId: string; provider: Eip1193Provider }
 export type ConnectedExternalWallet = SolanaConnection | EvmConnection
 
+export function canSignMainnetSwap(connection: ConnectedExternalWallet): connection is SolanaConnection {
+  if (connection.chain !== 'solana' || (connection.solanaChain ?? 'solana:mainnet') !== 'solana:mainnet') return false
+  const wallet = connection.wallet
+  const feature = wallet.features[SolanaSignTransaction] as SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined
+  return typeof feature?.signTransaction === 'function' && feature.supportedTransactionVersions?.includes(0) &&
+    wallet.chains.includes('solana:mainnet') && wallet.accounts.some(account => account.address === connection.address &&
+      account.chains.includes('solana:mainnet') && account.features.includes(SolanaSignTransaction))
+}
+
 const providerIds = new WeakMap<object, string>()
 let providerSequence = 0
 

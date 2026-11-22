@@ -3,6 +3,7 @@ import type { PreparedSolanaTransaction } from './walletVault.ts'
 
 export const PRIVATEPAY_ORIGIN = 'https://agents.privatedao.org'
 export const PRIVATEPAY_RESOURCE = `${PRIVATEPAY_ORIGIN}/services/privatepay-x402`
+export const PRIVATEPAY_PROVIDER = 'privatedao-agent-exchange'
 export const PRIVATEPAY_NETWORK = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 export const PRIVATEPAY_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const PRIVATEPAY_VALIDATOR = 'MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo'
@@ -22,6 +23,7 @@ export type PaymentAttempt = {
   paymentId?: string
   reviewExpiresAt?: number
   submitted: boolean
+  settlementReference?: string
 }
 export type PaymentAccept = {
   scheme: 'exact-magicblock'
@@ -99,12 +101,40 @@ export function paymentIntent(input: PaymentIntent): PaymentIntent {
   return { resource: input.resource.trim(), providerId, amount: input.amount, recipient: address(input.recipient.trim()) }
 }
 export async function expectedRequestId(attempt: PaymentAttempt): Promise<string> {
-  const bytes = new TextEncoder().encode(canonical({
+  return `pp_${(await paymentDigest({
     resource: attempt.intent.resource, providerId: attempt.intent.providerId,
     amount: attempt.intent.amount, nonce: attempt.nonce,
-  }))
+  })).slice(0, 32)}`
+}
+async function paymentDigest(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(canonical(value))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return `pp_${Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 32)}`
+  return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+export type ServiceQuote = { owner: PaymentOwner; intent: PaymentIntent; nonce: string; requestId: string; expiresAt: number }
+
+/** /requirements returns a quote, not the merchant's checkout or a signable transaction. */
+export async function reviewServiceQuote(attempt: PaymentAttempt, response: Record<string, unknown>, requestedAt: number): Promise<ServiceQuote> {
+  const requestId = await expectedRequestId(attempt)
+  const requirements = object(response.requirements)
+  const header = typeof response.header === 'string' && JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decodeBase64(response.header)))
+  if (canonical(header) !== canonical(requirements) || response.request_id !== requestId || requirements.x402Version !== 2
+    || !Array.isArray(requirements.accepts) || requirements.accepts.length !== 1) throw new Error('The returned quote does not match this request.')
+  const accept = object(requirements.accepts[0])
+  const extra = object(accept.extra)
+  const pdao = object(response.pdao)
+  const { intent, owner, nonce } = attempt
+  if (object(requirements.resource).url !== intent.resource || extra.request_id !== requestId
+    || extra.provider_commitment !== await paymentDigest(intent.providerId)
+    || extra.paymentId !== await paymentDigest({ requestId, payer: owner.payer, resource: intent.resource, providerId: intent.providerId, amount: intent.amount })
+    || accept.scheme !== 'exact-magicblock' || accept.asset !== PRIVATEPAY_USDC || accept.network !== PRIVATEPAY_NETWORK
+    || accept.payTo !== intent.recipient || accept.amount !== intent.amount || extra.cluster !== 'mainnet-private'
+    || extra.settlement !== 'ephemeral-rollup' || extra.paymentFlow !== 'upfront' || extra.pdao_required !== false
+    || extra.pdao_benefits_selected !== false || pdao.selected === true || pdao.required === true
+    || !Number.isSafeInteger(accept.maxTimeoutSeconds) || Number(accept.maxTimeoutSeconds) < 1 || Number(accept.maxTimeoutSeconds) > 86400) {
+    throw new Error('The service quote differs from the selected payer, merchant, amount or payment terms.')
+  }
+  return { owner: { ...owner }, intent: { ...intent }, nonce, requestId, expiresAt: requestedAt + Number(accept.maxTimeoutSeconds) * 1000 }
 }
 export function paymentBody(attempt: PaymentAttempt) {
   return {

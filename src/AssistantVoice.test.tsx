@@ -1,6 +1,12 @@
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AssistantVoice from './AssistantVoice'
+import * as controls from './LiveVoiceControls'
+import * as transport from './lib/liveVoice'
+import { buildBotVoicePolicy } from './lib/liveVoice'
+import { defaultBotPolicy } from './lib/botPolicy'
 import { voiceQuoteFixture } from './lib/directVoiceQuote.test-fixture'
 
 const auth = vi.hoisted(() => ({
@@ -55,6 +61,63 @@ it.each(['ask', 'bot'] as const)('the authenticated %s entry offers direct Talk 
   expect(html).toContain('>Talk</button>')
   expect(html).not.toContain('Sign in for Talk')
   expect(html).not.toContain(auth.user.sub)
+})
+it.each([true, false])('the normal Bot entry discloses planning context before starting (saved=%s)', saved => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'auth0|synthetic-owner', iss: 'https://fixture.invalid/' }
+  const policy = buildBotVoicePolicy(defaultBotPolicy, saved)
+  const entry = (role: 'ask' | 'bot') => renderToStaticMarkup(<AssistantVoice role={role}
+    policy={policy} scopeKey="fixture" researchActive={false} />)
+  expect(entry('bot')).toContain(saved ? 'Talk shares your saved planning settings.' : 'Talk shares your unsaved planning draft.')
+  expect(entry('ask')).not.toContain('Talk shares your')
+})
+
+it('keeps a value-identical Bot session and stops it on each planning edit until Talk is pressed again', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'fixture', iss: 'https://fixture.invalid/' }
+  // Mount the real hooks on an empty fragment. The controls double exposes its public actions.
+  const doc = Object.assign(new EventTarget(), { nodeType: 9, documentElement: { namespaceURI: 'http://www.w3.org/1999/xhtml' } })
+  vi.stubGlobal('document', doc)
+  vi.stubGlobal('window', Object.assign(new EventTarget(), window, { document: doc, HTMLIFrameElement: class {} }))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const fragment = Object.assign(new EventTarget(), { nodeType: 11, ownerDocument: doc })
+  const root = createRoot(fragment as unknown as DocumentFragment)
+  let ui!: controls.LiveVoiceControlsProps
+  const view = vi.spyOn(controls, 'default').mockImplementation(props => { ui = props; return <></> })
+  const pcm = vi.spyOn(transport, 'runLiveVoice').mockImplementation(async ({ signal, onState }) => {
+    onState('speaking')
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+  })
+  let form = { ...defaultBotPolicy }, saved = false
+  const render = () => act(async () => { root.render(<AssistantVoice role="bot" scopeKey="same-owner-and-route"
+    researchActive={false} policy={buildBotVoicePolicy(form, saved)} />) })
+  try {
+    await render()
+    const edits = [
+      () => { saved = true }, () => { form.strategy = 'Mean reversion' }, () => { form.slippage = '75' },
+      () => { form.stopLoss = '0' }, () => { form.takeProfit = '18.5' }, () => { form.tokens = 'ETH' },
+      () => { form.network = 'Base' }, () => { form.dailyBudget = '' },
+    ]
+    for (const [index, edit] of edits.entries()) {
+      await act(async () => ui.onStart())
+      const [call] = pcm.mock.calls[index]
+      expect(call.policy).toEqual(buildBotVoicePolicy(form, saved))
+      form = { ...form }
+      await render()
+      expect(call.signal.aborted).toBe(false)
+      expect(ui.snapshot.phase).toBe('speaking')
+      edit()
+      await render()
+      expect(call.signal.aborted).toBe(true)
+      call.onState('speaking')
+      expect(ui.snapshot).toEqual({ phase: 'idle', captions: [] })
+      expect(pcm).toHaveBeenCalledTimes(index + 1)
+    }
+  } finally {
+    await act(async () => root.unmount())
+    pcm.mockRestore()
+    view.mockRestore()
+  }
 })
 it('never advertises Talk before identity resolves or when direct speech cannot serve the selected mode', () => {
   auth.isAuthenticated = true

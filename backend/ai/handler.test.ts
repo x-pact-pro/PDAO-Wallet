@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { createHash } from 'node:crypto'
-import { prepareAskHistory } from '../../src/aiHistory'
+import { buildAskBody, prepareAskHistory } from '../../src/aiHistory'
 
 const issuer = 'https://issuer.example/'
 const audience = 'https://wallet.privatedao.org/api'
@@ -1141,6 +1141,78 @@ describe('multilingual Ask and Trader provider contracts (fixture transport)', (
     expect(command.system[0].text).toMatch(/Required language for this generated review: (?:American English|English \(United States\)) \(en-US\)/)
     expect(command.system[0].text).toContain('trading-bot policy reviewer')
     expect(command.system[0].text).toContain('Never sign, broadcast, place or authorize a trade')
+    expect(command.toolConfig).toBeUndefined()
+  })
+
+  it('forwards the native bot draft and a budget follow-up to Trader with the selected language', async () => {
+    const { handler, bedrockCalls, researchCalls } = testRuntime({
+      PDAO_ASK_MODEL_ID: 'fixture-ask', PDAO_TRADER_MODEL_ID: 'fixture-trader',
+    }, ['First fixture reply', 'Second fixture reply'])
+    const request = askEvent()
+    request.headers.origin = 'https://localhost'
+    const fields = 'Network: Solana Mainnet. Execution privacy preference: Public only. Maximum order USD: 25. Daily budget USD: 60. Slippage bps: 50.'
+    const question = 'Would a $40 order fit? What would I have left today?'
+    const first = `Draft policy. ${fields}\nUser question: ${question}`
+    request.body = buildAskBody(first, [], [], 'en-US', undefined, { context: 'bot_policy_review' })
+    const response = await handler(request)
+    expect(JSON.parse(response.body)).toMatchObject({ answer: 'First fixture reply', model: 'fixture-trader', executable: false })
+    const second = `Saved policy. ${fields.replace('order USD: 25', 'order USD: 20')}\nUser question: Suppose $20 was already counted against today’s USD budget. What if I use $15 instead?`
+    const history = [{ role: 'user', content: question }, { role: 'assistant', content: 'First fixture reply' }]
+    request.body = buildAskBody(second, history, [], 'en-US', undefined, { context: 'bot_policy_review', interaction: 'conversation' })
+    const followup = await handler(request)
+    expect(JSON.parse(followup.body)).toMatchObject({ answer: 'Second fixture reply', model: 'fixture-trader', executable: false })
+    expect(bedrockCalls).toHaveLength(2)
+    const [initial, later] = bedrockCalls.map(call => call.input as any)
+    expect(initial.messages).toEqual([{ role: 'user', content: [{ text: first }] }])
+    expect(later.messages).toEqual([
+      ...history.map(turn => ({ role: turn.role, content: [{ text: turn.content }] })),
+      { role: 'user', content: [{ text: second }] },
+    ])
+    for (const command of [initial, later]) {
+      expect(command.modelId).toBe('fixture-trader')
+      expect(command.toolConfig).toBeUndefined()
+      const system = command.system[0].text
+      expect(system).toMatch(/selected bot response language, .* \(en-US\), unless the customer explicitly requests another language/)
+      expect(system).toContain('Respect its draft or saved label; neither establishes active enforcement')
+      expect(system).toContain('Compare a proposed order with the per-order cap in the same currency')
+      expect(system).toContain('No. $40 exceeds the $25 limit by $15.')
+      expect(system).toContain('private-only policy excludes ordinary public Jupiter and Pump routes even below the cap')
+      expect(system).toContain('Do not suggest raising limits by default')
+      expect(system).toContain('use Bots → Policy. Never invent wallet navigation')
+      expect(system).toContain('cap and spend already counted for that same period')
+      expect(system).toContain('Never assume zero prior spend')
+      expect(system).toContain('hypothetical remainder after it')
+      expect(system).toContain('grants no signing authority and creates no order')
+      expect(system).not.toContain(question)
+    }
+    expect(researchCalls).toEqual([])
+  })
+
+  it('limits interactive policy guidance to bot review and checks invalid requests before inference', async () => {
+    const { handler, bedrockCalls, counters } = testRuntime({ PDAO_TRADER_MODEL_ID: 'fixture-trader' })
+    const request = askEvent()
+    const message = 'Maximum order USD: 25. Daily budget USD: 60.\nUser question: Could my order fit?'
+    for (const body of [
+      { message, context: 'execute_trade' },
+      { message, context: 'bot_policy_review', history: [{ role: 'user', content: 'Unpaired turn' }] },
+      { message, context: 'bot_policy_review', responseLanguage: 'en-US;execute' },
+    ]) {
+      request.body = JSON.stringify(body)
+      expect((await handler(request)).statusCode).toBe(400)
+    }
+    expect(counters.size).toBe(0)
+    expect(bedrockCalls).toHaveLength(0)
+    for (const context of ['ask', 'trade_quote_review']) {
+      request.body = JSON.stringify({ context, message, interaction: 'conversation', responseLanguage: 'en-US' })
+      expect((await handler(request)).statusCode).toBe(200)
+      expect((bedrockCalls.at(-1)!.input as any).system[0].text).not.toContain('Never assume zero prior spend')
+    }
+    const authenticated = event('fixture-policy-user')
+    authenticated.body = JSON.stringify({ task: 'bot_policy_review', prompt: 'What if I place the order?', interaction: 'conversation', responseLanguage: 'en-US' })
+    expect((await handler(authenticated)).statusCode).toBe(200)
+    const command = bedrockCalls.at(-1)!.input as any
+    expect(command.system[0].text).toContain('Never assume zero prior spend')
+    expect(command.messages.at(-1).content[0].text).toContain('What if I place the order?')
     expect(command.toolConfig).toBeUndefined()
   })
 

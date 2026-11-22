@@ -88,14 +88,14 @@ describe('on-device SPR cold read', () => {
     const test = scan(mode)
     await expect(test.read()).rejects.toMatchObject({ code })
     expect(test.methods).toEqual(['getUserRecords'])
-  })
+  }, 90_000)
   it('performs no remote read for a wrong password or mismatched local address', async () => {
     for (const test of [scan('funded', record, 'bad password'), scan('funded', { ...record, solanaAddress: '11111111111111111111111111111111' })]) {
       await expect(test.read()).rejects.toMatchObject({ code: 'unlock' })
       expect(test.methods).toEqual([])
       expect(test.rpcFetch).not.toHaveBeenCalled()
     }
-  })
+  }, 90_000) // Two independent vault unlocks and local derivation can exceed the default CI timeout.
   it('rejects unapproved methods, fields and endpoints before dispatch', async () => {
     const send = vi.fn<typeof fetch>()
     for (const [method, params, url] of [

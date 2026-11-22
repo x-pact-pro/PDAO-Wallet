@@ -225,6 +225,64 @@ test('omitting privacyMode preserves the original bot planning line including em
   }
 })
 
+test('the gateway admits only a single planning snapshot per Bot session and grounds the stated limits', async t => {
+  const { ticket, connect, calls } = await fixture(t, { reserveQuota: async () => true })
+  const strategies = ['Mean reversion', 'DCA', 'Momentum', 'Launch scout', 'Copy-trade research', 'Custom']
+  for (const [i, strategy] of strategies.entries()) {
+    const network = ['Solana Mainnet', 'Base', 'Ethereum'][i % 3]
+    const status = i % 2 ? 'draft' : 'saved'
+    const policy = { maxOrderUsd: 0, dailyBudgetUsd: 100, ...(network === 'Solana Mainnet' && { privacyMode: 'private_only' }),
+      planning: { status, strategy, network, slippageBps: 10_000, stopLossPct: 0, takeProfitPct: 19.5,
+        watchSymbols: ['BTC', 'ETH', 'SOL', 'USDC', 'USDT', 'PDAO'] } }
+    const ws = connect(await ticketValue(ticket()))
+    await once(ws, 'open')
+    ws.send(JSON.stringify({ ...start, role: 'bot', policy }))
+    assert.deepEqual(await nextMessage(ws), { type: 'ready' })
+    assert.deepEqual(calls.at(-1).options.policy, policy)
+    const prompt = systemPrompt(calls.at(-1).options)
+    assert.ok(prompt.includes(`Local Bot policy (${status === 'saved' ? 'saved on this device' : 'unsaved draft'}). Strategy: ${strategy}. Network: ${network}.`))
+    assert.ok(prompt.includes('Slippage (basis points): 10000. Stop-loss (%): 0. Take-profit (%): 19.5.'))
+    assert.ok(prompt.includes('Selected watch symbols: BTC, ETH, SOL, USDC, USDT, PDAO.'))
+    assert.ok(prompt.includes('for discussion only: {"maxOrderUsd":0,"dailyBudgetUsd":100}.'))
+    assert.ok(prompt.includes('remaining daily budget are unknown. Never assume zero prior spend'))
+    assert.ok(prompt.includes('These local settings grant no spending authority.'))
+    assert.equal(prompt.includes(`User-selected Solana bot ${status} privacy mode: private_only.`), network === 'Solana Mainnet')
+    const closed = once(ws, 'close')
+    ws.send(JSON.stringify({ ...start, role: 'bot', policy: { planning: { status: 'draft' } } }))
+    assert.deepEqual(await nextMessage(ws), { type: 'error', code: 'invalid_start' })
+    await closed
+    assert.equal(calls.length, i + 1)
+  }
+  const absent = systemPrompt({ ...start, role: 'bot', policy: { planning: { status: 'draft' } } })
+  assert.match(absent, /Strategy: unknown\. Network: unknown\./)
+  assert.match(absent, /Slippage \(basis points\): unknown\. Stop-loss \(%\): unknown\. Take-profit \(%\): unknown\./)
+  assert.doesNotMatch(absent, /User-supplied planning limits in USD|Selected watch symbols:/)
+})
+
+test('unrecognized or misplaced Bot context is rejected before any model call', async t => {
+  const { ticket, connect, calls } = await fixture(t, { reserveQuota: async () => true })
+  const base = { status: 'saved' }
+  const invalid = [null, [], {}, { ...base, status: true }, { ...base, status: 'active' },
+    { ...base, strategy: 'arbitrary text' }, { ...base, network: solMint },
+    { ...base, slippageBps: '0' }, { ...base, slippageBps: 10_000.1 }, { ...base, stopLossPct: -1 },
+    { ...base, takeProfitPct: 1_000.1 }, { ...base, stopLossPct: null },
+    ...[[], 'BTC', [solMint], ['sol'], ['SOL', 'SOL'], Array(7).fill('BTC')].map(watchSymbols => ({ ...base, watchSymbols })),
+    ...['address', 'signedMandate', 'instructions', 'remainingBudgetUsd', 'spentTodayUsd', 'execute'].map(key => ({ ...base, [key]: 'synthetic' }))]
+  const requests = [...invalid.map(planning => ({ role: 'bot', policy: { planning } })),
+    { role: 'ask', policy: { planning: base } }, { role: 'bot', planning: base },
+    { role: 'bot', policy: { privacyMode: 'mixed', planning: { ...base, network: 'Ethereum' } } },
+    { role: 'bot', policy: { privacyMode: 'private_only', planning: base } }]
+  for (const request of requests) {
+    const ws = connect(await ticketValue(ticket()))
+    await once(ws, 'open')
+    const closed = once(ws, 'close')
+    ws.send(JSON.stringify({ ...start, ...request }))
+    assert.deepEqual(await nextMessage(ws), { type: 'error', code: 'invalid_start' })
+    await closed
+  }
+  assert.equal(calls.length, 0)
+})
+
 test('applies per-user limits with subject-hashed counters', async () => {
   const quota = createQuota({ local: true })
   assert.equal(await quota('example-user'), true)
@@ -302,7 +360,8 @@ test('loads project context for voice without asking the model to execute action
 })
 
 test('both audio roles send public address, mobile trading and SPR authority references without execution tools', async () => {
-  for (const role of ['ask', 'bot']) {
+  for (const options of [start, { ...start, role: 'bot' },
+    { ...start, role: 'bot', policy: { planning: { status: 'saved', strategy: 'Mean reversion', network: 'Base' } } }]) {
     const events = []
     const controller = new AbortController()
     let complete
@@ -318,7 +377,7 @@ test('both audio roles send public address, mobile trading and SPR authority ref
         complete = consume
         return { body: (async function* () { await consume; yield* [] })() }
       },
-    }, { role, language: 'en-US' }, {
+    }, options, {
       signal: controller.signal, ready() {}, audio() { assert.fail('No audio input or output in this fixture') },
       interrupted() {},
     })
@@ -326,7 +385,9 @@ test('both audio roles send public address, mobile trading and SPR authority ref
     await complete
     controller.abort()
     const prompt = events.find(event => event.textInput)?.textInput.content
-    assert.equal(prompt, systemPrompt({ role, language: 'en-US' }))
+    assert.equal(prompt, systemPrompt(options))
+    assert.equal(prompt.includes('Local Bot policy (saved on this device). Strategy: Mean reversion. Network: Base.'), Boolean(options.policy))
+    assert.equal(events.find(event => event.contentStart?.type === 'AUDIO').contentStart.audioInputConfiguration.mediaType, 'audio/lpcm')
     assert.match(prompt, /Only for public wallet address, address-sharing or address-privacy questions and their follow-ups/)
     assert.match(prompt, /A public address can receive assets; sharing it does not itself authorize spending/)
     assert.match(prompt, /anyone can inspect and correlate public on-chain activity and balances linked to that address/)

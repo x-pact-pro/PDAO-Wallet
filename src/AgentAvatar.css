@@ -1,0 +1,157 @@
+.pdao-agent-avatar {
+  --avatar-metal: #b9d4dd;
+  --avatar-dark: #142b3c;
+  --avatar-mint: #98f5d7;
+  --avatar-signal: #f1ca84;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.18em;
+  line-height: 0;
+}
+
+.pdao-agent-avatar__robot {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 72%;
+}
+
+.pdao-agent-avatar__robot::before,
+.pdao-agent-avatar__robot::after {
+  content: '';
+  position: absolute;
+  top: 47%;
+  width: 16%;
+  height: 28%;
+  border-radius: 50%;
+  background: #7199a9;
+}
+
+.pdao-agent-avatar__robot::before { left: 3%; }
+.pdao-agent-avatar__robot::after { right: 3%; }
+
+.pdao-agent-avatar__antenna {
+  position: absolute;
+  top: 7%;
+  left: 60%;
+  width: 6%;
+  height: 27%;
+  border-radius: 100vw;
+  background: var(--avatar-metal);
+  transform: rotate(22deg);
+  transform-origin: 50% 90%;
+}
+
+.pdao-agent-avatar__antenna::before {
+  content: '';
+  position: absolute;
+  top: -4%;
+  left: 50%;
+  width: 205%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--avatar-signal);
+  transform: translateX(-50%);
+}
+
+.pdao-agent-avatar__shell {
+  position: absolute;
+  z-index: 1;
+  inset: 25% 10% 8%;
+  border-radius: 27% 27% 36% 36% / 31% 31% 40% 40%;
+  background: linear-gradient(155deg, #e3f3f4 8%, var(--avatar-metal) 53%, #779fae 100%);
+}
+
+.pdao-agent-avatar__visor {
+  position: absolute;
+  inset: 16% 10% 19%;
+  border-radius: 24% 24% 31% 31% / 31% 31% 41% 41%;
+  background: var(--avatar-dark);
+}
+
+.pdao-agent-avatar__eyes {
+  position: absolute;
+  inset: 22% 18% 39%;
+}
+
+.pdao-agent-avatar__eyes::before,
+.pdao-agent-avatar__eyes::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 27%;
+  height: 100%;
+  border-radius: 38%;
+  background: var(--avatar-mint);
+}
+
+.pdao-agent-avatar__eyes::before { left: 7%; }
+.pdao-agent-avatar__eyes::after { right: 7%; }
+
+.pdao-agent-avatar__smile {
+  position: absolute;
+  top: 64%;
+  left: 38%;
+  width: 24%;
+  height: 19%;
+  border-bottom: 1.5px solid var(--avatar-mint);
+  border-radius: 0 0 50% 50%;
+}
+
+.pdao-agent-avatar[data-thinking] .pdao-agent-avatar__antenna { transform: rotate(0deg); }
+.pdao-agent-avatar[data-thinking] .pdao-agent-avatar__eyes { inset: 38% 18% 42%; }
+.pdao-agent-avatar[data-thinking] .pdao-agent-avatar__smile {
+  top: 71%;
+  left: 45%;
+  width: 10%;
+  height: 11%;
+  border: 0;
+  border-radius: 50%;
+  background: var(--avatar-signal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pdao-agent-avatar:not([data-thinking]) .pdao-agent-avatar__eyes {
+    animation: pdao-avatar-blink 230ms 3.8s both;
+  }
+
+  .pdao-agent-avatar[data-thinking] .pdao-agent-avatar__eyes {
+    animation: pdao-avatar-consider 1.05s ease-in-out 2;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pdao-agent-avatar:not([data-thinking]):hover .pdao-agent-avatar__robot,
+  :where(button, a):hover .pdao-agent-avatar:not([data-thinking]) .pdao-agent-avatar__robot {
+    animation: pdao-avatar-greet 440ms ease-in-out;
+  }
+}
+
+@keyframes pdao-avatar-blink {
+  0%, 100% { transform: scaleY(1); }
+  45%, 55% { transform: scaleY(0.19); }
+}
+
+@keyframes pdao-avatar-consider {
+  0%, 100% { transform: translateX(0); }
+  48%, 58% { transform: translateX(11%); }
+}
+
+@keyframes pdao-avatar-greet {
+  0%, 100% { transform: rotate(0deg); }
+  40%, 62% { transform: rotate(-8deg); }
+}
+
+@media (forced-colors: active) {
+  .pdao-agent-avatar {
+    forced-color-adjust: none;
+    --avatar-metal: CanvasText;
+    --avatar-dark: Canvas;
+    --avatar-mint: CanvasText;
+    --avatar-signal: CanvasText;
+  }
+
+  .pdao-agent-avatar__robot::before,
+  .pdao-agent-avatar__robot::after,
+  .pdao-agent-avatar__shell { background: var(--avatar-metal); }
+}

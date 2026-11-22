@@ -11,11 +11,13 @@
     "typecheck": "tsc -b --pretty false",
     "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:backend",
     "test:backend": "vitest run backend/ai backend/wallet",
+    "prebuild": "node scripts/spr-prover/verify.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint src scripts",
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
     "android:open": "cap open android",
+    "prebuild:chrome": "node scripts/spr-prover/verify.mjs",
     "build:chrome": "node scripts/build-chrome.mjs"
   },
   "dependencies": {

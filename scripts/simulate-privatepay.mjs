@@ -193,7 +193,7 @@ async function simulate() {
 
   const { handler } = await import(pathToFileURL(join(exchangeRoot, 'src/handler.mjs')).href)
   const allowed = new Set([
-    'GET /api/privatepay/route-audit', `POST ${x402}`, `POST ${x402}/verify`,
+    'GET /api/privatepay/route-audit', `POST ${x402}/requirements`, `POST ${x402}`, `POST ${x402}/verify`,
     `POST ${x402}/settle`, `GET ${x402}/status`,
   ])
   let signedRetry
@@ -237,8 +237,14 @@ async function simulate() {
     assert.equal(state.error, '')
     return state
   }
-  await session.requestQuote({ resource: PRIVATEPAY_RESOURCE, providerId, amount, recipient })
+  const intent = { resource: PRIVATEPAY_RESOURCE, providerId, amount, recipient }
+  const quote = await client.quote(owner, intent, new AbortController().signal)
+  assert.equal(session.getSnapshot().stage, 'idle')
+  assert.equal(settlements, 0)
+  assert.equal(providerCalls.length, 0, 'A read-only service quote must not create a merchant checkout')
+  await session.requestQuote(intent, quote)
   const { requestId } = expectStage('review').attempt
+  assert.equal(quote.requestId, requestId)
   assert.match(requestId, /^pp_[a-f0-9]{32}$/)
   let signingCalls = 0
   await session.signAndVerify(async prepared => {
@@ -264,6 +270,7 @@ async function simulate() {
     request_id: requestId, settlement: settlementId,
   })).digest('hex').slice(0, 32)}`
   assert.equal(expectStage('paid').reference, expectedReceipt)
+  assert.equal(expectStage('paid').receiptVerified, false)
   const responseHeader = new Headers(receiptResponse.headers).get('PAYMENT-RESPONSE')
   const receipt = JSON.parse(receiptResponse.body).payment_response
   assert.deepEqual(fromB64(responseHeader), receipt)
@@ -308,6 +315,7 @@ async function simulate() {
     assert.equal(recovered.getSnapshot().error, '')
     assert.equal(recovered.getSnapshot().stage, 'paid')
     assert.equal(recovered.getSnapshot().reference, expectedReceipt)
+    assert.equal(recovered.getSnapshot().receiptVerified, true)
     recovered.dispose()
     receiptRead = 'settlement response, idempotent replay, and authenticated status'
   }

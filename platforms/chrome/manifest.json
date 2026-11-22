@@ -22,7 +22,9 @@
     }
   },
   "background": { "service_worker": "open-wallet.js" },
+  "sandbox": { "pages": ["spr-prover/sandbox.html"] },
   "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; default-src 'none'; connect-src 'none'; script-src 'sha256-9SqZX1SjVRZZWNzH4EcOvZ3wMVnqbVIBo1O0V1wtk9k=' 'wasm-unsafe-eval'; worker-src blob:; child-src 'none'; base-uri 'none'; form-action 'none'",
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'"
   }
 }

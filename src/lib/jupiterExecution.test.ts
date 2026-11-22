@@ -2,6 +2,7 @@ import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@s
 import bs58 from 'bs58'
 import { describe, expect, it, vi } from 'vitest'
 import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
+import { inspectFinalizedSwap } from './finalizedSwap'
 import {
   jupiterMessageHash, jupiterReceiptKey, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
 } from './jupiterOrder'
@@ -46,6 +47,27 @@ async function fixture() {
 }
 
 describe('Jupiter keyless execution', () => {
+  it('shows exact observed payer changes and network fee from the original finalized transaction', async () => {
+    const f = await fixture()
+    const transaction = VersionedTransaction.deserialize(Buffer.from(f.signedTransaction, 'base64'))
+    const balance = (amount: string) => ({
+      accountIndex: 1, owner: f.order.payer, mint: USDC_MINT,
+      uiTokenAmount: { amount, decimals: 6, uiAmount: null, uiAmountString: '' },
+    })
+    const response = {
+      slot: 9007199254740993n, transaction: { signatures: [f.receipt.signature], message: transaction.message },
+      meta: { fee: 5_000n, err: null, preBalances: [9007199254740993n, 100n], postBalances: [9007199254735992n, 100n],
+        preTokenBalances: [balance('9007199254740993')], postTokenBalances: [balance('9007199254741013')] },
+    }
+    expect(await inspectFinalizedSwap(f.receipt, response)).toMatchObject({ slot: '9007199254740993', payer: f.order.payer,
+      successful: true, networkFee: '0.000005', nativeChange: '−0.000005001', tokenChanges: [{ mint: USDC_MINT, amount: '+0.00002' }] })
+    response.meta.postTokenBalances[0].owner = ''
+    expect((await inspectFinalizedSwap(f.receipt, response)).tokenChanges).toBeNull()
+    response.transaction.signatures = [bs58.encode(new Uint8Array(64))]
+    await expect(inspectFinalizedSwap(f.receipt, response)).rejects.toThrow()
+    await expect(inspectFinalizedSwap({ ...f.receipt, signature: response.transaction.signatures[0] }, response)).rejects.toThrow()
+    await expect(inspectFinalizedSwap(f.receipt, null)).rejects.toThrow()
+  })
   it('persists the original signature before one keyless POST with the reviewed execution fields', async () => {
     const f = await fixture()
     f.request.mockImplementationOnce(async (url, init) => {

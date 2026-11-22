@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import LiveVoiceControls from './LiveVoiceControls'
 import { createDirectVoiceSession, directVoiceAvailability } from './lib/directVoiceSession'
-import { copyVoiceQuote, nativeVoiceUsbQaEnabled, trustedVoiceOrigin, voiceQuoteIsCurrent, type LiveVoiceRole, type VoicePolicy } from './lib/liveVoice'
+import { copyBotVoicePolicy, copyVoiceQuote, nativeVoiceUsbQaEnabled, trustedVoiceOrigin, voiceQuoteIsCurrent, type LiveVoiceRole, type VoicePolicy } from './lib/liveVoice'
 import type { ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { getVoiceActivity, subscribeVoiceActivity } from './lib/voiceActivity'
 
@@ -30,6 +30,7 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
   const nativeUsbQa = nativeVoiceUsbQaEnabled(import.meta.env.MODE, import.meta.env.PDAO_VOICE_USB_QA, Capacitor.getPlatform())
   const origin = typeof window === 'undefined' ? undefined
     : trustedVoiceOrigin(window.PDAO_CONFIG.voice?.origin, window.location.origin, import.meta.env.DEV, nativeUsbQa)
+  const policy = props.role === 'bot' ? copyBotVoicePolicy(props.policy ?? {}) : undefined
   const availability = directVoiceAvailability({
     origin, authenticated: Boolean(isAuthenticated && user?.sub), authLoading: isLoading,
     signInAvailable: Boolean(props.onSignIn), language, researchActive: props.researchActive, quote,
@@ -41,18 +42,18 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
   const allowed = availability.kind === 'ready' && !props.disabled
   const notify = useRef(props.onActiveChange)
   notify.current = props.onActiveChange
-  const maxOrder = props.policy?.maxOrderUsd, dailyBudget = props.policy?.dailyBudgetUsd
-  const privacyMode = props.policy?.privacyMode
+  // Compare the wire values so that an identical form rerender keeps the current conversation.
+  const policyKey = JSON.stringify(policy)
   const session = useMemo(() => createDirectVoiceSession({
     allowed, origin: origin ?? '', role: props.role, language,
-    policy: props.role === 'bot' ? { maxOrderUsd: maxOrder, dailyBudgetUsd: dailyBudget, privacyMode } : undefined,
+    policy: policyKey ? JSON.parse(policyKey) as VoicePolicy : undefined,
     quote,
     getToken: options => getAccessTokenSilently(options),
     onActiveChange: active => notify.current?.(active),
-  }), [allowed, origin, props.role, language, owner, maxOrder, dailyBudget, privacyMode, getAccessTokenSilently, quote])
+  }), [allowed, origin, props.role, language, owner, policyKey, getAccessTokenSilently, quote])
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
   const activity = useSyncExternalStore(subscribeVoiceActivity, getVoiceActivity, () => null)
-  // Replacing a quote/account/route stops its audio before the next controls paint.
+  // Replacing a policy, quote, account or route stops its audio before the next controls paint.
   useLayoutEffect(() => {
     const stop = () => session.stop()
     const onHide = () => { if (document.hidden) stop() }
@@ -82,6 +83,10 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
     return () => clearTimeout(timer)
   }, [quote, session, allowed])
   const elsewhere = activity !== null && snapshot.phase === 'idle'
+  if (availability.kind === 'ready' && policy?.planning) {
+    availability.message = policy.planning.status === 'saved'
+      ? 'Talk shares your saved planning settings.' : 'Talk shares your unsaved planning draft.'
+  }
   return <LiveVoiceControls availability={elsewhere && availability.kind === 'ready'
     ? { kind: 'unavailable', message: 'Finish the other voice session before starting Talk.' } : availability}
     snapshot={snapshot} language={language} captions={captions} disabled={props.disabled} quoteShared={Boolean(quote)}

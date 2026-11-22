@@ -3,18 +3,19 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import { Connection } from '@solana/web3.js'
-import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
+import { SolanaSignTransaction } from '@solana/wallet-standard-features'
 import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/features'
 import { SendNative } from './SendNative'
 import { PrivateBalanceDisclosure } from './PrivateBalanceDisclosure'
 import { BotPrivacyPolicy, privacyChoices } from './BotPrivacyPolicy'
 import { LocalMandateReview } from './LocalMandateReview'
+import { DelegatedTrading } from './DelegatedTrading'
 import { botPolicyKey, readBotPolicy, saveBotPolicy, type BotPolicy } from './lib/botPolicy'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
 import type { WalletRecord } from './lib/walletVault'
 import { freshPortfolioObservation, portfolioAssetUsd, portfolioLogoUrl, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
-import { connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
+import { canSignMainnetSwap, connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight,
   BookOpen, Bot, ChevronDown, CircleHelp, Coins, Command, Compass, Copy, CreditCard, ExternalLink,
@@ -35,6 +36,7 @@ import {
   type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
 } from './lib/jupiterOrder'
 import { executeJupiterSwap } from './lib/jupiterExecution'
+import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
 import {
@@ -42,11 +44,13 @@ import {
   type BotCatalogService, type BotStatusRead, type PrivatePayAutopilotStatus,
 } from './lib/botStatus'
 import { openNativeAuthUrl } from './authNativeRuntime'
-import { buildAskBody, preferredResponseLanguage, prepareAskHistory, type AskHistoryMessage } from './aiHistory'
+import { buildAskBody, preferredResponseLanguage, type AskHistoryMessage } from './aiHistory'
+import { explainPublicBalance, publicBalanceAnalysisPrompt, publicBalanceFact, readAgentPublicBalance, type AgentPublicBalance, type PublicChain } from './lib/agentPublicBalance'
 import AssistantVoice from './AssistantVoice'
+import AgentAvatar from './AgentAvatar'
 import AssistantPlans from './AssistantPlans'
 import AgentClientConnections from './AgentClientConnections'
-import { voicePolicy } from './lib/liveVoice'
+import { buildBotVoicePolicy } from './lib/liveVoice'
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { sectionFromHash, type Section } from './lib/sections'
@@ -56,17 +60,24 @@ import { nativeMobileWalletFailure } from './lib/nativeMobileWallet'
 import { CardEarlyAccess, CARD_API_AUDIENCE } from './CardEarlyAccess'
 import { catalogCounts, catalogNetworks, catalogPrice, catalogTargetNetworks, privatePayServiceId } from './lib/exchangeCatalog'
 import Payments from './Payments'
+import ExchangePurchases from './ExchangePurchases'
+import { supportsSellerCheckout } from './lib/exchangePurchase'
 import './App.css'
 import './AppRefinements.css'
 import './Ask.css'
 import './WalletPresentation.css'
 import './PortfolioPresentation.css'
+import './SectionInteraction.css'
+import './ChoicePresentation.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
 const ChromeWalletAccountImport = lazy(() => import('./platform/ChromeWalletAccountImport').then(module => ({ default: module.ChromeWalletAccountImport })))
 const WalletConnectAccountImport = lazy(() => import('./WalletConnectAccountImport'))
 const PumpTradeDesk = lazy(() => import('./PumpTradeDesk'))
+const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
+const SprRegistration = lazy(() => import('./SprRegistration').then(module => ({ default: module.SprRegistration })))
+const SprSpend = lazy(() => import('./SprSpend').then(module => ({ default: module.SprSpend })))
 
 type TradeVenue = 'jupiter' | 'pump'
 type PortfolioWalletAction = 'create' | 'connect' | 'receive'
@@ -74,12 +85,11 @@ type PortfolioWalletAction = 'create' | 'connect' | 'receive'
 type Market = { id: string; symbol: string; name: string; image: string; price: number; change: number; volume: number; observedAt?: number; sparkline?: number[] }
 type NetworkStatus = { network: string; label?: string; status: string; latency_ms?: number; provider?: string; cluster?: string; block_number?: string }
 type Service = { id?: string; name?: string; title?: string; description?: string; summary?: string; category?: string; price?: number | string | null; currency?: string; pricing?: unknown; public_url?: string; input?: string; input_schema?: Record<string, unknown>; input_requirements?: Record<string, unknown>; free?: boolean; status?: string; execution?: string; payment_network?: string; supported_target_networks?: string[] }
-type AgentJob = { id?: string; job_id?: string; status?: string; state?: string; receipt_id?: string; payment_intent?: unknown; result?: unknown; error?: string; [key: string]: unknown }
 type WalletConnectionAttempt = { state: 'pending' } | { state: 'failed'; message: string }
 type WalletConnectionAttempts = Partial<Record<string, WalletConnectionAttempt>>
 
 const marketUrl = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=true&price_change_percentage=24h'
-const navItems: { id: Section; label: string; icon: LucideIcon; group?: string }[] = [
+const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAvatar; group?: string }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
   { id: 'markets', label: 'Markets', icon: Activity },
   { id: 'trade', label: 'Trade', icon: ArrowLeftRight },
@@ -90,7 +100,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon; group?: string }
   { id: 'payments', label: 'PrivatePAY', icon: LockKeyhole },
   { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'identity', label: 'Identity', icon: Fingerprint, group: 'Account' },
-  { id: 'ask', label: 'Ask PDAO', icon: MessageCircle },
+  { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
   overview: { eyebrow: '', title: 'Portfolio', subtitle: '' },
@@ -103,7 +113,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
-  ask: { eyebrow: '', title: 'Ask PDAO', subtitle: '' },
+  ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
 }
 
 function money(value: number, digits = 2) {
@@ -156,7 +166,6 @@ function App() {
   const [serviceState, setServiceState] = useState<'loading' | 'live' | 'unavailable'>('loading')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All services')
-  const [amount, setAmount] = useState('0.10')
   const [tradeVenue, setTradeVenue] = useState<TradeVenue>('jupiter')
   const [routedToken, setRoutedToken] = useState<{ mint: string; side: 'buy' | 'sell' }>()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -513,7 +522,7 @@ function App() {
       }
     }
   }
-  const canFloatAsk = ['overview', 'markets', 'alpha', 'cards'].includes(section)
+  const canFloatAsk = section !== 'ask'
 
   if (welcome) {
     const enterOnDeviceWallets = () => { setOpenOnDeviceTools(true); enter('wallet') }
@@ -591,11 +600,14 @@ function App() {
           {tradeVenue === 'pump'
             ? <Suspense fallback={<p role="status">Opening trading desk…</p>}><PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
                 onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} /></Suspense>
-            : <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} prices={prices} priceState={priceState} amount={amount} setAmount={setAmount} connectedWallets={connectedWallets} onNavigate={changeSection}
+            : <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection}
               onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
         </>}
         {section === 'alpha' && <Alpha prices={prices} state={priceState} onNavigate={changeSection} />}
-        {section === 'exchange' && <Exchange services={filteredServices} totals={catalogCounts(services)} state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory} refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
+        {section === 'exchange' && <Exchange key={user?.sub ?? 'guest'} accountScope={isAuthenticated ? user?.sub ?? 'guest' : 'guest'}
+          connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} services={filteredServices} totals={catalogCounts(services)}
+          state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory}
+          refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
         {section === 'wallet' && <Wallets
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime}
@@ -607,7 +619,7 @@ function App() {
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
         />}
         {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} connectedWallets={connectedWallets} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
-        {section === 'payments' && <Payments amount={amount} setAmount={setAmount} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
+        {section === 'payments' && <Payments key={user?.sub ?? 'guest'} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
         {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
@@ -615,12 +627,13 @@ function App() {
         }} />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}
-          id="pdao-assistant" aria-label="Ask PDAO">
+          id="pdao-assistant" aria-label="PDAO Agent">
           {section !== 'ask' && <div className="ask-popover-bar">
-            <button onClick={() => changeSection('ask')}>Open full chat <ArrowUpRight size={15}/></button>
-            <button aria-label="Close Ask PDAO" onClick={() => { setAskOpen(false); askTrigger.current?.focus() }}><X size={16}/></button>
+            <button onClick={() => changeSection('ask')}>Open PDAO Agent <ArrowUpRight size={15}/></button>
+            <button aria-label="Close PDAO Agent" onClick={() => { setAskOpen(false); askTrigger.current?.focus() }}><X size={16}/></button>
           </div>}
-          <Ask key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} services={services} compact={section !== 'ask'} open={askOpen && canFloatAsk} onOpenTradeDesk={() => openTradeDesk('pump')} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'ask') : undefined} />
+          <Ask key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} sectionLabel={navItems.find(item => item.id === section)!.label}
+            services={services} compact={section !== 'ask'} open={askOpen && canFloatAsk} onOpenTradeDesk={() => openTradeDesk('pump')} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'ask') : undefined} />
         </div>
         <EcosystemResources detailsRef={ecosystemResources} onToast={setToast} />
         <footer className="page-footer"><span>PrivateDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>Prices from CoinGecko <span className="footer-dot">·</span> {priceState === 'live' ? 'Updated just now' : 'Market feed status shown above'}</span></footer>
@@ -631,15 +644,15 @@ function App() {
         const item = navItems.find(nav => nav.id === id)!
         return <button key={id} className={section === id ? 'selected' : ''} aria-label={item.label}
           aria-current={section === id ? 'page' : undefined} onClick={() => changeSection(id)}>
-          {id === 'ask' ? <span className="mobile-ask-mark" aria-hidden="true"><Mark size={20} /></span>
+          {id === 'ask' ? <span className="mobile-ask-mark" aria-hidden="true"><AgentAvatar size={26} /></span>
             : <item.icon size={19} strokeWidth={1.75} aria-hidden="true" />}
-          <span>{id === 'ask' ? 'Ask' : item.label}</span>
+          <span>{item.label}</span>
         </button>
       })}
     </nav>
     {menuOpen && <nav className="floating-menu" aria-label="Quick navigation"><div className="floating-menu-heading"><b>Go to</b><kbd>ESC</kbd></div>{navItems.map(item => <button key={item.id} onClick={() => { changeSection(item.id); setMenuOpen(false) }}><item.icon size={15} /><span>{item.label}</span></button>)}</nav>}
     {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-mark"><Mark size={20} /></span>{toast}<button aria-label="Dismiss" inert={mobileNav} onClick={() => setToast('')}><X size={15} /></button></div>}
-    {canFloatAsk && <button ref={askTrigger} className="ask-trigger" aria-expanded={askOpen} aria-controls="pdao-assistant" inert={mobileNav} onClick={() => { setMenuOpen(false); setAskOpen(!askOpen) }}><MessageCircle size={16} /> Ask PDAO</button>}
+    {canFloatAsk && <button ref={askTrigger} className="ask-trigger" aria-expanded={askOpen} aria-controls="pdao-assistant" inert={mobileNav} onClick={() => { setMenuOpen(false); setAskOpen(!askOpen) }}><AgentAvatar size={24} /> PDAO Agent</button>}
     <button className="shortcut-trigger" aria-label="Open quick navigation" aria-expanded={menuOpen} inert={mobileNav} title="Quick navigation · Ctrl/⌘ K" onClick={() => setMenuOpen(open => !open)}><Command size={15} /></button>
     {featured && <span className="sr-only">Solana {formatUsdPrice(featured.price)} {featured.change.toFixed(2)} percent 24 hour change</span>}
   </div>
@@ -914,8 +927,8 @@ let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; custom: boolean; paySol: boolean; mint: string; amount: string
 } | undefined
 
-export function Trade({ prices, priceState, amount: standardAmount, setAmount: setStandardAmount, connectedWallets, onNavigate, initialToken, onSignInForVoice }: {
-  prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'; amount: string; setAmount: (s: string) => void
+export function Trade({ prices, priceState, connectedWallets, onNavigate, initialToken, onSignInForVoice }: {
+  prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'
   connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void
   initialToken?: { mint: string; side: 'buy' | 'sell' }
   onSignInForVoice?: () => void
@@ -928,13 +941,11 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
     tradeWalletReturnDraft.routeMint === routeMint && tradeWalletReturnDraft.routeSide === routeSide ? tradeWalletReturnDraft : undefined)
   const [custom, setCustom] = useState(draft?.custom ?? Boolean(initialToken))
   const [tokenInput, setTokenInput] = useState(draft?.mint ?? routeMint)
-  const [tokenAmount, setTokenAmount] = useState(draft?.custom ? draft.amount : '')
+  const [amount, setAmount] = useState(draft?.amount ?? '')
   const [paySol, setPaySol] = useState(draft?.paySol ?? (routeSide !== 'sell'))
   const counterAsset = custom ? 'Selected token' : 'USDC'
   const from = paySol ? 'SOL' : counterAsset
   const to = paySol ? counterAsset : 'SOL'
-  const amount = custom ? tokenAmount : standardAmount
-  const setAmount = custom ? setTokenAmount : setStandardAmount
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -962,22 +973,14 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
 
   useEffect(() => {
     tradeWalletReturnDraft = undefined
-    if (draft && !draft.custom) setStandardAmount(draft.amount)
-  }, [draft, setStandardAmount])
+  }, [])
   useEffect(() => {
     let active = true
     void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => { if (active) setLocalWallets(records) })
       .catch(() => { /* Connected wallets still work if the vault is unavailable. */ })
     return () => { active = false }
   }, [])
-  function supportsTrade(wallet: ConnectedExternalWallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> {
-    if (wallet.chain !== 'solana' || (wallet.solanaChain ?? 'solana:mainnet') !== 'solana:mainnet') return false
-    const feature = wallet.wallet.features[SolanaSignTransaction] as SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined
-    return typeof feature?.signTransaction === 'function' && feature.supportedTransactionVersions?.includes(0) &&
-      wallet.wallet.chains.includes('solana:mainnet') && wallet.wallet.accounts.some(account =>
-        account.address === wallet.address && account.chains.includes('solana:mainnet') && account.features.includes(SolanaSignTransaction))
-  }
-  const connectedSolana = connectedWallets.filter(supportsTrade)
+  const connectedSolana = connectedWallets.filter(canSignMainnetSwap)
   const selectedExternal = connectedSolana.find(wallet => `external:${wallet.id}` === payerId)
   const selectedLocal = localWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
@@ -1000,7 +1003,7 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
     return events?.on('change', ({ accounts, chains, features }) => {
       if (accounts || chains || features) {
         invalidatePayer()
-        if (selectedExternal && (!supportsTrade(selectedExternal) ||
+        if (selectedExternal && (!canSignMainnetSwap(selectedExternal) ||
             (accounts && !accounts.some(account => account.address === payerAddress &&
               account.chains.includes('solana:mainnet') && account.features.includes(SolanaSignTransaction))) ||
             (chains && !chains.includes('solana:mainnet')) || (features && !features[SolanaSignTransaction]))) setPayerId('')
@@ -1077,12 +1080,12 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
   const changeDirection = (nextPaySol: boolean) => {
     if (paySol === nextPaySol) return
     setPaySol(nextPaySol)
-    if (custom) setTokenAmount('')
+    setAmount('')
     clearQuote()
   }
   const assertCurrentSigner = (revision: number, signal: AbortSignal) => {
     signal.throwIfAborted()
-    if (!mounted.current || payerRevision.current !== revision || (selectedExternal && !supportsTrade(selectedExternal)))
+    if (!mounted.current || payerRevision.current !== revision || (selectedExternal && !canSignMainnetSwap(selectedExternal)))
       throw new Error('The selected signing wallet changed. Request a fresh quote.')
   }
   const reviewTradeWithAI = async () => {
@@ -1205,11 +1208,11 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
   }
   return <div className="trade-layout routed-trade"><section className="trade-panel card-surface">
     <div className="trade-heading"><div><span className="small-label">SOLANA MAINNET · JUPITER</span><h2>Swap assets</h2></div></div>
-    <label className="trade-payer-select">Swap pair<select value={custom ? 'custom' : 'standard'} disabled={Boolean(busy)} onChange={event => { setCustom(event.target.value === 'custom'); clearQuote() }}>
+    <label className="trade-payer-select">Swap pair<select value={custom ? 'custom' : 'standard'} disabled={Boolean(busy)} onChange={event => { setCustom(event.target.value === 'custom'); setAmount(''); clearQuote() }}>
       <option value="standard">SOL and USDC</option><option value="custom">SOL and a selected token</option>
     </select></label>
     {custom && <label className="trade-passphrase">Solana token mint or share link<input type="text" dir="ltr" value={tokenInput} maxLength={2048} spellCheck={false} autoComplete="off" disabled={Boolean(busy)}
-      onChange={event => { setTokenInput(event.target.value); setTokenAmount(''); clearQuote() }} /></label>}
+      onChange={event => { setTokenInput(event.target.value); setAmount(''); clearQuote() }} /></label>}
     <div className="trade-input-card"><div className="trade-input-top"><span>You pay</span></div><div className="trade-input-line"><input inputMode="decimal" disabled={Boolean(busy)} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" placeholder="0" /><select disabled={Boolean(busy)} value={from} onChange={event => changeDirection(event.target.value === 'SOL')} aria-label="Asset to pay"><option>SOL</option><option>{counterAsset}</option></select></div>{marketAsset && Number(amount) > 0 && <div className="trade-fiat">≈ {money(Number(amount) * marketAsset.price)}</div>}</div>
     <button type="button" className="swap-direction" aria-label="Reverse assets" disabled={Boolean(busy)} onClick={() => changeDirection(!paySol)}><ArrowDownLeft size={17} /></button>
     <div className="trade-input-card receive-card"><div className="trade-input-top"><span>You receive</span>{order && <span>Estimate</span>}</div><div className="trade-input-line"><span className="receive-placeholder">{reviewedSwap?.quote.estimatedOutput ?? '—'}</span><b>{to}</b></div></div>
@@ -1241,7 +1244,8 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
       </details>
     </div>}
     {error && <div className="form-error" role="alert">{error}</div>}
-    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' || chainState === 'expired' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}</div>}
+    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' || chainState === 'expired' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
+      {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} />}</div>}
     {!order && (!payerAddress
       ? <button type="button" className="button-primary trade-submit" disabled={Boolean(busy)} onClick={chooseWallet}>Choose or connect a wallet<ArrowRight size={16} /></button>
       : <button type="button" className="button-primary trade-submit" onClick={() => void getQuote()} disabled={Boolean(busy || pending || !amount.trim())}>{busy === 'quote' ? 'Getting quote…' : 'Get quote'}<ArrowRight size={16} /></button>)}
@@ -1265,58 +1269,39 @@ function Alpha({ prices, state, onNavigate }: { prices: Market[]; state: string;
   return <div className="alpha-page"><section className="alpha-hero"><div className="alpha-text"><span className="alpha-badge"><Sparkles size={14} /> MARKET PULSE</span><h2>Follow the current.<br /><em>Keep your course.</em></h2><p>Use market movement as a starting point for research. Every signal is a snapshot, not a prediction.</p><button className="button-bright" onClick={() => onNavigate('markets')}>Explore markets <ArrowRight size={16} /></button></div><div className="alpha-visual">{lead ? <div className="alpha-live-card"><div className="alpha-live-head"><span><img src={lead.image} alt="" /><span><small>LARGEST 24H MOVE</small><b>{lead.name} <i>{lead.symbol}</i></b></span></span><span className={`alpha-live-state ${lead.change >= 0 ? 'positive' : 'negative'}`}>{lead.change >= 0 ? '+' : ''}{lead.change.toFixed(2)}%</span></div><div className="alpha-live-price">{formatUsdPrice(lead.price)}</div><div className="alpha-live-chart"><Sparkline data={lead.sparkline} positive={lead.change >= 0} large /></div><div className="alpha-live-foot"><span>7-day price history</span><span>CoinGecko · USD</span></div></div> : <div className="alpha-live-empty"><Activity size={22} /><b>{state === 'loading' ? 'Reading the live market' : 'Market data is unavailable'}</b><span>{state === 'loading' ? 'The chart appears when the provider responds.' : 'Refresh the market feed to try again.'}</span></div>}</div></section><div className="alpha-metrics"><div><span>ASSETS TRACKED</span><b>{state === 'live' ? String(prices.length).padStart(2, '0') : '—'}</b></div><div><span>MARKET SOURCE</span><b>{state === 'live' ? 'COINGECKO' : 'UNAVAILABLE'}</b></div><div><span>MOVE WINDOW</span><b>24 HOURS</b></div></div><section className="alpha-movers card-surface"><div className="section-card-heading"><div><span className="small-label">NOTABLE MOVEMENT</span><h2>Where attention is gathering.</h2></div><span className="muted-caption">Largest absolute changes · 24h</span></div>{movers.length ? movers.map((coin, index) => <div className="mover-row" key={coin.id}><span className="mover-index">0{index + 1}</span><img src={coin.image} alt="" /><b>{coin.name}</b><span className="mover-chart"><Sparkline data={coin.sparkline} positive={coin.change >= 0} /></span><b className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</b></div>) : <div className="table-empty">Live data is unavailable right now.</div>}</section></div>
 }
 
-function Exchange({ services, totals, state, query, setQuery, category, setCategory, refresh, onOpenPayments }: { services: Service[]; totals: ReturnType<typeof catalogCounts>; state: string; query: string; setQuery: (s: string) => void; category: string; setCategory: (s: string) => void; refresh: () => void; onOpenPayments: () => void }) {
+function Exchange({ services, totals, state, query, setQuery, category, setCategory, refresh, onOpenPayments, onOpenWallets, connectedWallets, accountScope }: {
+  services: Service[]; totals: ReturnType<typeof catalogCounts>; state: string; query: string; setQuery: (value: string) => void;
+  category: string; setCategory: (value: string) => void; refresh: () => void; onOpenPayments: () => void; onOpenWallets: () => void;
+  connectedWallets: readonly ConnectedExternalWallet[]; accountScope: string;
+}) {
   const categories = ['All services','Verification','Intelligence','Risk','Agent Services','Transactions','Financial Services']
-  const agentOrigin = 'https://agents.privatedao.org'
-  const [selectedId, setSelectedId] = useState<string | undefined>()
-  const selected = state === 'live' && selectedId ? services.find(service => service.id === selectedId) : undefined
+  const [selectedId, setSelectedId] = useState<string>()
   const [inputText, setInputText] = useState('{\n  "record": {}\n}')
-  const [job, setJob] = useState<AgentJob | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const jobId = typeof job?.id === 'string' ? job.id : typeof job?.job_id === 'string' ? job.job_id : ''
+  const selected = state === 'live' && selectedId ? services.find(service => service.id === selectedId) : undefined
   const terms = selected ? catalogPrice(selected) : undefined
-  const canRun = terms?.kind === 'paid' || terms?.kind === 'free'
-  const paid = terms?.kind === 'paid'
+  const sellerService = selected?.id?.startsWith('external.') === true
+  const supportedSeller = sellerService && supportsSellerCheckout(selected)
+  const canRun = (!sellerService || supportedSeller) && (terms?.kind === 'paid' || terms?.kind === 'free')
+  const paid = canRun && terms?.kind === 'paid'
 
-  const selectService = (service: Service) => {
+  function selectService(service: Service) {
     if (service.id === privatePayServiceId) { onOpenPayments(); return }
     setSelectedId(service.id)
-    setJob(null)
-    setError('')
     const schema = service.input_schema as { properties?: Record<string, unknown> } | undefined
-    const properties = schema?.properties ? Object.keys(schema.properties) : []
-    const first = properties[0]
+    const first = schema?.properties ? Object.keys(schema.properties)[0] : undefined
     setInputText(JSON.stringify(first ? { [first]: first === 'network' ? catalogTargetNetworks(service)?.[0] ?? '' : '' } : { record: {} }, null, 2))
   }
 
-  const createJob = async () => {
-    if (!selected?.id || !canRun || busy || selected.id === privatePayServiceId) return
-    setBusy(true)
-    setError('')
-    try {
-      let input: unknown
-      try { input = JSON.parse(inputText) } catch { throw new Error('Input must be valid JSON.') }
-      const response = await fetch(`${agentOrigin}/api/jobs`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ service_id: selected.id, input }) })
-      const data = await response.json().catch(() => ({})) as AgentJob
-      if (!response.ok) throw new Error(data.error || `Agent Exchange returned ${response.status}`)
-      setJob(data)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The service could not be started.') }
-    finally { setBusy(false) }
-  }
-
-  useEffect(() => {
-    if (!jobId || !job || ['completed', 'failed', 'cancelled', 'recovery_required'].includes(String(job.status ?? job.state).toLowerCase())) return
-    const timer = window.setInterval(() => {
-      void fetch(`${agentOrigin}/api/jobs/${encodeURIComponent(jobId)}`, { headers: { accept: 'application/json' } }).then(async response => {
-        const data = await response.json().catch(() => ({})) as AgentJob
-        if (response.ok) setJob(data)
-      }).catch(() => undefined)
-    }, 4000)
-    return () => window.clearInterval(timer)
-  }, [agentOrigin, job, jobId])
-
-  return <div className="exchange-page"><section className="exchange-hero"><div className="exchange-hero-copy"><span className="exchange-status"><i className={state === 'live' ? 'is-live' : ''} />{state === 'live' ? 'CONNECTED TO AGENT EXCHANGE' : state === 'loading' ? 'CONNECTING TO AGENT EXCHANGE' : 'AGENT EXCHANGE UNAVAILABLE'}</span><h2>Real services.<br /><em>Inside your wallet.</em></h2><p>Review capabilities, supported networks and published prices. PrivatePAY handles payments using the x402 HTTP protocol.</p><div className="exchange-capabilities"><span><ShieldCheck size={14} /> Read-only tools</span><i /> <span><LockKeyhole size={14} /> PrivatePAY</span><i /> <span><Activity size={14} /> Live catalog</span></div></div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">Use the published input contract for this route. The wallet sends only this JSON and never sends recovery phrases or private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{paid ? 'Creates an exact unpaid job/quote. Payment and signing remain separate, explicit steps.' : canRun ? 'Runs the selected free capability and tracks its provider status.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div>{canRun && <button className="button-primary" onClick={() => void createJob()} disabled={busy || !selected.id}>{busy ? 'Starting…' : paid ? 'Create exact quote' : 'Run free service'}<ArrowRight size={15} /></button>}{error && <div className="form-error" role="alert">{error}</div>}{job && <div className="service-job-status"><span className="small-label">JOB STATUS</span><b>{String(job.status ?? job.state ?? 'created').replaceAll('_', ' ')}</b>{jobId && <code>{jobId}</code>}{job.receipt_id && <a href={`${agentOrigin}/api/receipts/${encodeURIComponent(job.receipt_id)}`} target="_blank" rel="noreferrer">Open receipt <ExternalLink size={12} /></a>}<details><summary>Provider response</summary><pre>{JSON.stringify(job, null, 2)}</pre></details></div>}</div></div></section>}{state === 'live' ? <div className="service-grid">{services.map((service, index) => <ServiceCard key={service.id ?? index} service={service} onSelect={selectService} />)}{!services.length && <div className="table-empty">No catalog entries match this filter.</div>}</div> : <div className="service-empty card-surface"><Compass size={25} /><b>{state === 'loading' ? 'Loading live service catalog' : 'Could not reach the live catalog'}</b><p>Catalog details and prices are provided by Agent Exchange.</p><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Try again</button></div>}</div>
+  return <div className="exchange-page"><section className="exchange-hero"><div className="exchange-hero-copy">
+    <span className="exchange-status"><i className={state === 'live' ? 'is-live' : ''} />{state === 'live' ? 'CONNECTED TO AGENT EXCHANGE' : state === 'loading' ? 'CONNECTING TO AGENT EXCHANGE' : 'AGENT EXCHANGE UNAVAILABLE'}</span>
+    <h2>Agent services</h2>
+    <p>Choose a service, review its quote, and track payment and delivery. Sellers can list their own agent tools on Agent Exchange.</p>
+    <a className="button-secondary exchange-seller-link" href="https://agents.privatedao.org/sellers" target="_blank" rel="noopener noreferrer">Open seller workspace <ExternalLink size={15} aria-hidden="true" /></a>
+  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">Agent Exchange receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
+    <ExchangePurchases key={accountScope} accountScope={accountScope} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} inputText={inputText}
+      service={selected?.id && canRun ? { id: selected.id, title: selected.title ?? selected.name ?? selected.id, kind: paid ? 'paid' : 'free',
+        ...(supportedSeller ? { seller: true as const, catalogPrice: terms?.label } : {}) } : undefined} />
+    {state === 'live' ? <div className="service-grid">{services.map((service, index) => <ServiceCard key={service.id ?? index} service={service} onSelect={selectService} />)}{!services.length && <div className="table-empty">No catalog entries match this filter.</div>}</div> : <div className="service-empty card-surface"><Compass size={25} /><b>{state === 'loading' ? 'Loading live service catalog' : 'Could not reach the live catalog'}</b><p>Catalog details and prices are provided by Agent Exchange.</p><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Try again</button></div>}</div>
 }
 function ServiceCard({ service, onSelect }: { service: Service; onSelect: (service: Service) => void }) {
   const paymentService = service.id === privatePayServiceId
@@ -1347,6 +1332,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
   onRescanWallets: () => void
 }) {
   const [records, setRecords] = useState<WalletRecord[]>([])
+  const [privacyToolsOpen, setPrivacyToolsOpen] = useState(false)
   const [flow, setFlow] = useState<'create' | 'import' | 'unlock' | null>(null)
   const [selected, setSelected] = useState<WalletRecord | null>(null)
   const [phrase, setPhrase] = useState('')
@@ -1439,6 +1425,16 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
       </article>)}</div>}
     </details>
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
+    <details className="wallet-disclosure card-surface" onToggle={event => setPrivacyToolsOpen(event.currentTarget.open)}>
+      <summary><LockKeyhole size={18} /><span>Helius Privacy Rings transactions</span><ChevronDown size={16} /></summary>
+      {privacyToolsOpen && <Suspense fallback={<p role="status">Opening privacy transactions…</p>}>
+        <div key={accountScope}>
+          <SprRegistration records={records} />
+          <SprDeposit records={records} />
+          <SprSpend records={records} />
+        </div>
+      </Suspense>}
+    </details>
     <SendNative records={records} connectedWallets={connectedWallets} />
     <ReceiveAddresses records={records} connectedWallets={connectedWallets} onToast={onToast} />
     {flow && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeFlow() }}><section className="wallet-modal card-surface" role="dialog" aria-modal="true" aria-labelledby="wallet-modal-title"><div className="modal-heading"><div><span className="small-label">LOCAL WALLET VAULT</span><h2 id="wallet-modal-title">{flow === 'create' ? 'Create your wallet' : flow === 'import' ? 'Restore your wallet' : 'Unlock your wallet'}</h2></div><button className="icon-button" aria-label="Close" onClick={closeFlow}><X size={18} /></button></div>{flow === 'create' && <><p className="modal-copy">Write these words down and keep them offline. This is the only recovery key to your wallet.</p><div className="phrase-grid">{phrase.split(' ').map((word, index) => <div key={`${word}-${index}`}><small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b></div>)}</div><button className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase).then(() => onToast('Recovery phrase copied. Clear your clipboard after saving it offline.')).catch(() => setError('Clipboard access failed. Write the words down manually.'))}>Copy recovery phrase <ArrowUpRight size={14} /></button><label className="backup-confirm"><input type="checkbox" checked={backupConfirmed} onChange={event => setBackupConfirmed(event.target.checked)} /><span>I’ve written the recovery phrase down and stored it offline.</span></label></>}{flow === 'import' && <><label className="modal-field">Recovery phrase<textarea value={phrase} onChange={event => setPhrase(event.target.value)} placeholder="Enter your 12 or 24 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label><p className={`phrase-validity ${phrase.trim() ? checkRecoveryPhrase(phrase) ? 'valid' : 'invalid' : ''}`}>{phrase.trim() ? checkRecoveryPhrase(phrase) ? 'Recovery phrase verified' : 'Check the words and their order' : 'Phrase is processed on this device only'}</p></>}{flow !== 'unlock' && <><label className="modal-field">Unlock passphrase<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} minLength={12} autoComplete="new-password" placeholder="At least 12 characters" /></label><p className="passphrase-hint">This passphrase encrypts the wallet on this device. It cannot recover a lost recovery phrase.</p></>}{flow === 'unlock' && <label className="modal-field">Unlock passphrase<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} autoComplete="current-password" placeholder="Your wallet passphrase" onKeyDown={event => { if (event.key === 'Enter') void unlock() }} /></label>}{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-actions"><button className="button-secondary" onClick={closeFlow}>Cancel</button>{flow === 'unlock' ? <button className="button-primary" onClick={() => void unlock()} disabled={!passphrase || busy}>{busy ? 'Unlocking…' : 'Unlock wallet'}</button> : <button className="button-primary" onClick={() => void submitWallet()} disabled={busy || passphrase.length < 12 || (flow === 'create' && !backupConfirmed) || (flow === 'import' && !checkRecoveryPhrase(phrase))}>{busy ? 'Encrypting…' : flow === 'create' ? 'Encrypt & save wallet' : 'Restore & encrypt'}</button>}</div></section></div>}
@@ -1705,16 +1701,24 @@ const defaultTeamBots: TeamBot[] = [
 ]
 function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToast, onNavigate, onOpenTradeDesk, onOpenPrivateBalance, onAuthorizePlans }: { accountScope: string; connectedWallets: readonly ConnectedExternalWallet[]; prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void; onOpenTradeDesk: (venue: TradeVenue) => void; onOpenPrivateBalance: () => void; onAuthorizePlans?: () => void }) {
   const [tab, setTab] = useState<BotTab>('Policy')
-  const [policy, setPolicy] = useState<BotPolicy>(() => readBotPolicy(accountScope))
-  const [savedPrivacyMode, setSavedPrivacyMode] = useState(policy.privacyMode)
+  function readSavedPolicy(scope: string) {
+    const value = readBotPolicy(scope)
+    try {
+      const stored = JSON.parse(localStorage.getItem(botPolicyKey(scope)) ?? 'null')
+      return { value, saved: Object.entries(value).every(([key, v]) => stored?.[key] === v) }
+    } catch { return { value, saved: false } }
+  }
+  const [savedPolicy, setSavedPolicy] = useState(() => readSavedPolicy(accountScope))
+  const [draft, setDraft] = useState<Partial<BotPolicy>>({})
+  const policy = { ...savedPolicy.value, ...draft }
+  const savedPrivacyMode = savedPolicy.value.privacyMode
+  const policySaved = savedPolicy.saved && (Object.keys(draft) as (keyof BotPolicy)[]).every(key => policy[key] === savedPolicy.value[key])
   const solanaPolicy = policy.network === 'Solana Mainnet'
   const publicDesksAllowed = solanaPolicy && policy.privacyMode !== 'private_only' && savedPrivacyMode !== 'private_only'
   useEffect(() => {
     const syncPolicy = (event: StorageEvent) => {
       if (event.key !== botPolicyKey(accountScope) && event.key !== null) return
-      const saved = readBotPolicy(accountScope)
-      setPolicy(saved)
-      setSavedPrivacyMode(saved.privacyMode)
+      setSavedPolicy(readSavedPolicy(accountScope))
     }
     window.addEventListener('storage', syncPolicy)
     return () => window.removeEventListener('storage', syncPolicy)
@@ -1738,15 +1742,15 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
   const [error, setError] = useState('')
   const [autopilot, setAutopilot] = useState<BotStatusRead<PrivatePayAutopilotStatus>>({ state: 'loading' })
   const autopilotRequest = useRef(0)
-  const [botAiAnswer, setBotAiAnswer] = useState('')
+  const [botHistory, setBotHistory] = useState<(AskHistoryMessage & { sources?: ResearchSource[] })[]>([])
+  const botRequest = useRef<AbortController | null>(null)
   const [botAiBusy, setBotAiBusy] = useState(false)
   const [talking, setTalking] = useState(false)
-  const botHistory = useRef<AskHistoryMessage[]>([])
   const [botAiError, setBotAiError] = useState('')
+  const [botNotice, setBotNotice] = useState('')
   const [botQuestion, setBotQuestion] = useState('')
   const [botLanguage, setBotLanguage] = useState<string>(DIRECT_VOICE_LANGUAGES[0][0])
   const [researchTopic, setResearchTopic] = useState<string | null>(null)
-  const [botSources, setBotSources] = useState<ResearchSource[]>([])
 
   const refreshVault = async () => {
     try { const { listBotSecrets } = await import('./lib/walletVault'); setSecrets(await listBotSecrets()) }
@@ -1760,14 +1764,22 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
   }
   useEffect(() => { void refreshVault(); void refreshAutopilot() }, [])
 
-  const updatePolicy = <K extends keyof BotPolicy>(key: K, value: BotPolicy[K]) => setPolicy(current => ({ ...current, [key]: value }))
+  const updatePolicy = <K extends keyof BotPolicy>(key: K, value: BotPolicy[K]) => setDraft(current => {
+    const next = { ...current }
+    if (value === savedPolicy.value[key]) delete next[key]
+    else next[key] = value
+    return next
+  })
   const savePolicy = () => {
-    try { saveBotPolicy(accountScope, policy); setSavedPrivacyMode(policy.privacyMode); setError(''); onToast('Strategy policy saved on this device.') }
+    try { saveBotPolicy(accountScope, policy); setSavedPolicy({ value: policy, saved: true }); setDraft({}); setError(''); onToast('Strategy policy saved on this device.') }
     catch { setError('Could not save the policy in this browser.') }
   }
   const saveLeadName = () => {
     try {
-      saveBotPolicy(accountScope, { ...readBotPolicy(accountScope), name: policy.name })
+      const updated = { ...readBotPolicy(accountScope), name: policy.name }
+      saveBotPolicy(accountScope, updated)
+      setSavedPolicy({ value: updated, saved: true })
+      setDraft(current => { const next = { ...current }; delete next.name; return next })
       setError('')
     } catch { setError('Could not save the bot name in this browser.') }
   }
@@ -1813,90 +1825,144 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
     }
     saveTeam(team.map(item => item.id === bot.id ? { ...item, enabled: !item.enabled } : item))
   }
+  const strategies = ['Momentum', 'DCA', 'Mean reversion', 'Launch scout', 'Copy-trade research', 'Custom']
+  const networks = ['Solana Mainnet', 'Base', 'Ethereum']
+  function planningFields(value: BotPolicy): Record<string, string> {
+    const number = (raw: string, max: number) => {
+      const n = Number(raw)
+      return raw.trim() && Number.isFinite(n) && n >= 0 && n <= max ? String(n) : 'not configured'
+    }
+    const symbols = value.tokens.split(/[\s,]+/).filter(s => /^\$?[A-Za-z][A-Za-z0-9.-]{0,11}$/.test(s))
+    return {
+      Network: networks.includes(value.network) ? value.network : 'not configured',
+      Strategy: strategies.includes(value.strategy) ? value.strategy : 'not configured',
+      'Watch symbols': [...new Set(symbols)].join(', ') || 'none supplied',
+      'Maximum order USD': number(value.maxOrder, 1_000_000), 'Daily budget USD': number(value.dailyBudget, 1_000_000),
+      'Slippage bps': number(value.slippage, 10_000), 'Stop-loss %': number(value.stopLoss, 1_000),
+      'Take-profit %': number(value.takeProfit, 1_000),
+      'Execution privacy': value.network === 'Solana Mainnet' ? privacyChoices[value.privacyMode].label : 'not applicable',
+    }
+  }
+  const fields = planningFields(policy)
+  const describeFields = (entries: [string, string][]) => entries.map(([label, value]) => `${label}: ${value}`).join('; ')
+  const previous = savedPolicy.saved && !policySaved
+    ? Object.entries(planningFields(savedPolicy.value)).filter(([key, value]) => fields[key] !== value) : []
+  const policyContext = `${policySaved ? 'Saved policy' : 'Unsaved draft'} (planning only). ${describeFields(Object.entries(fields))}`
+    + (previous.length ? `\nPreviously saved values for changed fields: ${describeFields(previous)}` : '')
+  const questionPrefix = `${policyContext}\nUser question: `
+  const questionLimit = Math.min(960, 1200 - questionPrefix.length)
+  const reviewQuestion = 'Review my strategy, limits and risks. What should I verify before trading?'
+  const question = botQuestion.trim()
+  const lengthError = questionLimit < 1 || (!question && questionLimit < reviewQuestion.length)
+    ? 'Shorten the watch list to include this policy in a review.'
+    : question.length > questionLimit ? `Shorten your question to ${questionLimit} characters for this policy.` : ''
+
+  // Replies and follow-ups belong to one customer's policy snapshot. Policy edits retire that context.
+  useLayoutEffect(() => { setBotHistory([]); setBotAiError(''); setBotNotice('') }, [accountScope, policyContext, botLanguage])
+  useLayoutEffect(() => {
+    setBotAiBusy(false)
+    return () => { botRequest.current?.abort(); botRequest.current = null }
+  }, [accountScope, policyContext, botLanguage, tab])
+  useLayoutEffect(() => { setBotQuestion(''); setResearchTopic(null) }, [accountScope, policy.network])
+
   const reviewPolicyWithAI = async () => {
-    if (botAiBusy || talking || (researchTopic !== null && researchTopic.trim().length < 2)) return
-    setBotAiBusy(true); setBotAiError(''); setBotAiAnswer(''); setBotSources([])
-    const strategies = ['Momentum', 'DCA', 'Launch scout', 'Copy-trade research', 'Custom']
-    const networks = ['Solana Mainnet', 'Base', 'Ethereum']
-    const safeTokens = policy.tokens.split(/[\s,]+/).filter(token => /^\$?[A-Za-z][A-Za-z0-9.-]{0,11}$/.test(token)).slice(0, 6)
-    const boundedNumber = (raw: string, max: number) => {
-      const value = Number(raw)
-      return Number.isFinite(value) && value >= 0 && value <= max ? String(value) : 'not configured'
+    if (botRequest.current || talking || lengthError || (researchTopic !== null && researchTopic.trim().length < 2)) return
+    const controller = new AbortController()
+    botRequest.current = controller
+    setBotAiBusy(true); setBotAiError(''); setBotNotice('')
+    const prompt = question || reviewQuestion
+    let message = questionPrefix + prompt
+    if (!question) {
+      const hints = prices.slice(0, 4).filter(asset => /^[A-Za-z0-9]{1,12}$/.test(asset.symbol) && Number.isFinite(Number(asset.change)))
+        .map(asset => `${asset.symbol} ${Number(asset.change).toFixed(2)}%`).join(', ')
+      const marketContext = `\nBrowser market changes (timestamps unverified): ${hints}`
+      if (hints && message.length + marketContext.length <= 1200) message = `${policyContext}${marketContext}\nUser question: ${prompt}`
     }
-    const marketHints = prices.slice(0, 4).map(asset => {
-      const symbol = /^[A-Za-z0-9]{1,12}$/.test(asset.symbol) ? asset.symbol : 'asset'
-      const change = Number(asset.change)
-      return Number.isFinite(change) ? `${symbol} ${change.toFixed(2)}% change (browser feed, timestamp not verified)` : ''
-    }).filter(Boolean).join('; ') || 'No market-change data available.'
-    const message = [
-      'Review this trading-bot policy as research only. Identify risk and missing evidence; do not place or authorize trades.',
-      `Network: ${networks.includes(policy.network) ? policy.network : 'not selected'}.`,
-      ...(solanaPolicy ? [`Execution privacy preference: ${privacyChoices[policy.privacyMode].label}.`] : []),
-      `Strategy: ${strategies.includes(policy.strategy) ? policy.strategy : 'Custom'}.`,
-      `Watch symbols: ${safeTokens.length ? safeTokens.join(', ') : 'none supplied'}.`,
-      `Maximum order USD: ${boundedNumber(policy.maxOrder, 1_000_000)}; daily budget USD: ${boundedNumber(policy.dailyBudget, 1_000_000)}; slippage bps: ${boundedNumber(policy.slippage, 10_000)}; stop-loss percent: ${boundedNumber(policy.stopLoss, 1_000)}; take-profit percent: ${boundedNumber(policy.takeProfit, 1_000)}.`,
-      `Unverified browser market-change hints: ${marketHints}. No timestamped prices, liquidity, balances or standing orders are supplied.`,
-      'Explain assumptions, drawdown and execution risks, and what the user should verify before considering a trade. Never claim this policy is executing automatically.',
-    ].join(' ')
-    const question = botQuestion.trim()
-    const researchMessage = question
-      ? `Network: ${networks.includes(policy.network) ? policy.network : 'not selected'}. ${solanaPolicy ? `Execution privacy preference: ${privacyChoices[policy.privacyMode].label}. ` : ''}Maximum order USD: ${boundedNumber(policy.maxOrder, 1_000_000)}. Daily budget USD: ${boundedNumber(policy.dailyBudget, 1_000_000)}. Slippage bps: ${boundedNumber(policy.slippage, 10_000)}.\nUser question: ${question}`
-      : message
     try {
-      const result = await fetchPdaoReply(buildAskBody(researchMessage, botHistory.current, [], botLanguage, researchTopic?.trim(), { context: 'bot_policy_review' }), researchTopic !== null)
-      setBotAiAnswer(result.answer); setBotSources(result.sources)
-      botHistory.current = prepareAskHistory([...botHistory.current, { role: 'user', content: question || message }, { role: 'assistant', content: result.answer }])
+      const body = buildAskBody(message, botHistory, [], botLanguage, researchTopic?.trim(), { context: 'bot_policy_review', interaction: 'conversation' })
+      const result = await fetchPdaoReply(body, researchTopic !== null, controller.signal)
+      if (controller.signal.aborted) return
+      setBotHistory(current => [...current, { role: 'user', content: prompt }, { role: 'assistant', content: result.answer, sources: result.sources }])
+      setBotQuestion('')
+    } catch (reason) {
+      if (!controller.signal.aborted) setBotAiError(reason instanceof Error ? reason.message : 'Could not reach PDAO Intelligence.')
+    } finally {
+      if (botRequest.current === controller) { botRequest.current = null; setBotAiBusy(false) }
     }
-    catch (reason) { setBotAiError(reason instanceof Error ? reason.message : 'Could not reach PDAO Intelligence.') }
-    finally { setBotAiBusy(false) }
+  }
+  const cancelBotReview = () => {
+    botRequest.current?.abort()
+    botRequest.current = null
+    setBotAiBusy(false)
+    setBotNotice('Request cancelled. You can try again when ready.')
   }
 
   return <section className="bots-workspace">
-    <div className="bots-intro card-surface">
-      <div className="bots-intro-icon" aria-hidden="true"><Bot size={22} /></div>
-      <div className="bots-landing-summary">
-        <h2>Trading status</h2>
-        <div aria-live="polite">
-          {trading.execution === 'local-configuration-only' && <p>Trading execution: local configuration only</p>}
-          <p>Remote positions: {countLabel(trading.positions)} · Remote fills: {countLabel(trading.fills)}</p>
-        </div>
-      </div>
-      <div className="bots-live-state">{trading.network?.label ?? 'Unknown policy network'}</div>
-    </div>
     <div className="bots-tabs" role="tablist" aria-label="Bot workspace">{(['Policy', 'Vault', 'Team Bots', 'Trading desks'] as BotTab[]).map(item => <button role="tab" aria-selected={tab === item} className={tab === item ? 'active' : ''} key={item} onClick={() => { setTab(item); setError('') }}>{item}</button>)}</div>
     {tab === 'Policy' && <div className="bot-policy-layout">
-      <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">STRATEGY & SPENDING POLICY</span><h3>Set your bot’s playbook.</h3></div><span className="manual-badge"><ShieldCheck size={13} /> Manual approval</span></div>
-        {solanaPolicy && <BotPrivacyPolicy mode={policy.privacyMode} onChange={mode => updatePolicy('privacyMode', mode)} />}
-        <div className="bot-form-grid"><label>Bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} /></label><label>Network<select value={policy.network} onChange={event => updatePolicy('network', event.target.value)}><option>Solana Mainnet</option><option>Base</option><option>Ethereum</option></select></label><label>Strategy<select value={policy.strategy} onChange={event => updatePolicy('strategy', event.target.value)}>{['Momentum', 'DCA', 'Launch scout', 'Copy-trade research', 'Custom'].map(option => <option key={option}>{option}</option>)}</select></label><label>Tokens to watch<input value={policy.tokens} onChange={event => updatePolicy('tokens', event.target.value)} placeholder="SOL, USDC" /></label><label>Maximum order (USD)<input inputMode="decimal" value={policy.maxOrder} onChange={event => updatePolicy('maxOrder', event.target.value)} /></label><label>Daily strategy budget (USD)<input inputMode="decimal" value={policy.dailyBudget} onChange={event => updatePolicy('dailyBudget', event.target.value)} /></label><label>Slippage (basis points)<input inputMode="numeric" value={policy.slippage} onChange={event => updatePolicy('slippage', event.target.value)} /></label><label>Stop-loss (%)<input inputMode="decimal" value={policy.stopLoss} onChange={event => updatePolicy('stopLoss', event.target.value)} /></label><label>Take-profit (%)<input inputMode="decimal" value={policy.takeProfit} onChange={event => updatePolicy('takeProfit', event.target.value)} /></label></div>
-        <div className="bot-policy-actions"><span><LockKeyhole size={14} /> {policy.privacyMode !== savedPrivacyMode ? 'Unsaved privacy choice' : 'Local policy · spending needs separate approval'}</span><button className="button-primary" onClick={savePolicy}><ShieldCheck size={15} /> Save policy</button></div>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {solanaPolicy && <details className="assistant-plans">
-          <summary>Private balance &amp; bot permissions</summary>
-          <div className="assistant-plans-content">
-            <button type="button" className="text-action" onClick={onOpenPrivateBalance}>View my private balance <ArrowRight size={14} /></button>
-            <LocalMandateReview key={accountScope} connectedWallets={connectedWallets} privacyMode={policy.privacyMode} approvalEnabled={policy.privacyMode === savedPrivacyMode} />
-          </div>
-        </details>}
-        <section className="bot-research" aria-label="Policy research">
-          <label htmlFor="bot-research-question">Ask about this policy</label>
-          <textarea id="bot-research-question" aria-label="Bot research question" dir="auto"
-            value={botQuestion} onChange={event => setBotQuestion(event.target.value)} maxLength={960}
-            rows={2} disabled={botAiBusy} placeholder="What does my daily limit mean?" />
+      <div className="bot-policy-main">
+        <section className="bot-research bot-panel card-surface" aria-labelledby="bot-assistant-title">
+          <h2 id="bot-assistant-title">Trading assistant</h2>
+          <p id="bot-question-policy">{policySaved ? 'Using your saved policy.' : 'Using your unsaved draft.'} Ask about a strategy, a limit or a trade you’re considering.</p>
+          {botHistory.length > 0 && <div className="bot-ai-answer" role="log" aria-label="Trading conversation" aria-live="polite">
+            {botHistory.map((turn, i) => <div key={i}><b>{turn.role === 'user' ? 'You' : 'Trading assistant'}</b>
+              <p dir="auto">{turn.content}</p>{turn.sources && <SourceLinks sources={turn.sources} />}</div>)}
+          </div>}
+          <label htmlFor="bot-research-question">Bot research question</label>
+          <textarea id="bot-research-question" aria-describedby="bot-question-policy" dir="auto"
+            value={botQuestion} onChange={event => { setBotQuestion(event.target.value); setBotAiError(''); setBotNotice('') }} rows={2} disabled={botAiBusy}
+            placeholder="How would my daily budget affect this strategy?" />
+          <button type="button" className="button-primary" onClick={() => void reviewPolicyWithAI()}
+            disabled={botAiBusy || talking || Boolean(lengthError) || (researchTopic !== null && researchTopic.trim().length < 2)}>
+            <Sparkles size={15} /> {botAiBusy ? 'Reviewing…' : botAiError ? (question ? 'Retry question' : 'Retry policy review') : question ? 'Send question' : 'Review policy'}
+          </button>
+          {botAiBusy && <button type="button" className="text-action" onClick={cancelBotReview}>Cancel request</button>}
+          {(botAiBusy || botNotice) && <p role="status">{botAiBusy ? 'Waiting for the trading assistant…' : botNotice}</p>}
+          {(lengthError || botAiError) && <p className="form-error" role="alert">{lengthError || botAiError}</p>}
           <div className="assistant-tools">
-            <AssistantVoice role="bot" researchActive={researchTopic !== null} policy={voicePolicy(policy.maxOrder, policy.dailyBudget, solanaPolicy ? policy.privacyMode : undefined)}
-              scopeKey={`${accountScope}-bot-policy-${policy.network}-${policy.privacyMode}`} language={botLanguage} onLanguageChange={setBotLanguage}
+            <AssistantVoice role="bot" researchActive={researchTopic !== null} policy={buildBotVoicePolicy(policy, policySaved)}
+              scopeKey={JSON.stringify([accountScope, policyContext])} language={botLanguage} onLanguageChange={setBotLanguage}
               disabled={botAiBusy} onActiveChange={setTalking} onSignIn={onAuthorizePlans} />
             <ResearchControls topic={researchTopic} onChange={setResearchTopic} disabled={botAiBusy || talking} />
           </div>
-          <button className="button-primary" onClick={() => void reviewPolicyWithAI()}
-            disabled={botAiBusy || talking || (researchTopic !== null && researchTopic.trim().length < 2)}>
-            <Sparkles size={15} /> {botAiBusy ? 'Reviewing…' : botQuestion.trim() ? 'Send question' : 'Review policy'}
-          </button>
-          {botAiError && <p className="form-error" role="alert">{botAiError}</p>}
-          {botAiAnswer && <div className="bot-ai-answer" aria-live="polite"><b>Policy review</b><p dir="auto">{botAiAnswer}</p><SourceLinks sources={botSources} /></div>}
           <AssistantPlans onAuthorize={onAuthorizePlans} />
         </section>
-      </section>
+        <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">STRATEGY & SPENDING POLICY</span><h3>Set your bot’s playbook.</h3></div><span className="manual-badge"><ShieldCheck size={13} /> Manual approval</span></div>
+          {solanaPolicy && <BotPrivacyPolicy mode={policy.privacyMode} onChange={mode => updatePolicy('privacyMode', mode)} />}
+          <div className="bot-form-grid"><label>Bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} /></label><label>Network<select aria-label="Network" value={policy.network} onChange={event => updatePolicy('network', event.target.value)}><option>Solana Mainnet</option><option>Base</option><option>Ethereum</option></select></label><label>Strategy<select aria-label="Strategy" value={policy.strategy} onChange={event => updatePolicy('strategy', event.target.value)}>{strategies.map(option => <option key={option}>{option}</option>)}</select></label><label>Tokens to watch<input value={policy.tokens} onChange={event => updatePolicy('tokens', event.target.value)} placeholder="SOL, USDC" /></label><label>Maximum order (USD)<input inputMode="decimal" value={policy.maxOrder} onChange={event => updatePolicy('maxOrder', event.target.value)} /></label><label>Daily strategy budget (USD)<input inputMode="decimal" value={policy.dailyBudget} onChange={event => updatePolicy('dailyBudget', event.target.value)} /></label><label>Slippage (basis points)<input inputMode="numeric" value={policy.slippage} onChange={event => updatePolicy('slippage', event.target.value)} /></label><label>Stop-loss (%)<input inputMode="decimal" value={policy.stopLoss} onChange={event => updatePolicy('stopLoss', event.target.value)} /></label><label>Take-profit (%)<input inputMode="decimal" value={policy.takeProfit} onChange={event => updatePolicy('takeProfit', event.target.value)} /></label></div>
+          <div className="bot-policy-actions"><span><LockKeyhole size={14} /> {policy.privacyMode !== savedPrivacyMode ? 'Unsaved privacy choice' : policySaved ? 'Saved policy · spending needs separate approval' : 'Unsaved draft · spending needs separate approval'}</span><button className="button-primary" onClick={savePolicy}><ShieldCheck size={15} /> Save policy</button></div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+        </section>
+        <section className="bot-panel bot-delegation card-surface" aria-labelledby="bot-delegation-title">
+          <h3 id="bot-delegation-title">Delegated trading</h3>
+          <p>Execution requires a customer-signed mandate installed with an executor. {solanaPolicy ? 'Review a Solana mandate below.' : 'Mandate review is available for Solana Mainnet.'}</p>
+          <details className="assistant-plans">
+            <summary>Public trading mandates</summary>
+            <div className="assistant-plans-content">
+              <DelegatedTrading accountScope={accountScope} connectedWallets={connectedWallets} strategy={savedPolicy.value.strategy}
+                activationAllowed={policySaved && publicDesksAllowed} />
+            </div>
+          </details>
+          <div className="bots-intro card-surface">
+            <div className="bots-intro-icon" aria-hidden="true"><Bot size={22} /></div>
+            <div className="bots-landing-summary">
+              <h2>Trading status</h2>
+              <div aria-live="polite">
+                {trading.execution === 'local-configuration-only' && <p>Trading execution: local configuration only</p>}
+                <p>Remote positions: {countLabel(trading.positions)} · Remote fills: {countLabel(trading.fills)}</p>
+              </div>
+            </div>
+            <div className="bots-live-state">{trading.network?.label ?? 'Unknown policy network'}</div>
+          </div>
+          {solanaPolicy && <details className="assistant-plans">
+            <summary>Private balance &amp; bot permissions</summary>
+            <div className="assistant-plans-content">
+              <button type="button" className="text-action" onClick={onOpenPrivateBalance}>View my private balance <ArrowRight size={14} /></button>
+              <LocalMandateReview key={accountScope} connectedWallets={connectedWallets} privacyMode={policy.privacyMode} approvalEnabled={policy.privacyMode === savedPrivacyMode} />
+            </div>
+          </details>}
+        </section>
+      </div>
       <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only Agent Exchange status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
         <section className="bot-panel card-surface">
           <div className="bot-panel-heading"><div><span className="small-label">AGENT EXCHANGE</span><h3>Research capabilities</h3></div></div>
@@ -1925,21 +1991,102 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
   </section>
 }
 
-function Ask({ accountScope, services, compact, open, onOpenTradeDesk, onAuthorizePlans }: { accountScope: string; services: Service[]; compact: boolean; open: boolean; onOpenTradeDesk: () => void; onAuthorizePlans?: () => void }) {
+function AskPublicBalance({ disabled, onShare }: { disabled: boolean; onShare: (balance: AgentPublicBalance, signal: AbortSignal) => Promise<void> }) {
+  const [chain, setChain] = useState<PublicChain>('solana')
+  const [target, setTarget] = useState('')
+  const [result, setResult] = useState<AgentPublicBalance | null>(null)
+  const [reading, setReading] = useState(false)
+  const [error, setError] = useState('')
+  const operation = useRef<AbortController | null>(null)
+  useEffect(() => () => operation.current?.abort(), [])
+  const reset = () => {
+    operation.current?.abort()
+    operation.current = null
+    setReading(false)
+    setError('')
+    setResult(null)
+  }
+  const read = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (disabled || operation.current || !target.trim()) return
+    const controller = new AbortController()
+    operation.current = controller
+    setResult(null); setError(''); setReading(true)
+    try {
+      const balance = await readAgentPublicBalance(chain, target, controller.signal)
+      if (!controller.signal.aborted) setResult(balance)
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Public balance unavailable.')
+    } finally {
+      if (operation.current === controller) { operation.current = null; setReading(false) }
+    }
+  }
+  const share = async () => {
+    if (!result || disabled || operation.current) return
+    const controller = new AbortController()
+    operation.current = controller
+    setError('')
+    try { await onShare(result, controller.signal) }
+    catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Analysis unavailable.')
+    } finally { if (operation.current === controller) operation.current = null }
+  }
+  return <details className="research-sources" onToggle={e => { if (!e.currentTarget.open) { reset(); setTarget('') } }}>
+    <summary>Look up a public balance</summary>
+    <form className="research-controls" onSubmit={event => void read(event)}>
+      <label>Network<select value={chain} onChange={e => { reset(); setTarget(''); setChain(e.target.value === 'evm' ? 'evm' : 'solana') }}>
+        <option value="solana">Solana mainnet</option><option value="evm">Ethereum mainnet</option>
+      </select></label>
+      <label>Public address<input value={target} dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false}
+        maxLength={64} onChange={e => { reset(); setTarget(e.target.value) }} /></label>
+      <small>Read sends this address to the selected chain’s public RPC.</small>
+      <button type="submit" disabled={!target.trim() || reading || disabled}>{reading ? 'Reading balance…' : 'Read public balance'}</button>
+    </form>
+    {result && <div className="research-controls">
+      <p role="status" style={{ overflowWrap: 'anywhere' }}><strong>Verified RPC balance</strong><br />{publicBalanceFact(result)}</p>
+      <small>RPC {result.source} · Block time {new Date(result.blockTime).toISOString()}
+        <br />Read {new Date(result.observedAt).toISOString()}</small>
+      <button type="button" disabled={disabled} onClick={() => void share()}>Share balance for analysis</button>
+      <small>Shares only the native balance, chain and finalized {result.chain === 'solana' ? 'slot' : 'block'} with PDAO Agent.</small>
+    </div>}
+    {error && <p role="alert" className="ask-error">{error}</p>}
+  </details>
+}
+
+function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeDesk, onAuthorizePlans }: { accountScope: string; sectionLabel: string; services: Service[]; compact: boolean; open: boolean; onOpenTradeDesk: () => void; onAuthorizePlans?: () => void }) {
   const [question, setQuestion] = useState('')
   const [voiceLanguage, setVoiceLanguage] = useState<string>(DIRECT_VOICE_LANGUAGES[0][0])
   const [researchTopic, setResearchTopic] = useState<string | null>(null)
-  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string; sources?: ResearchSource[] }[]>([])
+  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string; sources?: ResearchSource[]; balanceLabel?: string }[]>([])
   const [talking, setTalking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const composer = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (open) composer.current?.focus() }, [open])
   const starters = [
+    { emoji: '🧭', label: 'Guide me here', prompt: compact
+      ? `What can I do in the ${sectionLabel} section of PrivateDAO Wallet? Walk me through the available controls.`
+      : 'Help me find the right section in PrivateDAO Wallet. Ask me what I want to do.' },
     { emoji: '😄', label: 'Make me laugh', prompt: 'Tell me a dry joke about crypto.' },
     { emoji: '🧠', label: 'Think with me', prompt: 'Help me think through a decision. Ask what I’m weighing up.' },
     { emoji: '🪙', label: 'PDAO utility', prompt: 'What can I use the PDAO token for in the wallet today?' },
   ]
+  const shareBalance = async (balance: AgentPublicBalance, signal: AbortSignal) => {
+    signal.throwIfAborted()
+    const prompt = publicBalanceAnalysisPrompt(balance)
+    const shared = { role: 'user' as const, content: publicBalanceFact(balance), balanceLabel: 'Verified RPC balance' }
+    setBusy(true); setError('')
+    setMessages(current => [...current, shared])
+    try {
+      const reply = await fetchPdaoReply(buildAskBody(prompt, [], [], voiceLanguage), false, signal).catch(() => null)
+      signal.throwIfAborted()
+      const explanation = explainPublicBalance(balance, reply?.answer)
+      setMessages(current => [...current, { role: 'assistant', content: explanation.content, balanceLabel: explanation.label }])
+    } catch (reason) {
+      setMessages(current => current.filter(item => item !== shared))
+      throw reason
+    } finally { setBusy(false) }
+  }
   const sendTurn = async (message: string, signal?: AbortSignal) => {
     signal?.throwIfAborted()
     if (!message.trim() || message.length > 1200) throw new Error('Ask a question of up to 1,200 characters.')
@@ -1948,7 +2095,7 @@ function Ask({ accountScope, services, compact, open, onOpenTradeDesk, onAuthori
     setMessages(current => [...current, pendingMessage])
     try {
       const { answer, sources } = await fetchPdaoReply(
-        buildAskBody(message, messages, services, voiceLanguage, researchTopic?.trim(), signal ? { interaction: 'conversation' } : undefined),
+        buildAskBody(message, messages.filter(item => !item.balanceLabel), services, voiceLanguage, researchTopic?.trim(), signal ? { interaction: 'conversation' } : undefined),
         researchTopic !== null, signal,
       )
       signal?.throwIfAborted()
@@ -1970,17 +2117,17 @@ function Ask({ accountScope, services, compact, open, onOpenTradeDesk, onAuthori
       setQuestion(message)
     }
   }
-  return <section className="ask-page card-surface" aria-label="PDAO conversation">
+  return <section className="ask-page card-surface" aria-label="PDAO Agent conversation">
     {!compact && messages.length === 0 && <div className="ask-heading">
-      <div className="ask-avatar"><Mark size={42} /></div>
+      <div className="ask-avatar"><AgentAvatar size={48} /></div>
       <h2>What’s on your mind?</h2>
     </div>}
     {messages.length > 0 && <div className="ask-thread" role="log" aria-label="Conversation" aria-live="polite">
       {messages.map((item, index) => <article className={`ask-message ${item.role}`} key={index}>
-        <span>{item.role === 'assistant' ? 'PDAO' : 'YOU'}</span><p dir="auto">{item.content}</p>
+        <span>{item.balanceLabel ?? (item.role === 'assistant' ? 'PDAO Agent' : 'YOU')}</span><p dir="auto" style={item.balanceLabel ? { overflowWrap: 'anywhere' } : undefined}>{item.content}</p>
         <SourceLinks sources={item.sources} />
       </article>)}
-      {busy && <div className="ask-thinking"><i /> Reading your question…</div>}
+      {busy && <div className="ask-thinking"><AgentAvatar size={24} thinking /> Reading your question…</div>}
     </div>}
     {(!compact || open) && <AssistantVoice role="ask" researchActive={researchTopic !== null}
       scopeKey={`${accountScope}-${compact ? 'popover' : 'ask'}`} language={voiceLanguage} onLanguageChange={setVoiceLanguage}
@@ -2001,6 +2148,7 @@ function Ask({ accountScope, services, compact, open, onOpenTradeDesk, onAuthori
       {error && <p className="ask-error" role="alert">{error}</p>}
     </form>
     <ResearchControls topic={researchTopic} onChange={setResearchTopic} disabled={busy || talking} />
+    {(!compact || open) && <AskPublicBalance disabled={busy || talking} onShare={shareBalance} />}
     {(!compact || open) && <button type="button" className="text-action" onClick={onOpenTradeDesk} disabled={busy || talking}>Prepare a launch-token trade <ArrowRight size={14} aria-hidden="true" /></button>}
     {!compact && <AssistantPlans onAuthorize={onAuthorizePlans} />}
 

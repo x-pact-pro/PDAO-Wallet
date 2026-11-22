@@ -4,7 +4,8 @@ import { createRequire } from 'node:module'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LIVE_VOICE_AUDIENCE, runLiveVoice, trustedVoiceOrigin, VOICE_QUOTE_EXPIRED, voicePolicy } from './liveVoice'
+import { buildBotVoicePolicy, LIVE_VOICE_AUDIENCE, runLiveVoice, trustedVoiceOrigin, VOICE_QUOTE_EXPIRED, voicePolicy, type VoicePolicy } from './liveVoice'
+import { defaultBotPolicy } from './botPolicy'
 import { createDirectVoiceSession } from './directVoiceSession'
 import { voiceQuoteFixture } from './directVoiceQuote.test-fixture'
 
@@ -201,6 +202,34 @@ it('bounds user-supplied planning amounts and preserves a zero limit', () => {
   for (const value of ['', ' ', '-1', 'NaN', 'Infinity', '1000001']) expect(voicePolicy(value, value)).toEqual({})
 })
 
+it('projects the Bot form into typed settings, preserving zero, exact units, and the saved/draft distinction', () => {
+  const form = { ...defaultBotPolicy, name: 'NEVER_SEND', strategy: 'Copy-trade research', maxOrder: '0',
+    dailyBudget: '1000000', slippage: '10000', stopLoss: '0', takeProfit: '1000', privacyMode: 'mixed' as const,
+    tokens: '$sol, USDC, SOL, SyntheticSecret, 0x0000000000000000000000000000000000000001, btc' }
+  expect(buildBotVoicePolicy(form, false)).toStrictEqual({
+    maxOrderUsd: 0, dailyBudgetUsd: 1_000_000, privacyMode: 'mixed',
+    planning: { status: 'draft', strategy: 'Copy-trade research', network: 'Solana Mainnet',
+      slippageBps: 10_000, stopLossPct: 0, takeProfitPct: 1000, watchSymbols: ['SOL', 'USDC', 'BTC'] },
+  })
+  for (const strategy of ['Momentum', 'DCA', 'Mean reversion', 'Launch scout', 'Copy-trade research', 'Custom']) {
+    for (const network of ['Solana Mainnet', 'Base', 'Ethereum']) {
+      const snapshot = buildBotVoicePolicy({ ...form, strategy, network, stopLoss: '1.75' }, true)
+      expect(snapshot.planning).toMatchObject({ status: 'saved', strategy, network, stopLossPct: 1.75 })
+      expect(snapshot.privacyMode).toBe(network === 'Solana Mainnet' ? 'mixed' : undefined)
+    }
+  }
+})
+
+it('omits out-of-range, malformed and absent values without converting missing limits to zero', () => {
+  for (const raw of ['', ' ', 'Infinity', '1000001', '-1', '0x0000000000000000000000000000000000000001', '0 USDC']) {
+    expect(buildBotVoicePolicy({ ...defaultBotPolicy, strategy: 'custom instructions', network: 'Personal chain',
+      slippage: raw, stopLoss: raw, takeProfit: raw, maxOrder: raw, dailyBudget: raw, tokens: 'Other, other' }, false))
+      .toStrictEqual({ planning: { status: 'draft' } })
+  }
+  const policy = buildBotVoicePolicy({ ...defaultBotPolicy, slippage: '10000.1', stopLoss: '1000.1', takeProfit: '1000.1' }, true)
+  expect(policy.planning).toStrictEqual({ status: 'saved', strategy: 'Momentum', network: 'Solana Mainnet', watchSymbols: ['SOL', 'USDC'] })
+})
+
 it.each([8000, 11025, 12000, 16000, 44100, 48000, 96000])('actual capture processor emits exact 16kHz PCM frames at %iHz across quanta', rate => {
   const frames: ArrayBuffer[] = [], processor = capture(rate, bytes => frames.push(bytes))
   expect(processor.empty()).toBe(true)
@@ -286,6 +315,31 @@ it('sends explicit bot policy only in bot start, opts into bounded captions, and
   oldPort({ data: pcm(100) })
   expect(f.states).toHaveBeenCalledTimes(stateCalls)
   expect(socket.frames).toHaveLength(frames); expect(f.captions).toHaveBeenCalledTimes(2)
+})
+
+it.each(['ask', 'bot'] as const)('the %s PCM start freezes and projects the optional Bot snapshot before async setup', async role => {
+  const f = fixture()
+  const policy = { maxOrderUsd: 15, wallet: 'PRIVATE_FIXTURE', planning: { status: 'draft', network: 'Base',
+    strategy: 'DCA', slippageBps: 0, stopLossPct: 5.25, watchSymbols: ['ETH', 'PRIVATE_FIXTURE'],
+    takeProfitPct: 'PRIVATE_FIXTURE', details: 'PRIVATE_FIXTURE' } }
+  const run = f.start({ role, policy: policy as unknown as VoicePolicy })
+  policy.planning.status = 'saved'
+  policy.planning.watchSymbols[0] = 'PDAO'
+  await flush()
+  const socket = f.sockets[0]
+  socket.open()
+  expect(JSON.parse(socket.frames[0] as string)).toStrictEqual({
+    type: 'start', role, language: 'en-US', captions: false,
+    ...(role === 'bot' && { policy: { maxOrderUsd: 15, planning: {
+      status: 'draft', network: 'Base', strategy: 'DCA', slippageBps: 0, stopLossPct: 5.25, watchSymbols: ['ETH'],
+    } } }),
+  })
+  expect(JSON.stringify([f.fetch.mock.calls, socket.url, socket.protocols])).not.toMatch(/planning|DCA|PRIVATE_FIXTURE/)
+  socket.message('{"type":"ready"}')
+  f.worklets[0].processor.feed(new Float32Array(1536).fill(.25))
+  expect(new Int16Array(socket.frames[1] as ArrayBuffer)).toEqual(new Int16Array(512).fill(8192))
+  run.control.abort()
+  expect((await run.outcome).ok).toBe(true)
 })
 
 it.each(['ask', 'bot'] as const)('sends an immutable exact reviewed quote only in the %s start frame', async role => {

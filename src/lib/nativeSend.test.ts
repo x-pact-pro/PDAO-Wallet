@@ -1,10 +1,11 @@
 import { SystemInstruction, Transaction } from '@solana/web3.js'
 import bs58 from 'bs58'
+import { Wallet } from 'ethers'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
   checkNativeWallet, clearNativePending, createNativeRpc, nativeIntent, observeNativeTransfer, persistNativeObservation, prepareNativeReview,
-  readNativePending, sameNativeIntent, submitNativeTransfer, type NativePendingStorage, type NativeReview,
+  nativeAmountLabel, readNativePending, recordWalletHandoff, reviewedEvmReference, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
 } from './nativeSend'
 
 const solSender = '11111111111111111111111111111111'
@@ -27,11 +28,13 @@ function storage(): NativePendingStorage {
 
 function fixtures(results: Record<string, unknown> = {}) {
   const entries = {
+    getGenesisHash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
     getLatestBlockhash: context({ blockhash, lastValidBlockHeight: 150 }), getFeeForMessage: context(5000),
     getBalance: () => exactBalance('9007199254745993'), isBlockhashValid: context(true), getBlockHeight: 149,
     sendTransaction: signature, getSignatureStatuses: context([null]),
     eth_chainId: '0x1', eth_estimateGas: '0x5209', eth_gasPrice: '0x1', eth_getBalance: '0x1000000000000000000',
     eth_getTransactionCount: '0x7', eth_sendRawTransaction: hash, eth_getTransactionByHash: null, eth_getTransactionReceipt: null,
+    eth_getBlockByNumber: { hash: blockHash, number: '0x34', transactions: [hash, replacementHash] },
     ...results,
   } as Record<string, unknown>
   const request = vi.fn<typeof fetch>(async (endpoint, init) => {
@@ -51,7 +54,7 @@ function fixtures(results: Record<string, unknown> = {}) {
 const solIntent = (amount = '9007199.254740993') => nativeIntent('sol', 'solana', solSender, solRecipient, amount)
 const evmIntent = (amount = '0.1') => nativeIntent('evm', 'evm', evmSender, evmRecipient, amount)
 const evmTransaction = (reference = hash) => ({ hash: reference, from: evmSender, to: evmRecipient, value: '0x16345785d8a0000', nonce: '0x7', input: '0x', chainId: '0x1' })
-const receipt = (reference = hash, status = '0x1') => ({ transactionHash: reference, blockHash, blockNumber: '0x34', status })
+const receipt = (reference = hash, status = '0x1') => ({ transactionHash: reference, blockHash, blockNumber: '0x34', transactionIndex: reference === hash ? '0x0' : '0x1', status, gasUsed: '0x5208', effectiveGasPrice: '0x1' })
 
 function submission(rpc: ReturnType<typeof fixtures>['rpc'], review: NativeReview, reference = hash) {
   return { rpc, review, storage: storage(), sign: localSigner(reference), assertCurrent: vi.fn(async () => {}), onPending: vi.fn() }
@@ -61,7 +64,7 @@ describe('native send review', () => {
   it('decodes real Solana envelopes and serializes the reviewed lamports without rounding', async () => {
     const { rpc, calls } = fixtures()
     const review = await prepareNativeReview(rpc, solIntent())
-    expect(review).toMatchObject({ fee: '0.000005 SOL', lastValidBlockHeight: 150, blockhash })
+    expect(review).toMatchObject({ feeUnits: 5000n, lastValidBlockHeight: 150, blockhash })
     if (review.chain !== 'solana') throw new Error('Expected Solana review')
     const wire = Uint8Array.from(atob(review.preparedBase64), char => char.charCodeAt(0))
     const tx = Transaction.from(wire)
@@ -79,6 +82,7 @@ describe('native send review', () => {
   })
 
   it.each([
+    { getGenesisHash: blockhash },
     { getLatestBlockhash: { blockhash, lastValidBlockHeight: 150 } }, { getBalance: 10_000 },
     { getFeeForMessage: context(null) }, { getBalance: () => exactBalance('9007199254745993.1') },
     { getBalance: () => exactBalance('9007199254745993.0') }, { getBalance: () => exactBalance('9e18') },
@@ -93,6 +97,21 @@ describe('native send review', () => {
     expect(evmIntent('0.000000000000000001').units).toBe(1n)
     for (const input of ['1e-9', '0', '-1', '1.', '0.0000000001', '18446744073.709551616']) expect(() => solIntent(input)).toThrow()
     expect(() => evmIntent((1n << 256n).toString())).toThrow()
+    expect(nativeAmountLabel('solana', 1n)).toBe('0.000000001 SOL (1 lamport)')
+    expect(nativeAmountLabel('evm', 25201n)).toBe('0.000000000000025201 ETH (25201 wei)')
+  })
+
+  it('derives the local ETH hash only from a signature covering the reviewed chain, transfer, gas and nonce', async () => {
+    const wallet = Wallet.createRandom()
+    const intent = nativeIntent('local', 'evm', wallet.address, evmRecipient, '0.000000000000000001')
+    const review = await prepareNativeReview(fixtures().rpc, intent)
+    if (review.chain !== 'evm') throw new Error('expected ETH')
+    const tx = { chainId: 1, type: 0, to: intent.to, nonce: review.nonce, value: 1n, gasPrice: review.gasPrice, gasLimit: review.gas }
+    expect(reviewedEvmReference(review, await wallet.signTransaction(tx))).toMatch(/^0x[\da-f]{64}$/)
+    for (const change of [{ chainId: 2 }, { to: evmSender }, { value: 2n }, { gasPrice: 3n }, { nonce: 25 }, { data: '0xaa' }]) {
+      const wire = await wallet.signTransaction({ ...tx, ...change })
+      expect(() => reviewedEvmReference(review, wire)).toThrow('does not match')
+    }
   })
 
   it('compares normalized intent including account ID, chain, amount and recipient', () => {
@@ -133,6 +152,8 @@ describe('native send review', () => {
       },
     }
     await expect(checkNativeWallet(wallet, solSender)).resolves.toBeUndefined()
+    expect(supportsNativeSend(wallet)).toBe(false)
+    await expect(checkNativeWallet({ ...wallet, solanaChain: 'solana:devnet' }, solSender)).rejects.toThrow('Mainnet')
     accounts = []
     await expect(checkNativeWallet(wallet, solSender)).rejects.toThrow('no longer authorizes')
   })
@@ -189,8 +210,8 @@ describe('native send submission and recovery', () => {
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('expired-unverified')
     entries.getSignatureStatuses = context([{ confirmationStatus: 'processed', err: null }])
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
-    entries.getSignatureStatuses = context([{ confirmationStatus: 'finalized', err: null }])
-    expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('confirmed')
+    entries.getSignatureStatuses = context([{ confirmationStatus: 'finalized', slot: 50, err: null }])
+    expect(await observeNativeTransfer(rpc, reloaded)).toMatchObject({ status: 'confirmed', inclusionHeight: '50' })
     expect(calls('getSignatureStatuses')[0].params).toEqual([[signature], { searchTransactionHistory: true }])
   })
 
@@ -201,7 +222,7 @@ describe('native send submission and recovery', () => {
     expect(pending.acknowledged).toBe(true)
     entries.getSignatureStatuses = context([{ confirmationStatus: 'processed', err: { InstructionError: [0, 'InsufficientFunds'] } }])
     expect((await observeNativeTransfer(rpc, pending)).status).toBe('pending')
-    entries.getSignatureStatuses = context([{ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'InsufficientFunds'] } }])
+    entries.getSignatureStatuses = context([{ confirmationStatus: 'confirmed', slot: 50, err: { InstructionError: [0, 'InsufficientFunds'] } }])
     expect((await observeNativeTransfer(rpc, pending)).status).toBe('failed')
   })
 
@@ -210,8 +231,19 @@ describe('native send submission and recovery', () => {
     const options = submission(rpc, await prepareNativeReview(rpc, solIntent()), signature)
     const pending = await submitNativeTransfer(options)
     entries.getSignatureStatuses = (_params: unknown[], endpoint: string) =>
-      context([endpoint.includes('backup') ? { confirmationStatus: 'finalized', err: null } : null])
+      context([endpoint.includes('backup') ? { confirmationStatus: 'finalized', slot: 50, err: null } : null])
     expect((await observeNativeTransfer(rpc, pending)).status).toBe('confirmed')
+  })
+
+  it('requires matching Solana mainnet evidence when selecting a broadcast or receipt endpoint', async () => {
+    const f = fixtures()
+    const review = await prepareNativeReview(f.rpc, solIntent())
+    const opt = submission(f.rpc, review, signature)
+    const pending = await submitNativeTransfer(opt)
+    f.entries.getGenesisHash = blockhash
+    await expect(f.rpc.broadcaster(review)).rejects.toThrow('No mainnet RPC')
+    await expect(observeNativeTransfer(f.rpc, pending)).rejects.toThrow('not on Mainnet')
+    expect(f.calls('getSignatureStatuses')).toHaveLength(0)
   })
 
   it('unblocks a definitive Solana preflight rejection and retains an already-processed outcome', async () => {
@@ -241,7 +273,11 @@ describe('native send submission and recovery', () => {
     entries.eth_getTransactionReceipt = receipt(hash, '0x0')
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('failed')
     entries.eth_getTransactionReceipt = receipt()
-    expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('confirmed')
+    expect(await observeNativeTransfer(rpc, reloaded)).toMatchObject({ status: 'confirmed', actualFeeUnits: 21000n, inclusionHeight: '52' })
+    entries.eth_getBlockByNumber = { number: '0x34', hash: blockHash, transactions: [replacementHash] }
+    expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
+    entries.eth_getBlockByNumber = { number: '0x34', hash: replacementHash }
+    expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
   })
 
   it('recovers an external ETH timeout with a matching wallet hash and never resends', async () => {
@@ -266,13 +302,34 @@ describe('native send submission and recovery', () => {
     expect(persistNativeObservation(options.storage, observation)).toBe(true)
     expect(readNativePending(options.storage)).toMatchObject({ reference: hash, acknowledged: true })
     entries.eth_getTransactionByHash = evmTransaction(replacementHash)
+    expect((await observeNativeTransfer(rpc, readNativePending(options.storage)!, replacementHash)).pending.reference).toBe(hash)
     entries.eth_getTransactionReceipt = receipt(replacementHash)
     const original = readNativePending(options.storage)!
     observation = await observeNativeTransfer(rpc, original, replacementHash)
     expect(observation.status).toBe('confirmed')
     expect(persistNativeObservation(options.storage, observation)).toBe(true)
+    expect(readNativePending(options.storage)).toMatchObject({ originalReference: hash, reference: replacementHash })
     clearNativePending(options.storage, original.id)
     expect(readNativePending(options.storage)).toBeNull()
+  })
+
+  it('makes a pending wallet prompt recoverable and prevents late completion from overwriting a different handoff', async () => {
+    const f = fixtures()
+    const options = submission(f.rpc, await prepareNativeReview(f.rpc, evmIntent()))
+    let finish!: (hash: string) => void
+    const prompt = new Promise<string>(resolve => { finish = resolve })
+    const externalEvm = vi.fn(async (method: string) => method === 'eth_getTransactionCount' ? '0x7' : prompt)
+    const onWalletHandoff = vi.fn()
+    const held = await submitNativeTransfer({ ...options, externalEvm, onWalletHandoff })
+    expect(readNativePending(options.storage)).toMatchObject({ reference: null, id: held.id })
+    await expect(submitNativeTransfer({ ...options, externalEvm })).rejects.toThrow('outstanding')
+    finish(hash)
+    const response = await onWalletHandoff.mock.calls[0][1]
+    expect(recordWalletHandoff(options.storage, held, response)).toMatchObject({ reference: hash })
+    expect(recordWalletHandoff(options.storage, held, 'declined')).toMatchObject({ reference: hash })
+    clearNativePending(options.storage, held.id)
+    expect(recordWalletHandoff(options.storage, held, response)).toBeNull()
+    expect(externalEvm.mock.calls.filter(([method]) => method === 'eth_sendTransaction')).toHaveLength(1)
   })
 
   it('clears the reservation after an explicit EIP-1193 rejection', async () => {
