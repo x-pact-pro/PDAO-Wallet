@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, walletWindowFrame } from './android-candidate-smoke.mjs'
+import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
 const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
@@ -101,4 +101,55 @@ test('distinguishes an unlisted pinned wallet from an observed replacement or na
   assert.equal(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page).stage, 'target-replaced')
   assert.equal(classifyTarget([{ ...page, url: 'https://example.invalid/' }], page).stage, 'target-left-bundle')
   assert.equal(classifyTarget([blank, page], page).page, page)
+})
+
+function privatePayGuestFixture() {
+  const payer = { value: '', options: [{ value: '' }] }
+  const openWallets = { textContent: 'Open wallets', disabled: false, getClientRects: () => [{}], closest: () => null }
+  const notice = { textContent: 'Connect or select a Solana wallet to pay.' }
+  const rail = { textContent: 'PrivatePAY status unavailable' }
+  const controls = [payer, openWallets]
+  const form = {
+    querySelector: selector => ({ select: payer, '.wallet-needed button': openWallets, '.wallet-needed span': notice })[selector],
+    querySelectorAll: () => controls,
+  }
+  const elements = { '.payment-form': form, '.payment-rail b': rail }
+  const root = {
+    querySelector: selector => selector === '.payments-layout' ? { querySelector: key => elements[key] } : null,
+    defaultView: { getComputedStyle: () => ({ visibility: 'visible' }) },
+  }
+  return { root, openWallets, payer, notice, rail, controls, elements }
+}
+
+test('offline guest checkout has an empty payer picker and a visible, enabled Open wallets action', () => {
+  assert.equal(offlinePrivatePayGuestGate(privatePayGuestFixture().root), true)
+  for (const mutate of [
+    view => { delete view.elements['.payment-form'] },
+    view => { view.rail.textContent = 'Checking PrivatePAY rail…' },
+    view => { view.notice.textContent = '' },
+    view => { view.payer.value = 'external:fixture' },
+    view => { view.payer.options.push({ value: 'local:fixture' }) },
+    view => { view.openWallets.textContent = 'Sign & verify payment' },
+    view => { view.openWallets.disabled = true },
+    view => { view.openWallets.getClientRects = () => [] },
+    view => { view.root.defaultView.getComputedStyle = () => ({ visibility: 'hidden' }) },
+    view => { view.openWallets.closest = () => ({ inert: true }) },
+    view => { view.elements['.quote-result, [role="alert"]'] = {} },
+  ]) {
+    const view = privatePayGuestFixture()
+    mutate(view)
+    assert.equal(offlinePrivatePayGuestGate(view.root), false, String(mutate))
+  }
+})
+
+test('guest checkout rejects quote, unlock, proof, settlement and recovery controls including disabled controls', () => {
+  for (const extra of [
+    { textContent: 'Request exact quote', disabled: true }, { type: 'password' },
+    { textContent: 'Sign & verify payment' }, { textContent: 'Confirm payment & settle' },
+    { textContent: 'Sign to check payment status' }, { textContent: 'Start a new payment' },
+  ]) {
+    const view = privatePayGuestFixture()
+    view.controls.push(extra)
+    assert.equal(offlinePrivatePayGuestGate(view.root), false, extra.textContent ?? extra.type)
+  }
 })

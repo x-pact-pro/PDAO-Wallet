@@ -225,6 +225,25 @@ async function navigate(click, label, hash) {
   await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
 }
 
+export function offlinePrivatePayGuestGate(root = document) {
+  const panel = root.querySelector('.payments-layout')
+  const form = panel?.querySelector('.payment-form')
+  const payer = form?.querySelector('select')
+  const openWallets = form?.querySelector('.wallet-needed button')
+  if (!payer || !openWallets) return false
+
+  // Before a paying wallet exists, the checkout offers only the picker and wallet navigation.
+  const controls = form.querySelectorAll('select, button, input, textarea, a[href], summary, [role="button"]')
+  return panel.querySelector('.payment-rail b')?.textContent === 'PrivatePAY status unavailable'
+    && form.querySelector('.wallet-needed span')?.textContent === 'Connect or select a Solana wallet to pay.'
+    && payer.value === '' && payer.options.length === 1 && payer.options[0].value === ''
+    && openWallets.textContent.trim() === 'Open wallets' && !openWallets.disabled
+    && openWallets.getClientRects().length > 0 && root.defaultView.getComputedStyle(openWallets).visibility === 'visible'
+    && !openWallets.closest('[inert], [aria-hidden="true"]')
+    && Array.from(controls).every(control => control === payer || control === openWallets)
+    && !panel.querySelector('.quote-result, [role="alert"]')
+}
+
 async function connectInspector(url) {
   disconnect = undefined
   assertInspectionHealthy()
@@ -379,14 +398,7 @@ async function runSmoke() {
     console.log('Card early access passed')
 
     await navigate(click, 'PrivatePAY', '#payments')
-    await waitFor('offline PrivatePAY guest gate', () => evaluate(() => {
-      const panel = document.querySelector('.payments-layout')
-      return panel?.querySelector('.payment-rail b')?.textContent === 'PrivatePAY status unavailable'
-        && panel.querySelector('.wallet-needed')?.textContent.includes('Connect or select a Solana wallet to pay.')
-        && panel.querySelector('select')?.value === ''
-        && panel.querySelector('.payment-quote')?.disabled === true
-        && !panel.querySelector('[role="alert"]')
-    }))
+    await waitFor('offline PrivatePAY guest gate', () => evaluate(offlinePrivatePayGuestGate))
     console.log('PrivatePAY guest gate passed')
   } catch (error) {
     if (socket?.readyState === WebSocket.OPEN) {
