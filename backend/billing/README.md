@@ -2,10 +2,68 @@
 
 These NEW modules implement local accounting for four founder-defined commercial
 models. They create **no real paid access**, choose no vendor, publish no offers,
-move no funds and expose no write HTTP/Lambda handler. All write operations require
+move no funds and expose no published write route. All write operations require
 `mode: 'simulation'`; the Dynamo adapter uses only `BILLING_SIM_V1#` keys.
 The illustrative prices in `local-harness.cjs` are local fixtures, not commercial
 config. Do not bundle or import that file into a published application.
+
+## Run the localhost wallet simulator
+
+From the wallet root with Node.js 26 and the installed lockfile dependencies, run
+
+```sh
+PDAO_BILLING_SIMULATION=1 node scripts/billing-simulation.mjs
+```
+
+Open `http://127.0.0.1:5174`, choose **Explore privately without sign-in**, open
+**Ask PDAO** or **Bots → Policy**, then open **Plans and usage**. The panel says
+**Local billing SIMULATION**. Choose test account A or B. Select an offer to
+preview its exact test USDC price, period, included units, allowance and reset.
+Click **Confirm test checkout** or **Activate test trial** to record that choice.
+Use a unit from the resulting allowance to exercise accounting. The local test
+unit debits the server ledger without sending a prompt to a model.
+
+| Test offer | Test USDC | Coverage | Included units |
+|---|---:|---:|---|
+| Bundled prepaid | 1 | 3,600 seconds | 10 Ask and 10 Bots |
+| Individual prepaid | 0.5 | 3,600 seconds | 5 Ask per 60 seconds, capped by 0.0001 USDC of included allowance at 0.00001 USDC per unit |
+| Pay per use | 0.01 | 3,600 seconds | 1 Ask |
+| Free trial quota | 0 | 180 seconds | 2 Ask per 60 seconds, one activation per test account |
+
+The server holds the ledger in memory. Reload the tab or switch between Ask and
+Bots to see the same account's balances. Switch test accounts to see separate
+grants. **Refresh test ledger** re-reads server time and balances. Open panels
+also re-read at a quota reset or expiry. **Retry saved test action** reuses the
+original operation ID after a lost response. Restarting the launcher clears
+both accounts and invalidates its issued sessions.
+
+Both personas are selectable by the local operator. The process generates a
+temporary signing key, verifies each test session's signature, issuer, audience
+and expiry, and takes the owner solely from its verified principal. Tokens
+live in browser memory. Tab storage holds the selected test account and any
+unacknowledged action ID and binding. Checkout and usage accept only the
+specified operation fields. The local receipt adapter takes its immutable
+binding and settlement time from server records. Tests and grants never enter
+the production authorizer, AI quota, trading budget or wallet balance.
+
+Only the launcher registers the HTTP middleware. It uses the frontend's same
+loopback port and checks the exact origin, host and peer. Production builds
+and normal Vite development do not enable it. Signed-in Auth0 users retain the
+published read-only plans view even on this launcher.
+
+For a repeatable browser check, start a fresh simulator and run the following
+from a second terminal with Python Playwright and Chromium installed. The
+check drives the actual Ask and Bots panels and blocks non-loopback page requests.
+
+```sh
+PDAO_CHROMIUM=/usr/bin/google-chrome python3 scripts/test-billing-simulation-ui.py
+```
+
+Set `PDAO_BILLING_WAIT_EXPIRY=1` for the timed trial check. The 2026-11-22
+Chromium run exercised both panels, all four offers, owner switching, reload,
+lost checkout and use acknowledgements, the 60-second reset and the
+180-second expiry. The production web build retained the unpublished pricing
+view and excluded the simulator even with the launch flag in the environment.
 
 ## Installment 1: normal-entry read contract
 

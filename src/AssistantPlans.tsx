@@ -1,7 +1,10 @@
 import { useAuth0 } from '@auth0/auth0-react'
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { createBillingStatusSession, readPublishedBillingStatus, type BillingReadState } from './lib/assistantBilling'
 import './AssistantPlans.css'
+
+const LocalBilling = import.meta.env.DEV && import.meta.env.PDAO_LOCAL_BILLING === '1'
+  ? lazy(() => import('./BillingSimulation')) : null
 
 const planOptions = [
   ['Individual prepaid', 'An allowance for one feature.'],
@@ -64,6 +67,9 @@ export default function AssistantPlans({ onAuthorize }: AssistantPlansProps) {
   }, [owner, getAccessTokenSilently])
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
   useEffect(() => () => session.cancel(), [session])
+  if (LocalBilling && !isLoading && !isAuthenticated && window.location.origin === 'http://127.0.0.1:5174') {
+    return <Suspense fallback={<p role="status">Opening plans…</p>}><LocalBilling /></Suspense>
+  }
   return <AssistantPlansView state={state} authLoading={isLoading} onAuthorize={onAuthorize}
     onCheck={() => { if (state.phase === 'loading') session.cancel(); else void session.check() }} />
 }

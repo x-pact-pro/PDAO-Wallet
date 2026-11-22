@@ -5,6 +5,11 @@ status check inside the existing “Plans and usage” disclosure. There is no
 published commercial catalog, checkout, plan activation or paid gate. Guest
 requests and the existing AI quota/authorization implementation are unchanged.
 
+The subsequent opt-in local wallet simulator adds a separate development entry
+to this same disclosure. Its launcher, test identities, ledger scope, offer
+terms and repeatable browser check are documented in `README.md`. All published
+status and Lambda packaging contracts below still apply.
+
 ## Normal entry and identity
 
 - Guests can read the four model descriptions without signing in, requesting a
