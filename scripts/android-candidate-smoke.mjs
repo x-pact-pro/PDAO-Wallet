@@ -48,22 +48,31 @@ async function evaluate(fn, ...args) {
   return result.value
 }
 
-function walletIsForeground() {
-  const focus = adb('shell', 'dumpsys', 'window', 'displays').split('\n')
-    .find(line => line.includes('mCurrentFocus='))
-  return focus?.split(/\s+/).some(part => part.startsWith(`${appId}/`))
+function isWalletActivity(component) {
+  return component === `${appId}/.MainActivity` || component === `${appId}/${appId}.MainActivity`
 }
 
-export function nativeHierarchyBounds(dump, windowDump) {
-  const windows = windowDump.split(/^\s*Window #\d+ /m).slice(1).filter(block =>
-    block.split('\n', 1)[0].includes(`${appId}/.MainActivity}`))
+export function focusedWalletWindow(displayDump) {
+  const focused = [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(Window\{[\da-f]+ u\d+ ([^\s}]+)\})[ \t]*\r?$/gmi)]
+    .filter(([, , component]) => isWalletActivity(component))
+  return focused.length === 1 ? focused[0][1] : null
+}
+
+function currentWalletWindow() {
+  return focusedWalletWindow(adb('shell', 'dumpsys', 'window', 'displays'))
+}
+
+export function nativeHierarchyBounds(dump, windowDump, focusedWindow) {
+  if (!focusedWindow) return null
+  const windows = windowDump.split(/^[ \t]*Window #\d+ /m).slice(1).filter(block =>
+    block.split('\n', 1)[0].trimEnd() === `${focusedWindow}:`)
   if (windows.length !== 1) return null
   const frame = windows[0].match(/\b(?:mFrame|frame)=\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/)
   if (!frame) return null
   const [windowLeft, windowTop, windowRight, windowBottom] = frame.slice(1).map(Number)
   if (windowLeft < 0 || windowTop < 0 || windowRight <= windowLeft || windowBottom <= windowTop) return null
-  const activities = dump.split(/^\s*ACTIVITY /m)
-  const wallets = activities.filter(activity => activity.startsWith(`${appId}/.MainActivity `))
+  const activities = dump.split(/^[ \t]*ACTIVITY /m).slice(1)
+  const wallets = activities.filter(activity => isWalletActivity(activity.split(/\s+/, 1)[0]))
   if (wallets.length !== 1) return null
   const frames = []
   let rectangle
@@ -92,17 +101,34 @@ export function nativeHierarchyBounds(dump, windowDump) {
 }
 
 async function getWebViewBounds() {
-  return waitFor('foreground native WebView bounds', () => {
-    if (!walletIsForeground()) return null
-    // Android 15 emits detailed Frames only in the full (-a) WindowManager dump.
-    const windows = adb('shell', 'dumpsys', 'window', '-a', 'windows')
-    return nativeHierarchyBounds(adb('shell', 'dumpsys', 'activity', 'top'), windows)
-  }, 30_000)
+  let diagnostic = 'MainActivity never had input focus'
+  try {
+    return await waitFor('foreground native WebView bounds', () => {
+      const focusedWindow = currentWalletWindow()
+      if (!focusedWindow) {
+        diagnostic = 'MainActivity does not have input focus'
+        return null
+      }
+      // Match the exact focused window so a splash or another activity cannot supply the frame.
+      const windows = adb('shell', 'dumpsys', 'window', '-a', 'windows')
+      const activity = adb('shell', 'dumpsys', 'activity', 'top')
+      const bounds = nativeHierarchyBounds(activity, windows, focusedWindow)
+      if (bounds) return { ...bounds, focusedWindow }
+      const windowIndex = windows.indexOf(`${focusedWindow}:`)
+      const frame = windowIndex < 0 ? undefined : windows.slice(windowIndex).split(/\n[ \t]*Window #\d+ /, 1)[0]
+        .split('\n').find(line => line.trimStart().startsWith('Frames:'))?.trim()
+      const view = activity.split('\n').find(line => line.includes('app:id/webview') || line.includes(`${appId}:id/webview`))?.trim()
+      diagnostic = `focus=${focusedWindow}, ${frame ?? 'no focused-window frame'}, WebView=${view ?? 'absent'}`
+      return null
+    }, 30_000)
+  } catch (error) {
+    throw new Error(`${error.message}. ${diagnostic}`, { cause: error })
+  }
 }
 
 async function click(label, selector, text) {
   // Measure the CSS target after reading the native screen rectangle.
-  const { left, top, right, bottom } = await getWebViewBounds()
+  const { left, top, right, bottom, focusedWindow } = await getWebViewBounds()
   const point = await waitFor(label, () => evaluate(async (query, expectedText) => {
     const button = [...document.querySelectorAll(query)]
       .find(element => !expectedText || element.textContent.trim() === expectedText)
@@ -134,7 +160,7 @@ async function click(label, selector, text) {
     }
     return point
   }, selector, text ?? null))
-  if (!walletIsForeground()) {
+  if (currentWalletWindow() !== focusedWindow) {
     throw new Error(`Wallet is not in the foreground for ${label}`)
   }
   const x = Math.round(left + point.x * (right - left) / point.viewportWidth)
