@@ -98,8 +98,21 @@ PY
     launch="$(adb shell am start -W -n "$package/.MainActivity")"
     printf '%s\n' "$launch"
     grep -q 'Status: ok' <<<"$launch"
+    wallet_pid="$(adb shell pidof "$package" | tr -d '\r')"
+    [[ "$wallet_pid" =~ ^[0-9]+$ ]]
+    echo "Cold launch wallet PID $wallet_pid"
     node scripts/android-candidate-smoke.mjs
-
+    test "$(adb shell pidof "$package" | tr -d '\r')" = "$wallet_pid"
+    lifecycle="$(adb logcat -b events -d -s am_crash am_anr am_kill am_proc_died)"
+    if grep -F ",$wallet_pid,$package," <<<"$lifecycle"; then
+      echo 'Android reported a wallet process failure during the smoke' >&2
+      exit 1
+    fi
+    renderer="$(adb logcat --pid="$wallet_pid" -b main -d -s chromium:E)"
+    if grep -Ei 'renderer process.*(crash|killed|gone)|RenderProcessGone' <<<"$renderer"; then
+      echo 'Android reported a lost wallet renderer during the smoke' >&2
+      exit 1
+    fi
     crash_log="$(adb logcat -b crash -d)"
     if grep -Fq "$package" <<<"$crash_log"; then
       printf '%s\n' "$crash_log" >&2

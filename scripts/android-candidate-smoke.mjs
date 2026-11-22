@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const appId = 'org.privatedao.wallet'
 const localOrigin = 'https://localhost'
+const guestParser = fileURLToPath(new URL('./android-smoke-guest.py', import.meta.url))
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 25_000 }).trim()
 const failures = []
 let socket
@@ -11,7 +12,7 @@ let disconnect
 let sequence = 0
 const pending = new Map()
 
-export class InspectorDisconnect extends Error {
+class InspectorDisconnect extends Error {
   constructor(code) {
     super(`Wallet WebView disconnected (CDP close ${code})`)
     this.code = code
@@ -78,6 +79,16 @@ function currentWalletWindow() {
   return focusedWalletWindow(adb('shell', 'dumpsys', 'window', 'displays'))
 }
 
+function requireOriginalPid(expected, stage) {
+  let pid
+  try {
+    pid = adb('shell', 'pidof', appId)
+  } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  if (pid !== expected) throw new Error(`${stage}: original wallet PID ${expected}, observed ${pid || 'absent'}`)
+}
+
 export function walletPage(pages, expectedId) {
   if (!Array.isArray(pages)) return null
   const matches = pages.filter(page => page?.type === 'page' && page.id && page.webSocketDebuggerUrl
@@ -86,7 +97,7 @@ export function walletPage(pages, expectedId) {
   return matches[0]
 }
 
-export function nativeWebViewBounds(target, windowDump, focusedWindow) {
+export function walletWindowFrame(windowDump, focusedWindow) {
   if (!focusedWindow) return null
   const windows = windowDump.split(/^[ \t]*Window #\d+ /m).slice(1).filter(block =>
     block.split('\n', 1)[0].trimEnd() === `${focusedWindow}:`)
@@ -95,13 +106,19 @@ export function nativeWebViewBounds(target, windowDump, focusedWindow) {
   if (!frame) return null
   const [windowLeft, windowTop, windowRight, windowBottom] = frame.slice(1).map(Number)
   if (windowLeft < 0 || windowTop < 0 || windowRight <= windowLeft || windowBottom <= windowTop) return null
+  return { left: windowLeft, top: windowTop, right: windowRight, bottom: windowBottom }
+}
+
+export function nativeWebViewBounds(target, windowDump, focusedWindow) {
+  const frame = walletWindowFrame(windowDump, focusedWindow)
+  if (!frame) return null
   // Chromium's Android AwDevToolsManagerDelegate publishes the native view's screen rectangle.
   let view
   try { view = JSON.parse(target?.description) } catch { return null }
   if (view?.attached !== true || view.visible !== true || view.empty !== false) return null
   const { screenX: left, screenY: top, width, height } = view
   if (![left, top, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0) return null
-  if (left < windowLeft || top < windowTop || left + width > windowRight || top + height > windowBottom) return null
+  if (left < frame.left || top < frame.top || left + width > frame.right || top + height > frame.bottom) return null
   return { left, top, right: left + width, bottom: top + height }
 }
 
@@ -168,6 +185,40 @@ function tap({ x, y, label }) {
   console.log(`Android tap ${label} at ${x},${y}`)
 }
 
+export function guestPoint(xml, frame) {
+  const parsed = JSON.parse(execFileSync('python3', [guestParser], { input: xml, encoding: 'utf8' }))
+  if (parsed.count > 1) throw new Error('Multiple visible guest buttons in the wallet WebView')
+  if (!frame || !parsed.bounds) return null
+  const [left, top, right, bottom] = parsed.bounds
+  if (left < frame.left || top < frame.top || right > frame.right || bottom > frame.bottom) return null
+  return { x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2), label: 'guest entry' }
+}
+
+async function nativeGuestTap(appPid) {
+  const path = '/data/local/tmp/pdao-smoke-window.xml'
+  let attempt = 0
+  try {
+    const point = await waitFor('visible guest button in Android accessibility hierarchy', () => {
+      requireOriginalPid(appPid, 'native guest')
+      const focus = currentWalletWindow()
+      console.log(`Native guest probe ${++attempt}: pid=${appPid} walletFocused=${Boolean(focus)}`)
+      if (!focus) return null
+      adb('shell', 'rm', '-f', path)
+      const result = adb('shell', 'uiautomator', 'dump', path)
+      if (!result.endsWith(path)) return null
+      const xml = adb('exec-out', 'cat', path)
+      if (currentWalletWindow() !== focus) return null
+      const frame = walletWindowFrame(adb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
+      const point = guestPoint(xml, frame)
+      requireOriginalPid(appPid, 'before native guest tap')
+      return currentWalletWindow() === focus && point
+    })
+    tap(point)
+  } finally {
+    adb('shell', 'rm', '-f', path)
+  }
+}
+
 async function navigate(click, label, hash) {
   await click('mobile menu', 'button[aria-label="Open navigation"]')
   await click(label, '.sidebar.sidebar-open nav button', label)
@@ -218,18 +269,19 @@ async function bundledDocument() {
     && Boolean(window.PDAO_CONFIG) && document.readyState !== 'loading' && performance.timeOrigin))
 }
 
-export async function measureFirstTap(identity, measure, reconnect) {
-  try {
-    return await measure()
-  } catch (error) {
-    if (!(error instanceof InspectorDisconnect) || error.code !== 1006) throw error
-    const current = await reconnect()
-    if (current.pid !== identity.pid || current.targetId !== identity.targetId || current.timeOrigin !== identity.timeOrigin) {
-      throw new Error('Android process, WebView target or bundled document changed during cold start', { cause: error })
-    }
-    console.log('Reattached to the same Android process, WebView and bundled document before the first tap')
-    return measure()
+export function classifyTarget(pages, pinnedPage) {
+  if (!Array.isArray(pages)) return { stage: 'discovery-unavailable', count: null }
+  const listed = pages.filter(page => page?.type === 'page')
+  if (listed.length > 1) return { stage: 'ambiguous-pages', count: listed.length }
+  if (pinnedPage && listed[0]?.id && listed[0].id !== pinnedPage.id) {
+    return { stage: 'target-replaced', count: listed.length }
   }
+  const page = walletPage(listed)
+  if (!page) return { stage: 'bundled-page-pending', count: listed.length }
+  if (pinnedPage && new URL(page.webSocketDebuggerUrl).pathname !== new URL(pinnedPage.webSocketDebuggerUrl).pathname) {
+    return { stage: 'target-replaced', count: listed.length }
+  }
+  return { stage: 'ready', count: listed.length, page }
 }
 
 async function runSmoke() {
@@ -239,36 +291,58 @@ async function runSmoke() {
   if (!/^\d+$/.test(port)) throw new Error('ADB did not allocate a WebView inspection port')
   const debuggerOrigin = `http://127.0.0.1:${port}`
   try {
-    async function readTarget(expectedId) {
+    async function readPages() {
       try {
         const response = await fetch(`${debuggerOrigin}/json/list`, { signal: AbortSignal.timeout(1500) })
-        return response.ok ? walletPage(await response.json(), expectedId) : null
+        return response.ok ? await response.json() : null
       } catch {
         return null
       }
     }
-    const target = await waitFor('the wallet WebView', () => readTarget(), 30_000)
-    const readWalletTarget = () => readTarget(target.id)
-    const socketPath = new URL(target.webSocketDebuggerUrl).pathname
-    const socketUrl = `ws://127.0.0.1:${port}${socketPath}`
-    await connectInspector(socketUrl)
-    const identity = { pid: appPid, targetId: target.id, timeOrigin: await bundledDocument() }
-    const measureGuest = () => measureTap(readWalletTarget, 'guest entry', '.welcome-screen button', 'Explore privately without sign-in')
-    const guestTap = await measureFirstTap(identity, measureGuest, async () => {
-      const pid = adb('shell', 'pidof', appId)
-      const page = await readWalletTarget()
-      if (pid !== appPid || !page || new URL(page.webSocketDebuggerUrl).pathname !== socketPath) {
-        throw new Error('Original Android process or WebView target disappeared after CDP disconnected')
+    await nativeGuestTap(appPid)
+    let target
+    let documentTime
+    let probes = 0
+    const readWalletTarget = async (observationStage) => {
+      requireOriginalPid(appPid, 'inspect target')
+      const result = classifyTarget(await readPages(), target)
+      if (observationStage === 'after-guest' && result.page && new URL(result.page.url).hash !== '#overview') {
+        target ??= result.page
+        console.log(`Target probe ${++probes}: pid=${appPid} phase=after-guest stage=portfolio-route-pending pages=${result.count}`)
+        return null
       }
-      await connectInspector(socketUrl)
-      return { pid, targetId: page.id, timeOrigin: await bundledDocument() }
-    })
-    tap(guestTap)
+      if (observationStage || result.stage !== 'ready') {
+        console.log(`Target probe ${++probes}: pid=${appPid} phase=${observationStage ?? 'tap-geometry'} stage=${result.stage} pages=${result.count ?? 'unknown'}`)
+      }
+      if (result.stage === 'target-replaced' || result.stage === 'ambiguous-pages') {
+        throw new Error(`Android WebView discovery: ${result.stage} (${result.count} pages)`)
+      }
+      return result.page
+    }
+    // The native gesture is single-shot. Only observation may briefly reconnect.
+    target = await waitFor('bundled Portfolio target after the native guest tap', () => readWalletTarget('after-guest'), 30_000)
+    const socketUrl = `ws://127.0.0.1:${port}${new URL(target.webSocketDebuggerUrl).pathname}`
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await connectInspector(socketUrl)
+        const observedTime = await bundledDocument()
+        if (documentTime !== undefined && observedTime !== documentTime) throw new Error('Bundled document was replaced')
+        documentTime = observedTime
+        await waitFor('guest overview', () => evaluate(() =>
+          location.origin === 'https://localhost' && location.hash === '#overview'
+          && Boolean(document.querySelector('h1')?.textContent.trim())
+          && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
+          && !document.querySelector('.welcome-screen')))
+        break
+      } catch (error) {
+        if (attempt !== 1 || !(error instanceof InspectorDisconnect) || error.code !== 1006) throw error
+        console.log(`Post-tap observation disconnected: pid=${appPid} code=${error.code}`)
+        disconnect = undefined
+        await waitFor('original WebView after transport loss', () => readWalletTarget('reattach'), 10_000)
+      }
+    }
+    requireOriginalPid(appPid, 'guest overview')
     const click = async (label, selector, text) => tap(await measureTap(readWalletTarget, label, selector, text))
-    await waitFor('guest overview', () => evaluate(() =>
-      location.hash === '#overview' && Boolean(document.querySelector('h1')?.textContent.trim())
-      && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
-      && !document.querySelector('.welcome-screen')))
     console.log('Guest overview passed')
 
     await navigate(click, 'Ask PDAO', '#ask')

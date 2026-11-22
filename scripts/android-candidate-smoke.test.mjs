@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { focusedWalletWindow, InspectorDisconnect, measureFirstTap, nativeWebViewBounds, walletPage } from './android-candidate-smoke.mjs'
+import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, walletPage, walletWindowFrame } from './android-candidate-smoke.mjs'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
 const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
@@ -40,38 +40,38 @@ test('requires a unique bundled page in the app PID and keeps the same target ID
   assert.equal(walletPage([page], 'page-2'), null)
 })
 
-const identity = { pid: '1848', targetId: page.id, timeOrigin: 1795315173921 }
-const tapPoint = { x: 420, y: 940 }
+const label = 'Explore privately without sign-in'
+const button = `<node class="android.widget.Button" package="org.privatedao.wallet" enabled="true" clickable="true" text="${label}" content-desc="" bounds="[100,1350][980,1480]"/>`
+const xml = content => `<hierarchy><node class="android.webkit.WebView" package="org.privatedao.wallet" bounds="[0,70][1080,2230]">${content}</node></hierarchy>`
+const frame = walletWindowFrame(windows, focus)
 
-test('a cold-start 1006 remeasures once after confirming the original process, page and document', async () => {
-  let reads = 0
-  let reconnects = 0
-  const result = await measureFirstTap(identity, () => {
-    if (++reads === 1) throw new InspectorDisconnect(1006)
-    return tapPoint
-  }, () => { reconnects++; return { ...identity } })
-  assert.deepEqual(result, tapPoint)
-  assert.equal(reads, 2)
-  assert.equal(reconnects, 1)
+test('uses exact native text, accessible description or child label within the focused wallet window', () => {
+  const point = { x: 540, y: 1415, label: 'guest entry' }
+  assert.deepEqual(guestPoint(xml(button), frame), point)
+  assert.deepEqual(guestPoint(xml(button.replace(`text="${label}" content-desc=""`, `text="" content-desc="${label}"`)), frame), point)
+  assert.deepEqual(guestPoint(xml(button.replace(label, '').replace('/>', `><node text="${label}"/></node>`)), frame), point)
+  assert.deepEqual(guestPoint(xml(xml(button).replace(/<\/?hierarchy>/g, '')), frame), point)
 })
 
-test('process replacement, document reload and target replacement each stop before another measurement', async () => {
-  for (const change of [{ pid: '1999' }, { timeOrigin: identity.timeOrigin + 1 }, { targetId: 'other' }]) {
-    let reads = 0
-    await assert.rejects(measureFirstTap(identity, () => {
-      reads++
-      throw new InspectorDisconnect(1006)
-    }, () => ({ ...identity, ...change })), /changed during cold start/)
-    assert.equal(reads, 1)
+test('rejects ambiguous, obscured, wrong-package, disabled and out-of-frame native targets', () => {
+  assert.throws(() => guestPoint(xml(button + button), frame), /Multiple visible/)
+  assert.equal(guestPoint(xml(button), null), null)
+  assert.equal(guestPoint(xml(button), { ...frame, bottom: 1460 }), null)
+  assert.equal(guestPoint(`<hierarchy>${button}</hierarchy>`, frame), null)
+  for (const bad of [button.replace(label, 'Explore privately'), button.replace('org.privatedao.wallet', 'other.app'),
+    button.replace('android.widget.Button', 'android.widget.TextView'), button.replace('enabled="true"', 'enabled="false"'),
+    button.replace('clickable="true"', 'clickable="false"'), button.replace('content-desc=""', 'content-desc="Different action"'),
+    button.replace('bounds=', 'visible-to-user="false" bounds='), button.replace('[980,1480]', '[980,2300]')]) {
+    assert.equal(guestPoint(xml(bad), frame), null)
   }
 })
 
-test('a crash, a different close code, or a repeated abnormal close stays a failure', async () => {
-  for (const error of [new Error('Inspector.targetCrashed'), new InspectorDisconnect(1001)]) {
-    await assert.rejects(measureFirstTap(identity, () => { throw error }, () => assert.fail('unexpected reconnect')), error)
-  }
-  let reconnects = 0
-  await assert.rejects(measureFirstTap(identity, () => { throw new InspectorDisconnect(1006) },
-    () => { reconnects++; return identity }), /CDP close 1006/)
-  assert.equal(reconnects, 1)
+test('reports unavailable discovery, pending original target, ambiguity and observed replacement distinctly', () => {
+  assert.deepEqual(classifyTarget(null, page), { stage: 'discovery-unavailable', count: null })
+  assert.deepEqual(classifyTarget([], page), { stage: 'bundled-page-pending', count: 0 })
+  assert.deepEqual(classifyTarget([{ ...page, url: 'about:blank', id: 'changed' }], page), { stage: 'target-replaced', count: 1 })
+  assert.deepEqual(classifyTarget([page, { ...page, id: 'other' }], page), { stage: 'ambiguous-pages', count: 2 })
+  assert.deepEqual(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page),
+    { stage: 'target-replaced', count: 1 })
+  assert.deepEqual(classifyTarget([page], page), { stage: 'ready', count: 1, page })
 })
