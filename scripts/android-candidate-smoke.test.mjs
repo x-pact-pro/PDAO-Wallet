@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, walletPage, walletWindowFrame } from './android-candidate-smoke.mjs'
+import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, walletWindowFrame } from './android-candidate-smoke.mjs'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
 const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
@@ -17,7 +17,7 @@ const page = {
 
 test('uses the visible native Chromium target rectangle inside the exact CI foreground window', () => {
   assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\r\n`), focus)
-  const bounds = nativeWebViewBounds(walletPage([page], page.id), windows, focus)
+  const bounds = nativeWebViewBounds(classifyTarget([page], page).page, windows, focus)
   assert.deepEqual(bounds, { left: 8, top: 70, right: 1072, bottom: 2265 })
   assert.equal(focusedWalletWindow('  mCurrentFocus=Window{afef u0 StatusBar}'), null)
   assert.equal(nativeWebViewBounds(page, windows, focus.replace('b5f04af', 'ffff')), null)
@@ -33,11 +33,36 @@ test('rejects detached, hidden, missing, nonintegral and out-of-window WebViews'
   assert.equal(nativeWebViewBounds(page, windows.replace(' frame=[0,0][1080,2340]', ''), focus), null)
 })
 
-test('requires a unique bundled page in the app PID and keeps the same target ID', () => {
-  assert.equal(walletPage([page, { ...page, type: 'service_worker' }], page.id), page)
-  assert.equal(walletPage([page, { ...page, id: 'page-2' }], page.id), null)
-  assert.equal(walletPage([{ ...page, url: 'https://localhost.invalid/' }]), null)
-  assert.equal(walletPage([page], 'page-2'), null)
+test('selects the unique visible bundled entry with unrelated debugger pages in either order', () => {
+  const overview = { ...page, url: 'https://localhost/#overview' }
+  for (const secondary of [
+    { url: 'about:blank' }, { url: 'https://localhost.invalid/#overview' }, { url: 'https://localhost/helper.html' },
+    { description: JSON.stringify({ ...view, attached: false }) },
+    { description: JSON.stringify({ ...view, visible: false }) },
+    { description: JSON.stringify({ ...view, empty: true }) },
+  ]) {
+    const other = { ...overview, id: 'other', ...secondary }
+    for (const pages of [[overview, other], [other, overview]]) {
+      const result = classifyTarget(pages, overview)
+      assert.equal(result.stage, 'ready')
+      assert.equal(result.count, 2)
+      assert.equal(result.visible, 1)
+      assert.equal(result.page, overview)
+    }
+  }
+  assert.equal(classifyTarget([overview, { ...overview, type: 'service_worker' }]).count, 1)
+  assert.equal(classifyTarget([{ ...overview, url: 'https://localhost.invalid/' }]).page, undefined)
+  assert.equal(classifyTarget([{ ...overview, url: 'https://localhost/index.html#overview' }]).stage, 'ready')
+})
+
+test('two visible wallet entries fail and incomplete wallet metadata cannot resolve ambiguity', () => {
+  const other = { ...page, id: 'other', url: 'https://localhost/#overview' }
+  assert.deepEqual(classifyTarget([page, other], page),
+    { stage: 'ambiguous-pages', count: 2, bundled: 2, visible: 2, unresolved: 0 })
+  for (const change of [{ description: '' }, { description: '{}' }, { id: '' }, { webSocketDebuggerUrl: 'invalid' }]) {
+    assert.deepEqual(classifyTarget([page, { ...other, ...change }]),
+      { stage: 'bundled-page-pending', count: 2, bundled: 2, visible: 1, unresolved: 1 })
+  }
 })
 
 const label = 'Explore privately without sign-in'
@@ -66,12 +91,14 @@ test('rejects ambiguous, obscured, wrong-package, disabled and out-of-frame nati
   }
 })
 
-test('reports unavailable discovery, pending original target, ambiguity and observed replacement distinctly', () => {
-  assert.deepEqual(classifyTarget(null, page), { stage: 'discovery-unavailable', count: null })
-  assert.deepEqual(classifyTarget([], page), { stage: 'bundled-page-pending', count: 0 })
-  assert.deepEqual(classifyTarget([{ ...page, url: 'about:blank', id: 'changed' }], page), { stage: 'target-replaced', count: 1 })
-  assert.deepEqual(classifyTarget([page, { ...page, id: 'other' }], page), { stage: 'ambiguous-pages', count: 2 })
-  assert.deepEqual(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page),
-    { stage: 'target-replaced', count: 1 })
-  assert.deepEqual(classifyTarget([page], page), { stage: 'ready', count: 1, page })
+test('distinguishes an unlisted pinned wallet from an observed replacement or navigation away', () => {
+  assert.equal(classifyTarget(null, page).stage, 'discovery-unavailable')
+  assert.equal(classifyTarget([], page).stage, 'bundled-page-pending')
+  const blank = { ...page, url: 'about:blank', id: 'other' }
+  assert.deepEqual(classifyTarget([blank], page),
+    { stage: 'bundled-page-pending', count: 1, bundled: 0, visible: 0, unresolved: 0 })
+  assert.equal(classifyTarget([blank, { ...page, id: 'changed' }], page).stage, 'target-replaced')
+  assert.equal(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page).stage, 'target-replaced')
+  assert.equal(classifyTarget([{ ...page, url: 'https://example.invalid/' }], page).stage, 'target-left-bundle')
+  assert.equal(classifyTarget([blank, page], page).page, page)
 })

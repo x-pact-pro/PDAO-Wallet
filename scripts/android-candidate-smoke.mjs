@@ -89,12 +89,13 @@ function requireOriginalPid(expected, stage) {
   if (pid !== expected) throw new Error(`${stage}: original wallet PID ${expected}, observed ${pid || 'absent'}`)
 }
 
-export function walletPage(pages, expectedId) {
-  if (!Array.isArray(pages)) return null
-  const matches = pages.filter(page => page?.type === 'page' && page.id && page.webSocketDebuggerUrl
-    && typeof page.url === 'string' && page.url.startsWith(`${localOrigin}/`))
-  if (matches.length !== 1 || (expectedId !== undefined && matches[0].id !== expectedId)) return null
-  return matches[0]
+function isBundledEntry(page) {
+  const url = URL.parse(page.url)
+  return url?.origin === localOrigin && (url.pathname === '/' || url.pathname === '/index.html')
+}
+
+function webViewDescription(target) {
+  try { return JSON.parse(target?.description) } catch { return null }
 }
 
 export function walletWindowFrame(windowDump, focusedWindow) {
@@ -113,8 +114,7 @@ export function nativeWebViewBounds(target, windowDump, focusedWindow) {
   const frame = walletWindowFrame(windowDump, focusedWindow)
   if (!frame) return null
   // Chromium's Android AwDevToolsManagerDelegate publishes the native view's screen rectangle.
-  let view
-  try { view = JSON.parse(target?.description) } catch { return null }
+  const view = webViewDescription(target)
   if (view?.attached !== true || view.visible !== true || view.empty !== false) return null
   const { screenX: left, screenY: top, width, height } = view
   if (![left, top, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0) return null
@@ -270,18 +270,31 @@ async function bundledDocument() {
 }
 
 export function classifyTarget(pages, pinnedPage) {
-  if (!Array.isArray(pages)) return { stage: 'discovery-unavailable', count: null }
+  if (!Array.isArray(pages)) return { stage: 'discovery-unavailable', count: null, bundled: null, visible: null, unresolved: null }
   const listed = pages.filter(page => page?.type === 'page')
-  if (listed.length > 1) return { stage: 'ambiguous-pages', count: listed.length }
-  if (pinnedPage && listed[0]?.id && listed[0].id !== pinnedPage.id) {
-    return { stage: 'target-replaced', count: listed.length }
+  const entries = listed.filter(isBundledEntry)
+  const visible = []
+  let unresolved = 0
+  for (const entry of entries) {
+    const view = webViewDescription(entry)
+    if (view?.attached === false || view?.visible === false || view?.empty === true) continue
+    if (view?.attached === true && view.visible === true && view.empty === false
+      && entry.id && URL.parse(entry.webSocketDebuggerUrl)?.protocol === 'ws:') visible.push(entry)
+    else unresolved++
   }
-  const page = walletPage(listed)
-  if (!page) return { stage: 'bundled-page-pending', count: listed.length }
-  if (pinnedPage && new URL(page.webSocketDebuggerUrl).pathname !== new URL(pinnedPage.webSocketDebuggerUrl).pathname) {
-    return { stage: 'target-replaced', count: listed.length }
+  const counts = { count: listed.length, bundled: entries.length, visible: visible.length, unresolved }
+  if (visible.length > 1) return { stage: 'ambiguous-pages', ...counts }
+  const page = visible[0]
+  if (pinnedPage) {
+    const pinned = listed.find(entry => entry.id === pinnedPage.id)
+    if (pinned && !isBundledEntry(pinned)) return { stage: 'target-left-bundle', ...counts }
+    if (page && (page.id !== pinnedPage.id
+      || new URL(page.webSocketDebuggerUrl).pathname !== new URL(pinnedPage.webSocketDebuggerUrl).pathname)) {
+      return { stage: 'target-replaced', ...counts }
+    }
   }
-  return { stage: 'ready', count: listed.length, page }
+  if (!page || unresolved) return { stage: 'bundled-page-pending', ...counts }
+  return { stage: 'ready', ...counts, page }
 }
 
 async function runSmoke() {
@@ -306,15 +319,16 @@ async function runSmoke() {
     const readWalletTarget = async (observationStage) => {
       requireOriginalPid(appPid, 'inspect target')
       const result = classifyTarget(await readPages(), target)
+      const counts = `pages=${result.count ?? 'unknown'} bundled=${result.bundled ?? 'unknown'} visible=${result.visible ?? 'unknown'} unresolved=${result.unresolved ?? 'unknown'}`
       if (observationStage === 'after-guest' && result.page && new URL(result.page.url).hash !== '#overview') {
         target ??= result.page
-        console.log(`Target probe ${++probes}: pid=${appPid} phase=after-guest stage=portfolio-route-pending pages=${result.count}`)
+        console.log(`Target probe ${++probes}: pid=${appPid} phase=after-guest stage=portfolio-route-pending ${counts}`)
         return null
       }
       if (observationStage || result.stage !== 'ready') {
-        console.log(`Target probe ${++probes}: pid=${appPid} phase=${observationStage ?? 'tap-geometry'} stage=${result.stage} pages=${result.count ?? 'unknown'}`)
+        console.log(`Target probe ${++probes}: pid=${appPid} phase=${observationStage ?? 'tap-geometry'} stage=${result.stage} ${counts}`)
       }
-      if (result.stage === 'target-replaced' || result.stage === 'ambiguous-pages') {
+      if (result.stage === 'target-replaced' || result.stage === 'target-left-bundle' || result.stage === 'ambiguous-pages') {
         throw new Error(`Android WebView discovery: ${result.stage} (${result.count} pages)`)
       }
       return result.page
@@ -330,6 +344,8 @@ async function runSmoke() {
         documentTime = observedTime
         await waitFor('guest overview', () => evaluate(() =>
           location.origin === 'https://localhost' && location.hash === '#overview'
+          && document.visibilityState === 'visible'
+          && sessionStorage.getItem('pdao-entered') === '1'
           && Boolean(document.querySelector('h1')?.textContent.trim())
           && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
           && !document.querySelector('.welcome-screen')))
