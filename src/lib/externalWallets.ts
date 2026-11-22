@@ -75,7 +75,7 @@ function connectionError(error: unknown, name: string): Error {
       return new Error(`${name} requires verification of this Android app. Try another installed Solana wallet or watch a public address.`, { cause: error })
     }
     if (kind === 'SolanaMobileWalletAdapterProtocolError' && code === -100) {
-      return new Error(`${name} requires app identity verification. Try connecting from the hosted wallet inside your wallet’s browser.`, { cause: error })
+      return new Error(`${name} requires app identity verification. Choose another detected wallet or watch a public address.`, { cause: error })
     }
     if (code === 'ERROR_WALLET_NOT_FOUND' || code === 'ERROR_SESSION_TIMEOUT' || code === 'ERROR_SESSION_CLOSED') {
       return new Error(`${name} could not complete pairing. Unlock a compatible wallet and try again.`, { cause: error })

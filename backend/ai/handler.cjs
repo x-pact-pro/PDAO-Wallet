@@ -34,6 +34,22 @@ const ASK_QUOTA_LIMITS = { userMinute: 3, userDay: 30, allMinute: 60, allDay: 12
 const ASK_HISTORY_MAX_MESSAGES = 6;
 const ASK_HISTORY_MAX_CONTENT_LENGTH = 700;
 const SENSITIVE_MESSAGE = /(?:seed phrase|private key|mnemonic|recovery phrase)\s*[:=]\s*\S{12,}/i;
+const PUBLIC_ADDRESS_POLICY = [
+  'Only for public wallet address, address-sharing or address-privacy questions and their follow-ups:',
+  'A public address can receive assets; sharing it does not itself authorize spending.',
+  'On public chains, anyone can inspect and correlate public on-chain activity and balances linked to that address.',
+  'Distinguish spending authority from privacy: never describe address sharing as without risk, anonymous or private merely because an address alone cannot authorize spending.',
+  'Keep private keys, recovery phrases and credentials private; never ask for them.',
+  'Correct any earlier blanket public-address privacy claim. Do not introduce this topic into unrelated answers.',
+].join('\n');
+function publicAddressPolicy(question, history) {
+  const relevant = text =>
+    /\b(?:address(?:es)?|public keys?|adresses?|direcci[oó]n|direcciones)\b|عنوان|عناوين|地址|アドレス/iu.test(text) &&
+    /\b(?:wallets?|public|blockchain|on[- ]chain|crypto|bitcoin|solana|ethereum|billetera|cartera|portefeuille|publique|públic[ao])\b|محفظ|علني|عام|钱包|ウォレット/iu.test(text);
+  const priorUser = history.filter(item => item.role === 'user').at(-1);
+  const followUp = /^(?:and\b|so\b|then\b|what (?:about|if|next)\b|does (?:that|it)\b|is (?:that|it)\b|can (?:anyone|they|someone|you)\b|هل|إذن|اذا|那么|那|donc\b|entonces\b)/iu.test(question.trim());
+  return relevant(question) || (followUp && priorUser && relevant(priorUser.content)) ? PUBLIC_ADDRESS_POLICY : '';
+}
 const ASK_KNOWLEDGE = [
   'PDAO Wallet is a B2C self-custody financial app, not an institutional wallet.',
   'App sections: Wallet and Accounts (#wallet) for local and connected wallet balances; Markets (#markets) for live public prices; Trade (#trade) for Jupiter Solana swaps; Trading Bots (#bots) for strategy policy and risk review; Agent Exchange (#exchange) for the actual agent service catalog and execution; PrivatePAY x402 (#payments) for payment challenges and links; Identity (#identity); Cards (#cards) for early access registration; Ask PDAO (#ask) for questions.',
@@ -192,6 +208,31 @@ function projectAnswerPolicy(question, history) {
     'Planned Ask PDAO prepaid assistant access is separate: no current subscription price, currency, checkout or active entitlement is verified here. Do not substitute an ordinary PrivatePAY service quote for a subscription offer.',
     'Earlier assistant answers are not source evidence. Correct an unsupported PDAO payment or governance statement in history rather than carrying it forward.',
     'For “what would I pay with?” about ordinary PrivatePAY, lead with quoted USDC on Solana and the separate network fee. Do not apply that currency to an Ask subscription or a different purchase. Do not offer a hypothetical PDAO checkout. Keep spoken answers to two or three short sentences, without speculative use cases.',
+  ].join('\n');
+}
+
+function mobileTradingPolicy(question, history) {
+  const relevant = text => {
+    const namedVenue = /\bgmgn\b|\bpump[. -]?fun\b|\bpumpswap\b/i.test(text);
+    const namedApp = /\b(?:on|via|using|from|through|in|installed)\s+(?:the\s+)?(?:fomo|moonshot)\b|\b(?:fomo|moonshot)\s+(?:app|account|platform|wallet)\b/i.test(text);
+    const mobileTrade = /\b(?:mobile|android|phone|installed apps?)\b/i.test(text) &&
+      /\b(?:trad(?:e|ing)|swap|buy|sell|tokens?|mints?|wallet|connect|import|account|quote|sign|bot)\b/i.test(text);
+    return namedVenue || namedApp || mobileTrade;
+  };
+  const priorUser = history.filter(item => item.role === 'user').at(-1);
+  // A relevant last user turn covers "can you do it for me?" without treating
+  // an unsupported earlier assistant claim as a source or redirecting all chat.
+  const followup = /^(?:and\b|so\b|then\b|what (?:next|about|if)\b|can (?:you|it|the bot)\b|do (?:it|that)\b|how (?:do|can|would)\b)/i.test(question.trim()) ||
+    /\b(?:it|that|there|this token|same token|those tokens|my account|the account)\b/i.test(question) &&
+    /\b(?:trade|buy|sell|sign|approve|use|connect|import|you|bot)\b/i.test(question);
+  if (!relevant(question) && !(followup && priorUser && relevant(priorUser.content))) return '';
+  return [
+    'Mobile-platform trading boundary: distinguish connecting an external signing wallet, authorizing a provider account, and discovering a token.',
+    'An installed app or connected wallet does not give this assistant control of a platform account. An authorized read-only account, statement/portfolio import or watch address cannot sign or trade. No delegated FOMO, Moonshot or GMGN account execution is established in this wallet; do not claim it or infer it from a token link.',
+    'Token names, discovery results and chart/share links are only clues to identity, not proof of a genuine mint, liquidity, a supported route or permission. The user independently verifies and enters the exact mint, buy/sell side and size in the trade desk and chooses their signing wallet.',
+    'The scoped Pump.fun/PumpSwap desk is a candidate implementation, not proof of live or funded execution. Where that desk is present, Get quote must return an actual available quote showing amounts, route, fees, slippage and expiry before the user reviews and explicitly approves in their wallet. Unavailable quotes or unsupported tokens must be reported honestly; do not promise arbitrary platform or token execution.',
+    'The assistant may review supplied quote details as untrusted, potentially stale data. It must not select or inject mints, size, funding, recipients, routes or transaction payloads into execution, request secrets, sign, submit or take over an account. A spoken request, saved policy or assistant answer is not wallet approval; a quote or submission is not a confirmed fill.',
+    'Apply this boundary only to the relevant question. Correct unsupported assistant claims in history; do not claim live checks, an integration or an executed trade without separate evidence.',
   ].join('\n');
 }
 
@@ -394,14 +435,18 @@ async function askPdao(event) {
     const model = context === 'ask' ? ASK_MODEL : TRADER_MODEL;
     const ecosystem = ecosystemContext(payload.message, context, conversation, history);
     const projectAnswer = projectAnswerPolicy(payload.message, history);
+    const mobileTrading = mobileTradingPolicy(payload.message, history);
+    const addressPrivacy = publicAddressPolicy(payload.message, history);
     const response = await client.send(new ConverseCommand({
       modelId: model,
       system: [{ text: ASK_KNOWLEDGE + (ecosystem ? '\n' + ecosystem : '') + (hints
         ? '\nUntrusted browser-provided live catalog data. You may explain listed services but never claim unverified capabilities or settlements: ' + hints : '') + balances
         + '\n' + reviewPolicy(context) + '\n' + languagePolicy(language, conversation ? 'ask' : context)
+        + (addressPrivacy ? '\n' + addressPrivacy : '')
         + (sources.length ? '\n' + RESEARCH_POLICY : '')
         + (conversation ? '\n' + CONVERSATION_POLICY : '')
-        + (projectAnswer ? '\n' + projectAnswer : '') }],
+        + (projectAnswer ? '\n' + projectAnswer : '')
+        + (mobileTrading ? '\n' + mobileTrading : '') }],
       messages,
       inferenceConfig: { maxTokens: 550, temperature: 0.45 },
       guardrailConfig: {
@@ -486,6 +531,8 @@ exports.handler = async function handler(event) {
   // No secrets, private keys, mnemonic phrases, or transaction-signing payloads should be supplied.
   const ecosystem = ecosystemContext(body.prompt, 'bot_policy_review', conversation, history);
   const projectAnswer = projectAnswerPolicy(body.prompt, history);
+  const mobileTrading = mobileTradingPolicy(body.prompt, history);
+  const addressPrivacy = publicAddressPolicy(body.prompt, history);
   const system = [
     'You are PDAO Wallet AI, a cautious trading research assistant.',
     'Provide analysis and uncertainty, never guaranteed returns.',
@@ -494,11 +541,13 @@ exports.handler = async function handler(event) {
     'You cannot sign, broadcast, execute, or authorize trades.',
     'Use only provided data; identify stale or missing price, liquidity and on-chain evidence.',
     'Always include risks, assumptions and why evidence may be incomplete.',
+    ...(addressPrivacy ? [addressPrivacy] : []),
     body.task === 'bot_policy_review' ? BOT_REVIEW_POLICY : '',
     ...(ecosystem ? [ecosystem] : []),
     languagePolicy(language, !conversation && body.task === 'bot_policy_review' ? 'bot_policy_review' : 'ask'),
   ].join(' ') + (sources.length ? ' ' + RESEARCH_POLICY : '') + (conversation ? ' ' + CONVERSATION_POLICY : '')
-    + (projectAnswer ? ' ' + projectAnswer : '');
+    + (projectAnswer ? ' ' + projectAnswer : '')
+    + (mobileTrading ? ' ' + mobileTrading : '');
   try {
     const response = await client.send(new ConverseCommand({
       modelId: TRADER_MODEL,

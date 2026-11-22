@@ -5,8 +5,13 @@ export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number }
 export type LiveVoiceState = 'connecting' | 'listening' | 'speaking'
 export const LIVE_VOICE_AUDIENCE = 'https://wallet.privatedao.org/api'
 
-export function trustedVoiceOrigin(value: unknown, pageOrigin: string, dev: boolean): string | undefined {
+export function nativeVoiceUsbQaEnabled(mode: string, optIn: unknown, platform: string): boolean {
+  return mode === 'voice-usb-qa' && optIn === 'enabled' && platform === 'android'
+}
+
+export function trustedVoiceOrigin(value: unknown, pageOrigin: string, dev: boolean, nativeUsbQa = false): string | undefined {
   if (value === 'https://voice.privatedao.org') return value
+  if (nativeUsbQa && value === 'https://localhost:9443' && pageOrigin === 'https://localhost') return value
   if (dev && value === 'http://127.0.0.1:8787' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(pageOrigin)) return value
 }
 
@@ -30,6 +35,12 @@ type LiveVoiceOptions = {
   onCaption?: (role: 'user' | 'assistant', text: string) => void
 }
 
+const playbackSampleRate = 24_000
+const playbackCapacity = 60 * playbackSampleRate
+const playbackChunkSamples = playbackSampleRate / 10
+const playbackLookahead = 0.25
+const playbackSourceLimit = 12
+
 // Resolves on a deliberate stop, rejects on a transport or device failure.
 // The signal also owns resources acquired after an in-flight permission prompt.
 export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
@@ -48,7 +59,15 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
   const outputs = new Set<AudioBufferSourceNode>()
   let stream: MediaStream | undefined, socket: WebSocket | undefined, input: AudioWorkletNode | undefined
   let ready = false, playbackAt = 0, closed = false
+  let playback: Int16Array | undefined, readAt = 0, queuedSamples = 0
+  let playbackTimer: ReturnType<typeof setTimeout> | undefined
+  let speaking = false
   const flush = () => {
+    clearTimeout(playbackTimer)
+    playbackTimer = undefined
+    queuedSamples = 0
+    readAt = 0
+    speaking = false
     for (const source of outputs) {
       source.onended = null
       source.stop()
@@ -66,10 +85,51 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
     stream?.getTracks().forEach(track => track.stop())
     if (input) { input.port.onmessage = null; input.disconnect() }
     flush()
+    playback = undefined
     if (context.state !== 'closed') void context.close().catch(() => {})
   }
   const stop = () => { close(); resolveSession() }
   const fail = (message: string) => { if (!closed) { close(); rejectSession(new Error(message)) } }
+  const pumpPlayback = () => {
+    if (closed || !speaking) return
+    clearTimeout(playbackTimer)
+    playbackTimer = undefined
+    try {
+      if (playback && queuedSamples) {
+        playbackAt = Math.max(context.currentTime, playbackAt)
+        const horizon = context.currentTime + playbackLookahead
+        while (queuedSamples && playbackAt < horizon && outputs.size < playbackSourceLimit) {
+          const count = Math.min(queuedSamples, playbackChunkSamples)
+          const buffer = context.createBuffer(1, count, playbackSampleRate)
+          const samples = buffer.getChannelData(0)
+          for (let i = 0; i < count; i++) samples[i] = playback[(readAt + i) % playbackCapacity] / 32768
+
+          const source = context.createBufferSource()
+          source.buffer = buffer
+          source.connect(context.destination)
+          source.onended = () => {
+            if (!outputs.delete(source)) return
+            source.disconnect()
+            pumpPlayback()
+          }
+          try { source.start(playbackAt) }
+          catch (error) { source.disconnect(); throw error }
+          outputs.add(source)
+          playbackAt += buffer.duration
+          readAt = (readAt + count) % playbackCapacity
+          queuedSamples -= count
+        }
+      }
+      if (queuedSamples) {
+        playbackTimer = setTimeout(pumpPlayback, 25)
+      } else if (!outputs.size) {
+        speaking = false
+        onState('listening')
+      }
+    } catch {
+      fail('Device audio playback could not continue. Start a new voice session.')
+    }
+  }
   signal.addEventListener('abort', stop, { once: true })
   let deadline: ReturnType<typeof setTimeout> | undefined
   const setup = async () => {
@@ -121,7 +181,7 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
       if (typeof event.data === 'string') {
         try {
           const message = JSON.parse(event.data)
-          if (message.type === 'ready') {
+          if (message.type === 'ready' && !ready) {
             clearTimeout(deadline); ready = true; onState('listening')
           } else if (message.type === 'interrupted' && ready) {
             flush(); onState('listening')
@@ -137,22 +197,22 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
         return
       }
       const pcm = new Int16Array(event.data)
-      const buffer = context.createBuffer(1, pcm.length, 24000)
-      const out = buffer.getChannelData(0)
-      for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768
-      const source = context.createBufferSource()
-      source.buffer = buffer
-      source.connect(context.destination)
-      playbackAt = Math.max(context.currentTime, playbackAt)
-      if (playbackAt - context.currentTime > 12) { source.disconnect(); fail('Playback fell behind. Start a new voice session.'); return }
-      outputs.add(source)
-      source.onended = () => {
-        outputs.delete(source); source.disconnect()
-        if (!outputs.size && !closed) onState('listening')
+      const scheduledSamples = Math.max(0, Math.round((playbackAt - context.currentTime) * playbackSampleRate))
+      if (queuedSamples + scheduledSamples + pcm.length > playbackCapacity) {
+        fail('Playback fell behind. Start a new voice session.')
+        return
       }
-      source.start(playbackAt)
-      playbackAt += buffer.duration
-      onState('speaking')
+      playback ??= new Int16Array(playbackCapacity)
+      const writeAt = (readAt + queuedSamples) % playbackCapacity
+      const first = Math.min(pcm.length, playbackCapacity - writeAt)
+      playback.set(pcm.subarray(0, first), writeAt)
+      if (first < pcm.length) playback.set(pcm.subarray(first))
+      queuedSamples += pcm.length
+      if (!speaking) {
+        speaking = true
+        onState('speaking')
+      }
+      pumpPlayback()
     }
   }
   try {

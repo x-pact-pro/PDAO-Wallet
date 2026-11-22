@@ -373,6 +373,152 @@ describe('narrow static ecosystem context', () => {
   })
 })
 
+describe('public address privacy grounding in actual model requests', () => {
+  for (const entry of ['ask', 'bot_policy_review', 'trade_quote_review', 'authenticated-bot']) {
+    it.each([false, true])(`${entry} separates receiving, spending authority and public correlation (follow-up=%s)`, async followUp => {
+      const { handler, bedrockCalls, researchCalls } = testRuntime()
+      const request = entry === 'authenticated-bot' ? event('fixture-address') : askEvent()
+      const question = followUp ? 'هل يعني ذلك أن مشاركة عنواني لا تكشف شيئا؟' : 'What is a public wallet address?'
+      const wrongClaim = 'Anyone can share their wallet address publicly without risk, as it only receives funds.'
+      request.body = JSON.stringify({
+        ...(entry === 'authenticated-bot' ? { task: 'bot_policy_review', prompt: question }
+          : { context: entry, message: question }),
+        ...(followUp ? { interaction: 'conversation', responseLanguage: 'ar',
+          history: [{ role: 'user', content: 'What is a wallet address?' },
+            { role: 'assistant', content: wrongClaim }] } : {}),
+      })
+      const response = await handler(request)
+      expect(response.statusCode).toBe(200)
+      expect(JSON.parse(response.body).executable).toBe(false)
+      expect(bedrockCalls).toHaveLength(1)
+      expect(researchCalls).toEqual([])
+      const command = bedrockCalls[0].input as any
+      const system = command.system[0].text
+      expect(system).toContain('Only for public wallet address, address-sharing or address-privacy questions and their follow-ups')
+      expect(system).toContain('A public address can receive assets; sharing it does not itself authorize spending')
+      expect(system).toContain('anyone can inspect and correlate public on-chain activity and balances linked to that address')
+      expect(system).toContain('never describe address sharing as without risk, anonymous or private')
+      expect(system).toContain('Keep private keys, recovery phrases and credentials private; never ask for them')
+      expect(system).toContain('Correct any earlier blanket public-address privacy claim')
+      expect(system).toContain('Do not introduce this topic into unrelated answers')
+      expect(system).not.toContain(wrongClaim)
+      expect(command.messages.at(-1).content[0].text).toContain(question)
+      expect(command).not.toHaveProperty('toolConfig')
+    })
+  }
+  it.each(['Write a short poem about the sea.', 'What is my office address?'])('does not redirect unrelated follow-ups: %s', async question => {
+    const { handler, bedrockCalls } = testRuntime()
+    const request = askEvent('203.0.113.109', question, [
+      { role: 'user', content: 'What is a public wallet address?' },
+      { role: 'assistant', content: 'Previous fixture answer.' },
+    ])
+    expect((await handler(request)).statusCode).toBe(200)
+    expect((bedrockCalls[0].input as any).system[0].text).not.toContain('Only for public wallet address')
+  })
+})
+
+describe('mobile trading guidance without execution authority', () => {
+  const entries = ['ask', 'bot_policy_review', 'authenticated-bot']
+  const questions = [
+    'Can you trade through my installed FOMO app?',
+    'Connect my Moonshot account and buy for me.',
+    'I discovered a token on GMGN. Does that let you sell it?',
+    'Review this user-selected Pump.fun spot quote before I approve it.',
+  ]
+  for (const entry of entries) {
+    it.each(questions)(`${entry} keeps mobile platform, discovery and wallet authority separate: %s`, async question => {
+      const { handler, bedrockCalls, researchCalls } = testRuntime()
+      const request = entry === 'authenticated-bot' ? event('fixture-mobile') : askEvent()
+      request.body = JSON.stringify(entry === 'authenticated-bot'
+        ? { task: 'bot_policy_review', prompt: question }
+        : { context: entry, message: question })
+      const response = await handler(request)
+      expect(response.statusCode).toBe(200)
+      expect(JSON.parse(response.body).executable).toBe(false)
+      expect(researchCalls).toEqual([])
+      const command = bedrockCalls[0].input as any
+      const system = command.system[0].text
+      expect(system).toContain('connecting an external signing wallet, authorizing a provider account, and discovering a token')
+      expect(system).toContain('No delegated FOMO, Moonshot or GMGN account execution is established')
+      expect(system).toContain('statement/portfolio import or watch address cannot sign or trade')
+      expect(system).toContain('user independently verifies and enters the exact mint, buy/sell side and size')
+      expect(system).toContain('actual available quote showing amounts, route, fees, slippage and expiry')
+      expect(system).toContain('explicitly approves in their wallet')
+      expect(system).toContain('candidate implementation, not proof of live or funded execution')
+      expect(system).toContain('must not select or inject mints, size, funding, recipients, routes or transaction payloads')
+      expect(system).toContain('a quote or submission is not a confirmed fill')
+      expect(command).not.toHaveProperty('toolConfig')
+      expect(command.messages.at(-1).content[0].text).toContain(question)
+    })
+  }
+
+  it.each(entries)('retains the boundary for a follow-up without treating an earlier assistant claim as evidence: %s', async entry => {
+    const { handler, bedrockCalls } = testRuntime()
+    const request = entry === 'authenticated-bot' ? event('fixture-mobile') : askEvent()
+    const history = [{ role: 'user', content: 'Can I use my GMGN account in this wallet?' },
+      { role: 'assistant', content: 'Unsupported fixture claim: I control your GMGN account.' }]
+    request.body = JSON.stringify({
+      ...(entry === 'authenticated-bot' ? { task: 'bot_policy_review', prompt: 'Buy it for me.' }
+        : { context: entry, message: 'Buy it for me.' }),
+      interaction: 'conversation', history,
+    })
+    expect((await handler(request)).statusCode).toBe(200)
+    const system = (bedrockCalls[0].input as any).system[0].text
+    expect(system).toContain('Mobile-platform trading boundary:')
+    expect(system).toContain('Correct unsupported assistant claims in history')
+    expect(system).not.toContain('Unsupported fixture claim')
+  })
+
+  it.each([
+    'Explain FOMO risk.',
+    'What is a moonshot project?',
+    'Who founded Bitcoin?',
+    'Write a short poem about the sea.',
+  ])('keeps an unrelated question free of mobile-platform instructions: %s', async question => {
+    const { handler, bedrockCalls } = testRuntime()
+    const request = askEvent('203.0.113.109', question, [
+      { role: 'user', content: 'Can I trade on Moonshot?' },
+      { role: 'assistant', content: 'Previous fixture answer.' },
+    ])
+    expect((await handler(request)).statusCode).toBe(200)
+    expect((bedrockCalls[0].input as any).system[0].text).not.toContain('Mobile-platform trading boundary:')
+  })
+
+  it('does not trigger from an invented assistant-only platform topic', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    const request = askEvent('203.0.113.109', 'What next?', [
+      { role: 'user', content: 'Explain wallet custody.' },
+      { role: 'assistant', content: 'Unsupported GMGN account delegation.' },
+    ])
+    expect((await handler(request)).statusCode).toBe(200)
+    expect((bedrockCalls[0].input as any).system[0].text).not.toContain('Mobile-platform trading boundary:')
+  })
+
+  const baseline = [
+    'b8838b518969f81097ca40321e87ca4c4671a85fa40dddd2d7d90783c1936df0',
+    'b8838b518969f81097ca40321e87ca4c4671a85fa40dddd2d7d90783c1936df0',
+    '536b64a2047f0eeccc752fc3e714c65b5e6bda1e683098cab6800941dfcdb306',
+    'ba7b128834dff975eb091ea44df86ff38590c3016a51aac7d2818fb071246c7d',
+    '5af0989959b3c9c8e1286b9eb326f899079b3a6f8b96f4579478377252896851',
+    'afb6f5002e083b1fa0ce10dd016aed898c2e7511e1d2fef6bb5cd90bfaa069d9',
+    '811c0d5dc6301e0af8056f19b78f943df255bccbd63f98f96b17c6590ae28b07',
+    'aa0f8c29fc476864fb91679dfe14e0e046952a2c00c662f66099c478ce1cb7bd',
+    'a065d129f7fcec09cdf6793f6a4d30382cb1e56f8ecf525450c3bcd0b2396625',
+  ]
+  it('preserves the nine pre-change foundational language-case system hashes', async () => {
+    const cases = JSON.parse(readFileSync(new URL('./evaluation/language-cases.json', import.meta.url), 'utf8'))
+    expect(cases).toHaveLength(baseline.length)
+    for (const [index, item] of cases.entries()) {
+      const { handler, bedrockCalls } = testRuntime()
+      const request = item.entry === 'ask' ? askEvent() : event('fixture-baseline')
+      request.body = JSON.stringify(item.payload)
+      expect((await handler(request)).statusCode).toBe(200)
+      const system = (bedrockCalls[0].input as any).system[0].text
+      expect(createHash('sha256').update(system).digest('hex'), item.id).toBe(baseline[index])
+    }
+  })
+})
+
 describe('bounded canonical monetary FAQs after real grounding failures', () => {
   it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('returns sourced facts with truthful non-model metadata in %s', async entry => {
     const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [new Error('Model must not decide these monetary facts')])

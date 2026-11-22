@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { exportJWK, generateKeyPair, createLocalJWKSet, SignJWT } from 'jose'
 import { WebSocket } from 'ws'
 import { createAuthenticator, createQuota, quotaCounters } from './access.mjs'
-import { forwardOutput, systemPrompt } from './nova.mjs'
+import { forwardOutput, systemPrompt, openNovaConversation } from './nova.mjs'
 import { createVoiceServer } from './server.mjs'
 
 const origin = 'http://127.0.0.1:5173'
@@ -215,4 +215,52 @@ test('loads project context for voice without asking the model to execute action
   assert.match(context, /NEVER an automatic charge/)
   assert.match(context, /No current launch price, payment currency, checkout, billing vendor or active entitlement is established/)
   assert.match(context, /Fahd Kotb as founder and owner/)
+})
+
+test('both audio roles actually send address-privacy and mobile-trading boundaries without execution tools', async () => {
+  for (const role of ['ask', 'bot']) {
+    const events = []
+    const controller = new AbortController()
+    let complete
+    const conversation = openNovaConversation({
+      async send(command) {
+        const consume = (async () => {
+          for await (const chunk of command.input.body) {
+            const event = JSON.parse(Buffer.from(chunk.chunk.bytes).toString()).event
+            events.push(event)
+            if (event.contentStart?.type === 'AUDIO') break
+          }
+        })()
+        complete = consume
+        return { body: (async function* () { await consume; yield* [] })() }
+      },
+    }, { role, language: 'en-US' }, {
+      signal: controller.signal, ready() {}, audio() { assert.fail('No audio input or output in this fixture') },
+      interrupted() {},
+    })
+    await conversation.done
+    await complete
+    controller.abort()
+    const prompt = events.find(event => event.textInput)?.textInput.content
+    assert.equal(prompt, systemPrompt({ role, language: 'en-US' }))
+    assert.match(prompt, /Only for public wallet address, address-sharing or address-privacy questions and their follow-ups/)
+    assert.match(prompt, /A public address can receive assets; sharing it does not itself authorize spending/)
+    assert.match(prompt, /anyone can inspect and correlate public on-chain activity and balances linked to that address/)
+    assert.match(prompt, /never describe address sharing as without risk, anonymous or private/)
+    assert.match(prompt, /Keep private keys, recovery phrases and credentials private; never ask for them/)
+    assert.match(prompt, /Correct any earlier blanket public-address privacy claim/)
+    assert.match(prompt, /Do not introduce this topic into unrelated answers/)
+    assert.match(prompt, /Only for questions about trading through mobile platforms/)
+    assert.match(prompt, /external signing wallet, an authorized provider account, and token discovery/)
+    assert.match(prompt, /no delegated FOMO, Moonshot or GMGN account execution is established/)
+    assert.match(prompt, /Read-only account\/statement imports and watch addresses cannot sign or trade/)
+    assert.match(prompt, /user independently verifies and enters the exact mint, side and size/)
+    assert.match(prompt, /actual available quote/)
+    assert.match(prompt, /explicitly approves in their wallet/)
+    assert.match(prompt, /candidate implementation, not proof of live or funded execution/)
+    assert.match(prompt, /never select or inject mints, size, funding, recipients, routes or transaction payloads/)
+    assert.match(prompt, /Spoken consent is not wallet approval/)
+    assert.match(prompt, /Do not introduce this topic into unrelated conversation/)
+    assert.ok(!events.find(event => event.promptStart).promptStart.toolUseOutputConfiguration)
+  }
 })

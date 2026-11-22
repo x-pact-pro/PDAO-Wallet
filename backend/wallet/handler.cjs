@@ -1,6 +1,7 @@
 // PDAO Wallet cloud backup API. Stores ciphertext only; never stores mnemonics or plaintext keys.
 const { DynamoDBClient, PutItemCommand, GetItemCommand } = require('@aws-sdk/client-dynamodb')
 const { createHash } = require('node:crypto')
+const { principalFromVerifiedAuthorizer, unconfiguredBillingStatus } = require('../billing/contract.cjs')
 const db = new DynamoDBClient({})
 const TABLE = process.env.TABLE_NAME
 const AUDIT_ENABLED = process.env.PDAO_AUDIT_ENABLED !== 'false'
@@ -53,6 +54,18 @@ exports.handler = async event => {
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
+    if (method === 'GET' && path === '/v1/billing/status') {
+      // API Gateway verifies the JWT. Never trust a principal, receipt or paid
+      // flag from the body/headers. No simulation service or database is invoked.
+      try {
+        principalFromVerifiedAuthorizer(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE })
+      } catch (error) {
+        return reply(error.statusCode === 503 ? 503 : 401, {
+          error: error.statusCode === 503 ? 'billing_unavailable' : 'authentication_required',
+        })
+      }
+      return reply(200, unconfiguredBillingStatus())
+    }
     if (path.startsWith('/v1/exchange/coinbase/')) {
       // The renderer bundles this local module into the single-file Lambda.
       const { createCoinbaseOAuthRouter, createDynamoOAuthStore } = require('./coinbaseOAuth.cjs')

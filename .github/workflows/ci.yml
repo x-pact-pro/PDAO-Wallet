@@ -36,13 +36,24 @@ jobs:
           npm run typecheck
           npm run lint
       - name: Wallet boundary checks
-        run: npm test
+        run: |
+          npm test
+          node --test scripts/android-candidate-smoke.test.mjs
       - name: Wallet client and backend test suites
         run: ./node_modules/.bin/vitest run src backend/ai backend/wallet
       - name: Voice gateway tests
         run: |
           npm ci --prefix backend/voice --no-audit --ignore-scripts
           npm --prefix backend/voice test
+      - name: Wallet build and Android voice configuration
+        run: |
+          node --test scripts/test-android-assetlinks.mjs scripts/test-voice-local-dev.mjs scripts/test-voice-release-config.mjs scripts/voice-usb-qa/*.test.mjs
+      - name: Billing contract and local simulation tests
+        # Tests never construct a real SDK client or access a database.
+        run: |
+          node --test backend/billing/*.test.cjs
+          NODE_PATH=backend/voice/node_modules PDAO_BILLING_REAL_SDK=1 node --test backend/billing/dynamo-store.test.cjs
+          ./node_modules/.bin/oxlint backend/billing
       - name: Audit critical production vulnerabilities
         run: npm audit --omit=dev --audit-level=critical
 

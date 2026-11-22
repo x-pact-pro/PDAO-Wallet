@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { approvedWatchRecords, importWalletConnectAccounts, walletConnectProjectId } from './walletConnectAccountImport'
+import { accountImportMessage, approvedWatchRecords, importWalletConnectAccounts, walletConnectProjectId } from './walletConnectAccountImport'
 
 const ethereum = '0x1111111111111111111111111111111111111111'
 const solanaChain = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
@@ -13,14 +13,18 @@ const allowed = {
 
 function fixture(expiresIn = 250) {
   const keys: string[] = []
-  let settle: (session: { topic: string; namespaces: unknown }) => void = () => {}
+  type Session = { topic: string; pairingTopic?: string; namespaces: unknown }
+  let settle: (session: Session) => void = () => {}
   let reject: (error: Error) => void = () => {}
-  const settlement = new Promise((resolve, fail) => { settle = resolve; reject = fail })
+  const settlement = new Promise((resolve, fail) => {
+    settle = ({ pairingTopic = pairTopic, ...session }) => resolve({ ...session, pairingTopic })
+    reject = fail
+  })
   const uri = `wc:${pairTopic}@2?expiryTimestamp=${Math.floor(Date.now() / 1000) + expiresIn}&relay-protocol=irn&symKey=${'c'.repeat(64)}`
   const connect = vi.fn(async () => { keys.push(pairTopic); return { uri, approval: () => settlement } })
   const disconnect = vi.fn(async () => {})
   const dropPair = vi.fn(async ({ topic }: { topic: string }) => { keys.splice(keys.indexOf(topic), 1) })
-  const publish = vi.fn()
+  const publish = vi.fn<(uri: string, expiresAt: number) => void | Promise<void>>()
   const clear = vi.fn()
   const controller = new AbortController()
   const client = {
@@ -88,6 +92,42 @@ describe('WalletConnect public address import', () => {
     await aborted
     expect(f.disconnect).toHaveBeenCalledOnce()
     expect(f.dropPair).toHaveBeenCalledWith({ topic: pairTopic })
+  })
+
+  it('waits for correlated relay approval after a successful native launch', async () => {
+    const f = fixture()
+    f.publish.mockResolvedValueOnce(undefined)
+    const imported = vi.fn()
+    const pending = f.begin().then(imported)
+    await vi.waitFor(() => expect(f.publish).toHaveBeenCalledOnce())
+    expect(imported).not.toHaveBeenCalled()
+    expect(f.disconnect).not.toHaveBeenCalled()
+    f.settle({ topic: sessionTopic, namespaces: allowed })
+    await pending
+    expect(imported).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ address: ethereum, canSign: false })]))
+    expect(f.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('never imports an approval belonging to a different pairing', async () => {
+    const f = fixture()
+    const pending = f.begin()
+    const failed = expect(pending).rejects.toThrow('approval for a different pairing')
+    await vi.waitFor(() => expect(f.publish).toHaveBeenCalledOnce())
+    f.settle({ topic: sessionTopic, pairingTopic: 'd'.repeat(64), namespaces: allowed })
+    await failed
+    expect(f.disconnect).not.toHaveBeenCalled()
+    expect(f.dropPair).toHaveBeenCalledWith({ topic: pairTopic })
+  })
+
+  it('drains a delayed approval after the native handoff failed without copying provider errors into user status', async () => {
+    const f = fixture()
+    f.publish.mockRejectedValueOnce(new Error(`Fixture launch failure, internal native data: ${f.uri}`))
+    const pending = f.begin().catch(accountImportMessage)
+    await vi.waitFor(() => expect(f.publish).toHaveBeenCalledOnce())
+    f.settle({ topic: sessionTopic, namespaces: allowed })
+    await expect(pending).resolves.toBe('WalletConnect could not finish. Check your connection and try a wallet that supports account-only approval.')
+    expect(f.disconnect).toHaveBeenCalledOnce()
+    expect(f.dropPair).toHaveBeenCalledOnce()
   })
 
   it('closes the pairing on wallet rejection and never creates a record', async () => {

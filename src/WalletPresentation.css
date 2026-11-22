@@ -765,7 +765,7 @@
 
   .app-shell .mobile-tabs {
     height: var(--wallet-tabs);
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 4px max(10px, env(safe-area-inset-right, 0px)) max(4px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   }
 
@@ -785,6 +785,22 @@
   .mobile-tabs button.selected svg {
     color: var(--wallet-blue);
   }
+
+  .mobile-tabs .mobile-ask-mark {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 25px;
+    border-radius: 9px;
+    border: 1px solid #526781;
+    background: #172b42;
+  }
+
+  .mobile-tabs button[aria-current="page"] .mobile-ask-mark {
+    border-color: #d3b78b;
+  }
+
+  .app-shell .ask-trigger { display: none; }
 
   .app-shell .content-wrap {
     padding-bottom: calc(var(--wallet-tabs) + 58px);
@@ -1171,7 +1187,6 @@
   min-height: 44px;
 }
 
-.wallet-browser-links,
 .wallet-exchange-entry-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1191,10 +1206,6 @@
 
 .wallet-provider-context a {
   color: var(--wallet-blue);
-}
-
-.wallet-browser-links a {
-  min-height: 44px;
 }
 
 .app-shell :is(.chrome-wallet-import, .walletconnect-import) {
@@ -1261,6 +1272,18 @@
 
 .walletconnect-import label bdi {
   display: block;
+}
+
+.native-wallet-import {
+  margin-block-start: 12px;
+}
+
+.native-wallet-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  inline-size: 100%;
+  min-inline-size: 0;
 }
 
 .walletconnect-pairing {

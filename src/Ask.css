@@ -1,4 +1,38 @@
 .ask-page{justify-content:flex-start;gap:18px}
+.ask-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  width: 100%;
+}
+.ask-starters button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: .45rem;
+  border: 1px solid #44556b;
+  border-radius: 1rem;
+  padding: .45rem .8rem;
+  color: #eaf0f5;
+  background: linear-gradient(150deg, #23354a, #172436);
+  font: 550 .85rem var(--sans);
+  cursor: pointer;
+}
+.ask-starters button span {
+  display: inline-block;
+  font-size: 1.12rem;
+  line-height: 1;
+}
+.ask-starters button:focus-visible {
+  outline: 2px solid #e0c598;
+  outline-offset: 3px;
+}
+.ask-starters button:active { background: #31415a; }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-starters button span { transition: transform .16s ease; }
+  .ask-starters button:is(:hover, :focus-visible) span { transform: rotate(-7deg) scale(1.12); }
+  .ask-starters button:active span { transform: scale(.9); }
+}
 .assistant-tools { display: flex; flex-wrap: wrap; align-items: start; gap: .65rem; }
 .research-controls { display: grid; gap: .45rem; justify-items: start; max-width: 100%; }
 .research-controls button { display: inline-flex; align-items: center; gap: .4rem; border-radius: 1rem; border: 1px solid var(--line); padding: .55rem .8rem; min-height: 42px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: .8rem; }

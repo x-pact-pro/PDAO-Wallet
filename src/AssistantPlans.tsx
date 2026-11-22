@@ -1,77 +1,69 @@
+import { useAuth0 } from '@auth0/auth0-react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { createBillingStatusSession, readPublishedBillingStatus, type BillingReadState } from './lib/assistantBilling'
 import './AssistantPlans.css'
 
 const planOptions = [
-  { model: 'individual_prepaid', label: 'Individual prepaid', description: 'Pay upfront for an allowance for one feature.' },
-  { model: 'bundled_prepaid', label: 'Bundled prepaid', description: 'Pay upfront for a package that covers multiple features.' },
-  { model: 'pay_as_you_go', label: 'Pay as you go', description: 'Pay for what you use.' },
-  { model: 'trial', label: 'Trial quota', description: 'Try a limited allowance where available.' },
+  ['Individual prepaid', 'An allowance for one feature.'],
+  ['Bundled prepaid', 'A package covering multiple features.'],
+  ['Pay per use', 'A price for each use.'],
+  ['Free trial quota', 'A limited trial allowance.'],
 ] as const
 
-export type AssistantPlanModel = typeof planOptions[number]['model']
+export type AssistantPlansProps = { onAuthorize?: () => void }
 
-export type AssistantPlansProps = {
-  /** Current allowances for the signed-in account, formatted by the verified entitlements adapter. */
-  allowances?: readonly { label: string; remainingLabel: string }[]
-  /** Offers and display prices from a verified, published catalog or deployment configuration. */
-  publishedOffers?: readonly {
-    id: string
-    model: AssistantPlanModel
-    label: string
-    priceLabel?: string
-    checkoutUrl?: string
-  }[]
-  /** Exact HTTPS origins approved by deployment configuration, independent of offer data. */
-  checkoutOrigins?: readonly string[]
-}
-
-function approvedCheckoutUrl(value: string | undefined, allowedOrigins: readonly string[]) {
-  if (!value || !allowedOrigins.length) return
-
-  try {
-    const url = new URL(value)
-    if (url.protocol === 'https:' && !url.username && !url.password && allowedOrigins.includes(url.origin)) {
-      return url.href
-    }
-  } catch {
-    return
-  }
-}
-
-export default function AssistantPlans({
-  allowances = [],
-  publishedOffers = [],
-  checkoutOrigins = [],
-}: AssistantPlansProps) {
+/** No caller-supplied offers, checkout links or allowances can confer access. */
+export function AssistantPlansView({ state, authLoading = false, onCheck, onAuthorize }: {
+  state: BillingReadState
+  authLoading?: boolean
+  onCheck: () => void
+  onAuthorize?: () => void
+}) {
   return <details className="assistant-plans">
     <summary>Plans and usage</summary>
     <div className="assistant-plans-content">
-      {allowances.length > 0 && <dl className="assistant-plans-allowances" aria-label="Your allowances">
-        {allowances.map(({ label, remainingLabel }, index) => <div key={index}>
-          <dt dir="auto">{label}</dt><dd dir="auto">{remainingLabel}</dd>
-        </div>)}
-      </dl>}
-      <p>Availability varies by plan.</p>
+      <p>Commercial pricing is not published. Ask and Bots remain available with their current limits.</p>
       <dl className="assistant-plans-options">
-        {planOptions.map(({ model, label, description }) => {
-          const offers = publishedOffers.filter(offer => offer.model === model)
-          return <div key={model}>
-            <dt>{label}</dt>
-            <dd>
-              {description}
-              {offers.length > 0 && <ul className="assistant-plans-offers">
-                {offers.map(offer => {
-                  const checkoutUrl = approvedCheckoutUrl(offer.checkoutUrl, checkoutOrigins)
-                  return <li key={offer.id}>
-                    <div dir="auto"><strong>{offer.label}</strong>{offer.priceLabel?.trim() && <span>{offer.priceLabel}</span>}</div>
-                    {checkoutUrl && <a href={checkoutUrl} target="_blank" rel="noopener noreferrer"
-                      aria-label={`Open checkout for ${offer.label}`}>Open checkout</a>}
-                  </li>
-                })}
-              </ul>}
-            </dd>
-          </div>
-        })}
+        {planOptions.map(([label, description]) => <div key={label}>
+          <dt>{label}</dt><dd>{description}</dd>
+        </div>)}
       </dl>
+      <div className="assistant-plans-status" role="status" aria-live="polite">
+        {authLoading ? 'Account loading.' : !state.owner
+          ? 'No sign-in is needed to view these options.'
+          : state.phase === 'loading' ? 'Checking account status…'
+          : state.phase === 'ready' ? 'No commercial plans or paid allowances are configured.'
+          : state.phase === 'authorize' ? 'Account authorization is needed to read status. This does not activate a paid plan.'
+          : state.phase === 'error' ? 'Account status is unavailable. You can retry; Ask and Bots are unchanged.'
+          : 'You can check the status for your signed-in account.'}
+      </div>
+      {!authLoading && state.owner && <div className="assistant-plans-actions">
+        {state.phase === 'authorize' && onAuthorize
+          ? <button type="button" onClick={onAuthorize}>Authorize account status</button>
+          : <button type="button" disabled={state.phase === 'loading'} onClick={onCheck}>
+            {state.phase === 'error' || state.phase === 'authorize' ? 'Retry account status' : 'Check account status'}
+          </button>}
+        {state.phase === 'loading' && <button type="button" onClick={onCheck}>Cancel status check</button>}
+      </div>}
     </div>
   </details>
+}
+
+export default function AssistantPlans({ onAuthorize }: AssistantPlansProps) {
+  const { isAuthenticated, isLoading, user, getAccessTokenSilently } = useAuth0()
+  const owner = !isLoading && isAuthenticated && user?.sub
+    ? JSON.stringify([user.iss ?? '', user.sub]) : null
+  const session = useMemo(() => {
+    const next = createBillingStatusSession(signal => readPublishedBillingStatus({
+      origin: window.PDAO_CONFIG?.walletApi?.origin,
+      getToken: options => getAccessTokenSilently(options),
+      signal,
+    }))
+    next.setOwner(owner)
+    return next
+  }, [owner, getAccessTokenSilently])
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  useEffect(() => () => session.cancel(), [session])
+  return <AssistantPlansView state={state} authLoading={isLoading} onAuthorize={onAuthorize}
+    onCheck={() => { if (state.phase === 'loading') session.cancel(); else void session.check() }} />
 }

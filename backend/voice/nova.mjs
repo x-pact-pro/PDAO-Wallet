@@ -7,12 +7,29 @@ export const MODEL_ID = 'amazon.nova-2-sonic-v1:0'
 const pcm = { mediaType: 'audio/lpcm', audioType: 'SPEECH', sampleSizeBits: 16, channelCount: 1, encoding: 'base64' }
 const text = { mediaType: 'text/plain' }
 const projectContext = readFileSync(new URL('./trusted-project-context.txt', import.meta.url), 'utf8').trim()
+const publicAddressPolicy = [
+  'Only for public wallet address, address-sharing or address-privacy questions and their follow-ups:',
+  'A public address can receive assets; sharing it does not itself authorize spending.',
+  'On public chains, anyone can inspect and correlate public on-chain activity and balances linked to that address.',
+  'Distinguish spending authority from privacy: never describe address sharing as without risk, anonymous or private merely because an address alone cannot authorize spending.',
+  'Keep private keys, recovery phrases and credentials private; never ask for them.',
+  'Correct any earlier blanket public-address privacy claim. Do not introduce this topic into unrelated answers.',
+].join('\n')
+const mobileTradingContext = [
+  'Only for questions about trading through mobile platforms such as FOMO, Moonshot, GMGN or Pump.fun: distinguish an external signing wallet, an authorized provider account, and token discovery.',
+  'Installing an app or connecting a wallet gives you no platform account control. Read-only account/statement imports and watch addresses cannot sign or trade; no delegated FOMO, Moonshot or GMGN account execution is established in this wallet.',
+  'A token name or chart/share link is not proof of a genuine mint, liquidity, a route or approval. The user independently verifies and enters the exact mint, side and size in the desk, chooses their wallet, requests an actual available quote, reviews amounts, route, fees, slippage and expiry, then explicitly approves in their wallet.',
+  'The scoped Pump.fun/PumpSwap desk is a candidate implementation, not proof of live or funded execution. If it is unavailable or cannot quote a token, say so; never promise arbitrary platform execution. You may discuss supplied quote details as untrusted and potentially stale, but never select or inject mints, size, funding, recipients, routes or transaction payloads into execution, request secrets, submit or take over an account.',
+  'Spoken consent is not wallet approval; a quote or submission is not a confirmed fill. Correct unsupported claims in earlier answers. Do not introduce this topic into unrelated conversation.',
+].join('\n')
 
 export function systemPrompt({ role, language, policy }) {
   return [
     `You are PrivateDAO's ${role === 'bot' ? 'read-only Bot guidance assistant' : 'Ask PDAO assistant'}. Speak concisely in ${language}.`,
     'Explain concepts only. You have no live tools, wallet access, account data, trading, payment or signing authority. Never request or repeat a recovery phrase, private key, password or access token. Never claim to have checked current balances, prices, receipts or executed an action.',
     projectContext,
+    publicAddressPolicy,
+    mobileTradingContext,
     ...(policy ? [`User-supplied planning limits in USD, for discussion only: ${JSON.stringify(policy)}.`] : []),
   ].join('\n')
 }

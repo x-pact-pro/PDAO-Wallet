@@ -7,7 +7,15 @@ package=org.privatedao.wallet
 case "${1:-}" in
   check)
     apk="${2:-$apk}"
-    test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = "$package"
+    analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+    test "$("$analyzer" manifest application-id "$apk")" = "$package"
+    permissions="$("$analyzer" manifest permissions "$apk")"
+    for permission in android.permission.RECORD_AUDIO android.permission.MODIFY_AUDIO_SETTINGS; do
+      if ! grep -Fxq "$permission" <<<"$permissions"; then
+        echo "APK is missing WebView microphone permission $permission" >&2
+        exit 1
+      fi
+    done
     python3 - "$apk" "$package" "${3:-dist}" <<'PY'
 import json
 import sys

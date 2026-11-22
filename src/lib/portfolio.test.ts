@@ -37,3 +37,32 @@ it('shows a partial positive token result when just one token program responds',
   const result = await portfolio.readSolanaTokenBalances([owner, owner])
   expect(result).toMatchObject({ addresses: 1, checked: 0, failed: 1, successfulReads: 1, tokens: [{ amount: '0.000000002', owners: 1, accounts: 2 }] })
 })
+
+it('labels a successful zero ETH read as native value even when the owner holds USDC', async () => {
+  const methods: string[] = []
+  const portfolio = await configure(method => {
+    methods.push(method)
+    if (method === 'eth_chainId') return '0x1'
+    if (method === 'eth_getBalance') return '0x0'
+    if (method === 'eth_call') return `0x${(25_000_000n).toString(16).padStart(64, '0')}`
+    throw new Error('Unexpected RPC')
+  })
+  const networks = { solana: [], ethereum: ['0x1234509876123450987612345098761234509876'] }
+  expect(await portfolio.readPortfolioBalances(networks)).toMatchObject([{ symbol: 'ETH', amount: '0', checked: 1 }])
+  expect(methods).toEqual(['eth_chainId', 'eth_getBalance'])
+  expect(portfolio.portfolioValueLabel(networks, false)).toBe('Native ETH value')
+  expect(portfolio.portfolioValueLabel({ ...networks, solana: [owner] }, true)).toBe('SOL and ETH value')
+})
+
+it('preserves the Ethereum value scope on a failed read and keeps Solana scope when Ethereum is absent', async () => {
+  const portfolio = await configure(method => {
+    if (method === 'eth_chainId') return '0x1'
+    throw new Error('Balance RPC unavailable')
+  })
+  const ethereum = { solana: [], ethereum: ['0x1234509876123450987612345098761234509876'] }
+  expect(await portfolio.readPortfolioBalances(ethereum)).toMatchObject([{ amount: null, checked: 0 }])
+  expect(portfolio.portfolioValueLabel(ethereum, true)).toBe('Native ETH value')
+  const solana = { solana: [owner], ethereum: [] }
+  expect(portfolio.portfolioValueLabel(solana, false)).toBe('Portfolio value')
+  expect(portfolio.portfolioValueLabel(solana, true)).toBe('Known portfolio value')
+})

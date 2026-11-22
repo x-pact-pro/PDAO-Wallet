@@ -250,7 +250,7 @@ it('keeps native Android identity recovery inside the app', async () => {
     'requires verification of this Android app. Try another installed Solana wallet or watch a public address.',
   )
   fixture.connect.mockRejectedValueOnce({ name: 'SolanaMobileWalletAdapterProtocolError', code: -100 })
-  await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow('hosted wallet inside your wallet’s browser')
+  await expect(connectSolanaWallet(fixture.wallet)).rejects.toThrow('Choose another detected wallet or watch a public address.')
 })
 
 it('accepts valid EVM RPC responses, preserves address display and rejects malformed chain IDs', async () => {

@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LIVE_VOICE_AUDIENCE, runLiveVoice, trustedVoiceOrigin, voicePolicy } from './liveVoice'
+import { createDirectVoiceSession } from './directVoiceSession'
 
 const captureSource = readFileSync(new URL('./liveVoiceCapture.js', import.meta.url), 'utf8')
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
@@ -401,17 +402,119 @@ it('rejects audio before ready and fails closed on server error, disconnect or m
   }
 })
 
-it('bounds upload and playback queues instead of buffering indefinite audio', async () => {
+it('bounds the microphone upload backlog', async () => {
   const f = fixture(), run = await connected(f)
   f.sockets[0].bufferedAmount = 128001
   f.worklets[0].processor.feed(new Float32Array(1536).fill(0.5))
   expect((await run.outcome).error?.message).toContain('too slow')
   assertReleased(f)
-  const playback = fixture(), next = await connected(playback)
-  for (let index = 0; index < 5; index++) playback.sockets[0].message(new Int16Array(96000).buffer)
-  expect((await next.outcome).error?.message).toContain('Playback fell behind')
-  expect(playback.contexts[0].outputs.filter(source => source.start.mock.calls.length)).toHaveLength(4)
-  assertReleased(playback)
+})
+
+it('drains a 17.2-second burst in order with short scheduling lookahead and stays Speaking through its tail', async () => {
+  const f = fixture(), run = await connected(f)
+  const socket = f.sockets[0], context = f.contexts[0]
+  const seconds = 17.2
+  const frames = Array.from({ length: seconds * 10 }, (_, i) => new Int16Array(2400).fill(i + 1).buffer)
+  for (const frame of frames) socket.message(frame)
+  expect(context.outputs.length).toBeLessThanOrEqual(3)
+  socket.message('{"type":"ready"}')
+  expect(f.states.mock.calls).toEqual([['listening'], ['speaking']])
+
+  let ended = 0
+  for (let tick = 1; tick <= seconds * 40 + 2; tick++) {
+    context.currentTime = 10 + tick / 40
+    while (ended < context.outputs.length) {
+      const source = context.outputs[ended]
+      const [start] = source.start.mock.calls[0]
+      if (start + source.buffer.duration > context.currentTime + 1e-9) break
+      ended++
+      source.end()
+    }
+    await vi.advanceTimersByTimeAsync(25)
+    if (tick < seconds * 40) expect(f.states).toHaveBeenLastCalledWith('speaking')
+  }
+  expect(ended).toBe(frames.length)
+  expect(context.outputs.map(source => source.buffer.data[0] * 32768)).toEqual(frames.map((_, i) => i + 1))
+  for (const [i, source] of context.outputs.entries()) {
+    expect(source.start.mock.calls[0][0]).toBeCloseTo(10 + i / 10, 6)
+    expect(source.disconnect).toHaveBeenCalledOnce()
+  }
+  expect(f.states.mock.calls).toEqual([['listening'], ['speaking'], ['listening']])
+  run.control.abort()
+  expect((await run.outcome).ok).toBe(true)
+  assertReleased(f)
+})
+
+it.each(['interruption', 'stop'] as const)('%s clears scheduled sources and the unscheduled tail', async action => {
+  const f = fixture(), run = await connected(f)
+  const socket = f.sockets[0], context = f.contexts[0]
+  socket.message(new Int16Array(96_000).fill(123).buffer)
+  const sources = [...context.outputs]
+  const lateEnd = sources[0].onended
+  expect(sources.length).toBeGreaterThan(0)
+  expect(sources.length).toBeLessThan(40)
+  if (action === 'interruption') socket.message('{"type":"interrupted"}')
+  else run.control.abort()
+  context.currentTime += 5
+  lateEnd?.()
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(context.outputs).toEqual(sources)
+  for (const source of sources) {
+    expect(source.stop).toHaveBeenCalledOnce()
+    expect(source.disconnect).toHaveBeenCalledOnce()
+  }
+  if (action === 'interruption') {
+    expect(f.states).toHaveBeenLastCalledWith('listening')
+    socket.message(pcm(456))
+    expect(context.outputs.at(-1)?.buffer.data[0]).toBe(456 / 32768)
+    run.control.abort()
+  } else expect(f.states).toHaveBeenLastCalledWith('speaking')
+  expect((await run.outcome).ok).toBe(true)
+  assertReleased(f)
+})
+
+it('bounds the combined scheduled audio and PCM backlog to 60 seconds', async () => {
+  const f = fixture(), run = await connected(f)
+  const socket = f.sockets[0], context = f.contexts[0]
+  for (let i = 0; i < 15; i++) socket.message(new Int16Array(96_000).buffer)
+  expect(f.states).toHaveBeenLastCalledWith('speaking')
+  expect(context.outputs.length).toBeLessThanOrEqual(3)
+  socket.message(pcm(1))
+  expect((await run.outcome).error?.message).toContain('Playback fell behind')
+  assertReleased(f)
+})
+
+it.each(['ask', 'bot'] as const)('direct %s entry performs two PCM turns and interruption, then Stop cleans up', async role => {
+  const f = fixture()
+  const session = createDirectVoiceSession({
+    allowed: true, origin, role, language: 'en-US', getToken: f.getToken,
+  })
+  const pending = session.start()
+  try {
+    await flush()
+    expect(f.sockets).toHaveLength(1)
+    const socket = f.sockets[0]
+    socket.open()
+    socket.message('{"type":"ready"}')
+    expect(JSON.parse(socket.frames[0] as string)).toMatchObject({ type: 'start', role, language: 'en-US', captions: false })
+    for (let turn = 0; turn < 2; turn++) {
+      expect(session.getSnapshot().phase).toBe('listening')
+      f.worklets[0].processor.feed(new Float32Array(1536).fill(turn ? -0.2 : 0.2))
+      expect(socket.frames.filter(frame => frame instanceof ArrayBuffer)).toHaveLength(turn + 1)
+      socket.message(new Int16Array([0, 1024, -1024, 0]).buffer)
+      expect(session.getSnapshot().phase).toBe('speaking')
+      socket.message('{"type":"interrupted"}')
+      expect(session.getSnapshot().phase).toBe('listening')
+    }
+    expect(f.getToken).toHaveBeenCalledExactlyOnceWith({ authorizationParams: { audience: LIVE_VOICE_AUDIENCE } })
+  } finally {
+    session.stop()
+    await pending
+  }
+  expect(session.getSnapshot().phase).toBe('idle')
+  expect(f.track.stop).toHaveBeenCalledTimes(1)
+  expect(f.contexts[0].close).toHaveBeenCalledTimes(1)
+  expect(f.sockets[0].close).toHaveBeenCalledTimes(1)
 })
 
 it('pre-aborted entry acquires no microphone or AudioContext', async () => {
@@ -499,17 +602,17 @@ it.each([48000, 8000])('actual entry and %iHz worklet exchange two duplex PCM tu
     await vi.waitFor(() => expect(f.states).toHaveBeenLastCalledWith('listening'), { timeout: 5000 })
     const microphone = f.worklets[0].processor, context = f.contexts[0]
     microphone.feed(new Float32Array(rate / 16000 * 512).fill(0.25))
-    await vi.waitFor(() => expect(context.outputs).toHaveLength(2), { timeout: 5000 })
-    expect(context.outputs[0].start).toHaveBeenCalledWith(10)
-    expect(context.outputs[1].start).toHaveBeenCalledWith(13)
-    context.currentTime = 11
-    microphone.feed(new Float32Array(rate / 16000 * 512).fill(-0.5))
     await vi.waitFor(() => expect(context.outputs).toHaveLength(3), { timeout: 5000 })
-    expect(context.outputs[0].stop).toHaveBeenCalledTimes(1)
-    expect(context.outputs[1].stop).toHaveBeenCalledTimes(1)
-    expect(context.outputs[2].start).toHaveBeenCalledWith(11)
-    expect(Array.from(context.outputs[2].buffer.data)).toEqual([0, 0.5, -0.5])
-    context.outputs[2].end()
+    const scheduled = [...context.outputs]
+    expect(context.outputs[0].start).toHaveBeenCalledWith(10)
+    expect(context.outputs[1].start.mock.calls[0][0]).toBeCloseTo(10.1)
+    microphone.feed(new Float32Array(rate / 16000 * 512).fill(-0.5))
+    await vi.waitFor(() => expect(context.outputs).toHaveLength(4), { timeout: 5000 })
+    for (const source of scheduled) expect(source.stop).toHaveBeenCalledOnce()
+    const next = context.outputs[3]
+    expect(next.start).toHaveBeenCalledWith(10)
+    expect(Array.from(next.buffer.data)).toEqual([0, 0.5, -0.5])
+    next.end()
     expect(f.states).toHaveBeenLastCalledWith('listening')
     expect(inputTurns).toBe(2)
     const audio = received.filter((value): value is Int16Array => value instanceof Int16Array)

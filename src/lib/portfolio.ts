@@ -22,6 +22,11 @@ export type SolanaTokenBalance = {
 type ParsedTokenAccount = { account?: { data?: { parsed?: { info?: { mint?: string; tokenAmount?: { amount?: string; decimals?: number } } } } } }
 type ParsedTokenAccountsResponse = { value: ParsedTokenAccount[] }
 
+export function portfolioValueLabel(networks: { solana: readonly string[]; ethereum: readonly string[] }, partial: boolean) {
+  if (networks.ethereum.length) return networks.solana.length ? 'SOL and ETH value' : 'Native ETH value'
+  return partial ? 'Known portfolio value' : 'Portfolio value'
+}
+
 const SOLANA_TOKEN_PROGRAMS = [
   'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',

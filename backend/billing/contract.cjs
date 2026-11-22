@@ -1,0 +1,89 @@
+'use strict'
+
+const { createHash } = require('node:crypto')
+const principals = new WeakSet()
+const MODELS = new Set(['bundle_prepaid', 'individual_prepaid', 'pay_per_use', 'free_trial'])
+const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$/
+
+function fail(code, statusCode = 400) {
+  throw Object.assign(new Error(code), { code, statusCode })
+}
+function id(value) {
+  if (typeof value !== 'string' || !idPattern.test(value)) fail('invalid_identifier')
+  return value
+}
+function integer(value, max = 1_000_000_000) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) fail('invalid_units_or_period')
+  return value
+}
+function money(value) {
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]{0,17})$/.test(value)) fail('invalid_base_units')
+  return value
+}
+function digest(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+function timestamp(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 8_000_000_000_000_000) fail('invalid_timestamp')
+  return value
+}
+
+// Only call on API Gateway's VERIFIED authorizer event, never parsed request data.
+// This is an authorizer adapter, not a JWT signature verifier.
+function principalFromVerifiedAuthorizer(event, { issuer, audience, now = Date.now() }) {
+  const claims = event?.requestContext?.authorizer?.jwt?.claims
+  if (typeof issuer !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(issuer) ||
+      typeof audience !== 'string' || !audience) fail('auth_configuration_required', 503)
+  const aud = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
+  const expiresAt = Number(claims?.exp) * 1000
+  if (claims?.iss !== issuer || !aud.includes(audience) ||
+      typeof claims?.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255 ||
+      claims.gty === 'client-credentials' || claims.sub.endsWith('@clients') ||
+      !Number.isSafeInteger(expiresAt) || expiresAt <= timestamp(now)) fail('authentication_required', 401)
+  const principal = Object.freeze({ issuer, subject: claims.sub, expiresAt })
+  principals.add(principal)
+  return principal
+}
+function ownerKey(principal, now) {
+  if (!principals.has(principal) || principal.expiresAt <= timestamp(now)) fail('authentication_required', 401)
+  return digest([principal.issuer, principal.subject])
+}
+
+function offerRecord(input) {
+  if (!input || typeof input !== 'object' || !MODELS.has(input.model)) fail('invalid_offer')
+  const periodSeconds = integer(input.periodSeconds, 366 * 86400)
+  if (typeof input.label !== 'string' || !input.label.trim() || input.label.length > 160 ||
+      input.price?.asset !== 'USDC' || input.price?.decimals !== 6 ||
+      !Array.isArray(input.features) || !input.features.length || input.features.length > 16) fail('invalid_offer')
+  const features = input.features.map(feature => ({
+    feature: id(feature.feature), units: integer(feature.units),
+    resetSeconds: feature.resetSeconds == null ? null : integer(feature.resetSeconds, periodSeconds),
+    unitPriceBaseUnits: money(feature.unitPriceBaseUnits),
+  })).sort((a, b) => a.feature.localeCompare(b.feature))
+  if (new Set(features.map(f => f.feature)).size !== features.length) fail('duplicate_feature')
+  const price = { asset: 'USDC', decimals: 6, amountBaseUnits: money(input.price.amountBaseUnits) }
+  const allowanceBaseUnits = money(input.allowanceBaseUnits)
+  if (input.model === 'bundle_prepaid' && features.length < 2 ||
+      ['individual_prepaid', 'pay_per_use'].includes(input.model) && features.length !== 1) fail('invalid_model_features')
+  if (input.model === 'free_trial') {
+    if (price.amountBaseUnits !== '0' || allowanceBaseUnits !== '0' ||
+        features.some(f => f.unitPriceBaseUnits !== '0')) fail('trial_must_be_free')
+  } else if (price.amountBaseUnits === '0') fail('priced_offer_required')
+  // A per-use offer is one exact prepaid invocation, not an automatic charge.
+  if (input.model === 'pay_per_use' &&
+      (features[0].units !== 1 || features[0].resetSeconds !== null ||
+       features[0].unitPriceBaseUnits !== price.amountBaseUnits || allowanceBaseUnits !== price.amountBaseUnits)) fail('invalid_per_use_offer')
+  return {
+    id: id(input.id), version: id(input.version), model: input.model, label: input.label,
+    price, periodSeconds, features, allowanceBaseUnits,
+  }
+}
+function unconfiguredBillingStatus({ now = Date.now() } = {}) {
+  return {
+    schemaVersion: 1, mode: 'unconfigured', commercialStatus: 'not_configured',
+    paidAccess: false, offers: [], access: [], asOf: new Date(timestamp(now)).toISOString(),
+  }
+}
+
+module.exports = { fail, id, integer, money, digest, timestamp, ownerKey, offerRecord,
+  principalFromVerifiedAuthorizer, unconfiguredBillingStatus }

@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 type Item = Record<string, { S: string }>
 function loadHandler(stored = new Map<string, Item>()) {
@@ -28,7 +30,7 @@ function loadHandler(stored = new Map<string, Item>()) {
     send = send
   }
   const exports: { handler?: (event: unknown) => Promise<{ statusCode: number; body: string }> } = {}
-  const source = readFileSync(new URL('./handler.cjs', import.meta.url), 'utf8')
+  const source = bundleWalletBackend(fileURLToPath(new URL('./handler.cjs', import.meta.url)))
   runInNewContext(source, {
     exports,
     process: { env: { TABLE_NAME: 'synthetic-test-only', AUTH_ISSUER: 'https://issuer.example/', AUTH_AUDIENCE: 'https://wallet.privatedao.org/api' } },

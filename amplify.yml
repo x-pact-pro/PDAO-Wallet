@@ -12,10 +12,12 @@ frontend:
     build:
       commands:
         - npm run build
+        - node scripts/android-assetlinks.mjs
   artifacts:
     baseDirectory: dist
     files:
       - '**/*'
+      - '.well-known/assetlinks.json'
   cache:
     paths:
       - node_modules/**/*

@@ -1,24 +1,41 @@
 import { Capacitor } from '@capacitor/core'
 import type { Authorization } from '@solana-mobile/wallet-standard-mobile'
 import { getWallets } from '@wallet-standard/app'
+import type { Wallet } from '@wallet-standard/base'
 import bs58 from 'bs58'
 import { getAddress } from 'ethers/address'
-import { makeNativeMobileWallet } from './nativeMobileWallet'
+import { getNativeMobileWalletProviders, makeNativeMobileWallet, type NativeMobileWalletPackage } from './nativeMobileWallet'
 
-// Canonical hosted wallet for browser extensions that inject only into web pages.
+// PrivateDAO origin used for wallet protocol identity and the Chrome address import.
 const hostedWalletOrigin = 'https://main.d1yr54h1b2l04l.amplifyapp.com'
 export const hostedWalletConnectionsUrl = `${hostedWalletOrigin}/#wallet`
-const walletBrowserTarget = encodeURIComponent(hostedWalletConnectionsUrl)
-const walletBrowserRef = encodeURIComponent(hostedWalletOrigin)
-export const mobileWalletBrowserLinks = {
-  phantom: `https://phantom.com/ul/browse/${walletBrowserTarget}?ref=${walletBrowserRef}`,
-  solflare: `https://solflare.com/ul/v1/browse/${walletBrowserTarget}?ref=${walletBrowserRef}`,
-  metamask: `https://link.metamask.io/dapp/${new URL(hostedWalletOrigin).hostname}`,
-} as const
 
 export type MobileWalletAdapterSetup = 'registered' | 'unavailable' | 'not-applicable'
 let mobileRegistration: Promise<MobileWalletAdapterSetup> | undefined
-let nativeRegistered = false
+const nativeWallets = new Map<NativeMobileWalletPackage, { wallet: Wallet; unregister: () => void }>()
+
+export function isRegisteredNativeMobileWallet(wallet: Wallet): boolean {
+  return [...nativeWallets.values()].some(entry => entry.wallet === wallet)
+}
+
+async function refreshNativeMobileWallets(): Promise<MobileWalletAdapterSetup> {
+  const providers = await getNativeMobileWalletProviders()
+  for (const [packageName, { unregister }] of nativeWallets) {
+    if (providers.some(provider => provider.packageName === packageName)) continue
+    nativeWallets.delete(packageName)
+    unregister()
+  }
+  for (const { packageName } of providers) {
+    if (nativeWallets.has(packageName)) continue
+    const wallet = await makeNativeMobileWallet(packageName)
+    if (!wallet) continue
+    // Wallet Standard publishes registration synchronously to App's subscriber.
+    const entry = { wallet, unregister: () => {} }
+    nativeWallets.set(packageName, entry)
+    entry.unregister = getWallets().register(wallet)
+  }
+  return nativeWallets.size ? 'registered' : 'unavailable'
+}
 
 export function initializeMobileWalletAdapter(): Promise<MobileWalletAdapterSetup> {
   const nativeAndroid = Capacitor.getPlatform() === 'android'
@@ -27,17 +44,12 @@ export function initializeMobileWalletAdapter(): Promise<MobileWalletAdapterSetu
   }
   if (!window.isSecureContext) return Promise.resolve('unavailable')
 
+  if (nativeAndroid) {
+    mobileRegistration ??= refreshNativeMobileWallets().finally(() => { mobileRegistration = undefined })
+    return mobileRegistration
+  }
   mobileRegistration ??= (async () => {
     const wallets = getWallets()
-    if (nativeAndroid) {
-      if (!nativeRegistered) {
-        const wallet = await makeNativeMobileWallet()
-        if (!wallet) return 'unavailable'
-        wallets.register(wallet)
-        nativeRegistered = true
-      }
-      return 'registered'
-    }
     const { LocalSolanaMobileWalletAdapterWallet, registerMwa } = await import('@solana-mobile/wallet-standard-mobile')
     if (wallets.get().some(wallet => wallet instanceof LocalSolanaMobileWalletAdapterWallet)) return 'registered' as const
     // The SDK treats stored authorization as connected without contacting the wallet.
@@ -59,11 +71,7 @@ export function initializeMobileWalletAdapter(): Promise<MobileWalletAdapterSetu
       onWalletNotFound: async () => {},
     })
     return wallets.get().some(wallet => wallet instanceof LocalSolanaMobileWalletAdapterWallet) ? 'registered' as const : 'unavailable' as const
-  })().then(status => {
-    // Android status can change after installing a compatible wallet outside PDAO.
-    if (nativeAndroid && status === 'unavailable') mobileRegistration = undefined
-    return status
-  }, (error: unknown) => {
+  })().catch((error: unknown) => {
     mobileRegistration = undefined
     throw error
   })

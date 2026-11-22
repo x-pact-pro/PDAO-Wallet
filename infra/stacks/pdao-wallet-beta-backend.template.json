@@ -299,6 +299,17 @@
         "AuthorizationScopes": []
       }
     },
+    "GetBillingStatusRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "WalletHttpApi" },
+        "RouteKey": "GET /v1/billing/status",
+        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": "u6xyq5",
+        "AuthorizationScopes": []
+      }
+    },
     "PostCardEarlyAccessRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {

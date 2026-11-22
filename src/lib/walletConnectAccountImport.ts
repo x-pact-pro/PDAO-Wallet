@@ -117,7 +117,7 @@ export async function importWalletConnectAccounts({ client, accountScope, signal
   client: AccountClient
   accountScope: string
   signal: AbortSignal
-  showPairing: (uri: string, expiresAt: number) => void
+  showPairing: (uri: string, expiresAt: number) => void | Promise<void>
   hidePairing: () => void
 }): Promise<WatchRecord[]> {
   signal.throwIfAborted()
@@ -141,23 +141,28 @@ export async function importWalletConnectAccounts({ client, accountScope, signal
     const settlement = approval()
     void settlement.catch(() => {})
     let expiresAt: number
+    let pairingTopic: string
     try {
       if (!uri) throw new Error('WalletConnect did not supply a fresh pairing link.')
       const details = pairingDetails(uri, Date.now())
       if (!topics.includes(details.topic)) throw new Error('WalletConnect did not register the pairing.')
+      pairingTopic = details.topic
       expiresAt = details.expiresAt
       if (signal.aborted) release()
       else {
         signal.addEventListener('abort', release, { once: true })
-        showPairing(uri, expiresAt)
+        await showPairing(uri, expiresAt)
       }
     } catch (error) {
       // A proposal with an unusable link still needs to drain.
       const session = await settlement
-      sessionTopic = session.topic
+      if (topics.includes(session.pairingTopic)) sessionTopic = session.topic
       throw error
     }
     const session = await settlement
+    if (session.pairingTopic !== pairingTopic) {
+      throw new AccountImportError('WalletConnect returned approval for a different pairing. Try again.')
+    }
     sessionTopic = session.topic
     signal.throwIfAborted()
     if (Date.now() >= expiresAt) throw new AccountImportError('WalletConnect pairing expired.')

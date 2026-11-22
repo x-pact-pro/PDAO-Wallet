@@ -3,7 +3,7 @@ import { SolanaSignMessage, SolanaSignTransaction, type SolanaSignMessageFeature
 import { StandardConnect, StandardDisconnect, StandardEvents, type StandardConnectFeature, type StandardDisconnectFeature, type StandardEventsFeature } from '@wallet-standard/features'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { connectSolanaWallet } from './externalWallets'
-import { makeNativeMobileWallet } from './nativeMobileWallet'
+import { getNativeMobileWalletProviders, makeNativeMobileWallet, nativeMobileWalletFailure } from './nativeMobileWallet'
 
 const bridge = vi.hoisted(() => ({ status: vi.fn(), connect: vi.fn(), cancel: vi.fn(), signTransaction: vi.fn(), signMessage: vi.fn() }))
 vi.mock('@capacitor/core', () => ({ registerPlugin: () => bridge }))
@@ -99,8 +99,68 @@ it('verifies a detached signature over the exact original message and authorized
   const { signMessage } = (wallet.features as SolanaSignMessageFeature)[SolanaSignMessage]
   expect(wallet.features[SolanaSignTransaction]).toBeUndefined()
   await expect(signMessage({ account, message })).resolves.toEqual([{ signedMessage: message, signature: valid, signatureType: 'ed25519' }])
-  expect(bridge.signMessage).toHaveBeenCalledWith({ account: authorizedKey, message: 'QUJD' })
+  expect(bridge.signMessage).toHaveBeenCalledWith({ requestId: expect.any(String), account: authorizedKey, message: 'QUJD' })
   await expect(signMessage({ account, message })).rejects.toThrow('invalid signature')
   await expect(signMessage({ account, message })).rejects.toThrow('invalid signature')
   await expect(signMessage({ account, message })).rejects.toThrow('invalid signature')
+})
+
+it('enumerates known MWA handlers from the active profile and scopes connect, sign and cancel to the selected package', async () => {
+  bridge.status.mockResolvedValue({
+    available: true,
+    providers: [
+      { packageName: 'com.solflare.mobile', name: 'untrusted label' },
+      { packageName: 'com.solflare.mobile' },
+      { packageName: 'app.phantom' },
+      { packageName: 'ag.jup.jupiter.android' },
+      { packageName: 'invalid.example.wallet' },
+    ],
+  })
+  await expect(getNativeMobileWalletProviders()).resolves.toEqual([
+    { packageName: 'ag.jup.jupiter.android', name: 'Jupiter' },
+    { packageName: 'app.phantom', name: 'Phantom' },
+    { packageName: 'com.solflare.mobile', name: 'Solflare' },
+  ])
+  const wallet = (await makeNativeMobileWallet('com.solflare.mobile'))!
+  expect(wallet.name).toBe('Solflare')
+  const { account } = await connectSolanaWallet(wallet)
+  const { signTransaction } = (wallet.features as SolanaSignTransactionFeature)[SolanaSignTransaction]
+  bridge.signTransaction.mockResolvedValueOnce({ signedTransaction: 'AQ==' })
+  await signTransaction({ account, transaction: new Uint8Array([1]), chain })
+  expect(bridge.signTransaction).toHaveBeenCalledWith({
+    packageName: 'com.solflare.mobile', requestId: expect.any(String), account: publicKey, transaction: 'AQ==',
+  })
+  let resolve!: (value: typeof approval) => void
+  bridge.connect.mockImplementationOnce(() => new Promise(approve => { resolve = approve }))
+  const pending = expect(connectSolanaWallet(wallet)).rejects.toThrow('declined or cancelled')
+  const namedRequest = bridge.connect.mock.lastCall?.[0]
+  expect(namedRequest).toEqual({ packageName: 'com.solflare.mobile', requestId: expect.any(String) })
+  expect(namedRequest.requestId).not.toBe(bridge.connect.mock.calls[0][0].requestId)
+  await (wallet.features as StandardDisconnectFeature)[StandardDisconnect].disconnect()
+  expect(bridge.cancel).toHaveBeenCalledWith(namedRequest)
+  resolve(approval)
+  await pending
+})
+
+it('does not offer or launch a wallet absent from the active Android profile', async () => {
+  bridge.status.mockResolvedValueOnce({ available: false, providers: [] })
+  await expect(getNativeMobileWalletProviders()).resolves.toEqual([])
+  bridge.status.mockResolvedValueOnce({ available: true, providers: [{ packageName: 'app.phantom' }] })
+  await expect(makeNativeMobileWallet('com.solflare.mobile')).resolves.toBeUndefined()
+  expect(bridge.connect).not.toHaveBeenCalled()
+  expect(nativeMobileWalletFailure({ code: 'ERROR_WALLET_NOT_FOUND' })?.message).toMatch(/same Android profile/)
+})
+
+it('recovers the bridge stage through a wrapped error without exposing wallet response data', async () => {
+  const wallet = (await makeNativeMobileWallet())!
+  bridge.connect.mockRejectedValueOnce({
+    code: 'ERROR_AUTHORIZATION_FAILED', data: { stage: 'authorize', auth_token: 'ignore' },
+  })
+  const error: unknown = await connectSolanaWallet(wallet).catch(reason => reason)
+  expect(nativeMobileWalletFailure(error)).toEqual({
+    code: 'ERROR_AUTHORIZATION_FAILED', stage: 'authorize',
+    message: 'The wallet did not authorize access. Review its approval or app verification screen.',
+  })
+  expect(nativeMobileWalletFailure({ code: 'constructor', data: { stage: 'launch' } })).toBeUndefined()
+  expect(nativeMobileWalletFailure({ code: 'ERROR_SESSION_CLOSED', data: { stage: 'arbitrary' } })).not.toHaveProperty('stage')
 })

@@ -1,14 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const appId = 'org.privatedao.wallet'
 const localOrigin = 'https://localhost'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 25_000 }).trim()
-const appPid = adb('shell', 'pidof', appId)
-if (!/^\d+$/.test(appPid)) throw new Error(`Expected one running ${appId} process`)
-const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${appPid}`)
-if (!/^\d+$/.test(port)) throw new Error('ADB did not allocate a WebView inspection port')
-const debuggerOrigin = `http://127.0.0.1:${port}`
 const failures = []
 let socket
 let sequence = 0
@@ -58,75 +54,54 @@ function walletIsForeground() {
   return focus?.split(/\s+/).some(part => part.startsWith(`${appId}/`))
 }
 
-function webViewBounds(xml) {
-  const nodes = (xml.match(/<node\b[^>]*>/g) ?? []).filter(node => node.includes(` package="${appId}"`))
-  const webViews = nodes.filter(node => / class="(?:android\.webkit\.WebView|com\.getcapacitor\.CapacitorWebView)"/.test(node))
-  const nativeViews = nodes.filter(node => node.includes(` resource-id="${appId}:id/webview"`))
-  const matchingViews = nativeViews.length ? nativeViews : webViews
-  const rectangles = [...new Set(matchingViews.map(node => node.match(/ bounds="([^"]+)"/)?.[1]).filter(Boolean))]
-  const bounds = rectangles.length === 1 && rectangles[0].match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)
-  if (bounds) {
-    const [left, top, right, bottom] = bounds.slice(1).map(Number)
-    if (right > left && bottom > top) return { left, top, right, bottom }
-  }
-  return null
-}
-
-function nativeHierarchyBounds(dump) {
+export function nativeHierarchyBounds(dump, windowDump) {
+  const windows = windowDump.split(/^\s*Window #\d+ /m).slice(1).filter(block =>
+    block.split('\n', 1)[0].includes(`${appId}/.MainActivity}`))
+  if (windows.length !== 1) return null
+  const frame = windows[0].match(/\b(?:mFrame|frame)=\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/)
+  if (!frame) return null
+  const [windowLeft, windowTop, windowRight, windowBottom] = frame.slice(1).map(Number)
+  if (windowLeft < 0 || windowTop < 0 || windowRight <= windowLeft || windowBottom <= windowTop) return null
   const activities = dump.split(/^\s*ACTIVITY /m)
-  const wallet = activities.find(activity => activity.startsWith(`${appId}/`))
-  if (!wallet) return null
+  const wallets = activities.filter(activity => activity.startsWith(`${appId}/.MainActivity `))
+  if (wallets.length !== 1) return null
   const frames = []
   let rectangle
-  for (const line of wallet.split('\n')) {
-    const match = line.match(/^(\s+)([\w.$]+)\{[^\n]*?\s(-?\d+),(-?\d+)-(-?\d+),(-?\d+)(?:\s|\})/)
+  for (const line of wallets[0].split('\n')) {
+    const match = line.match(/^(\s+)([\w.$]+)\{[\da-f]+ ([VIG.])\S+\s+\S+\s+(-?\d+),(-?\d+)-(-?\d+),(-?\d+)(?:\s|\})/i)
     if (!match) continue
-    const [, whitespace, className, ...coordinates] = match
+    const [, whitespace, className, visibility, ...coordinates] = match
     const indent = whitespace.length
     const [x, y, right, bottom] = coordinates.map(Number)
     while (frames.at(-1)?.indent >= indent) frames.pop()
     if (className.endsWith('.DecorView')) frames.length = 0
     const parent = frames.at(-1)
-    frames.push({ indent, left: (parent?.left ?? 0) + x, top: (parent?.top ?? 0) + y,
-      decor: parent?.decor ?? className.endsWith('.DecorView') })
+    frames.push({ indent, left: (parent?.left ?? windowLeft) + x, top: (parent?.top ?? windowTop) + y,
+      decor: parent?.decor ?? className.endsWith('.DecorView'), visible: visibility === 'V' && (parent?.visible ?? true) })
     if (!line.includes(`${appId}:id/webview`) && !line.includes('app:id/webview')) continue
-    if (!frames.at(-1).decor || !className.endsWith('WebView')
+    if (!frames.at(-1).decor || !frames.at(-1).visible || !className.endsWith('WebView')
       || right <= x || bottom <= y) continue
     if (rectangle) return null
     const { left, top } = frames.at(-1)
-    rectangle = { left, top, right: left + right - x, bottom: top + bottom - y }
+    const bounds = { left, top, right: left + right - x, bottom: top + bottom - y }
+    if (bounds.left < windowLeft || bounds.top < windowTop || bounds.right > windowRight || bounds.bottom > windowBottom)
+      return null
+    rectangle = bounds
   }
   return rectangle ?? null
 }
 
 async function getWebViewBounds() {
-  let diagnosis = 'wallet did not come to foreground'
-  try {
-    return await waitFor('foreground native WebView bounds', () => {
-      if (!walletIsForeground()) return null
-      // Inspect the Activity first so a cold accessibility tree cannot hold up
-      // the WebView renderer. Only use its view offsets at screen origin.
-      const window = adb('shell', 'dumpsys', 'window', 'windows').split(/^\s*Window #\d+ /m)
-        .find(block => block.split('\n', 1)[0].includes(`${appId}/.MainActivity`))
-      if (window && /\b(?:mFrame|frame)=\[0,0\]\[\d+,\d+\]/.test(window.replaceAll(' ', ''))) {
-        const bounds = nativeHierarchyBounds(adb('shell', 'dumpsys', 'activity', 'top'))
-        if (bounds) return bounds
-      }
-      const xml = adb('shell', 'file=/data/local/tmp/pdao-candidate-ui.xml; rm -f "$file"; '
-        + 'uiautomator dump "$file" 2>&1; if [ -s "$file" ]; then cat "$file"; fi; rm -f "$file"')
-      const bounds = webViewBounds(xml)
-      if (bounds) return bounds
-      diagnosis = xml.match(/^ERROR:[^\n]*/m)?.[0] ??
-        `UIAutomator returned ${xml.match(/<node\b/g)?.length ?? 0} nodes and no unambiguous wallet WebView`
-      return null
-    }, 30_000)
-  } catch (error) {
-    throw new Error(`${error.message}. ${diagnosis}`)
-  }
+  return waitFor('foreground native WebView bounds', () => {
+    if (!walletIsForeground()) return null
+    // Android 15 emits detailed Frames only in the full (-a) WindowManager dump.
+    const windows = adb('shell', 'dumpsys', 'window', '-a', 'windows')
+    return nativeHierarchyBounds(adb('shell', 'dumpsys', 'activity', 'top'), windows)
+  }, 30_000)
 }
 
 async function click(label, selector, text) {
-  // UIAutomator may initialize accessibility. Measure the CSS target after the dump.
+  // Measure the CSS target after reading the native screen rectangle.
   const { left, top, right, bottom } = await getWebViewBounds()
   const point = await waitFor(label, () => evaluate(async (query, expectedText) => {
     const button = [...document.querySelectorAll(query)]
@@ -177,91 +152,105 @@ async function navigate(label, hash) {
   await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
 }
 
-try {
-  const target = await waitFor('the wallet WebView', async () => {
-    try {
-      const response = await fetch(`${debuggerOrigin}/json/list`, { signal: AbortSignal.timeout(1500) })
-      const pages = await response.json()
-      return pages.find(page => page.type === 'page' && page.webSocketDebuggerUrl
-        && page.url.startsWith(`${localOrigin}/`))
-    } catch {
-      return null
+async function runSmoke() {
+  const appPid = adb('shell', 'pidof', appId)
+  if (!/^\d+$/.test(appPid)) throw new Error(`Expected one running ${appId} process`)
+  const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${appPid}`)
+  if (!/^\d+$/.test(port)) throw new Error('ADB did not allocate a WebView inspection port')
+  const debuggerOrigin = `http://127.0.0.1:${port}`
+  try {
+    const target = await waitFor('the wallet WebView', async () => {
+      try {
+        const response = await fetch(`${debuggerOrigin}/json/list`, { signal: AbortSignal.timeout(1500) })
+        const pages = await response.json()
+        return pages.find(page => page.type === 'page' && page.webSocketDebuggerUrl
+          && page.url.startsWith(`${localOrigin}/`))
+      } catch {
+        return null
+      }
+    }, 30_000)
+    const socketPath = new URL(target.webSocketDebuggerUrl).pathname
+    socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`)
+    const open = Promise.withResolvers()
+    socket.addEventListener('open', open.resolve, { once: true })
+    socket.addEventListener('error', () => open.reject(new Error('Could not connect to the wallet WebView')), { once: true })
+    await Promise.race([open.promise, delay(5000, undefined, { ref: false }).then(() => {
+      throw new Error('Timed out connecting to the wallet WebView')
+    })])
+    socket.addEventListener('close', event => {
+      const error = `Wallet WebView disconnected (CDP close ${event.code})`
+      failures.push(error)
+      for (const reject of pending.values()) reject({ error: { message: error } })
+      pending.clear()
+    })
+    socket.addEventListener('message', event => {
+      const { id, method, params, ...response } = JSON.parse(event.data)
+      if (id) {
+        pending.get(id)?.(response)
+        pending.delete(id)
+      } else if (method === 'Runtime.exceptionThrown') {
+        failures.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
+      } else if (method === 'Inspector.targetCrashed'
+        || (method === 'Page.frameNavigated' && !params.frame.parentId
+          && !params.frame.url.startsWith(`${localOrigin}/`))) {
+        failures.push(`Unexpected wallet WebView event: ${method}`)
+      } else if (method === 'Log.entryAdded' && params.entry.level === 'error'
+        && params.entry.source === 'network' && params.entry.url?.startsWith(`${localOrigin}/`)) {
+        failures.push(`Bundled resource failed: ${params.entry.url} ${params.entry.text}`)
+      }
+    })
+    for (const domain of ['Runtime', 'Inspector', 'Page', 'Log']) await send(`${domain}.enable`)
+
+    await waitFor('native wallet at its bundled origin', () => evaluate(() =>
+      location.origin === 'https://localhost' && window.Capacitor?.getPlatform() === 'android'
+      && Boolean(window.PDAO_CONFIG) && document.readyState !== 'loading'))
+    await click('guest entry', '.welcome-screen button', 'Explore privately without sign-in')
+    await waitFor('guest overview', () => evaluate(() =>
+      location.hash === '#overview' && Boolean(document.querySelector('h1')?.textContent.trim())
+      && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
+      && !document.querySelector('.welcome-screen')))
+    console.log('Guest overview passed')
+
+    await navigate('Ask PDAO', '#ask')
+    await waitFor('Ask composer', () => evaluate(() => {
+      const panel = document.querySelector('#pdao-assistant.ask-full')
+      return panel && !panel.hidden && panel.querySelector('textarea[aria-label="Your question"]')
+        && panel.querySelector('button[type="submit"]')?.disabled === true
+    }))
+    console.log('Ask composer passed')
+
+    await navigate('Cards', '#cards')
+    await waitFor('Card art and guest sign-in gate', () => evaluate(() => {
+      const panel = document.querySelector('.card-enrollment')
+      const image = panel?.querySelector('img')
+      return panel?.querySelector('h2')?.textContent === 'Card early access' && image?.complete && image.naturalWidth > 0
+        && [...panel.querySelectorAll('button')].some(button => button.textContent.trim() === 'Sign in for early access')
+    }))
+    console.log('Card early access passed')
+
+    await navigate('PrivatePAY', '#payments')
+    await waitFor('offline PrivatePAY guest gate', () => evaluate(() => {
+      const panel = document.querySelector('.payments-layout')
+      return panel?.querySelector('.payment-rail b')?.textContent === 'PrivatePAY status unavailable'
+        && panel.querySelector('.wallet-needed')?.textContent.includes('Connect or select a Solana wallet to pay.')
+        && panel.querySelector('select')?.value === ''
+        && panel.querySelector('.payment-quote')?.disabled === true
+        && !panel.querySelector('[role="alert"]')
+    }))
+    console.log('PrivatePAY guest gate passed')
+  } catch (error) {
+    if (socket?.readyState === WebSocket.OPEN) {
+      const page = await evaluate(() => ({
+        origin: location.origin, route: location.hash, state: document.readyState, platform: window.Capacitor?.getPlatform(),
+        buttons: [...document.querySelectorAll('button')].slice(0, 12).map(button => button.textContent.trim()),
+      })).catch(() => undefined)
+      console.error('Android guest view at failure', page)
     }
-  }, 30_000)
-  const socketPath = new URL(target.webSocketDebuggerUrl).pathname
-  socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`)
-  const open = Promise.withResolvers()
-  socket.addEventListener('open', open.resolve, { once: true })
-  socket.addEventListener('error', () => open.reject(new Error('Could not connect to the wallet WebView')), { once: true })
-  await Promise.race([open.promise, delay(5000, undefined, { ref: false }).then(() => {
-    throw new Error('Timed out connecting to the wallet WebView')
-  })])
-  socket.addEventListener('close', () => failures.push('Wallet WebView disconnected'))
-  socket.addEventListener('message', event => {
-    const { id, method, params, ...response } = JSON.parse(event.data)
-    if (id) {
-      pending.get(id)?.(response)
-      pending.delete(id)
-    } else if (method === 'Runtime.exceptionThrown') {
-      failures.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
-    } else if (method === 'Inspector.targetCrashed'
-      || (method === 'Page.frameNavigated' && !params.frame.parentId
-        && !params.frame.url.startsWith(`${localOrigin}/`))) {
-      failures.push(`Unexpected wallet WebView event: ${method}`)
-    } else if (method === 'Log.entryAdded' && params.entry.level === 'error'
-      && params.entry.source === 'network' && params.entry.url?.startsWith(`${localOrigin}/`)) {
-      failures.push(`Bundled resource failed: ${params.entry.url} ${params.entry.text}`)
-    }
-  })
-  for (const domain of ['Runtime', 'Inspector', 'Page', 'Log']) await send(`${domain}.enable`)
-
-  await waitFor('native wallet at its bundled origin', () => evaluate(() =>
-    location.origin === 'https://localhost' && window.Capacitor?.getPlatform() === 'android'
-    && Boolean(window.PDAO_CONFIG) && document.readyState !== 'loading'))
-  await click('guest entry', '.welcome-screen button', 'Explore privately without sign-in')
-  await waitFor('guest overview', () => evaluate(() =>
-    location.hash === '#overview' && Boolean(document.querySelector('h1')?.textContent.trim())
-    && Boolean(document.querySelector('button[aria-label="Refresh portfolio balances and market prices"]'))
-    && !document.querySelector('.welcome-screen')))
-  console.log('Guest overview passed')
-
-  await navigate('Ask PDAO', '#ask')
-  await waitFor('Ask composer', () => evaluate(() => {
-    const panel = document.querySelector('#pdao-assistant.ask-full')
-    return panel && !panel.hidden && panel.querySelector('textarea[aria-label="Your question"]')
-      && panel.querySelector('button[type="submit"]')?.disabled === true
-  }))
-  console.log('Ask composer passed')
-
-  await navigate('Cards', '#cards')
-  await waitFor('Card art and guest sign-in gate', () => evaluate(() => {
-    const panel = document.querySelector('.card-enrollment')
-    const image = panel?.querySelector('img')
-    return panel?.querySelector('h2')?.textContent === 'Card early access' && image?.complete && image.naturalWidth > 0
-      && [...panel.querySelectorAll('button')].some(button => button.textContent.trim() === 'Sign in for early access')
-  }))
-  console.log('Card early access passed')
-
-  await navigate('PrivatePAY', '#payments')
-  await waitFor('offline PrivatePAY guest gate', () => evaluate(() => {
-    const panel = document.querySelector('.payments-layout')
-    return panel?.querySelector('.payment-rail b')?.textContent === 'PrivatePAY status unavailable'
-      && panel.querySelector('.wallet-needed')?.textContent.includes('Connect or select a Solana wallet to pay.')
-      && panel.querySelector('select')?.value === ''
-      && panel.querySelector('.payment-quote')?.disabled === true
-      && !panel.querySelector('[role="alert"]')
-  }))
-  console.log('PrivatePAY guest gate passed')
-} catch (error) {
-  if (socket?.readyState === WebSocket.OPEN) {
-    const page = await evaluate(() => ({
-      origin: location.origin, route: location.hash, state: document.readyState, platform: window.Capacitor?.getPlatform(),
-      buttons: [...document.querySelectorAll('button')].slice(0, 12).map(button => button.textContent.trim()),
-    })).catch(() => undefined)
-    console.error('Android guest view at failure', page)
+    throw error
+  } finally {
+    socket?.close()
+    adb('forward', '--remove', `tcp:${port}`)
   }
-  throw error
-} finally {
-  socket?.close()
-  adb('forward', '--remove', `tcp:${port}`)
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runSmoke()

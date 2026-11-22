@@ -33,66 +33,38 @@
   color: var(--muted);
 }
 
-.assistant-plans-options,
-.assistant-plans-allowances {
+.assistant-plans-options {
   display: grid;
   gap: .55rem;
   margin: .55rem 0 0;
 }
 
-.assistant-plans-options dt,
-.assistant-plans-allowances dt {
+.assistant-plans-options dt {
   color: var(--text);
   font-weight: 600;
 }
 
-.assistant-plans-allowances {
-  margin: 0 0 .7rem;
-  padding-block: .6rem;
-  border-block: 1px solid var(--line);
+.assistant-plans-status {
+  margin-block: .7rem .3rem;
+  color: var(--muted);
 }
 
-.assistant-plans-allowances > div {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .45rem;
-}
-
-.assistant-plans-allowances dd {
-  margin: 0;
-  text-align: end;
-}
-
-.assistant-plans-offers {
-  display: grid;
-  gap: .4rem;
-  margin: .45rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.assistant-plans-offers li {
+.assistant-plans-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: .15rem .75rem;
-  padding-block-start: .35rem;
-  border-block-start: 1px solid var(--line);
 }
 
-.assistant-plans-offers span {
-  display: block;
-}
-
-.assistant-plans-offers a {
+.assistant-plans-actions button {
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
   color: var(--aqua);
 }
 
-.assistant-plans :is(summary, a):focus-visible {
+.assistant-plans :is(summary, button):focus-visible {
   outline: 2px solid var(--aqua);
   outline-offset: 2px;
 }

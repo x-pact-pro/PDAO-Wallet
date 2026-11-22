@@ -4,7 +4,8 @@ import { AddressLookupTableAccount, Keypair, PublicKey, TransactionMessage, Vers
 import bs58 from 'bs58'
 import {
   assertJupiterReviewCurrent, decodeJupiterTransaction, jupiterMessageHash, JUPITER_REVIEW_MS,
-  normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, saveJupiterReceipt, verifySignedJupiterOrder,
+  CLASSIC_TOKEN_PROGRAM, normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt,
+  readJupiterSwapMint, saveJupiterReceipt, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
 
@@ -64,7 +65,7 @@ for (const fixture of fixtures) {
   assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 101 }, params.selection, 100), /swap fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, inputAmount: params.intent.inputAmount - 1n } }), /Jupiter instruction amount|wraps more SOL/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, minimumOutput: params.intent.quotedOutput } }), /minimum output/)
-  await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, outputMint: params.intent.inputMint } }), /mints or destination/)
+  await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, outputMint: params.intent.inputMint } }), /verified classic SPL mint/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, maxPriorityFee: 0n } }), /compute fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, platformFeeBps: 0 } }), /platform fee/)
   params.result.postBalances[0] -= 1n
@@ -72,6 +73,87 @@ for (const fixture of fixtures) {
   params.result.postBalances[0] += 1n
   params.result.innerInstructions = null
   await assert.rejects(inspectJupiterSwap(params), /inner-instruction evidence/)
+}
+
+// Recompile the captured route shapes with a fixture classic mint on both sides.
+// Mint, lookup tables, and simulation responses are local fixture data.
+const tokenMint = new PublicKey(Uint8Array.from({ length: 32 }, () => 43))
+const classic = new PublicKey(CLASSIC_TOKEN_PROGRAM)
+const ata = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+const mintData = new Uint8Array(82)
+mintData[44] = 8
+mintData[45] = 1
+const mintAccount = { owner: classic, data: mintData, executable: false }
+const mintRpc = { getAccountInfo: async (address, commitment) => {
+  assert(address.equals(tokenMint))
+  assert.equal(commitment, 'confirmed')
+  return mintAccount
+} }
+const token = await readJupiterSwapMint(mintRpc, tokenMint.toBase58())
+assert.equal(token.decimals, 8)
+await assert.rejects(readJupiterSwapMint({ getAccountInfo: async () => null }, token.mint), /not a classic SPL token mint/)
+await assert.rejects(readJupiterSwapMint({ getAccountInfo: async () => ({ ...mintAccount, owner: ata }) }, token.mint), /not a classic SPL token mint/)
+mintData[45] = 0
+await assert.rejects(readJupiterSwapMint(mintRpc, token.mint), /uninitialized/)
+mintData[45] = 1
+
+for (const fixture of fixtures) {
+  const { selection, order, result, connection, transaction, tables } = replay(fixture)
+  const payer = new PublicKey(selection.payer)
+  const deriveAta = async mint => (await PublicKey.findProgramAddress(
+    [payer.toBytes(), classic.toBytes(), mint.toBytes()], ata,
+  ))[0]
+  const oldAccount = (await deriveAta(new PublicKey(USDC_MINT))).toBase58()
+  const newAccount = await deriveAta(tokenMint)
+  const remap = key => key.toBase58() === USDC_MINT ? tokenMint : key.toBase58() === oldAccount ? newAccount : key
+  const message = TransactionMessage.decompile(transaction.message, { addressLookupTableAccounts: tables })
+  for (const instruction of message.instructions) {
+    instruction.keys = instruction.keys.map(key => ({ ...key, pubkey: remap(key.pubkey) }))
+  }
+  const customTables = tables.map(table => new AddressLookupTableAccount({
+    key: table.key, state: { ...table.state, addresses: table.state.addresses.map(remap) },
+  }))
+  const customTx = new VersionedTransaction(message.compileToV0Message(customTables))
+  const oldKeys = transaction.message.getAccountKeys({ addressLookupTableAccounts: tables })
+  const newKeys = customTx.message.getAccountKeys({ addressLookupTableAccounts: customTables })
+  const addresses = Array.from({ length: newKeys.length }, (_, index) => newKeys.get(index).toBase58())
+  const indexes = Array.from({ length: oldKeys.length }, (_, index) => addresses.indexOf(remap(oldKeys.get(index)).toBase58()))
+  assert(indexes.every(index => index >= 0))
+  const balances = rows => {
+    const mapped = []
+    rows.forEach((value, index) => { mapped[indexes[index]] = value })
+    return mapped
+  }
+  const tokenBalances = rows => rows.map(row => ({ ...row, accountIndex: indexes[row.accountIndex],
+    ...(row.mint === USDC_MINT ? { mint: token.mint, uiTokenAmount: { ...row.uiTokenAmount, decimals: token.decimals } } : {}),
+  }))
+  const simulation = {
+    ...result,
+    loadedAddresses: {
+      writable: newKeys.accountKeysFromLookups.writable, readonly: newKeys.accountKeysFromLookups.readonly,
+    },
+    preBalances: balances(result.preBalances), postBalances: balances(result.postBalances),
+    preTokenBalances: tokenBalances(result.preTokenBalances), postTokenBalances: tokenBalances(result.postTokenBalances),
+    innerInstructions: result.innerInstructions.map(group => ({ ...group, instructions: group.instructions.map(inner => ({
+      ...inner, parsed: inner.parsed ? { ...inner.parsed, info: Object.fromEntries(Object.entries(inner.parsed.info)
+        .map(([key, value]) => [key, value === oldAccount ? newAccount.toBase58() : value === USDC_MINT ? token.mint : value])) } : inner.parsed,
+    })) })),
+  }
+  const rewrite = mint => mint === USDC_MINT ? token.mint : mint
+  const customSelection = { ...selection, inputMint: rewrite(selection.inputMint), outputMint: rewrite(selection.outputMint), token }
+  const customOrder = { ...order, inputMint: customSelection.inputMint, outputMint: customSelection.outputMint,
+    feeMint: rewrite(order.feeMint), platformFee: { ...order.platformFee, feeMint: rewrite(order.platformFee.feeMint) },
+    transaction: wire(customTx),
+  }
+  assert.throws(() => readJupiterIntent(customOrder, { ...customSelection, token: undefined }, 100), /verified classic SPL mint/)
+  const intent = readJupiterIntent(customOrder, customSelection, 100)
+  const config = { transaction: customTx, intent, connection: {
+    ...connection, getAddressLookupTable: async key => ({ value: customTables.find(table => table.key.equals(key)) }),
+    simulateTransaction: async () => ({ value: simulation }),
+  } }
+  await inspectJupiterSwap(config)
+  simulation.postTokenBalances.find(row => row.accountIndex === addresses.indexOf(newAccount.toBase58())).uiTokenAmount.decimals = 6
+  await assert.rejects(inspectJupiterSwap(config), /mints/)
 }
 
 const sample = replay(fixtures[0])

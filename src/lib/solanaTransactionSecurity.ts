@@ -1,8 +1,7 @@
 import { AddressLookupTableAccount, PublicKey, TransactionMessage } from '@solana/web3.js'
 import type { Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
-import { jupiterMessageHash, SOL_MINT, USDC_MINT, type JupiterIntent } from './jupiterOrder.ts'
+import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
 
-const SPL = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
@@ -18,7 +17,10 @@ export type InspectedSwap = Readonly<{
   maxAccountRent: bigint
 }>
 
-type RouteAccounts = Readonly<{ payer: string; source: string; destination: string; wsol: string; usdc: string }>
+type RouteAccounts = Readonly<{
+  payer: string; source: string; destination: string; wsol: string
+  tokenAccount: string; token: ReturnType<typeof jupiterSwapToken>
+}>
 type SwapRpc = Pick<Connection, 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
 
 // Fixed-size Swap variants from the Jupiter aggregator v6 IDL. Variants with
@@ -93,15 +95,18 @@ function inspectSimulation(
       !preTokenBalances || !postTokenBalances || fee == null || !innerInstructions)
     throw new Error('Solana RPC did not return the account and inner-instruction evidence needed to inspect this order.')
   if (fee < 0n || fee > maxNetworkFee) throw new Error('Simulated network fee exceeds the reviewed fee ceiling.')
-  const walletAccounts = new Set([accounts.payer, accounts.wsol, accounts.usdc])
+  const { tokenAccount, token, wsol, payer } = accounts
+  const walletAccounts = new Set([payer, wsol, tokenAccount])
   function balances(rows: TokenBalance[]) {
     const byAccount = new Map<string, bigint>()
     for (const row of rows) {
       const address = keys[row.accountIndex]
       if (!address || !row.owner || !row.programId || !/^\d{1,20}$/.test(row.uiTokenAmount.amount))
         throw new Error('Solana RPC returned incomplete token account evidence.')
-      if (address === accounts.usdc || address === accounts.wsol) {
-        if (row.owner !== accounts.payer || row.programId !== SPL || row.mint !== (address === accounts.usdc ? USDC_MINT : SOL_MINT))
+      if (address === tokenAccount || address === wsol) {
+        if (row.owner !== payer || row.programId !== SPL ||
+            row.mint !== (address === tokenAccount ? token.mint : SOL_MINT) ||
+            row.uiTokenAmount.decimals !== (address === tokenAccount ? token.decimals : 9))
           throw new Error('Simulated swap token accounts do not match the reviewed wallet and mints.')
       }
       if (row.owner === accounts.payer) {
@@ -112,7 +117,7 @@ function inspectSimulation(
     return byAccount
   }
   const before = balances(preTokenBalances), after = balances(postTokenBalances)
-  if (!after.has(accounts.usdc) || after.has(accounts.wsol)) throw new Error('Swap did not leave the expected USDC and unwrapped SOL accounts.')
+  if (!after.has(tokenAccount) || after.has(wsol)) throw new Error('Swap did not leave the reviewed token account and unwrapped SOL.')
   const lamportDelta = (address: string) => {
     const index = keys.indexOf(address)
     if (index < 0 || typeof preBalances[index] !== 'bigint' || typeof postBalances[index] !== 'bigint')
@@ -120,7 +125,7 @@ function inspectSimulation(
     return postBalances[index] - preBalances[index]
   }
   for (const address of walletAccounts) {
-    if (address !== accounts.payer && address !== accounts.usdc && address !== accounts.wsol &&
+    if (address !== payer && address !== tokenAccount && address !== wsol &&
         (before.get(address) !== after.get(address) || lamportDelta(address) !== 0n))
       throw new Error('Simulation changed an unrelated wallet token account.')
   }
@@ -159,13 +164,13 @@ function inspectSimulation(
   const received = grossReceived - outputFee
   if (spent !== intent.inputAmount || received < intent.minimumOutput) throw new Error('Simulated route transfers do not match the reviewed input and minimum output.')
 
-  const usdcDelta = after.get(accounts.usdc)! - (before.get(accounts.usdc) ?? 0n)
-  const usdcRent = lamportDelta(accounts.usdc)
-  const solDelta = lamportDelta(accounts.payer) + lamportDelta(accounts.wsol) + usdcRent + fee
-  if (usdcRent < 0n || usdcRent > maxAccountRent || (before.has(accounts.usdc) && usdcRent !== 0n) ||
-      (intent.inputMint === SOL_MINT ? wrapped !== spent || solDelta !== -spent || usdcDelta !== received
-        : usdcDelta !== -spent || solDelta !== received))
-    throw new Error('Simulated wallet SOL, USDC or account rent differs from the reviewed swap.')
+  const tokenDelta = after.get(tokenAccount)! - (before.get(tokenAccount) ?? 0n)
+  const tokenRent = lamportDelta(tokenAccount)
+  const solDelta = lamportDelta(payer) + lamportDelta(wsol) + tokenRent + fee
+  if (tokenRent < 0n || tokenRent > maxAccountRent || (before.has(tokenAccount) && tokenRent !== 0n) ||
+      (intent.inputMint === SOL_MINT ? wrapped !== spent || solDelta !== -spent || tokenDelta !== received
+        : tokenDelta !== -spent || solDelta !== received))
+    throw new Error('Simulated wallet SOL, token amount or account rent differs from the reviewed swap.')
 }
 
 export async function inspectJupiterSwap({ connection, transaction, intent }: {
@@ -191,8 +196,10 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   const derive = async (mint: string) => (await PublicKey.findProgramAddress(
     [payer.toBytes(), new PublicKey(SPL).toBytes(), new PublicKey(mint).toBytes()], new PublicKey(ATA),
   ))[0].toBase58()
-  const [wsol, usdc] = await Promise.all([derive(SOL_MINT), derive(USDC_MINT)])
-  const accounts = { payer: intent.payer, wsol, usdc, source: intent.inputMint === SOL_MINT ? wsol : usdc, destination: intent.outputMint === SOL_MINT ? wsol : usdc }
+  const token = jupiterSwapToken(intent)
+  const [wsol, tokenAccount] = await Promise.all([derive(SOL_MINT), derive(token.mint)])
+  const accounts = { payer: intent.payer, wsol, token, tokenAccount,
+    source: intent.inputMint === SOL_MINT ? wsol : tokenAccount, destination: intent.outputMint === SOL_MINT ? wsol : tokenAccount }
   const keyList = message.getAccountKeys({ addressLookupTableAccounts: tables })
   const addresses = Array.from({ length: keyList.length }, (_, index) => keyList.get(index)!.toBase58())
   const writableAccounts = addresses.filter((_, index) => message.isAccountWritable(index))
@@ -217,7 +224,7 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
         break
       }
       case ATA: {
-        const address = at(3) === SOL_MINT ? wsol : at(3) === USDC_MINT ? usdc : undefined
+        const address = at(3) === SOL_MINT ? wsol : at(3) === token.mint ? tokenAccount : undefined
         if (routeIndex >= 0 || !address || created.has(address) || data.length > 1 || ![0, 1].includes(data[0] ?? 0) ||
             (keys.length !== 6 && !(keys.length === 7 && at(6) === 'SysvarRent111111111111111111111111111111111')) ||
             at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== intent.payer || at(4) !== SYSTEM || at(5) !== SPL) reject()

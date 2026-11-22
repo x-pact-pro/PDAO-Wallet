@@ -1,19 +1,34 @@
 import type { SolanaMobileWalletAdapterWalletConfig } from '@solana-mobile/wallet-standard-mobile'
+import type { Wallet } from '@wallet-standard/base'
 import { afterEach, expect, it, vi } from 'vitest'
-import { hostedWalletConnectionsUrl, mobileWalletBrowserLinks, parseWatchedWalletAddress } from './walletConnectionModes'
+import { hostedWalletConnectionsUrl, parseWatchedWalletAddress } from './walletConnectionModes'
 
-const { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered } = vi.hoisted(() => {
+const { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet } = vi.hoisted(() => {
   class LocalSolanaMobileWalletAdapterWallet {}
-  const registered: LocalSolanaMobileWalletAdapterWallet[] = []
+  const registered: (LocalSolanaMobileWalletAdapterWallet | Wallet)[] = []
   const registerMwa = vi.fn<(config: SolanaMobileWalletAdapterWalletConfig) => void>()
-  return { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered }
+  const getPlatform = vi.fn(() => 'web')
+  const nativeProviders = vi.fn<() => Promise<{ packageName: string }[]>>()
+  const makeNativeWallet = vi.fn<(packageName: string) => Promise<Wallet | undefined>>()
+  return { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet }
 })
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform } }))
+vi.mock('./nativeMobileWallet', () => ({ getNativeMobileWalletProviders: nativeProviders, makeNativeMobileWallet: makeNativeWallet }))
 vi.mock('@solana-mobile/wallet-standard-mobile', () => ({ LocalSolanaMobileWalletAdapterWallet, registerMwa }))
-vi.mock('@wallet-standard/app', () => ({ getWallets: () => ({ get: () => registered }) }))
+vi.mock('@wallet-standard/app', () => ({ getWallets: () => ({
+  get: () => registered,
+  register(wallet: Wallet) {
+    registered.push(wallet)
+    return () => { registered.splice(registered.indexOf(wallet), 1) }
+  },
+}) }))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
   registerMwa.mockReset()
+  getPlatform.mockReturnValue('web')
+  nativeProviders.mockReset()
+  makeNativeWallet.mockReset()
   registered.length = 0
 })
 
@@ -50,6 +65,36 @@ it('reports unavailable when the SDK does not register a wallet', async () => {
   await expect(initializeMobileWalletAdapter()).resolves.toBe('unavailable')
 })
 
+it('keeps each installed native wallet stable and removes a wallet no longer visible in this profile', async () => {
+  const { initializeMobileWalletAdapter, isRegisteredNativeMobileWallet } = await import('./walletConnectionModes')
+  vi.stubGlobal('window', { isSecureContext: true })
+  getPlatform.mockReturnValue('android')
+  const jupiter = { packageName: 'ag.jup.jupiter.android' }
+  const phantom = { packageName: 'app.phantom' }
+  const jupiterWallet = { name: 'Jupiter' } as Wallet
+  const phantomWallet = { name: 'Phantom' } as Wallet
+  nativeProviders.mockResolvedValue([jupiter, phantom])
+  makeNativeWallet.mockResolvedValueOnce(jupiterWallet).mockResolvedValueOnce(phantomWallet)
+
+  await expect(Promise.all([initializeMobileWalletAdapter(), initializeMobileWalletAdapter()]))
+    .resolves.toEqual(['registered', 'registered'])
+  expect(makeNativeWallet.mock.calls).toEqual([[jupiter.packageName], [phantom.packageName]])
+  expect(registered).toEqual([jupiterWallet, phantomWallet])
+  expect(isRegisteredNativeMobileWallet({ ...jupiterWallet })).toBe(false)
+
+  nativeProviders.mockResolvedValue([phantom])
+  await expect(initializeMobileWalletAdapter()).resolves.toBe('registered')
+  expect(registered).toEqual([phantomWallet])
+  expect(isRegisteredNativeMobileWallet(phantomWallet)).toBe(true)
+  expect(isRegisteredNativeMobileWallet(jupiterWallet)).toBe(false)
+  expect(makeNativeWallet).toHaveBeenCalledTimes(2)
+
+  nativeProviders.mockResolvedValue([])
+  await expect(initializeMobileWalletAdapter()).resolves.toBe('unavailable')
+  expect(registered).toHaveLength(0)
+  expect(registerMwa).not.toHaveBeenCalled()
+})
+
 it('validates public watch addresses and checks EVM mixed-case checksums', () => {
   expect(parseWatchedWalletAddress('solana', ' 11111111111111111111111111111111 ')).toBe('11111111111111111111111111111111')
   expect(parseWatchedWalletAddress('evm', '0x5aeda56215b167893e80b4fe645ba6d5bab767de'))
@@ -58,9 +103,8 @@ it('validates public watch addresses and checks EVM mixed-case checksums', () =>
   expect(() => parseWatchedWalletAddress('evm', '0x5aEDA56215b167893e80B4fE645BA6d5Bab767DE')).toThrow('public Ethereum address')
 })
 
-it('targets only the pinned HTTPS wallet inside supported wallet browsers', () => {
-  for (const link of [mobileWalletBrowserLinks.phantom, mobileWalletBrowserLinks.solflare]) {
-    expect(decodeURIComponent(new URL(link).pathname.split('/').at(-1)!)).toBe(hostedWalletConnectionsUrl)
-  }
-  expect(new URL(mobileWalletBrowserLinks.metamask).pathname).toBe(`/dapp/${new URL(hostedWalletConnectionsUrl).hostname}`)
+it('pins the extension address import to the exact PrivateDAO origin and route', () => {
+  const url = new URL(hostedWalletConnectionsUrl)
+  expect(url.origin).toBe('https://main.d1yr54h1b2l04l.amplifyapp.com')
+  expect(url.pathname + url.search + url.hash).toBe('/#wallet')
 })

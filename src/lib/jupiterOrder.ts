@@ -1,20 +1,45 @@
 import { verifyAsync } from '@noble/ed25519'
-import { VersionedTransaction, type Connection } from '@solana/web3.js'
+import { PublicKey, VersionedTransaction, type Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const JUPITER_REVIEW_MS = 25_000
+export const CLASSIC_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 export const MAX_JUPITER_PRIORITY_LAMPORTS = 100_000
 const MAX_SWAP_BPS = 100
 const MAX_U64 = (1n << 64n) - 1n
+const verifiedMint: unique symbol = Symbol('verified SPL mint')
+export type VerifiedSwapMint = Readonly<{ mint: string; decimals: number; [verifiedMint]: true }>
+
+export async function readJupiterSwapMint(connection: Pick<Connection, 'getAccountInfo'>, mint: string): Promise<VerifiedSwapMint> {
+  const key = new PublicKey(mint)
+  if (key.toBase58() !== mint || mint === SOL_MINT) throw new Error('Choose a Solana token mint other than wrapped SOL.')
+  const account = await connection.getAccountInfo(key, 'confirmed')
+  if (!account || account.executable || account.owner.toBase58() !== CLASSIC_TOKEN_PROGRAM || account.data.length !== 82)
+    throw new Error('This address is not a classic SPL token mint on Solana Mainnet.')
+  // The classic SPL mint layout stores decimals and initialization after the supply.
+  const view = new DataView(account.data.buffer, account.data.byteOffset, account.data.byteLength)
+  if (view.getUint32(0, true) > 1 || view.getUint8(45) !== 1 || view.getUint32(46, true) > 1)
+    throw new Error('The Solana token mint is uninitialized or has invalid mint data.')
+  return Object.freeze({ mint, decimals: view.getUint8(44), [verifiedMint]: true as const })
+}
 
 export type SwapSelection = Readonly<{
   payer: string
   inputMint: string
   outputMint: string
   inputAmount: bigint
+  token?: VerifiedSwapMint
 }>
+
+export function jupiterSwapToken(selection: SwapSelection): { mint: string; decimals: number } {
+  const { inputMint, outputMint, token } = selection
+  const mint = inputMint === SOL_MINT ? outputMint : outputMint === SOL_MINT ? inputMint : null
+  if (!mint || mint === SOL_MINT || (token ? token[verifiedMint] !== true || token.mint !== mint : mint !== USDC_MINT))
+    throw new Error('Choose SOL and USDC or a verified classic SPL mint.')
+  return token ?? { mint: USDC_MINT, decimals: 6 }
+}
 
 export type JupiterIntent = SwapSelection & Readonly<{
   transactionBase64: string
@@ -47,6 +72,7 @@ function integer(value: unknown, max: number, label: string) {
 }
 
 export function readJupiterIntent(body: unknown, selection: SwapSelection, requestedAt: number): JupiterIntent {
+  jupiterSwapToken(selection)
   const row = record(body)
   const { payer, inputMint, outputMint, inputAmount } = selection
   if (typeof row.transaction !== 'string' || !row.transaction || typeof row.requestId !== 'string' || !row.requestId.trim())
@@ -55,7 +81,6 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
       row.signatureFeePayer !== payer || [row.prioritizationFeePayer, row.rentFeePayer].some(value => value != null && value !== payer))
     throw new Error('Trade requires a wallet-paid Metis ExactIn order.')
   if (row.taker !== payer || row.inputMint !== inputMint || row.outputMint !== outputMint ||
-      inputMint === outputMint || ![inputMint, outputMint].every(mint => mint === SOL_MINT || mint === USDC_MINT) ||
       inputAmount <= 0n || units(row.inAmount, 'input amount') !== inputAmount)
     throw new Error('Jupiter order does not match the selected wallet, assets and amount.')
   const quotedOutput = units(row.outAmount, 'estimated output')
@@ -83,7 +108,7 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
 export function assertJupiterReviewCurrent(intent: JupiterIntent, selection: SwapSelection, now = Date.now()) {
   if (now >= intent.expiresAt) throw new Error('This Jupiter order expired. Request a fresh quote.')
   if (intent.payer !== selection.payer || intent.inputMint !== selection.inputMint ||
-      intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount)
+      intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount || intent.token !== selection.token)
     throw new Error('The wallet or swap selection changed. Request a fresh quote.')
 }
 

@@ -1,11 +1,16 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { localVoiceDevPlugin } from './scripts/voice-local-dev.ts'
+import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.PDAO_GITHUB_PAGES === '1' ? '/PDAO-Wallet-Experience/' : '/',
-  plugins: [react()],
+  plugins: [react(), localVoiceDevPlugin(process.env.PDAO_VOICE_LOCAL_DEV === '1'),
+    voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN)],
   build: {
+    sourcemap: false,
+    target: 'es2022',
     rolldownOptions: {
       output: {
         codeSplitting: {

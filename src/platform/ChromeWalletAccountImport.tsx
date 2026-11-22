@@ -47,6 +47,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
       const url = new URL(hostedWalletConnectionsUrl)
       const granted = await chrome.permissions.request({ permissions: ['scripting'], origins: [`${url.origin}/*`] })
       if (!granted) throw new Error('Chrome needs access to the PrivateDAO connection page to find browser wallets.')
+      if (typeof chrome.scripting?.executeScript !== 'function') throw new Error('Browser wallet import is unavailable in this browser.')
       const home = await chrome.tabs.getCurrent()
       if (generation.current !== attempt) return
       if (home?.id === undefined) throw new Error('Open PrivateDAO in its own extension tab and retry.')
@@ -127,7 +128,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save the address.') }
   }
   return <div className="chrome-wallet-import wallet-provider-context">
-    <p>Import a public address from an installed browser wallet. Your wallet controls signing.</p>
+    <p>Import a public address from an installed browser wallet and save it in PDAO for watching.</p>
     {!accounts.length && <button type="button" className="button-secondary" onClick={() => void search()} disabled={busy}>Find browser wallets</button>}
     {providers.map(p => <button type="button" className="button-secondary" key={`${p.network}:${p.id}`} disabled={busy} onClick={() => void connect(p)}>
       {p.name} · {p.network === 'solana-mainnet' ? 'Solana' : 'Ethereum'}</button>)}
