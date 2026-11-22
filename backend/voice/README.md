@@ -37,6 +37,34 @@ The service verifies the JWT signature and its issuer, audience, subject and exp
 4. Wait for `{ "type": "ready" }`, then send continuous binary PCM16 little-endian, 16 kHz, mono. Approximately 32 ms per frame is preferred. Incoming binary responses are raw PCM16 little-endian, 24 kHz, mono. On `{ "type": "interrupted" }`, stop playing and discard all queued audio from the interrupted response.
 5. `{ "type": "stop" }` or socket close ends the conversation. The server sends `{ "type": "error", "code": "…" }` on stream or protocol failure. No service transcript, raw audio, or token logging is performed.
 
+### Optional inspected quote discussion
+
+For either role, the client may explicitly attach `quote` to the initial `start` event to discuss the snapshot the customer selected. The matching frontend type is `src/lib/reviewedVoiceQuote.ts`. The complete start event is limited to 4096 UTF-8 bytes when it contains a quote; starts without a quote retain the existing 1024-byte limit. The WebSocket's 8192-byte frame limit is unchanged.
+
+All 14 quote fields below are required; extra fields are rejected. No wallet address, provider order ID, transaction payload, receipt, arbitrary description or model instruction is accepted in this object.
+
+| Field | Accepted value |
+| --- | --- |
+| `reference` | UUIDv4 local review identifier, not proof of an order or receipt |
+| `expiresAt` | Safe integer epoch milliseconds, strictly after server time and at most 30 seconds ahead |
+| `network` | Exactly `solana-mainnet` |
+| `provider` | Exactly `jupiter-metis` |
+| `inputMint`, `outputMint` | Distinct canonical base58 encodings of 32 bytes; exactly one is wrapped SOL |
+| `inputAmount`, `estimatedOutput`, `minimumOutput` | Positive normalized display decimal strings: 1–20 integer digits, no leading zeros except `0`, optional 1–255 fractional digits ending in a nonzero digit |
+| `slippageBps`, `platformFeeBps` | Integers from 0 through 100 |
+| `feeMint` | `null` when `platformFeeBps` is zero; otherwise exactly one of the two mints |
+| `networkFeeCeilingSol`, `rentCeilingSol` | Normalized nonnegative display decimal strings in SOL, with at most 20 integer digits and 9 fractional digits; zero is `"0"` |
+
+The minimum must not exceed the estimate, using exact decimal comparison. Exponents, numeric JSON amounts, whitespace, trailing fractional zeros and negative values are rejected. The time bound accommodates a 25-second inspected intent and at most 5 seconds of future clock skew. There is **no grace after the stated expiry**.
+
+Validation establishes format and freshness only. It makes no provider or chain request and does not establish quote provenance, token legitimacy, sufficient funds, transaction safety or a confirmed fill. The model receives the bounded snapshot as data for this session, retaining the existing role and optional Bot planning policy. SOL and the exact canonical USDC mint are named; other mints remain selected SPL tokens. The prompt distinguishes estimated output from the quoted minimum and labels network fee and rent values as ceilings, not actual charges. A request to halve or otherwise resize requires the customer to change the desk input and obtain a fresh quote. There are no model quote, resize, signing, sending or receipt tools.
+
+Malformed, injected, oversized or already expired start input returns the fixed `invalid_start` error before opening the model stream. Invalid JSON within the ordinary 1024-byte envelope retains `invalid_message`. A second start cannot replace the quote. To discuss a replacement, end the call and start a new session with a fresh ticket; no quote is carried into a later unquoted session.
+
+At quote expiry, the gateway sends `{"type":"error","code":"quote_expired"}`, closes the socket with code 1008, stops and immediately aborts the upstream model, and drops late ready, audio, interruption and caption callbacks. Input and output paths also check expiry in case a timer is delayed. Earlier JWT, idle, stop and session limits still apply. The client must independently stop the call and clear **all queued playback** at its local quote expiry, account change or quote replacement: the server cannot retract PCM already delivered. Spoken consent never substitutes for approval in the signing wallet.
+
+The focused `voice.test.mjs` coverage uses synthetic quote data, loopback sockets and an in-process model-stream fixture. It covers exact arithmetic, field and byte bounds, both roles, session isolation, expiry before and after readiness, upstream cancellation and late-output suppression. These tests are not a live Nova accuracy evaluation, a provider quote or a funded execution result.
+
 Sources
 
 - https://docs.aws.amazon.com/nova/latest/nova2-userguide/sonic-getting-started.html

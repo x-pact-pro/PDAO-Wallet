@@ -1,11 +1,11 @@
-export type SignInSection = 'overview' | 'wallet' | 'cards' | 'identity' | 'ask' | 'bots'
+export type SignInSection = 'overview' | 'wallet' | 'cards' | 'identity' | 'ask' | 'bots' | 'trade'
 
 export function signInSection(appState: unknown): SignInSection {
   const section = appState && typeof appState === 'object' && 'walletSection' in appState
     ? appState.walletSection
     : undefined
   return section === 'wallet' || section === 'cards' || section === 'identity' ||
-    section === 'ask' || section === 'bots' ? section : 'overview'
+    section === 'ask' || section === 'bots' || section === 'trade' ? section : 'overview'
 }
 
 export function finishWalletSignIn(appState: unknown) {

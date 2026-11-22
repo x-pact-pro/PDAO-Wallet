@@ -5,9 +5,10 @@ import bs58 from 'bs58'
 import {
   assertJupiterReviewCurrent, decodeJupiterTransaction, jupiterMessageHash, JUPITER_REVIEW_MS,
   CLASSIC_TOKEN_PROGRAM, normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt,
-  readJupiterSwapMint, saveJupiterReceipt, USDC_MINT, verifySignedJupiterOrder,
+  readJupiterSwapMint, saveJupiterReceipt, SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
+import { describeInspectedQuote, quoteReviewQuestion } from '../src/lib/reviewedVoiceQuote.ts'
 
 // Unsigned Jupiter Swap V2 Metis /order results for both sides of SOL/USDC,
 // captured 2026-11-21, with public mainnet simulation balances and token CPIs.
@@ -56,6 +57,20 @@ for (const fixture of fixtures) {
   assert.match(reviewed.messageHash, /^[0-9a-f]{64}$/)
   assert.equal(reviewed.maxNetworkFee, params.result.fee)
   assert.equal(reviewed.maxAccountRent, 0n)
+  const summary = describeInspectedQuote(params.intent, reviewed)
+  assert.match(summary.reference, /^[0-9a-f-]{36}$/)
+  assert.notEqual(summary.reference, describeInspectedQuote(params.intent, reviewed).reference)
+  assert.deepEqual([summary.inputAmount, summary.estimatedOutput, summary.minimumOutput, summary.networkFeeCeilingSol],
+    params.order.outputMint === USDC_MINT ? ['0.011000111', '0.774964', '0.772329', '0.000005918']
+      : ['11.000111', '0.156069556', '0.155538919', '0.000041501'])
+  assert.equal(summary.rentCeilingSol, '0')
+  assert.equal(summary.feeMint, params.intent.feeMint)
+  assert.equal(summary.expiresAt, params.intent.expiresAt)
+  const question = quoteReviewQuestion(summary)
+  assert(question.includes(`Minimum received: ${summary.minimumOutput}`))
+  assert(question.includes(`Network fee ceiling: ${summary.networkFeeCeilingSol} SOL`))
+  assert(![params.intent.payer, params.intent.requestId, params.intent.transactionBase64, reviewed.messageHash]
+    .some(value => JSON.stringify(summary).includes(value) || question.includes(value)))
   assert(Object.isFrozen(params.intent))
   assertJupiterReviewCurrent(params.intent, params.selection, 100 + JUPITER_REVIEW_MS - 1)
   assert.throws(() => assertJupiterReviewCurrent(params.intent, params.selection, 100 + JUPITER_REVIEW_MS), /expired/)
@@ -96,6 +111,23 @@ await assert.rejects(readJupiterSwapMint({ getAccountInfo: async () => ({ ...min
 mintData[45] = 0
 await assert.rejects(readJupiterSwapMint(mintRpc, token.mint), /uninitialized/)
 mintData[45] = 1
+
+// SPL encodes decimals as a u8. Both sizes must reach Ask intact, including
+// the leading fractional zeroes for a mint at the upper end of that range.
+mintData[44] = 255
+const highPrecisionMint = await readJupiterSwapMint(mintRpc, token.mint)
+mintData[44] = token.decimals
+const maximumRawAmount = (1n << 64n) - 1n
+for (const [inputMint, outputMint] of [[SOL_MINT, token.mint], [token.mint, SOL_MINT]]) {
+  const summary = describeInspectedQuote({
+    ...replay(fixtures[0]).intent, inputMint, outputMint, token: highPrecisionMint,
+    inputAmount: maximumRawAmount, quotedOutput: maximumRawAmount, minimumOutput: maximumRawAmount - 1n,
+  }, { maxNetworkFee: maximumRawAmount, maxAccountRent: maximumRawAmount })
+  const question = quoteReviewQuestion(summary)
+  assert(question.length <= 1200, 'A supported SPL amount must fit the public Ask request')
+  assert(question.includes(summary.inputAmount) && question.includes(summary.minimumOutput))
+  assert.equal(question.split(token.mint).length, 2)
+}
 
 for (const fixture of fixtures) {
   const { selection, order, result, connection, transaction, tables } = replay(fixture)

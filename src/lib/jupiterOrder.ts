@@ -150,25 +150,29 @@ export function normalizeJupiterExecution(body: unknown, httpOk: boolean, signat
 
 export type JupiterChainState = 'pending' | 'confirmed' | 'finalized' | 'failed' | 'expired' | 'unavailable'
 type Blockhash = Parameters<Connection['isBlockhashValid']>[0]
-export type JupiterReceipt = Readonly<{ signature: string; blockhash: Blockhash; lastValidBlockHeight: string }>
-const receiptKey = 'pdao-jupiter-swap-receipt-v1'
+export type JupiterReceipt = Readonly<{ signature: string; blockhash: Blockhash; lastValidBlockHeight: string; messageHash?: string }>
+export const jupiterReceiptKey = 'pdao-jupiter-swap-receipt-v1'
 
 export function readJupiterReceipt(storage?: Pick<Storage, 'getItem'>): JupiterReceipt | null {
   try {
-    const raw = (storage ?? globalThis.localStorage).getItem(receiptKey)
+    const raw = (storage ?? globalThis.localStorage).getItem(jupiterReceiptKey)
     if (!raw) return null
     const row = record(JSON.parse(raw))
     if (typeof row.signature !== 'string' || row.signature.length > 88 || bs58.decode(row.signature).length !== 64 ||
         typeof row.blockhash !== 'string' || row.blockhash.length > 44 || bs58.decode(row.blockhash).length !== 32 ||
         typeof row.lastValidBlockHeight !== 'string' || units(row.lastValidBlockHeight, 'last valid block height') === 0n) return null
-    return { signature: row.signature, blockhash: row.blockhash as Blockhash, lastValidBlockHeight: row.lastValidBlockHeight }
+    const messageHash = typeof row.messageHash === 'string' && /^[0-9a-f]{64}$/.test(row.messageHash) ? row.messageHash : undefined
+    return {
+      signature: row.signature, blockhash: row.blockhash as Blockhash, lastValidBlockHeight: row.lastValidBlockHeight,
+      ...(messageHash && { messageHash }),
+    }
   } catch {
     return null
   }
 }
 
 export function saveJupiterReceipt(storage: Pick<Storage, 'setItem'>, receipt: JupiterReceipt) {
-  storage.setItem(receiptKey, JSON.stringify(receipt))
+  storage.setItem(jupiterReceiptKey, JSON.stringify(receipt))
 }
 
 export async function readJupiterChainStatus(

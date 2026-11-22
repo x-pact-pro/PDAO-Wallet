@@ -8,8 +8,8 @@ import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/fea
 import { SendNative } from './SendNative'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
-import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
-import { portfolioValueLabel, readPortfolioBalances, readSolanaTokenBalances, type PortfolioBalance, type SolanaTokenBalance } from './lib/portfolio'
+import type { WalletRecord } from './lib/walletVault'
+import { freshPortfolioObservation, portfolioAssetUsd, portfolioLogoUrl, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
 import { connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight,
@@ -23,12 +23,14 @@ import { formatUsdPrice } from './lib/formatPrice'
 import { useMarketWatchlist, type MarketWatchlist } from './lib/marketWatchlist'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
+import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import {
-  assertJupiterReviewCurrent, decodeJupiterTransaction, JUPITER_REVIEW_MS, MAX_JUPITER_PRIORITY_LAMPORTS,
-  normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint, saveJupiterReceipt,
-  SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
+  assertJupiterReviewCurrent, decodeJupiterTransaction, JUPITER_REVIEW_MS, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
+  readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint,
+  SOL_MINT, USDC_MINT,
   type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
 } from './lib/jupiterOrder'
+import { executeJupiterSwap } from './lib/jupiterExecution'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
 import {
@@ -451,7 +453,7 @@ function App() {
     setWelcome(false)
   }
   const startHumanSignIn = (connection?: string, destination: SignInSection = 'overview') => {
-    const walletApiAccess = destination === 'cards' || destination === 'ask' || destination === 'bots'
+    const walletApiAccess = destination === 'cards' || destination === 'ask' || destination === 'bots' || destination === 'trade'
     if (authRequestInFlight.current || authLoading || (isAuthenticated && !walletApiAccess)) return
     if (authEnvironmentMismatch) { setToast('Secure sign-in is not configured for this release environment.'); return }
     if (!authEnabled) { setToast('Sign-in is unavailable in this release. You can continue with a wallet directly.'); return }
@@ -579,7 +581,8 @@ function App() {
           {tradeVenue === 'pump'
             ? <Suspense fallback={<p role="status">Opening trading desk…</p>}><PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
                 onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} /></Suspense>
-            : <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} prices={prices} priceState={priceState} amount={amount} setAmount={setAmount} connectedWallets={connectedWallets} onNavigate={changeSection} />}
+            : <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} prices={prices} priceState={priceState} amount={amount} setAmount={setAmount} connectedWallets={connectedWallets} onNavigate={changeSection}
+              onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
         </>}
         {section === 'alpha' && <Alpha prices={prices} state={priceState} onNavigate={changeSection} />}
         {section === 'exchange' && <Exchange services={filteredServices} totals={catalogCounts(services)} state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory} refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
@@ -696,65 +699,73 @@ function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: str
 function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, refresh, marketWatchlist }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; refresh: () => void; marketWatchlist: MarketWatchlist }) {
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [balances, setBalances] = useState<PortfolioBalance[]>([])
-  const [tokenBalances, setTokenBalances] = useState<SolanaTokenBalance[]>([])
-  const [tokenReadState, setTokenReadState] = useState<'idle' | 'loading' | 'live' | 'partial' | 'unavailable'>('idle')
+  const [tokenSnapshot, setTokenSnapshot] = useState<(TokenSnapshot & { owner: string }) | null>(null)
+  const [loadingTokens, setLoadingTokens] = useState(false)
   const [balanceState, setBalanceState] = useState<'empty' | 'loading' | 'live' | 'partial' | 'unavailable'>('loading')
   const [observed, setObserved] = useState('')
   const hasReceiveAddress = localWallets.length > 0 || connectedWallets.length > 0
   useEffect(() => { void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(setLocalWallets).catch(() => setLocalWallets([])) }, [])
-  const solanaAddresses = [...localWallets.map(wallet => wallet.solanaAddress), ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana').map(wallet => wallet.address)]
+  const solanaAddresses = [...localWallets.map(wallet => wallet.solanaAddress), ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana' && (!wallet.solanaChain || wallet.solanaChain === 'solana:mainnet')).map(wallet => wallet.address)]
   const ethereumAddresses = [...localWallets.map(wallet => wallet.evmAddress), ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'evm' }> => wallet.chain === 'evm' && wallet.chainId.toLowerCase() === '0x1').map(wallet => wallet.address)]
   const addressKey = [...new Set([...solanaAddresses.map(address => `sol:${address}`), ...ethereumAddresses.map(address => `eth:${address}`)])].sort().join('|')
   const balanceRead = useRef(0)
   const [observedOwner, setObservedOwner] = useState('')
   const refreshBalances = async () => {
     const request = ++balanceRead.current
-    if (!addressKey) { setBalances([]); setTokenBalances([]); setBalanceState('empty'); setTokenReadState('idle'); setObserved(''); return }
+    if (!addressKey) { setBalances([]); setTokenSnapshot(null); setBalanceState('empty'); setLoadingTokens(false); setObserved(''); return }
     setBalanceState('loading')
-    setTokenReadState(solanaAddresses.length ? 'loading' : 'idle')
-    try {
-      const [result, tokenResult] = await Promise.all([
-        readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }),
-        readSolanaTokenBalances(solanaAddresses),
-      ])
-      if (request !== balanceRead.current) return
-      setObservedOwner(addressKey)
-      setBalances(result)
-      setTokenBalances(tokenResult.tokens)
-      setTokenReadState(tokenResult.successfulReads ? tokenResult.failed ? 'partial' : 'live' : solanaAddresses.length ? 'unavailable' : 'idle')
-      setObserved(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
-      setBalanceState(result.length && result.some(item => item.amount !== null) ? result.some(item => item.error) ? 'partial' : 'live' : 'unavailable')
-    } catch {
-      if (request !== balanceRead.current) return
-      setBalances([]); setTokenBalances([]); setObserved(''); setBalanceState('unavailable')
-      setTokenReadState(solanaAddresses.length ? 'unavailable' : 'idle')
-    }
+    setLoadingTokens(true)
+    await Promise.all([
+      readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }).then(result => {
+        if (request !== balanceRead.current) return
+        setObservedOwner(addressKey)
+        setBalances(result)
+        setObserved(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+        setBalanceState(result.some(item => item.amount !== null) ? result.some(item => item.error) ? 'partial' : 'live' : 'unavailable')
+      }).catch(() => {
+        if (request !== balanceRead.current) return
+        setBalances([]); setObserved(''); setBalanceState('unavailable')
+      }),
+      readPortfolioTokens(solanaAddresses, ethereumAddresses, priceState === 'live' ? prices : []).then(snapshot => {
+        if (request === balanceRead.current) setTokenSnapshot({ ...snapshot, owner: addressKey })
+      }).catch(() => {
+        if (request === balanceRead.current) setTokenSnapshot({ owner: addressKey, observedAt: Date.now(), tokens: [], quotes: [], notes: ['Token balances are unavailable.'] })
+      }).finally(() => { if (request === balanceRead.current) setLoadingTokens(false) }),
+    ])
   }
   useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current } }, [addressKey])
-  const visibleTokens = observedOwner === addressKey ? tokenBalances : []
-  const assets = (['SOL', 'ETH'] as const).map(symbol => {
-    const network = symbol === 'SOL' ? 'solana-mainnet' : 'ethereum-mainnet'
-    const entries = (observedOwner === addressKey ? balances : []).filter(item => item.network === network)
-    const market = prices.find(item => item.id === (symbol === 'SOL' ? 'solana' : 'ethereum'))
-    const ageMs = Date.now() - (market?.observedAt ?? NaN)
-    const price = priceState === 'live' && ageMs >= -60_000 && ageMs <= 300_000 && Number.isFinite(market?.price) ? market?.price : undefined
-    const amount = entries[0]?.amount ?? null
-    return { symbol, network: symbol === 'SOL' ? 'Solana · Mainnet' : 'Ethereum · Mainnet', entries, amount, price, usd: amount !== null && price !== undefined ? Number(amount) * price : null }
-  }).filter(asset => asset.entries.length)
-  const totalValue = assets.reduce((sum, asset) => sum + (asset.usd ?? 0), 0)
-  const hasKnownValue = assets.some(asset => asset.usd !== null)
-  const missingPrice = assets.some(asset => asset.amount !== null && asset.price === undefined)
-  const incomplete = visibleTokens.length > 0 || tokenReadState === 'partial' || tokenReadState === 'unavailable' || balanceState === 'partial' || assets.some(asset => asset.amount === null) || (hasKnownValue && missingPrice)
-  const displayedValue = hasKnownValue ? new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalValue) : '—'
-  const valueLabel = portfolioValueLabel({ solana: solanaAddresses, ethereum: ethereumAddresses }, hasKnownValue && incomplete)
+  const currentTokens = tokenSnapshot?.owner === addressKey ? tokenSnapshot : null
+  const markets = new Map((currentTokens?.quotes ?? []).map(quote => [quote.id, quote]))
+  if (priceState === 'live') for (const market of prices) {
+    if ((market.observedAt ?? 0) >= (markets.get(market.id)?.observedAt ?? 0) && portfolioAssetUsd('1', market) !== null) markets.set(market.id, market)
+  }
+  const assets = (observedOwner === addressKey ? balances : []).map(entry => {
+    const quote = markets.get(entry.symbol === 'SOL' ? 'solana' : 'ethereum')
+    const fresh = freshPortfolioObservation(Date.parse(entry.observedAt))
+    const usd = fresh ? portfolioAssetUsd(entry.amount, quote) : null
+    return { ...entry, usd, fresh }
+  })
+  const tokens = (currentTokens?.tokens ?? []).map(token => {
+    const quote = token.marketId ? markets.get(token.marketId) : undefined
+    const fresh = freshPortfolioObservation(token.observedAt)
+    const usd = !token.scaledUnits && fresh ? portfolioAssetUsd(token.amount, quote) : null
+    return { ...token, quote, usd, fresh, image: portfolioLogoUrl(quote?.image) ?? token.image }
+  })
+  const values = [...assets, ...tokens].map(asset => asset.usd)
+  const hasKnownValue = values.some(usd => usd !== null)
+  const totalValue = values.reduce<number>((sum, usd) => sum + (usd ?? 0), 0)
+  const tokensStale = currentTokens !== null && !freshPortfolioObservation(currentTokens.observedAt)
+  const incomplete = !currentTokens || tokensStale || currentTokens.notes.length > 0 || balanceState !== 'live' || loadingTokens || values.some(usd => usd === null)
+  const displayedValue = hasKnownValue && Number.isFinite(totalValue) ? money(totalValue) : '—'
+  const valueLabel = addressKey ? 'Priced holdings' : 'Portfolio value'
   const balanceMessage = !hasReceiveAddress ? 'Connect a wallet to see your balances.'
     : !addressKey ? 'Portfolio balances are unavailable for this network.'
-    : balanceState === 'loading' ? 'Updating balances…'
-    : balanceState === 'unavailable' ? 'Network balances are unavailable.'
-    : !hasKnownValue && missingPrice && balanceState !== 'partial' ? 'Balances confirmed. Live prices are unavailable.'
+    : balanceState === 'loading' || loadingTokens ? 'Updating balances…'
+    : balanceState === 'unavailable' && !tokens.length ? 'Network balances are unavailable.'
+    : tokensStale || assets.some(asset => !asset.fresh) ? 'Balances are stale. Refresh to update the estimate.'
+    : !hasKnownValue ? 'No fresh USD valuation is available.'
     : incomplete ? 'Estimate excludes unpriced or unavailable holdings.'
-    : ethereumAddresses.length ? 'ERC-20 tokens, including USDC, are outside this estimate.'
-    : `Estimated from live prices · ${assets.length} network${assets.length === 1 ? '' : 's'}`
+    : 'Estimated from live prices.'
 
   return <div className="portfolio-overview">
     <section className="portfolio-summary" aria-labelledby="portfolio-value-label">
@@ -763,7 +774,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         <h2 id="portfolio-value-label">{valueLabel} <span>USD</span></h2>
         <button type="button" className="portfolio-refresh" aria-label="Refresh portfolio balances and market prices" title="Refresh balances and prices" onClick={() => { void refreshBalances(); refresh() }}><RefreshCw size={16} aria-hidden="true" /></button>
       </div>
-      <div className="portfolio-value" dir="ltr" aria-label={hasKnownValue ? undefined : `${valueLabel} unavailable`}>{hasKnownValue ? <>{incomplete && <span>≈ </span>}${displayedValue}</> : '—'}</div>
+      <div className="portfolio-value" dir="ltr" aria-label={hasKnownValue ? undefined : `${valueLabel} unavailable`}>{incomplete && displayedValue !== '—' && <span>≈ </span>}{displayedValue}</div>
       <p className="portfolio-status" role="status">{balanceMessage}</p>
       <div className="portfolio-wallet-actions">
         {hasReceiveAddress ? <>
@@ -783,22 +794,28 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     <div className="portfolio-ledgers">
       {addressKey && <section className="portfolio-ledger" aria-labelledby="portfolio-holdings-title">
         <header className="portfolio-ledger-head"><h2 id="portfolio-holdings-title">Balances by network</h2>{observed && <small>Checked {observed}</small>}</header>
-        {assets.map(asset => {
-          const addressCount = asset.entries.reduce((count, entry) => count + entry.addresses, 0)
-          const partial = asset.entries.some(entry => entry.error)
-          return <article className="portfolio-asset" key={asset.symbol}>
-            <div><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>{addressCount} address{addressCount === 1 ? '' : 'es'}{partial ? ' · Partial read' : ''}</small></div>
-            <div className="portfolio-quantity"><b dir="ltr">{asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.usd === null ? asset.amount === null ? 'Balance unavailable' : 'Price unavailable' : money(asset.usd, 2)}</small></div>
-          </article>
-        })}
-        {visibleTokens.map(token => <article className="portfolio-asset" key={token.mint}>
-          <div><b title={token.mint} dir="ltr">{token.mint.slice(0, 5)}…{token.mint.slice(-5)}</b><small>Solana token · {token.owners} wallet{token.owners === 1 ? '' : 's'} · {token.accounts} account{token.accounts === 1 ? '' : 's'}</small></div>
-          <div className="portfolio-quantity"><b dir="ltr">{token.amount}</b><small>Price unavailable</small></div>
+        {assets.map(asset => <article className="portfolio-asset" key={asset.network}>
+          <div><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>{asset.checked} of {asset.addresses} address{asset.addresses === 1 ? '' : 'es'} read</small></div>
+          <div className="portfolio-quantity"><b dir="ltr">{asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.usd !== null ? money(asset.usd) : asset.amount === null ? 'Balance unavailable' : asset.fresh ? 'Price unavailable' : 'Balance is stale'}</small></div>
         </article>)}
-        {tokenReadState === 'loading' && <p className="portfolio-read-note">Reading Solana token balances…</p>}
-        {tokenReadState === 'partial' && <p className="portfolio-read-note">Some Solana token balances are unavailable.</p>}
-        {tokenReadState === 'unavailable' && <p className="portfolio-read-note">Solana token balances are unavailable.</p>}
-        {!assets.length && !visibleTokens.length && <p className="portfolio-read-note">{balanceState === 'loading' ? 'Loading wallet balances…' : 'Network balances could not be loaded.'}</p>}
+        {[true, false].map(priced => {
+          const group = tokens.filter(token => (token.usd !== null) === priced)
+          if (!group.length) return null
+          return <section key={String(priced)} className="portfolio-token-group" aria-label={priced ? 'Priced tokens' : 'Unpriced tokens'}>
+            <h3>{priced ? 'Priced tokens' : 'Unpriced tokens'}</h3>
+            {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}`}>
+              <summary><span className="portfolio-token-identity">{token.image && <img src={token.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}<span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'ethereum-mainnet' ? 'Ethereum · ERC-20' : `Solana · ${token.source}`}</small></span></span>
+                <span className="portfolio-quantity"><b dir="ltr">{token.amount}{token.symbol ? ` ${token.symbol}` : ''}</b><small>{token.usd !== null ? money(token.usd) : token.scaledUnits ? 'Unscaled quantity' : token.fresh ? 'Price unavailable' : 'Balance is stale'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'ethereum-mainnet' ? 'Contract' : 'Mint'}</dt><dd dir="ltr">{token.contract}</dd>
+                {token.scaledUnits && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
+                <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
+                {token.usd !== null && token.quote?.observedAt && <><dt>USD price</dt><dd>CoinGecko · {new Date(token.quote.observedAt).toLocaleString()}</dd></>}
+              </dl>
+            </details>)}
+          </section>
+        })}
+        {loadingTokens && <p className="portfolio-read-note">Reading token balances…</p>}
+        {currentTokens?.notes.map(note => <p key={note} className="portfolio-read-note">{note}</p>)}
       </section>}
       <section className="portfolio-ledger" aria-labelledby="portfolio-market-title">
         <header className="portfolio-ledger-head"><h2 id="portfolio-market-title">Market watch</h2><button onClick={() => onNavigate('markets')}>All markets<ArrowRight size={14} aria-hidden="true" /></button></header>
@@ -886,10 +903,11 @@ let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; custom: boolean; paySol: boolean; mint: string; amount: string
 } | undefined
 
-export function Trade({ prices, priceState, amount: standardAmount, setAmount: setStandardAmount, connectedWallets, onNavigate, initialToken }: {
+export function Trade({ prices, priceState, amount: standardAmount, setAmount: setStandardAmount, connectedWallets, onNavigate, initialToken, onSignInForVoice }: {
   prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'; amount: string; setAmount: (s: string) => void
   connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void
   initialToken?: { mint: string; side: 'buy' | 'sell' }
+  onSignInForVoice?: () => void
 }) {
   const { user } = useAuth0()
   const draftScope = user?.sub ?? 'guest'
@@ -909,8 +927,12 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
-  const [order, setOrder] = useState<JupiterIntent | null>(null)
-  const [inspection, setInspection] = useState<InspectedSwap | null>(null)
+  const [reviewedSwap, setReviewedSwap] = useState<{
+    order: JupiterIntent; inspection: InspectedSwap; quote: ReviewedVoiceQuote
+  } | null>(null)
+  const order = reviewedSwap?.order, inspection = reviewedSwap?.inspection
+  const [voiceLanguage, setVoiceLanguage] = useState('en-US')
+  const [discussedQuote, setDiscussedQuote] = useState<string | null>(null)
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
   const [error, setError] = useState('')
@@ -979,13 +1001,20 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
     return () => { mounted.current = false; operation.current?.abort(); aiRequest.current?.abort() }
   }, [])
   const inputDecimals = paySol ? 9 : order?.token?.decimals ?? 6
-  const outputDecimals = paySol ? order?.token?.decimals ?? 6 : 9
-  const showUnits = (value: bigint, decimals: number) => {
-    const scaled = 10n ** BigInt(decimals)
-    const fraction = (value % scaled).toString().padStart(decimals, '0').replace(/0+$/, '')
-    return (value / scaled).toString() + (fraction ? `.${fraction}` : '')
-  }
   const pending = Boolean(execution && !['finalized', 'failed', 'expired'].includes(chainState))
+  useEffect(() => {
+    const updateReceipt = (event: StorageEvent) => {
+      if (event.key !== jupiterReceiptKey) return
+      const saved = readJupiterReceipt()
+      if (saved && saved.signature !== execution?.signature) {
+        setChainState('pending')
+        setProviderResult(null)
+        setExecution(saved)
+      }
+    }
+    window.addEventListener('storage', updateReceipt)
+    return () => window.removeEventListener('storage', updateReceipt)
+  }, [execution?.signature])
   useEffect(() => {
     if (!execution) return
     const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed')
@@ -1005,9 +1034,24 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
   function clearQuote() {
     aiRequest.current?.abort()
     aiRequest.current = null
-    setOrder(null); setInspection(null); setAccepted(false); setError('')
+    setDiscussedQuote(null)
+    setReviewedSwap(null); setAccepted(false); setError('')
     setAiReview(''); setAiReviewError(''); setAiReviewBusy(false)
   }
+  useEffect(() => {
+    if (!reviewedSwap) return
+    const expire = () => {
+      if (Date.now() < reviewedSwap.quote.expiresAt) return
+      clearQuote()
+      setError('Your quote expired. Get a fresh quote for the current amount.')
+    }
+    const timer = window.setTimeout(expire, Math.max(0, reviewedSwap.quote.expiresAt - Date.now()))
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [reviewedSwap])
   function chooseWallet() {
     if (connectedSolana.length || localWallets.length) {
       payerSelect.current?.focus()
@@ -1031,7 +1075,7 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
       throw new Error('The selected signing wallet changed. Request a fresh quote.')
   }
   const reviewTradeWithAI = async () => {
-    if (!order || !inspection || aiReviewBusy) return
+    if (!reviewedSwap || !order || aiReviewBusy) return
     if (Date.now() >= order.expiresAt) {
       setAiReviewError('This quote has expired. Request a fresh quote before asking for a review.')
       return
@@ -1039,13 +1083,7 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
     const request = new AbortController()
     aiRequest.current = request
     setAiReviewBusy(true); setAiReviewError(''); setAiReview('')
-    const message = [
-      `Review this user-proposed spot swap on Solana Mainnet: ${showUnits(order.inputAmount, inputDecimals)} ${from} to ${showUnits(order.quotedOutput, outputDecimals)} ${to}.`,
-      ...(order.token ? [`Selected mint: ${order.token.mint}.`] : []),
-      `Provider: Jupiter Metis. Quote fee: ${order.platformFeeBps} basis points.`,
-      `Quote age at request: ${Math.max(0, Math.round((Date.now() - (order.expiresAt - JUPITER_REVIEW_MS)) / 1000))} seconds.`,
-      'Discuss quote freshness, slippage, fees, token concentration and what evidence is missing. Treat these browser-provided quote details as unverified. Do not execute or authorize anything; the user must inspect and approve the wallet transaction.',
-    ].join(' ')
+    const message = quoteReviewQuestion(reviewedSwap.quote)
     try {
       const result = await reviewLaunchQuote(message, request.signal)
       if (aiRequest.current === request && !request.signal.aborted && Date.now() < order.expiresAt) setAiReview(result.answer)
@@ -1093,7 +1131,7 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
       const checked = await inspectJupiterSwap({ connection, transaction, intent })
       assertCurrentSigner(revision, signal)
       assertJupiterReviewCurrent(intent, selection)
-      setInspection(checked); setOrder(intent)
+      setReviewedSwap({ inspection: checked, order: intent, quote: describeInspectedQuote(intent, checked) })
     } catch (reason) {
       if (mounted.current && !request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.')
     } finally {
@@ -1110,11 +1148,6 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
     const revision = payerRevision.current
     operation.current = request; setBusy('execute'); setError('')
     try {
-      const previous = readJupiterReceipt(localStorage)
-      if (previous && previous.signature !== execution?.signature) {
-        setChainState('pending'); setExecution(previous)
-        throw new Error('A previous swap is awaiting a chain check.')
-      }
       const counterMint = order.token?.mint ?? USDC_MINT
       const selection = { payer: payerAddress, inputMint: paySol ? SOL_MINT : counterMint, outputMint: paySol ? counterMint : SOL_MINT,
         inputAmount: BigInt(parseTokenAmount(amount, inputDecimals)), token: order.token }
@@ -1122,48 +1155,26 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
         assertCurrentSigner(revision, request.signal)
         assertJupiterReviewCurrent(order, selection)
       }
-      current()
-      const transaction = decodeJupiterTransaction(order.transactionBase64)
       const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed')
-      const checked = await inspectJupiterSwap({ connection, transaction, intent: order })
-      if (checked.messageHash !== inspection.messageHash || checked.maxNetworkFee !== inspection.maxNetworkFee ||
-          checked.maxAccountRent !== inspection.maxAccountRent) throw new Error('The reviewed transaction or fees changed.')
-      current()
-      const prepared: PreparedSolanaTransaction = { transactionBase64: order.transactionBase64, version: 'v0', requiredSigners: [order.payer] }
-      let signedTransaction: string
-      if (selectedExternal) signedTransaction = await signWithExternalSolanaWallet(selectedExternal, prepared)
-      else if (selectedLocal) {
-        const { listWallets, signPreparedSolanaTransaction } = await import('./lib/walletVault')
-        const latest = (await listWallets()).find(wallet => wallet.id === selectedLocal.id)
-        current()
-        if (!latest || latest.solanaAddress !== payerAddress || latest.ciphertext !== selectedLocal.ciphertext)
-          throw new Error('The local wallet changed. Open Wallets and select it again.')
-        signedTransaction = await signPreparedSolanaTransaction(latest, passphrase, prepared, payerAddress)
-      } else throw new Error('Select a connected or local Solana signer.')
-
-      current()
-      const signature = await verifySignedJupiterOrder(signedTransaction, order, inspection.messageHash)
-      const blockhash = transaction.message.recentBlockhash
-      if (!(await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value)
-        throw new Error('The signed transaction blockhash expired. Request a new quote.')
-      current()
-      const concurrent = readJupiterReceipt(localStorage)
-      if (concurrent && concurrent.signature !== execution?.signature) {
-        setChainState('pending'); setExecution(concurrent)
-        throw new Error('A previous swap is awaiting a chain check.')
-      }
-      const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight }
-      saveJupiterReceipt(localStorage, receipt)
-      setChainState('pending'); setExecution(receipt); setProviderResult(null); setPassphrase(''); clearQuote()
-      try {
-        const response = await fetch('https://api.jup.ag/swap/v2/execute', {
-          method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ signedTransaction, requestId: order.requestId, lastValidBlockHeight: order.lastValidBlockHeight }),
-          signal: AbortSignal.timeout(20_000),
-        })
-        const result = normalizeJupiterExecution(await response.json(), response.ok, signature)
-        if (mounted.current) setProviderResult(result)
-      } catch { if (mounted.current) setProviderResult(normalizeJupiterExecution(null, false, signature)) }
+      const result = await executeJupiterSwap({
+        order, inspection, connection, storage: localStorage, assertCurrent: current,
+        reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
+        async sign(prepared) {
+          if (selectedExternal) return signWithExternalSolanaWallet(selectedExternal, prepared)
+          if (!selectedLocal) throw new Error('Select a connected or local Solana signer.')
+          const { listWallets, signPreparedSolanaTransaction } = await import('./lib/walletVault')
+          const latest = (await listWallets()).find(wallet => wallet.id === selectedLocal.id)
+          current()
+          if (!latest || latest.solanaAddress !== payerAddress || latest.ciphertext !== selectedLocal.ciphertext)
+            throw new Error('The local wallet changed. Open Wallets and select it again.')
+          return signPreparedSolanaTransaction(latest, passphrase, prepared, payerAddress)
+        },
+        onReceipt(receipt) {
+          if (!mounted.current) return
+          setChainState('pending'); setExecution(receipt); setProviderResult(null); setPassphrase(''); clearQuote()
+        },
+      })
+      if (mounted.current) setProviderResult(result)
     } catch (reason) {
       if (mounted.current && !request.signal.aborted) {
         clearQuote()
@@ -1190,24 +1201,28 @@ export function Trade({ prices, priceState, amount: standardAmount, setAmount: s
       onChange={event => { setTokenInput(event.target.value); setTokenAmount(''); clearQuote() }} /></label>}
     <div className="trade-input-card"><div className="trade-input-top"><span>You pay</span></div><div className="trade-input-line"><input inputMode="decimal" disabled={Boolean(busy)} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" placeholder="0" /><select disabled={Boolean(busy)} value={from} onChange={event => changeDirection(event.target.value === 'SOL')} aria-label="Asset to pay"><option>SOL</option><option>{counterAsset}</option></select></div>{marketAsset && Number(amount) > 0 && <div className="trade-fiat">≈ {money(Number(amount) * marketAsset.price)}</div>}</div>
     <button type="button" className="swap-direction" aria-label="Reverse assets" disabled={Boolean(busy)} onClick={() => changeDirection(!paySol)}><ArrowDownLeft size={17} /></button>
-    <div className="trade-input-card receive-card"><div className="trade-input-top"><span>You receive</span>{order && <span>Estimate</span>}</div><div className="trade-input-line"><span className="receive-placeholder">{order ? showUnits(order.quotedOutput, outputDecimals) : '—'}</span><b>{to}</b></div></div>
+    <div className="trade-input-card receive-card"><div className="trade-input-top"><span>You receive</span>{order && <span>Estimate</span>}</div><div className="trade-input-line"><span className="receive-placeholder">{reviewedSwap?.quote.estimatedOutput ?? '—'}</span><b>{to}</b></div></div>
     {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Signing wallet<select ref={payerSelect} disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select></label>}
     {order && selectedLocal && <label className="trade-passphrase">Unlock this local wallet<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-    {order && inspection && <div className="swap-review">
+    {reviewedSwap && order && inspection && <div className="swap-review">
       <div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>Quote expires after 25 seconds</small></div>
       <dl>
         {order.token && <><dt>Verified SPL mint</dt><dd><bdi dir="ltr">{order.token.mint}</bdi></dd></>}
         <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
-        <dt>Minimum received</dt><dd>{showUnits(order.minimumOutput, outputDecimals)} {to}</dd>
+        <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
         <dt>Slippage</dt><dd>{order.slippageBps} bps</dd>
         <dt>Jupiter fee</dt><dd>{order.platformFeeBps} bps{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'Selected token'}` : ''}</dd>
-        <dt>Network fee ceiling</dt><dd>{showUnits(inspection.maxNetworkFee, 9)} SOL</dd>
-        <dt>Account rent ceiling</dt><dd>{showUnits(inspection.maxAccountRent, 9)} SOL</dd>
+        <dt>Network fee ceiling</dt><dd>{reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
+        <dt>Account rent ceiling</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
       </dl>
       <label className="swap-review-check"><input type="checkbox" checked={accepted} disabled={Boolean(busy)} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amounts and fees.</label>
-      <details className="trade-ai-review"><summary>Quote inspection and AI review</summary>
+      <details key={reviewedSwap.quote.reference} className="trade-ai-review"
+        onToggle={event => setDiscussedQuote(event.currentTarget.open ? reviewedSwap.quote.reference : null)}>
+        <summary>Discuss this quote</summary>
+        {discussedQuote === reviewedSwap.quote.reference && <AssistantVoice role="ask" quote={reviewedSwap.quote} scopeKey={`${draftScope}-${payerId}-${reviewedSwap.quote.reference}`}
+          language={voiceLanguage} onLanguageChange={setVoiceLanguage} researchActive={false} disabled={busy === 'execute'} onSignIn={onSignInForVoice} />}
         <p>{inspection.programs.length} approved programs · Message hash <code>{inspection.messageHash}</code></p>
         <button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={Boolean(busy || aiReviewBusy)}><Sparkles size={14} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>
         {aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}

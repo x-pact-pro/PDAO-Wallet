@@ -32,7 +32,7 @@ nextCallback = 'https://attacker.example/callback?code=example&state=transaction
 await assert.rejects(openChromeAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
 assert.equal(signInSection(undefined), 'overview')
 assert.equal(signInSection({ returnTo: 'https://other.example/', walletSection: 'markets' }), 'overview')
-for (const walletSection of ['cards', 'wallet', 'identity', 'ask', 'bots']) {
+for (const walletSection of ['cards', 'wallet', 'identity', 'ask', 'bots', 'trade']) {
   assert.equal(signInSection({ walletSection }), walletSection)
 }
 const destinations = []
@@ -46,7 +46,7 @@ assert.deepEqual(destinations, [])
 verified.resolve({})
 await completion
 await finishManualSignIn(redirect, async () => ({ appState: { walletSection: 'cards' } }), navigate)
-for (const walletSection of ['ask', 'bots']) {
+for (const walletSection of ['ask', 'bots', 'trade']) {
   const pending = Promise.withResolvers()
   const before = destinations.length
   const callback = finishManualSignIn(redirect, () => pending.promise, navigate)
@@ -55,7 +55,7 @@ for (const walletSection of ['ask', 'bots']) {
   await callback
 }
 await assert.rejects(finishManualSignIn(redirect, async () => { throw new Error('Invalid state') }, navigate))
-assert.deepEqual(destinations, ['overview', 'cards', 'ask', 'bots'])
+assert.deepEqual(destinations, ['overview', 'cards', 'ask', 'bots', 'trade'])
 console.log('Native and Chrome Auth0 callback boundary checks passed.')
 
 // Run the native lifecycle/SDK regressions from the existing npm test entrypoint.

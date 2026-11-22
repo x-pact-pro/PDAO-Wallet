@@ -1,4 +1,5 @@
-import { LIVE_VOICE_AUDIENCE, runLiveVoice, type LiveVoiceState } from './liveVoice'
+import { copyVoiceQuote, LIVE_VOICE_AUDIENCE, runLiveVoice, VOICE_QUOTE_EXPIRED, voiceQuoteIsCurrent, type LiveVoiceState } from './liveVoice'
+import type { ReviewedVoiceQuote } from './reviewedVoiceQuote'
 import { reserveVoiceActivity } from './voiceActivity'
 
 export const DIRECT_VOICE_LANGUAGES = [
@@ -10,8 +11,10 @@ export type DirectVoiceAvailability = { kind: 'ready' | 'signin' | 'unavailable'
 export function directVoiceAvailability(options: {
   origin?: string; authenticated: boolean; authLoading: boolean; signInAvailable: boolean
   language: string; researchActive: boolean; audioAvailable: boolean
+  quote?: Readonly<ReviewedVoiceQuote>
 }): DirectVoiceAvailability {
   if (!options.origin) return { kind: 'unavailable', message: 'Direct voice is not configured in this release.' }
+  if (options.quote && !voiceQuoteIsCurrent(options.quote)) return { kind: 'unavailable', message: VOICE_QUOTE_EXPIRED }
   if (!options.authenticated && !options.signInAvailable) {
     return { kind: 'signin', message: 'Sign-in for Talk is unavailable in this release.' }
   }
@@ -39,6 +42,7 @@ function publicError(reason: unknown): NonNullable<DirectVoiceSnapshot['error']>
     return { authorize: true, message: 'Authorize your account to use Talk. No microphone session will resume automatically.' }
   }
   const messages = new Map([
+    [VOICE_QUOTE_EXPIRED, VOICE_QUOTE_EXPIRED],
     ['Allow microphone access to start live voice.', 'Allow microphone access to start Talk.'],
     ['The microphone was disconnected.', 'The microphone was disconnected. Check it and try Talk again.'],
     ['Live voice usage limit reached.', 'Your voice usage limit has been reached. Text remains available.'],
@@ -57,10 +61,12 @@ export function createDirectVoiceSession(options: {
   role: LiveOptions['role']
   language: string
   policy?: LiveOptions['policy']
+  quote?: LiveOptions['quote']
   getToken: (options: { authorizationParams: { audience: string } }) => Promise<string | undefined>
   onActiveChange?: (active: boolean) => void
   run?: typeof runLiveVoice
 }) {
+  const quote = options.quote ? copyVoiceQuote(options.quote) : undefined
   let snapshot: DirectVoiceSnapshot = { phase: 'idle', captions: [] }
   let current: AbortController | undefined
   const listeners = new Set<() => void>()
@@ -77,6 +83,10 @@ export function createDirectVoiceSession(options: {
     clearCaptions() { publish({ ...snapshot, captions: [] }) },
     async start(captions = false) {
       if (!options.allowed || current) return
+      if (quote && !voiceQuoteIsCurrent(quote)) {
+        publish({ phase: 'idle', captions: [], error: publicError(new Error(VOICE_QUOTE_EXPIRED)) })
+        return
+      }
       const controller = new AbortController()
       const release = reserveVoiceActivity('conversation', async () => stop())
       if (!release) {
@@ -90,9 +100,11 @@ export function createDirectVoiceSession(options: {
       try {
         await (options.run ?? runLiveVoice)({
           origin: options.origin, role: options.role, language: options.language, policy: options.policy,
+          ...(quote ? { quote } : {}),
           signal: controller.signal,
           token: async () => {
             controller.signal.throwIfAborted()
+            if (quote && !voiceQuoteIsCurrent(quote)) throw new Error(VOICE_QUOTE_EXPIRED)
             let token: string | undefined
             try {
               token = await options.getToken({ authorizationParams: { audience: LIVE_VOICE_AUDIENCE } })
@@ -104,6 +116,7 @@ export function createDirectVoiceSession(options: {
               throw new Error('Account access is unavailable.')
             }
             controller.signal.throwIfAborted()
+            if (quote && !voiceQuoteIsCurrent(quote)) throw new Error(VOICE_QUOTE_EXPIRED)
             if (!token) throw new Error('Sign in to use live voice.')
             return token
           },
@@ -113,7 +126,8 @@ export function createDirectVoiceSession(options: {
           } : undefined,
         })
       } catch (reason) {
-        if (valid()) publish({ ...snapshot, error: publicError(reason) })
+        if (valid()) publish({ ...snapshot, error: publicError(reason),
+          ...(reason instanceof Error && reason.message === VOICE_QUOTE_EXPIRED ? { captions: [] } : {}) })
       } finally {
         release()
         if (current === controller) {

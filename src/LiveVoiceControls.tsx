@@ -8,6 +8,7 @@ export type LiveVoiceControlsProps = {
   snapshot: DirectVoiceSnapshot
   language: string
   captions: boolean
+  quoteShared?: boolean
   disabled?: boolean
   onStart: () => void
   onStop: () => void
@@ -17,7 +18,7 @@ export type LiveVoiceControlsProps = {
 }
 
 export default function LiveVoiceControls({
-  availability, snapshot, language, captions, disabled = false, onStart, onStop, onSignIn,
+  availability, snapshot, language, captions, quoteShared = false, disabled = false, onStart, onStop, onSignIn,
   onLanguageChange, onCaptionsChange,
 }: LiveVoiceControlsProps) {
   const languageId = useId()
@@ -47,7 +48,9 @@ export default function LiveVoiceControls({
       <span className="live-voice-status" role="status" aria-live="polite">{status}</span>
     </div>
     {!active && availability.kind !== 'unavailable' &&
-      <p>Talk streams your microphone to PrivateDAO and Amazon Bedrock. Stop at any time.</p>}
+      <p>Talk streams your microphone to PrivateDAO and Amazon Bedrock. {quoteShared
+        ? 'It also shares this quote for explanation; Talk cannot sign or send a transaction.'
+        : 'Stop at any time.'}</p>}
     {snapshot.error && <p className="form-error" role="alert">
       {snapshot.error.authorize && !onSignIn ? 'Sign-in for Talk is unavailable in this release.' : snapshot.error.message}
     </p>}

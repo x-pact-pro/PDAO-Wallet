@@ -4,8 +4,9 @@ import { createRequire } from 'node:module'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LIVE_VOICE_AUDIENCE, runLiveVoice, trustedVoiceOrigin, voicePolicy } from './liveVoice'
+import { LIVE_VOICE_AUDIENCE, runLiveVoice, trustedVoiceOrigin, VOICE_QUOTE_EXPIRED, voicePolicy } from './liveVoice'
 import { createDirectVoiceSession } from './directVoiceSession'
+import { voiceQuoteFixture } from './directVoiceQuote.test-fixture'
 
 const captureSource = readFileSync(new URL('./liveVoiceCapture.js', import.meta.url), 'utf8')
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
@@ -284,6 +285,136 @@ it('sends explicit bot policy only in bot start, opts into bounded captions, and
   oldPort({ data: pcm(100) })
   expect(f.states).toHaveBeenCalledTimes(stateCalls)
   expect(socket.frames).toHaveLength(frames); expect(f.captions).toHaveBeenCalledTimes(2)
+})
+
+it.each(['ask', 'bot'] as const)('sends an immutable exact reviewed quote only in the %s start frame', async role => {
+  const expected = voiceQuoteFixture()
+  const quote = { ...expected, wallet: 'DO_NOT_SEND_ACCOUNT', signedTransaction: 'DO_NOT_SEND_BYTES' }
+  const f = fixture(), run = f.start({ role, quote })
+  quote.inputAmount = '999'
+  quote.reference = '22222222-2222-4222-8222-222222222222'
+  await flush()
+  const socket = f.sockets[0]
+  socket.open()
+  expect(JSON.parse(socket.frames[0] as string)).toEqual({
+    type: 'start', role, language: 'en-US', captions: false, quote: expected,
+  })
+  const [url, request] = f.fetch.mock.calls[0] as unknown as [string, RequestInit]
+  expect(url).toBe(origin + '/v1/voice/tickets')
+  expect(request.body).toBeUndefined()
+  expect(JSON.stringify([f.fetch.mock.calls, socket.url, socket.protocols])).not.toContain(expected.reference)
+  expect(socket.frames.join('')).not.toMatch(/DO_NOT_SEND|999/)
+  run.control.abort()
+  expect((await run.outcome).ok).toBe(true)
+})
+
+it.each([0, -1, 25_001, Number.NaN, Number.POSITIVE_INFINITY])(
+  'rejects an expired or unbounded quote deadline (%s) before acquiring audio or identity', async remaining => {
+    const f = fixture(), run = f.start({ quote: voiceQuoteFixture({ expiresAt: Date.now() + remaining }) })
+    expect((await run.outcome).error?.message).toBe(VOICE_QUOTE_EXPIRED)
+    expect(f.contexts).toHaveLength(0)
+    expect(f.getUserMedia).not.toHaveBeenCalled()
+    expect(f.getToken).not.toHaveBeenCalled()
+    expect(f.fetch).not.toHaveBeenCalled()
+  },
+)
+
+it('quote expiry stops scheduled and queued playback and discards every late callback', async () => {
+  const f = fixture(), run = await connected(f, {
+    quote: voiceQuoteFixture({ expiresAt: Date.now() + 1000 }), onCaption: f.captions,
+  })
+  const socket = f.sockets[0], context = f.contexts[0]
+  socket.message(new Int16Array(96_000).fill(123).buffer)
+  const sources = [...context.outputs], lateMessage = socket.onmessage!, lateCapture = f.worklets[0].port.onmessage!
+  const lateEnd = sources[0].onended
+  await vi.advanceTimersByTimeAsync(1000)
+  expect((await run.outcome).error?.message).toBe(VOICE_QUOTE_EXPIRED)
+  const frames = socket.frames.length, states = f.states.mock.calls.length
+  lateMessage({ data: pcm(456) })
+  lateMessage({ data: '{"type":"caption","role":"assistant","text":"Old quote numbers"}' })
+  lateCapture({ data: pcm(789) })
+  context.currentTime += 5
+  lateEnd?.()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(context.outputs).toEqual(sources)
+  expect(socket.frames).toHaveLength(frames)
+  expect(f.states).toHaveBeenCalledTimes(states)
+  expect(f.captions).not.toHaveBeenCalled()
+  for (const source of sources) expect(source.stop).toHaveBeenCalledOnce()
+  assertReleased(f)
+})
+
+it.each(['resume', 'permission', 'module', 'token', 'response', 'body'] as const)(
+  'quote expiry while awaiting %s closes the session and rejects late setup', async stage => {
+    const gate = deferred<unknown>()
+    const f = fixture({
+      ...(stage === 'resume' ? { resume: gate.promise as Promise<void> } : {}),
+      ...(stage === 'permission' ? { permission: gate.promise } : {}),
+      ...(stage === 'module' ? { module: gate.promise as Promise<void> } : {}),
+      ...(stage === 'token' ? { token: gate.promise as Promise<string> } : {}),
+      ...(stage === 'response' ? { response: gate.promise } : {}),
+      ...(stage === 'body' ? { response: Promise.resolve({ ok: true, status: 201, json: () => gate.promise }) } : {}),
+    })
+    const run = f.start({ quote: voiceQuoteFixture({ expiresAt: Date.now() + 1000 }) })
+    await flush()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await run.outcome).error?.message).toBe(VOICE_QUOTE_EXPIRED)
+    if (stage === 'permission') gate.resolve(f.stream)
+    else if (stage === 'token') gate.resolve(token)
+    else if (stage === 'response') gate.resolve({ ok: true, status: 201, json: async () => ({ ticket }) })
+    else if (stage === 'body') gate.resolve({ ticket })
+    else gate.resolve(undefined)
+    await flush()
+    expect(f.sockets).toHaveLength(0)
+    expect(f.contexts[0].close).toHaveBeenCalledOnce()
+    if (stage === 'resume') expect(f.getUserMedia).not.toHaveBeenCalled()
+    else expect(f.track.stop).toHaveBeenCalledOnce()
+    if (['resume', 'permission', 'module', 'token'].includes(stage)) expect(f.fetch).not.toHaveBeenCalled()
+  },
+)
+
+it.each(['socket-open', 'incoming-audio', 'microphone'] as const)(
+  'checks the wall-clock quote deadline on %s even if a timer has not fired', async event => {
+    const f = fixture(), quote = voiceQuoteFixture()
+    const run = f.start({ quote })
+    await flush()
+    const socket = f.sockets[0]
+    if (event !== 'socket-open') { socket.open(); socket.message('{"type":"ready"}') }
+    vi.setSystemTime(quote.expiresAt)
+    if (event === 'socket-open') socket.open()
+    else if (event === 'incoming-audio') socket.message(pcm(123))
+    else f.worklets[0].processor.feed(new Float32Array(1536).fill(0.25))
+    expect((await run.outcome).error?.message).toBe(VOICE_QUOTE_EXPIRED)
+    expect(f.contexts[0].outputs).toHaveLength(0)
+    expect(socket.frames.filter(frame => frame instanceof ArrayBuffer)).toHaveLength(0)
+    if (event === 'socket-open') expect(socket.frames).toEqual(['{"type":"stop"}'])
+    assertReleased(f)
+  },
+)
+
+it('server quote_expired stops actual audio and clears quote captions without retry or fallback', async () => {
+  const f = fixture()
+  const session = createDirectVoiceSession({
+    allowed: true, origin, role: 'ask', language: 'en-US', quote: voiceQuoteFixture(), getToken: f.getToken,
+  })
+  const pending = session.start(true)
+  try {
+    await flush()
+    const socket = f.sockets[0]
+    socket.open(); socket.message('{"type":"ready"}')
+    socket.message('{"type":"caption","role":"assistant","text":"Synthetic quoted minimum"}')
+    socket.message(new Int16Array(96_000).fill(123).buffer)
+    socket.message('{"type":"error","code":"quote_expired"}')
+    await pending
+    expect(session.getSnapshot()).toEqual({
+      phase: 'idle', captions: [], error: { authorize: false, message: VOICE_QUOTE_EXPIRED },
+    })
+    expect(f.getToken).toHaveBeenCalledOnce()
+    expect(f.fetch).toHaveBeenCalledOnce()
+    expect(f.sockets).toHaveLength(1)
+    for (const source of f.contexts[0].outputs) expect(source.stop).toHaveBeenCalledOnce()
+    assertReleased(f)
+  } finally { session.stop(); await pending }
 })
 
 it('plays PCM24k in order, keeps microphone capture live, and interruption flushes every queued source', async () => {

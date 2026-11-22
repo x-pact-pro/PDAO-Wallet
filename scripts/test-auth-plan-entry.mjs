@@ -34,7 +34,7 @@ for (const connection of ['google-oauth2', 'email']) {
   assert.equal(f.calls[0].authorizationParams.connection, connection)
   assert.equal(f.calls[0].authorizationParams.audience, undefined)
 }
-for (const destination of ['cards', 'ask', 'bots']) {
+for (const destination of ['cards', 'ask', 'bots', 'trade']) {
   const f = fixture({ isAuthenticated: true })
   assert.equal(f.calls.length, 0, 'Rendering does not authorize')
   f.invoke(undefined, destination)

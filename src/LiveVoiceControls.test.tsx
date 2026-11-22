@@ -18,6 +18,11 @@ it('offers direct Talk with English first and no speech-recognition/transcript f
   expect(html).toContain('streams your microphone to PrivateDAO and Amazon Bedrock')
   expect(html).not.toMatch(/device speech|Google|Dictate|Use direct audio/)
 })
+it('discloses quote sharing only for an explicit quote conversation', () => {
+  expect(renderToStaticMarkup(<LiveVoiceControls {...props} quoteShared />))
+    .toContain('shares this quote for explanation; Talk cannot sign or send a transaction')
+  expect(renderToStaticMarkup(<LiveVoiceControls {...props} />)).not.toContain('shares this quote')
+})
 it('has no start or sign-in action for an unconfigured endpoint', () => {
   const html = renderToStaticMarkup(<LiveVoiceControls {...props} onSignIn={() => {}}
     availability={{ kind: 'unavailable', message: 'Direct voice is not configured in this release.' }} />)

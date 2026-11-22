@@ -1,9 +1,27 @@
 import captureUrl from './liveVoiceCapture.js?url&no-inline'
+import type { ReviewedVoiceQuote } from './reviewedVoiceQuote'
 
 export type LiveVoiceRole = 'ask' | 'bot'
 export type VoicePolicy = { maxOrderUsd?: number; dailyBudgetUsd?: number }
 export type LiveVoiceState = 'connecting' | 'listening' | 'speaking'
 export const LIVE_VOICE_AUDIENCE = 'https://wallet.privatedao.org/api'
+export const VOICE_QUOTE_EXPIRED = 'This quote expired. Request a fresh quote, then start Talk again.'
+
+/** Only the reviewed, read-only representation may enter an audio start frame. */
+export function copyVoiceQuote(quote: Readonly<ReviewedVoiceQuote>): Readonly<ReviewedVoiceQuote> {
+  return Object.freeze({
+    reference: quote.reference, expiresAt: quote.expiresAt,
+    network: quote.network, provider: quote.provider,
+    inputMint: quote.inputMint, outputMint: quote.outputMint,
+    inputAmount: quote.inputAmount, estimatedOutput: quote.estimatedOutput, minimumOutput: quote.minimumOutput,
+    slippageBps: quote.slippageBps, platformFeeBps: quote.platformFeeBps, feeMint: quote.feeMint,
+    networkFeeCeilingSol: quote.networkFeeCeilingSol, rentCeilingSol: quote.rentCeilingSol,
+  })
+}
+
+export function voiceQuoteIsCurrent(quote: Readonly<ReviewedVoiceQuote>, now = Date.now()): boolean {
+  return Number.isSafeInteger(quote.expiresAt) && quote.expiresAt > now && quote.expiresAt - now <= 25_000
+}
 
 export function nativeVoiceUsbQaEnabled(mode: string, optIn: unknown, platform: string): boolean {
   return mode === 'voice-usb-qa' && optIn === 'enabled' && platform === 'android'
@@ -29,6 +47,7 @@ type LiveVoiceOptions = {
   role: LiveVoiceRole
   language: string
   policy?: VoicePolicy
+  quote?: Readonly<ReviewedVoiceQuote>
   token: () => Promise<string>
   signal: AbortSignal
   onState: (state: LiveVoiceState) => void
@@ -46,6 +65,8 @@ const playbackSourceLimit = 12
 export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
   const { origin, role, language, signal, onState, onCaption } = options
   signal.throwIfAborted()
+  const quote = options.quote ? copyVoiceQuote(options.quote) : undefined
+  if (quote && !voiceQuoteIsCurrent(quote)) throw new Error(VOICE_QUOTE_EXPIRED)
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) throw new Error('This device needs microphone access and Web Audio for live voice.')
   const context = new AudioContext()
   let resolveSession: () => void
@@ -61,6 +82,7 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
   let ready = false, playbackAt = 0, closed = false
   let playback: Int16Array | undefined, readAt = 0, queuedSamples = 0
   let playbackTimer: ReturnType<typeof setTimeout> | undefined
+  let quoteDeadline: ReturnType<typeof setTimeout> | undefined
   let speaking = false
   const flush = () => {
     clearTimeout(playbackTimer)
@@ -80,6 +102,7 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
     if (closed) return
     closed = true
     ready = false
+    clearTimeout(quoteDeadline)
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'stop' }))
     socket?.close()
     stream?.getTracks().forEach(track => track.stop())
@@ -90,8 +113,13 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
   }
   const stop = () => { close(); resolveSession() }
   const fail = (message: string) => { if (!closed) { close(); rejectSession(new Error(message)) } }
+  const canContinue = () => {
+    if (closed) return false
+    if (quote && !voiceQuoteIsCurrent(quote)) { fail(VOICE_QUOTE_EXPIRED); return false }
+    return true
+  }
   const pumpPlayback = () => {
-    if (closed || !speaking) return
+    if (!canContinue() || !speaking) return
     clearTimeout(playbackTimer)
     playbackTimer = undefined
     try {
@@ -131,32 +159,34 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
     }
   }
   signal.addEventListener('abort', stop, { once: true })
+  if (quote) quoteDeadline = setTimeout(() => fail(VOICE_QUOTE_EXPIRED), Math.max(0, quote.expiresAt - Date.now()))
   let deadline: ReturnType<typeof setTimeout> | undefined
   const setup = async () => {
     await context.resume()
-    if (closed) return
+    if (!canContinue()) return
     const media = await navigator.mediaDevices.getUserMedia({ audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
     }, video: false })
-    if (closed) { media.getTracks().forEach(track => track.stop()); return }
+    if (!canContinue()) { media.getTracks().forEach(track => track.stop()); return }
     stream = media
     for (const track of media.getAudioTracks()) track.onended = () => fail('The microphone was disconnected.')
     await context.audioWorklet.addModule(captureUrl)
-    if (closed) return
+    if (!canContinue()) return
     input = new AudioWorkletNode(context, 'pdao-live-voice')
     context.createMediaStreamSource(media).connect(input)
     input.connect(context.destination) // Worklet output is silent. Only the remote model plays.
     const bearer = await options.token()
-    if (closed) return
+    if (!canContinue()) return
     const response = await fetch(`${origin}/v1/voice/tickets`, {
       method: 'POST', headers: { Authorization: `Bearer ${bearer}` }, credentials: 'omit',
       redirect: 'error', cache: 'no-store', signal,
     })
+    if (!canContinue()) return
     if (!response.ok) throw new Error(response.status === 429 ? 'Live voice usage limit reached.' :
       response.status === 401 || response.status === 403 ? 'Sign in to use live voice.' : 'The live voice service is unavailable.')
     const { ticket } = await response.json()
     if (!/^[A-Za-z0-9_-]{20,256}$/.test(typeof ticket === 'string' ? ticket : '')) throw new Error('The voice service returned an invalid session.')
-    if (closed) return
+    if (!canContinue()) return
     const url = new URL('/v1/voice', origin)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const connection = new WebSocket(url, ['pdao.voice.v1', `pdao.ticket.${ticket}`])
@@ -164,20 +194,21 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
     connection.binaryType = 'arraybuffer'
     deadline = setTimeout(() => fail('The live voice service took too long to connect.'), 20000)
     connection.onopen = () => {
-      if (closed) return
+      if (!canContinue()) return
       if (connection.protocol !== 'pdao.voice.v1') { fail('The voice service did not accept the audio protocol.'); return }
       connection.send(JSON.stringify({ type: 'start', role, language, captions: Boolean(onCaption),
-        ...(role === 'bot' && options.policy ? { policy: options.policy } : {}) }))
+        ...(role === 'bot' && options.policy ? { policy: options.policy } : {}),
+        ...(quote ? { quote } : {}) }))
     }
     connection.onclose = () => fail('The live voice connection closed.')
     connection.onerror = () => fail('The live voice service could not be reached.')
     input.port.onmessage = event => {
-      if (!ready || closed || connection.readyState !== WebSocket.OPEN) return
+      if (!canContinue() || !ready || connection.readyState !== WebSocket.OPEN) return
       if (connection.bufferedAmount > 128000) { fail('The connection is too slow for live voice.'); return }
       connection.send(event.data)
     }
     connection.onmessage = event => {
-      if (closed) return
+      if (!canContinue()) return
       if (typeof event.data === 'string') {
         try {
           const message = JSON.parse(event.data)
@@ -188,7 +219,8 @@ export async function runLiveVoice(options: LiveVoiceOptions): Promise<void> {
           } else if (message.type === 'caption' && ready && onCaption &&
             ['assistant', 'user'].includes(message.role) && typeof message.text === 'string' && message.text.length <= 6000) {
             onCaption(message.role, message.text)
-          } else if (message.type === 'error') fail('The voice service could not continue this session.')
+          } else if (message.type === 'error') fail(message.code === 'quote_expired'
+            ? VOICE_QUOTE_EXPIRED : 'The voice service could not continue this session.')
         } catch { fail('The voice service sent an unreadable message.') }
         return
       }

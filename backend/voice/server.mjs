@@ -15,17 +15,67 @@ const audioBytesPerSecond = 32_000
 const maxSessions = 8
 const maxTickets = 32
 const locale = /^(?:en|fr|it|de|es|pt|hi)(?:-[A-Z]{2})?$/
+const quoteStartBytes = 4096
+const quoteFutureBound = 30_000 // 25-second inspected intent plus at most 5 seconds of clock skew.
+const solMint = 'So11111111111111111111111111111111111111112'
+const base58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const quoteKeys = ['reference', 'expiresAt', 'network', 'provider', 'inputMint', 'outputMint', 'inputAmount',
+  'estimatedOutput', 'minimumOutput', 'slippageBps', 'platformFeeBps', 'feeMint', 'networkFeeCeilingSol', 'rentCeilingSol']
+const amountDecimal = /^(?:0|[1-9]\d{0,19})(?:\.\d{0,254}[1-9])?$/
+const feeDecimal = /^(?:0|[1-9]\d{0,19})(?:\.\d{0,8}[1-9])?$/
+
+function canonicalMint(value) {
+  if (typeof value !== 'string' || value.length < 32 || value.length > 44) return false
+  let decoded = 0n
+  for (const character of value) {
+    const digit = base58.indexOf(character)
+    if (digit < 0) return false
+    decoded = decoded * 58n + BigInt(digit)
+  }
+  const leadingZeroBytes = value.match(/^1*/)[0].length
+  return leadingZeroBytes + (decoded ? Math.ceil(decoded.toString(16).length / 2) : 0) === 32
+}
+
+function decimalAtScale(value, scale) {
+  const [integer, fraction = ''] = value.split('.')
+  return BigInt(integer + fraction.padEnd(scale, '0'))
+}
+
+// Validate only the supplied display snapshot. This makes no provider, account or chain assertion.
+export function validateVoiceQuote(value, now = Date.now()) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== quoteKeys.length || quoteKeys.some(key => !Object.hasOwn(value, key))) return null
+  if (typeof value.reference !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.reference) ||
+      !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= now || value.expiresAt > now + quoteFutureBound ||
+      value.network !== 'solana-mainnet' || value.provider !== 'jupiter-metis' ||
+      !canonicalMint(value.inputMint) || !canonicalMint(value.outputMint) || value.inputMint === value.outputMint ||
+      (value.inputMint === solMint) === (value.outputMint === solMint)) return null
+  for (const key of ['inputAmount', 'estimatedOutput', 'minimumOutput']) {
+    if (typeof value[key] !== 'string' || !amountDecimal.test(value[key]) || value[key] === '0') return null
+  }
+  for (const key of ['networkFeeCeilingSol', 'rentCeilingSol']) {
+    if (typeof value[key] !== 'string' || !feeDecimal.test(value[key])) return null
+  }
+  const scale = Math.max(value.minimumOutput.split('.')[1]?.length ?? 0, value.estimatedOutput.split('.')[1]?.length ?? 0)
+  if (decimalAtScale(value.minimumOutput, scale) > decimalAtScale(value.estimatedOutput, scale) ||
+      ![value.slippageBps, value.platformFeeBps].every(bps => Number.isInteger(bps) && bps >= 0 && bps <= 100) ||
+      (value.platformFeeBps === 0 ? value.feeMint !== null : ![value.inputMint, value.outputMint].includes(value.feeMint))) return null
+  return Object.freeze(Object.fromEntries(quoteKeys.map(key => [key, value[key]])))
+}
 
 function startOptions(value) {
   if (!value || value.type !== 'start' || !['ask', 'bot'].includes(value.role) || typeof value.language !== 'string' ||
       !locale.test(value.language) || (value.captions !== undefined && typeof value.captions !== 'boolean') ||
-      Object.keys(value).some(key => !['type', 'role', 'language', 'captions', 'policy'].includes(key))) return null
+      Object.keys(value).some(key => !['type', 'role', 'language', 'captions', 'policy', 'quote'].includes(key))) return null
   if (value.policy !== undefined) {
     if (value.role !== 'bot' || !value.policy || Array.isArray(value.policy) || typeof value.policy !== 'object' ||
         Object.entries(value.policy).some(([key, amount]) => !['maxOrderUsd', 'dailyBudgetUsd'].includes(key) ||
           typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 1_000_000)) return null
   }
-  return { role: value.role, language: value.language, captions: value.captions === true, policy: value.policy }
+  const quote = value.quote === undefined ? undefined : validateVoiceQuote(value.quote)
+  if (quote === null) return null
+  return { role: value.role, language: value.language, captions: value.captions === true, policy: value.policy,
+    ...(quote && { quote }) }
 }
 
 function modelError(error) {
@@ -103,6 +153,8 @@ function bindConversation(ws, openConversation, expiry, release) {
   let phase = 'awaiting_start'
   let model
   let idle
+  let quoteExpiry
+  let quoteTimer
   let last = performance.now()
   let allowance = audioBytesPerSecond
   let released = false
@@ -116,6 +168,7 @@ function bindConversation(ws, openConversation, expiry, release) {
   const lifetime = setTimeout(() => finish('session_limit'), Math.max(1, Math.min(callLifetime, expiry - Date.now())))
   const send = (value, binary = false) => {
     if (ws.readyState !== WebSocket.OPEN || phase === 'closed') return
+    if (quoteExpiry !== undefined && Date.now() >= quoteExpiry) return finish('quote_expired')
     if (ws.bufferedAmount > 192_000) return finish('slow_client', false)
     ws.send(binary ? value : JSON.stringify(value), { binary })
   }
@@ -126,8 +179,10 @@ function bindConversation(ws, openConversation, expiry, release) {
     clearTimeout(admission)
     clearTimeout(lifetime)
     clearTimeout(idle)
+    clearTimeout(quoteTimer)
     if (model) {
       model.stop()
+      if (code === 'quote_expired') controller.abort()
       const force = setTimeout(() => { controller.abort(); releaseOnce() }, 1000)
       const settled = () => { clearTimeout(force); controller.abort(); releaseOnce() }
       model.done.then(settled, settled)
@@ -137,11 +192,15 @@ function bindConversation(ws, openConversation, expiry, release) {
     endSocket.unref()
     ws.once('close', () => clearTimeout(endSocket))
   }
-  const resetIdle = () => { clearTimeout(idle); idle = setTimeout(() => finish('idle_timeout'), 15_000) }
+  const resetIdle = () => {
+    clearTimeout(idle)
+    if (phase !== 'closed') idle = setTimeout(() => finish('idle_timeout'), 15_000)
+  }
   ws.on('close', () => finish())
   ws.on('error', () => finish())
   ws.on('message', (data, binary) => {
     if (phase === 'closed') return
+    if (quoteExpiry !== undefined && Date.now() >= quoteExpiry) return finish('quote_expired')
     if (binary) {
       if (phase !== 'ready' || !data.length || data.length % 2 !== 0) return finish('invalid_audio')
       const now = performance.now()
@@ -153,14 +212,22 @@ function bindConversation(ws, openConversation, expiry, release) {
       return resetIdle()
     }
     let event
-    try { event = data.length <= 1024 ? JSON.parse(data.toString('utf8')) : null } catch { return finish('invalid_message') }
+    try { event = data.length <= quoteStartBytes ? JSON.parse(data.toString('utf8')) : null } catch {
+      return finish(data.length > 1024 ? 'invalid_start' : 'invalid_message')
+    }
+    if (data.length > 1024 && (event?.type !== 'start' || !Object.hasOwn(event, 'quote'))) return finish('invalid_start')
     if (event?.type === 'stop') return finish()
     const options = phase === 'awaiting_start' ? startOptions(event) : null
     if (!options) return finish('invalid_start')
     phase = 'starting'
     clearTimeout(admission)
+    if (options.quote) {
+      quoteExpiry = options.quote.expiresAt
+      quoteTimer = setTimeout(() => finish('quote_expired'), Math.max(1, quoteExpiry - Date.now()))
+    }
     resetIdle()
     try {
+      if (quoteExpiry !== undefined && Date.now() >= quoteExpiry) return finish('quote_expired')
       model = openConversation(options, {
         signal: controller.signal,
         ready: () => {

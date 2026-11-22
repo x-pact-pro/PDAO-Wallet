@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDirectVoiceSession, directVoiceAvailability } from './directVoiceSession'
 import { getVoiceActivity, reserveVoiceActivity, stopVoiceActivity } from './voiceActivity'
-import { LIVE_VOICE_AUDIENCE, type runLiveVoice } from './liveVoice'
+import { LIVE_VOICE_AUDIENCE, VOICE_QUOTE_EXPIRED, type runLiveVoice } from './liveVoice'
+import { voiceQuoteFixture } from './directVoiceQuote.test-fixture'
 
 type Options = Parameters<typeof runLiveVoice>[0]
 const options = {
@@ -13,7 +14,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-function fixture(allowed = true) {
+function fixture(allowed = true, quote?: Options['quote']) {
   const calls: Options[] = []
   const pending = deferred<void>()
   const run = vi.fn((input: Options) => {
@@ -24,10 +25,10 @@ function fixture(allowed = true) {
   const getToken = vi.fn(async () => 'synthetic-token')
   const active = vi.fn()
   const session = createDirectVoiceSession({ allowed, origin: options.origin, role: 'ask', language: 'en-US',
-    run, getToken, onActiveChange: active })
+    run, getToken, onActiveChange: active, quote })
   return { session, run, calls, getToken, active, pending }
 }
-afterEach(async () => { await stopVoiceActivity() })
+afterEach(async () => { await stopVoiceActivity(); vi.useRealTimers() })
 
 describe('direct audio availability', () => {
   it('keeps unconfigured service ahead of sign-in and never invents availability', () => {
@@ -39,6 +40,13 @@ describe('direct audio availability', () => {
     expect(directVoiceAvailability({ ...options, authenticated: false, signInAvailable: false, authLoading: true }).message)
       .toContain('Sign-in for Talk is unavailable')
     expect(directVoiceAvailability({ ...options, authLoading: true }).message).toContain('Checking your account')
+  })
+  it('does not invite sign-in or Talk for an expired quote and preserves the unconfigured-service reason', () => {
+    const quote = voiceQuoteFixture({ expiresAt: Date.now() - 1 })
+    expect(directVoiceAvailability({ ...options, quote, authenticated: false }))
+      .toEqual({ kind: 'unavailable', message: VOICE_QUOTE_EXPIRED })
+    expect(directVoiceAvailability({ ...options, quote, origin: undefined }).message)
+      .toBe('Direct voice is not configured in this release.')
   })
   it.each([
     [{ language: 'ar-EG' }, 'supported Talk language'],
@@ -124,5 +132,58 @@ describe('direct voice lifecycle', () => {
     expect(f.session.getSnapshot().captions).toEqual([])
     f.session.stop()
     await pending
+  })
+  it('rechecks expiry when Talk is clicked without acquiring identity or an activity lease', async () => {
+    vi.useFakeTimers()
+    const quote = voiceQuoteFixture(), f = fixture(true, quote)
+    vi.setSystemTime(quote.expiresAt)
+    await f.session.start()
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.getToken).not.toHaveBeenCalled()
+    expect(f.active).not.toHaveBeenCalled()
+    expect(getVoiceActivity()).toBeNull()
+    expect(f.session.getSnapshot()).toEqual({
+      phase: 'idle', captions: [], error: { authorize: false, message: VOICE_QUOTE_EXPIRED },
+    })
+  })
+  it.each(['quote-reference', 'account-scope'] as const)(
+    '%s replacement aborts the prior session and requires a fresh explicit start', async change => {
+      const quote = voiceQuoteFixture()
+      const prior = fixture(true, quote), pending = prior.session.start(true)
+      prior.calls[0].onCaption?.('assistant', 'Old quote caption')
+      prior.session.stop()
+      await pending
+      const next = fixture(true, change === 'quote-reference'
+        ? voiceQuoteFixture({ reference: '22222222-2222-4222-8222-222222222222' }) : quote)
+      expect(next.run).not.toHaveBeenCalled()
+      expect(next.getToken).not.toHaveBeenCalled()
+      prior.calls[0].onState('speaking')
+      prior.calls[0].onCaption?.('assistant', 'Late old quote')
+      expect(next.session.getSnapshot()).toEqual({ phase: 'idle', captions: [] })
+      const nextPending = next.session.start()
+      expect(prior.calls[0].signal.aborted).toBe(true)
+      expect(next.calls[0].quote?.reference).toBe(change === 'quote-reference'
+        ? '22222222-2222-4222-8222-222222222222' : quote.reference)
+      next.session.stop()
+      await nextPending
+    },
+  )
+  it('discards a token resolving after quote expiry and reports no authorization or automatic retry', async () => {
+    vi.useFakeTimers()
+    const quote = voiceQuoteFixture(), token = deferred<string>()
+    const getToken = vi.fn(() => token.promise)
+    const run = vi.fn(async (input: Options) => { await input.token() })
+    const session = createDirectVoiceSession({
+      allowed: true, origin: options.origin, role: 'ask', language: 'en-US', quote, getToken, run,
+    })
+    const pending = session.start()
+    vi.setSystemTime(quote.expiresAt)
+    token.resolve('late-synthetic-token')
+    await pending
+    expect(run).toHaveBeenCalledOnce()
+    expect(session.getSnapshot()).toEqual({
+      phase: 'idle', captions: [], error: { authorize: false, message: VOICE_QUOTE_EXPIRED },
+    })
+    expect(getVoiceActivity()).toBeNull()
   })
 })

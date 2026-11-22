@@ -1,0 +1,146 @@
+import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
+import bs58 from 'bs58'
+import { describe, expect, it, vi } from 'vitest'
+import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
+import {
+  jupiterMessageHash, jupiterReceiptKey, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
+} from './jupiterOrder'
+
+async function fixture() {
+  // The deterministic signer and message exist only in this fixture. All RPC and provider I/O is injected.
+  const payer = await Keypair.fromSeed(new Uint8Array(32).fill(21))
+  const blockhash = new PublicKey(new Uint8Array(32).fill(33)).toBase58() as unknown as NonNullable<ConstructorParameters<typeof TransactionMessage>[0]['recentBlockhash']>
+  const transaction = new VersionedTransaction(new TransactionMessage({
+    payerKey: payer.publicKey, recentBlockhash: blockhash, instructions: [],
+  }).compileToV0Message())
+  const base64 = (tx: VersionedTransaction) => Buffer.from(tx.serialize()).toString('base64')
+  const order: JupiterIntent = {
+    transactionBase64: base64(transaction), requestId: 'fixture-order', lastValidBlockHeight: '120',
+    payer: payer.publicKey.toBase58(), inputMint: SOL_MINT, outputMint: USDC_MINT, inputAmount: 100n,
+    expiresAt: Date.now() + 25_000, quotedOutput: 20n, minimumOutput: 19n, slippageBps: 100,
+    platformFeeBps: 0, feeMint: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
+  }
+  const inspection = { messageHash: await jupiterMessageHash(transaction), maxNetworkFee: 5_000n, maxAccountRent: 0n,
+    programs: [], writableAccounts: [] }
+  await transaction.sign([payer])
+  const signedTransaction = base64(transaction)
+  const signature = bs58.encode(transaction.signatures[0])
+  const contents = new Map<string, string>()
+  const storage = {
+    getItem: vi.fn((key: string) => contents.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => { contents.set(key, value) }),
+  }
+  const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash }
+  const request = vi.fn<typeof fetch>(async () => Response.json({ status: 'Success', code: 0, signature }))
+  return {
+    order, inspection, signedTransaction, receipt, storage, request,
+    connection: {
+      getSignatureStatuses: vi.fn(async () => ({ context: { slot: 1n }, value: [null] })),
+      getBlockHeight: vi.fn(async () => 115n),
+      isBlockhashValid: vi.fn(async () => ({ context: { slot: 1n }, value: true })),
+    },
+    assertCurrent: vi.fn(), reinspect: vi.fn(async () => inspection),
+    sign: vi.fn(async () => signedTransaction), onReceipt: vi.fn(),
+    withLock: async <T>(action: () => Promise<T>) => action(),
+  }
+}
+
+describe('Jupiter keyless execution', () => {
+  it('persists the original signature before one keyless POST with the reviewed execution fields', async () => {
+    const f = await fixture()
+    f.request.mockImplementationOnce(async (url, init) => {
+      expect(url).toBe('https://api.jup.ag/swap/v2/execute')
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' })
+      expect(new Headers(init?.headers).has('x-api-key')).toBe(false)
+      expect(JSON.parse(String(init?.body))).toEqual({
+        signedTransaction: f.signedTransaction, requestId: f.order.requestId, lastValidBlockHeight: '120',
+      })
+      expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
+      expect(f.storage.getItem(jupiterReceiptKey)).not.toContain(f.signedTransaction)
+      return Response.json({ status: 'Success', code: 0, signature: f.receipt.signature })
+    })
+    await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state: 'accepted' })
+    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.sign).toHaveBeenCalledWith({ transactionBase64: f.order.transactionBase64, version: 'v0', requiredSigners: [f.order.payer] })
+  })
+
+  it.each([
+    [401, 'failed', /authorization/], [403, 'failed', /authorization/], [429, 'failed', /rate-limited/],
+    [400, 'failed', /payload/], [503, 'unknown', /unknown/], [409, 'unknown', /unknown/],
+  ])('keeps the receipt after HTTP %i and never resubmits while unresolved', async (status, state, detail) => {
+    const f = await fixture()
+    f.request.mockResolvedValueOnce(Response.json({ status: 'Failed' }, { status }))
+    await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state, detail: expect.stringMatching(detail) })
+    const nextReview = { ...f.inspection, messageHash: 'a'.repeat(64) }
+    await expect(executeJupiterSwap({ ...f, inspection: nextReview })).rejects.toThrow(/awaiting.*chain check/)
+    expect(f.connection.getSignatureStatuses).toHaveBeenLastCalledWith([f.receipt.signature], { searchTransactionHistory: true })
+    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.sign).toHaveBeenCalledOnce()
+    expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
+  })
+
+  it.each(['timeout', 'mismatched signature', 'provider unknown code'])('preserves the original receipt after %s', async failure => {
+    const f = await fixture()
+    if (failure === 'timeout') f.request.mockRejectedValueOnce(new DOMException('Fixture timeout', 'TimeoutError'))
+    else f.request.mockResolvedValueOnce(Response.json(failure === 'mismatched signature'
+      ? { status: 'Success', code: 0, signature: 'other' } : { status: 'Failed', code: -1001, signature: f.receipt.signature }))
+    await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state: 'unknown' })
+    expect(f.request).toHaveBeenCalledOnce()
+    expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
+  })
+
+  it.each(['changed inspection', 'wallet denial', 'changed signature', 'expired blockhash', 'storage denied', 'corrupt saved receipt'])(
+    'refuses submission before provider I/O for %s', async reason => {
+      const f = await fixture()
+      switch (reason) {
+        case 'changed inspection': f.reinspect.mockResolvedValueOnce({ ...f.inspection, maxNetworkFee: 9n }); break
+        case 'wallet denial': f.sign.mockRejectedValueOnce(new Error('Wallet declined approval')); break
+        case 'changed signature': f.sign.mockResolvedValueOnce(f.order.transactionBase64); break
+        case 'expired blockhash': f.connection.isBlockhashValid.mockResolvedValueOnce({ context: { slot: 1n }, value: false }); break
+        case 'storage denied': f.storage.setItem.mockImplementationOnce(() => { throw new Error('No storage') }); break
+        case 'corrupt saved receipt': f.storage.setItem(jupiterReceiptKey, '{bad'); break
+      }
+      await expect(executeJupiterSwap(f)).rejects.toThrow()
+      expect(f.request).not.toHaveBeenCalled()
+      expect(f.onReceipt).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects after account changes during signing and before asking a provider to execute', async () => {
+    const f = await fixture()
+    let active = true
+    f.sign.mockImplementationOnce(async () => { active = false; return f.signedTransaction })
+    f.assertCurrent.mockImplementation(() => { if (!active) throw new Error('Wallet changed') })
+    await expect(executeJupiterSwap(f)).rejects.toThrow('Wallet changed')
+    expect(f.request).not.toHaveBeenCalled()
+    expect(readJupiterReceipt(f.storage)).toBeNull()
+  })
+
+  it('recognizes an already dispatched message after a new mount before prompting the wallet', async () => {
+    const f = await fixture()
+    await executeJupiterSwap(f)
+    const reloadedSigner = vi.fn(async () => f.signedTransaction)
+    await expect(executeJupiterSwap({ ...f, sign: reloadedSigner })).rejects.toThrow(/already recorded/)
+    expect(reloadedSigner).not.toHaveBeenCalled()
+    expect(f.request).toHaveBeenCalledOnce()
+    expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
+  })
+
+  it('refuses a simultaneous approval across wallet windows', async () => {
+    const f = await fixture()
+    let held = false
+    const lock = { request: async (_name: string, _options: LockOptions, action: (lock: object | null) => Promise<unknown>) => {
+      if (held) return action(null)
+      held = true
+      try { return await action({}) } finally { held = false }
+    } }
+    vi.stubGlobal('navigator', { locks: lock })
+    try {
+      const first = executeJupiterSwap({ ...f, withLock: withJupiterExecutionLock })
+      await expect(executeJupiterSwap({ ...f, withLock: withJupiterExecutionLock })).rejects.toThrow(/already in progress/)
+      await first
+      expect(f.request).toHaveBeenCalledOnce()
+      expect(f.sign).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
+  })
+})

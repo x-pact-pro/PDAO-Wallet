@@ -126,3 +126,17 @@
   .portfolio-coin { gap: 6px; }
   .portfolio-quotes td { font-size: .82rem; }
 }
+
+.portfolio-token-group h3 { margin: 16px 0 4px; font-size: .9rem; font-weight: 600; }
+.portfolio-token { border-top: 1px solid var(--wallet-edge); }
+.portfolio-token summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; min-height: 48px; padding-block: 8px; cursor: pointer; list-style: none; }
+.portfolio-token summary::-webkit-details-marker { display: none; }
+.portfolio-token summary:focus-visible { outline: 2px solid #f3cb89; outline-offset: 2px; }
+.portfolio-token[open] summary > svg { transform: rotate(180deg); }
+.portfolio-token-identity { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.portfolio-token-identity img { width: 25px; height: 25px; border-radius: 50%; }
+.portfolio-token summary b, .portfolio-token summary small { display: block; overflow-wrap: anywhere; }
+.portfolio-token summary b { font-size: .89rem; }
+.portfolio-token summary small, .portfolio-token dt { font-size: .76rem; color: #a2b3c4; }
+.portfolio-token dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 12px; margin: 0 0 12px; font-size: .78rem; }
+.portfolio-token dd { margin: 0; overflow-wrap: anywhere; }

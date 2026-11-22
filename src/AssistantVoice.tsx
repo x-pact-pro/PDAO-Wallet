@@ -1,9 +1,10 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import LiveVoiceControls from './LiveVoiceControls'
 import { createDirectVoiceSession, directVoiceAvailability } from './lib/directVoiceSession'
-import { nativeVoiceUsbQaEnabled, trustedVoiceOrigin, type LiveVoiceRole, type VoicePolicy } from './lib/liveVoice'
+import { copyVoiceQuote, nativeVoiceUsbQaEnabled, trustedVoiceOrigin, voiceQuoteIsCurrent, type LiveVoiceRole, type VoicePolicy } from './lib/liveVoice'
+import type { ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { getVoiceActivity, subscribeVoiceActivity } from './lib/voiceActivity'
 
 export type AssistantVoiceProps = {
@@ -11,6 +12,7 @@ export type AssistantVoiceProps = {
   scopeKey: string
   language?: string
   policy?: VoicePolicy
+  quote?: Readonly<ReviewedVoiceQuote>
   researchActive: boolean
   disabled?: boolean
   onActiveChange?: (active: boolean) => void
@@ -21,13 +23,16 @@ export type AssistantVoiceProps = {
 export default function AssistantVoice(props: AssistantVoiceProps) {
   const { isAuthenticated, isLoading, user, getAccessTokenSilently } = useAuth0()
   const [captions, setCaptions] = useState(false)
+  const [, refreshQuoteAvailability] = useState(0)
+  const quoteKey = props.quote ? JSON.stringify(copyVoiceQuote(props.quote)) : undefined
+  const quote = useMemo(() => quoteKey ? Object.freeze(JSON.parse(quoteKey) as ReviewedVoiceQuote) : undefined, [quoteKey])
   const language = props.language || 'en-US'
   const nativeUsbQa = nativeVoiceUsbQaEnabled(import.meta.env.MODE, import.meta.env.PDAO_VOICE_USB_QA, Capacitor.getPlatform())
   const origin = typeof window === 'undefined' ? undefined
     : trustedVoiceOrigin(window.PDAO_CONFIG.voice?.origin, window.location.origin, import.meta.env.DEV, nativeUsbQa)
   const availability = directVoiceAvailability({
     origin, authenticated: Boolean(isAuthenticated && user?.sub), authLoading: isLoading,
-    signInAvailable: Boolean(props.onSignIn), language, researchActive: props.researchActive,
+    signInAvailable: Boolean(props.onSignIn), language, researchActive: props.researchActive, quote,
     audioAvailable: typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof window !== 'undefined' && Boolean(window.AudioContext) &&
       typeof AudioWorkletNode !== 'undefined' && typeof WebSocket !== 'undefined',
@@ -40,12 +45,14 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
   const session = useMemo(() => createDirectVoiceSession({
     allowed, origin: origin ?? '', role: props.role, language,
     policy: props.role === 'bot' ? { maxOrderUsd: maxOrder, dailyBudgetUsd: dailyBudget } : undefined,
+    quote,
     getToken: options => getAccessTokenSilently(options),
     onActiveChange: active => notify.current?.(active),
-  }), [allowed, origin, props.role, language, owner, maxOrder, dailyBudget, getAccessTokenSilently])
+  }), [allowed, origin, props.role, language, owner, maxOrder, dailyBudget, getAccessTokenSilently, quote])
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
   const activity = useSyncExternalStore(subscribeVoiceActivity, getVoiceActivity, () => null)
-  useEffect(() => {
+  // Replacing a quote/account/route stops its audio before the next controls paint.
+  useLayoutEffect(() => {
     const stop = () => session.stop()
     const onHide = () => { if (document.hidden) stop() }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') stop() }
@@ -59,10 +66,24 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
       window.removeEventListener('keydown', onKey)
     }
   }, [session])
+  useEffect(() => {
+    if (!quote) return
+    const expire = () => {
+      session.stop()
+      refreshQuoteAvailability(value => value + 1)
+    }
+    // The quote may cross its deadline between render and effect installation.
+    if (!voiceQuoteIsCurrent(quote)) {
+      if (allowed) expire()
+      return
+    }
+    const timer = setTimeout(expire, Math.max(0, quote.expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [quote, session, allowed])
   const elsewhere = activity !== null && snapshot.phase === 'idle'
   return <LiveVoiceControls availability={elsewhere && availability.kind === 'ready'
     ? { kind: 'unavailable', message: 'Finish the other voice session before starting Talk.' } : availability}
-    snapshot={snapshot} language={language} captions={captions} disabled={props.disabled}
+    snapshot={snapshot} language={language} captions={captions} disabled={props.disabled} quoteShared={Boolean(quote)}
     onStart={() => { void session.start(captions) }} onStop={() => session.stop()}
     onSignIn={props.onSignIn} onLanguageChange={props.onLanguageChange}
     onCaptionsChange={enabled => { setCaptions(enabled); session.clearCaptions() }} />

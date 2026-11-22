@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AssistantVoice from './AssistantVoice'
+import { voiceQuoteFixture } from './lib/directVoiceQuote.test-fixture'
 
 const auth = vi.hoisted(() => ({
   isAuthenticated: false, isLoading: false, user: undefined as { sub: string; iss: string } | undefined,
@@ -66,4 +67,24 @@ it('never advertises Talk before identity resolves or when direct speech cannot 
     .toContain('Turn off Search the web')
   expect(renderToStaticMarkup(<AssistantVoice role="ask" scopeKey="fixture" researchActive={false} language="ar-EG" />))
     .toContain('Choose a supported Talk language')
+})
+it('discloses an explicitly shared quote without exposing its contents or starting on render', () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'auth0|synthetic-owner', iss: 'https://fixture.invalid/' }
+  const quote = voiceQuoteFixture()
+  const html = renderToStaticMarkup(<AssistantVoice role="ask" scopeKey="trade:fixture"
+    researchActive={false} quote={quote} />)
+  expect(html).toContain('>Talk</button>')
+  expect(html).toContain('shares this quote for explanation')
+  expect(html).toContain('cannot sign or send a transaction')
+  expect(html).not.toContain(quote.reference)
+  expect(html).not.toContain(quote.inputMint)
+})
+it.each([true, false])('an expired quote offers neither Talk nor unnecessary sign-in (authenticated=%s)', authenticated => {
+  auth.isAuthenticated = authenticated
+  auth.user = authenticated ? { sub: 'auth0|synthetic-owner', iss: 'https://fixture.invalid/' } : undefined
+  const html = renderToStaticMarkup(<AssistantVoice role="ask" scopeKey="trade:fixture"
+    researchActive={false} onSignIn={() => {}} quote={voiceQuoteFixture({ expiresAt: Date.now() - 1 })} />)
+  expect(html).toContain('This quote expired')
+  expect(html).not.toContain('<button')
 })
