@@ -13,6 +13,12 @@ on:
         default: 'dev'
         type: choice
         options: [dev]
+      scope:
+        description: 'Configuration to apply'
+        required: true
+        default: 'tenant'
+        type: choice
+        options: [tenant, wallet-web-origins]
 
 permissions:
   contents: read
@@ -27,11 +33,18 @@ jobs:
         with:
           node-version: 26
       - name: Install Auth0 Deploy CLI
+        if: inputs.scope != 'wallet-web-origins'
         run: npm install -g auth0-deploy-cli
       - name: Deploy Auth0 configuration
+        if: inputs.scope != 'wallet-web-origins'
         env:
           AUTH0_CLIENT_SECRET: ${{ secrets.AUTH0_DEPLOY_CLIENT_SECRET }}
         run: |
           a0deploy import \
             --config_file auth0/config.json \
             --input_file auth0/tenant.yaml
+      - name: Register the Wallet web origins
+        if: github.event_name == 'workflow_dispatch' && inputs.scope == 'wallet-web-origins'
+        env:
+          AUTH0_CLIENT_SECRET: ${{ secrets.AUTH0_DEPLOY_CLIENT_SECRET }}
+        run: node scripts/register-wallet-web-origins.mjs
