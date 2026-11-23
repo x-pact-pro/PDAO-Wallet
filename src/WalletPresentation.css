@@ -1415,6 +1415,6 @@ dialog.wallet-modal .modal-actions {
   flex-wrap: wrap;
 }
 
-.wallet-local-tools > .wallet-buttons {
+.wallet-local-tools > :is(.wallet-buttons, .wallet-records) {
   inline-size: auto;
 }
