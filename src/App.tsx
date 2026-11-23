@@ -56,6 +56,8 @@ import AgentAvatar from './AgentAvatar'
 import AssistantPlans from './AssistantPlans'
 import AgentClientConnections from './AgentClientConnections'
 import { buildBotVoicePolicy } from './lib/liveVoice'
+import { ChromeAskAccess } from './platform/ChromeAskAccess'
+import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermission'
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { sectionFromHash, type Section } from './lib/sections'
@@ -1051,9 +1053,16 @@ function parseTokenAmount(value: string, decimals: number): string {
 }
 
 async function fetchPdaoReply(body: string, requireSources: boolean, signal?: AbortSignal) {
-  const response = await fetch(`${window.PDAO_CONFIG.walletApi.origin}/v1/ai/ask`, {
+  const apiOrigin = window.PDAO_CONFIG.walletApi.origin
+  const extensionRequest = isChromeAskPage()
+  if (extensionRequest) {
+    await checkChromeAskAccess(apiOrigin)
+    signal?.throwIfAborted()
+  }
+  const response = await fetch(`${apiOrigin}/v1/ai/ask`, {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
     body, signal,
+    ...(extensionRequest && { credentials: 'omit' as const, redirect: 'error' as const }),
   })
   const result = await response.json() as { answer?: string; error?: string; sources?: unknown }
   signal?.throwIfAborted()
@@ -2316,6 +2325,7 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
         setQuestion(prompt); setError(''); composer.current?.focus()
       }}><span aria-hidden="true">{emoji}</span>{label}</button>)}
     </div>}
+    <ChromeAskAccess />
     <form className="ask-compose" onSubmit={event => void ask(event)}>
       <textarea ref={composer} aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
         placeholder="Ask a question…" rows={compact ? 2 : 3} maxLength={1200} disabled={busy} />
