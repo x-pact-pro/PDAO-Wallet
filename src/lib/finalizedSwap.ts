@@ -258,7 +258,9 @@ async function pumpFill(trace: Trace) {
   const fees = event.protocolFee + event.creatorFee
   const spent = buy ? event.sol + fees : event.tokens, delivered = buy ? event.tokens : event.sol - fees
   const dv = view(data)
-  requireEvidence(spent === dv.getBigUint64(8, true) && delivered >= dv.getBigUint64(16, true))
+  // spendable_quote_in caps the fee-inclusive buy debit; sell_v2 signs an exact token amount.
+  const signedInput = dv.getBigUint64(8, true)
+  requireEvidence((buy ? spent <= signedInput : spent === signedInput) && delivered >= dv.getBigUint64(16, true))
   return fill(buy, mint, token.decimals, spent, delivered)
 }
 

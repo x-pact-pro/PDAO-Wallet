@@ -21,23 +21,26 @@ const associated = async (owner: PublicKey, asset: PublicKey) =>
 const pda = async (seed: string, extra?: PublicKey) =>
   (await PublicKey.findProgramAddress([text(seed), ...(extra ? [extra.toBytes()] : [])], PUMP))[0]
 
-const input = 1_000_000n, output = 8_000_005n, venueFee = 750n
-const protocolFee = 415n, creatorFee = 335n
+const input = 1_000_000n, output = 8_000_005n
+const defaultTrade = { input, output, protocolFee: 415n, creatorFee: 335n, protocolFeeBps: 0n, creatorFeeBps: 0n }
 const dv = (data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength)
 
-function eventBytes(buy: boolean, owner: PublicKey, feeRecipient: PublicKey, creator: PublicKey) {
+function eventBytes(buy: boolean, owner: PublicKey, feeRecipient: PublicKey, creator: PublicKey, trade: typeof defaultTrade) {
+  const { input, output, protocolFee, creatorFee } = trade
   const name = text(buy ? 'buy_exact_quote_in_v2' : 'sell_v2'), tail = 270 + name.length
   const data = new Uint8Array(tail + 117)
   data.set(hex('e445a52e51cb9a1dbddb7fd34ee661ee'))
   data.set(mint.toBytes(), 16)
-  const nativePrincipal = buy ? input - venueFee : output
+  const nativePrincipal = buy ? input - protocolFee - creatorFee : output
   dv(data).setBigUint64(48, nativePrincipal, true)
   dv(data).setBigUint64(56, buy ? output : input, true)
   data[64] = Number(buy)
   data.set(owner.toBytes(), 65)
   data.set(feeRecipient.toBytes(), 137)
+  dv(data).setBigUint64(169, trade.protocolFeeBps, true)
   dv(data).setBigUint64(177, protocolFee, true)
   data.set(creator.toBytes(), 185)
+  dv(data).setBigUint64(217, trade.creatorFeeBps, true)
   dv(data).setBigUint64(225, creatorFee, true)
   dv(data).setUint32(266, name.length, true)
   data.set(name, 270)
@@ -48,7 +51,12 @@ function eventBytes(buy: boolean, owner: PublicKey, feeRecipient: PublicKey, cre
 
 // Original synthetic v0 transaction, signed locally before any "bank" rows
 // exist. The RPC doubles below serve only this fixture, never send a packet.
-async function setup(venue: 'jupiter' | 'pump', buy: boolean) {
+async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
+  settled?: typeof defaultTrade; signedInput?: bigint; minimumOutput?: bigint; partialFill?: boolean
+} = {}) {
+  const trade = options.settled ?? defaultTrade
+  const { input, output, protocolFee, creatorFee } = trade
+  const venueFee = protocolFee + creatorFee
   const signer = await Keypair.fromSeed(new Uint8Array(32).fill(197)), owner = signer.publicKey
   const hash = blockhash(key(244).toBase58())
   const tokenAta = await associated(owner, mint), solAta = await associated(owner, sol)
@@ -74,9 +82,10 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean) {
       PUMP_FEES, PublicKey.default, eventAuthority, PUMP]
     data = new Uint8Array(buy ? 25 : 24)
     data.set(hex(buy ? 'c2ab1c46684d5b2f' : '5df6823ce7e940b2'))
-    dv(data).setBigUint64(16, output - 2000n, true)
+    dv(data).setBigUint64(16, options.minimumOutput ?? output - 2000n, true)
+    if (buy) data[24] = Number(options.partialFill ?? false)
   }
-  dv(data).setBigUint64(8, input, true)
+  dv(data).setBigUint64(8, options.signedInput ?? input, true)
   const writable = [owner, tokenAta, solAta, curve, curveAta, vault, feeRecipient, inputPool, outputPool]
   const ix = new TransactionInstruction({ programId: program, data, keys: accounts.map(pubkey => ({
     pubkey, isSigner: pubkey.equals(owner), isWritable: writable.some(w => w.equals(pubkey)),
@@ -124,7 +133,7 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean) {
     transfer(buy ? curveAta : tokenAta, buy ? tokenAta : curveAta, buy ? curve : owner, buy ? output : input, mint)
     tokenRow(curveAta, curve, mint, buy ? -output : input)
     instructions.push({ programIdIndex: index(PUMP), accounts: [index(eventAuthority)], stackHeight: 2,
-      data: bs58.encode(eventBytes(buy, owner, feeRecipient, creator)) })
+      data: bs58.encode(eventBytes(buy, owner, feeRecipient, creator, trade)) })
     postBalances[index(curve)] += buy ? input - venueFee : -output
     postBalances[index(feeRecipient)] += protocolFee
     postBalances[index(vault)] += creatorFee
@@ -158,6 +167,31 @@ it.each(['jupiter', 'pump'] as const)('%s uses exact signed buy and sell legs, s
     expect(f.tx).toHaveBeenCalledWith(f.receipt.signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })
     vi.restoreAllMocks()
   }
+})
+
+it('reports the proved Pump buy debit when fee rounding leaves one lamport of the signed budget unused', async () => {
+  // At 100 + 25 bps, 9,900 lamports to the curve plus 99 + 25 in fees spends 10,024.
+  const settled = { input: 10_024n, output, protocolFee: 99n, creatorFee: 25n, protocolFeeBps: 100n, creatorFeeBps: 25n }
+  const f = await setup('pump', true, { settled, signedInput: 10_025n, minimumOutput: output })
+  expect(await f.read()).toMatchObject({ successful: true, networkFee: '0.000005',
+    fill: { inputMint: SOL_MINT, inputUnits: '10024', outputUnits: String(output) } })
+
+  f.response.meta.postBalances[f.index(f.curve)]--
+  expect((await f.read()).fill).toBeNull()
+  f.response.meta.postBalances[f.index(f.curve)]++
+  f.instructions.shift() // Remove the token transfer while keeping the matching trade event.
+  expect((await f.read()).fill).toBeNull()
+})
+
+it.each([
+  { scenario: 'buy debit over budget', buy: true, signedInput: input - 1n },
+  { scenario: 'buy below the minimum output', buy: true, signedInput: input + 1n, minimumOutput: output + 1n },
+  { scenario: 'buy allowing partial fill', buy: true, signedInput: input + 1n, partialFill: true },
+  { scenario: 'sell debit below the signed token input', buy: false, signedInput: input + 1n },
+  { scenario: 'sell debit above the signed token input', buy: false, signedInput: input - 1n },
+])('withholds the Pump fill for $scenario', async ({ buy, ...wire }) => {
+  const f = await setup('pump', buy, wire)
+  expect((await f.read()).fill).toBeNull()
 })
 
 it.each(['jupiter', 'pump'] as const)('%s withholds price after omitted/duplicate CPI or contradictory account evidence', async venue => {
