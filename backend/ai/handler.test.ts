@@ -707,6 +707,26 @@ describe('model-generated answers grounded in project monetary facts', () => {
     expect(bedrockCalls).toHaveLength(3)
   })
 
+  it('allows exact HTTPS wallet domains and rejects lookalikes before quota and inference', async () => {
+    const { handler, bedrockCalls, counters } = testRuntime()
+    const request = askEvent('203.0.113.101', 'What is PDAO useful for?')
+    for (const origin of [
+      'http://pdaowallet.com', 'http://www.pdaowallet.com',
+      'https://pdaowallet.com.example.org', 'https://www.pdaowallet.com.example.org',
+      'https://shop.pdaowallet.com', 'https://pdaowallet.com:8443',
+    ]) {
+      const denied = await handler({ ...request, headers: { origin } })
+      expect(denied.statusCode, origin).toBe(403)
+      expect(JSON.parse(denied.body).error).toBe('Unrecognized application origin')
+    }
+    expect(counters.size).toBe(0)
+    expect(bedrockCalls).toHaveLength(0)
+    for (const origin of ['https://pdaowallet.com', 'https://www.pdaowallet.com']) {
+      expect((await handler({ ...request, headers: { origin } })).statusCode, origin).toBe(200)
+    }
+    expect(bedrockCalls).toHaveLength(2)
+  })
+
   it.each(['ask', 'authenticated-bot'])('reports an unavailable provider on project questions in %s', async entry => {
     const { handler, bedrockCalls } = testRuntime({}, [new Error('Provider unavailable')])
     const request = entry === 'ask' ? askEvent() : event('fixture-faq-owner')
