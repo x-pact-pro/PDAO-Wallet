@@ -90,6 +90,12 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
   }
 
   function moveFocus(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.trade-picker-select'))
     const target = event.target as HTMLElement
@@ -101,7 +107,7 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
     buttons[next].focus()
   }
 
-  return <dialog className="trade-token-picker" ref={dialog} aria-labelledby={heading} onKeyDown={moveFocus}
+  return <dialog className="trade-token-picker" ref={dialog} aria-labelledby={heading} onKeyDownCapture={moveFocus}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => {
       if (event.target !== event.currentTarget) return

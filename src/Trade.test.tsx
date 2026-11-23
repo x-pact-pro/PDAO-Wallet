@@ -33,10 +33,19 @@ describe('routed Trade wallet entry', () => {
     expect(html).toContain('<option value="0" selected="">Quoted price or better (0%)</option>')
     expect(html).toContain('<option value="50">Allow up to 0.5% worse</option>')
     expect(html).toContain('<option value="100">Allow up to 1% worse</option>')
-    expect(html).toMatch(/<button type="button" class="button-primary trade-submit">Choose or connect a wallet/)
+    expect(html).toContain('Create a PDAO wallet')
+    expect(html).toContain('Restore a PDAO wallet')
     expect(html).toContain('<details class="routed-trade-help">')
     expect(html).not.toContain('Approve in wallet')
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('carries the spend amount and price tolerance when a Pump token opens in Swap', () => {
+    const html = renderToStaticMarkup(<Trade prices={[]} priceState="unavailable" onNavigate={vi.fn()} connectedWallets={[]}
+      initialToken={{ mint, side: 'buy', amount: '0.005', slippageBps: 50 }} />)
+    expect(html).toContain('aria-label="Amount to trade" placeholder="0" value="0.005"')
+    expect(html).toContain('<option value="50" selected="">')
+    expect(html).toContain(mint)
   })
 
   it('offers only connected Solana Mainnet v0 signers', () => {
@@ -50,7 +59,7 @@ describe('routed Trade wallet entry', () => {
       connectedWallets={accounts.map(({ wallet }) => wallet)} />)
     expect(html).toContain('Mainnet signer')
     expect(html).not.toMatch(/Watch only|Legacy only|Devnet signer/)
-    expect(html).toContain('Choose or connect a wallet')
+    expect(html).toContain('Connect another wallet')
     for (const { signer } of accounts) expect(signer).not.toHaveBeenCalled()
   })
 })

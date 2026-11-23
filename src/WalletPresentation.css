@@ -1418,3 +1418,19 @@ dialog.wallet-modal .modal-actions {
 .wallet-local-tools > :is(.wallet-buttons, .wallet-records) {
   inline-size: auto;
 }
+
+.local-wallet-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .75rem;
+}
+.local-wallet-setup > button {
+  min-height: 44px;
+  flex: 1 1 9rem;
+}
+.routed-trade-review-actions > .trade-passphrase { flex-basis: 100%; }
+.swap-preview-retry { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.swap-preview-retry button, .swap-deposit button { min-height: 44px; }
+.swap-deposit .public-wallet-address { margin-block: .75rem; }

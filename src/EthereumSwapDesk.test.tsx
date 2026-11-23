@@ -17,11 +17,26 @@ describe('Ethereum market swap guest entry', () => {
     expect(html).toContain(`aria-label="Choose receive token, ${receive}"`)
     expect(html).toContain(`aria-label="Estimated amount (${receive})">—</output>`)
     expect(html).toContain('Reverse swap direction')
-    expect(html).toContain('Connect wallet')
+    expect(html).toContain('Create a PDAO wallet')
+    expect(html).toContain('Restore a PDAO wallet')
+    expect(html).toContain('Connect another wallet')
     expect(html).toContain(ETH_SWAP.usdc)
     expect(html).toContain(ETH_SWAP.weth)
     expect(html).not.toContain('Choose pay token, WETH')
     expect(html).not.toContain('Confirm Ethereum swap')
     expect(openWallets).not.toHaveBeenCalled()
+  })
+  it('offers on-device setup alongside a connected Ethereum account', () => {
+    const provider = { request: vi.fn() }
+    const html = renderToStaticMarkup(<EthereumSwapDesk accountScope="guest" onOpenWallets={vi.fn()}
+      connectedWallets={[{ id: 'fixture', chain: 'evm', name: 'Fixture wallet', icon: '', chainId: '0x1',
+        address: '0x1111111111111111111111111111111111111111', provider }]} />)
+    expect(html).toContain('Ethereum paying wallet')
+    expect(html).toContain('Fixture wallet')
+    expect(html).toContain('Use a PDAO wallet')
+    expect(html).toContain('Restore a PDAO wallet')
+    expect(html).toContain('Create a PDAO wallet')
+    expect(html).not.toContain('Confirm Ethereum swap')
+    expect(provider.request).not.toHaveBeenCalled()
   })
 })

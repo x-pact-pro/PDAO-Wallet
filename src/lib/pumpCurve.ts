@@ -140,7 +140,7 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   if (tokenProgram.equals(TOKEN_22)) extensions(mintData, 82, 1, new Map([[18, 64], [19, null]]))
   const decimals = mintData[44]
   const curveData = owned(curveInfo, PUMP, 81, [23, 183, 248, 55, 96, 216, 172, 96])
-  if (curveData[48] !== 0) throw new Error('This Pump curve is complete. Its PumpSwap pool is a separate venue.')
+  if (curveData[48] !== 0) throw new Error('This Pump curve is complete. Choose Open in Swap to look for a pool quote.')
   if (curveData[81] || curveData[82] || curveData[124] || (curveData.length > 83 && curveData.length < 115)) {
     throw new Error('This Pump curve variant is unsupported.')
   }

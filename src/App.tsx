@@ -13,7 +13,7 @@ import { DelegatedTrading } from './DelegatedTrading'
 import { botLimitErrors, botLimitFields, botPolicyKey, parseBotLimit, readBotPolicyState, saveBotPolicy, type BotPolicy } from './lib/botPolicy'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import type { WalletConnectSignerHandle } from './lib/walletConnectSigner'
-import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
+import { LocalWalletDialog, LocalWalletSetup, type VaultAction } from './LocalWalletSetup'
 import type { WalletRecord } from './lib/walletVault'
 import { freshPortfolioObservation, valuePortfolioToken, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
 import { canSignMainnetSwap, connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
@@ -33,6 +33,8 @@ import { TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
 import { getCatalogTradeToken, NATIVE_ETH_ADDRESS } from './lib/tradeTokens'
 import { localMarketRoute, selectMarketLeg, type MarketPair, type MarketLeg } from './lib/marketPair'
 import { ExternalMarketPair } from './ExternalMarketPair'
+import { useJupiterEstimate } from './useJupiterEstimate'
+import { parseTokenAmount } from './lib/swapAmounts'
 import { useSwapBalance } from './useSwapBalance'
 import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
@@ -42,7 +44,7 @@ import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
-  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, JUPITER_REVIEW_MS, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
+  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
   readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint,
   SOL_MINT, USDC_MINT,
   type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
@@ -196,7 +198,7 @@ function App() {
   const [externalLeg, setExternalLeg] = useState<MarketLeg | null>(null)
   const [buyEntry, setBuyEntry] = useState(false)
   const [ethereumDirection, setEthereumDirection] = useState<'ETH to USDC' | 'USDC to ETH'>('ETH to USDC')
-  const [routedToken, setRoutedToken] = useState<{ mint: string; side: 'buy' | 'sell' }>()
+  const [routedToken, setRoutedToken] = useState<RoutedSwapToken>()
   const [menuOpen, setMenuOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const askTrigger = useRef<HTMLButtonElement>(null)
@@ -560,13 +562,13 @@ function App() {
     setTradeVenue(venue)
     changeSection('trade')
   }
-  const openRoutedSwap = (mint: string, side: 'buy' | 'sell') => {
+  const openRoutedSwap = (mint: string, side: 'buy' | 'sell', draft?: Pick<RoutedSwapToken, 'amount' | 'slippageBps'>) => {
     setExternalPair(null)
     setExternalLeg(null)
     setTradeMode('market')
     setBuyEntry(false)
     tradeWalletReturnDraft = undefined
-    setRoutedToken({ mint, side })
+    setRoutedToken({ mint, side, ...draft })
     setTradeVenue('jupiter')
     changeSection('trade')
   }
@@ -738,7 +740,7 @@ function App() {
                 onClose={() => setExternalLeg(null)} onSelect={token => openMarketPair(selectMarketLeg(externalPair, externalLeg, token))} />}
             </> : <>
             {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
-              prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection}
+              prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection} onToast={setToast}
               onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
             {tradeVenue === 'pump' && <PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
                 onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} />}
@@ -1114,14 +1116,6 @@ const swapAssets = {
   USDC: { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', decimals: 6 },
 } as const
 
-function parseTokenAmount(value: string, decimals: number): string {
-  if (!/^\d+(\.\d*)?$/.test(value.trim())) throw new Error('Enter a valid positive amount.')
-  const [whole, fraction = ''] = value.trim().split('.')
-  if (fraction.length > decimals) throw new Error(`This asset supports up to ${decimals} decimal places.`)
-  const units = BigInt(whole) * 10n ** BigInt(decimals) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0')
-  if (units <= 0n) throw new Error('Enter a positive amount.')
-  return units.toString()
-}
 
 async function fetchPdaoReply(body: string, requireSources: boolean, signal?: AbortSignal) {
   const apiOrigin = window.PDAO_CONFIG.walletApi.origin
@@ -1149,16 +1143,19 @@ function reviewLaunchQuote(summary: string, signal: AbortSignal) {
     responseLanguage: preferredResponseLanguage() }), false, signal)
 }
 
+type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageBps?: 0 | 50 | 100 }
+
 let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; custom: boolean; paySol: boolean; mint: string; amount: string
   token?: TradeToken
   slippageBps: 0 | 50 | 100
 } | undefined
 
-export function Trade({ prices, priceState, connectedWallets, onNavigate, initialToken, onSignInForVoice, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
+export function Trade({ prices, priceState, connectedWallets, onNavigate, onToast, initialToken, onSignInForVoice, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
   prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'
   connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void
-  initialToken?: { mint: string; side: 'buy' | 'sell' }
+  onToast?: (message: string) => void
+  initialToken?: RoutedSwapToken
   pickReceiveOnEntry?: boolean
   onPickerOpened?: () => void
   onMarketPair?: (pair: MarketPair) => void
@@ -1177,9 +1174,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
   useEffect(() => {
     if (pickReceiveOnEntry) onPickerOpened?.()
   }, [pickReceiveOnEntry, onPickerOpened])
-  const [amount, setAmount] = useState(draft?.amount ?? '')
+  const [amount, setAmount] = useState(draft?.amount ?? initialToken?.amount ?? '')
   const [paySol, setPaySol] = useState(draft?.paySol ?? (routeSide !== 'sell'))
-  const [slippageBps, setSlippageBps] = useState<0 | 50 | 100>(draft?.slippageBps ?? 0)
+  const [slippageBps, setSlippageBps] = useState<0 | 50 | 100>(draft?.slippageBps ?? initialToken?.slippageBps ?? 0)
   const counterMint = custom ? tokenInput : USDC_MINT
   const counterToken = tokenDisplay?.address === counterMint ? tokenDisplay : getCatalogTradeToken('solana', counterMint)
     ?? { chain: 'solana' as const, address: counterMint, symbol: 'Token', name: 'Solana token' }
@@ -1199,15 +1196,14 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
   const order = reviewedSwap?.order, inspection = reviewedSwap?.inspection
   const [voiceLanguage, setVoiceLanguage] = useState('en-US')
   const [discussedQuote, setDiscussedQuote] = useState<string | null>(null)
-  const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
+  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy))
   const [error, setError] = useState('')
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
   const [chainState, setChainState] = useState<JupiterChainState>('pending')
   const operation = useRef<AbortController | null>(null)
   const mounted = useRef(false)
-  const payerSelect = useRef<HTMLSelectElement>(null)
   const payerRevision = useRef(0)
   const lastPayer = useRef<{ id: string; address: string; signer?: StandardWallet }>({ id: '', address: '' })
   const aiRequest = useRef<AbortController | null>(null)
@@ -1220,7 +1216,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
   }, [])
   useEffect(() => {
     let active = true
-    void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => { if (active) setLocalWallets(records) })
+    void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => { if (active) {
+        setLocalWallets(records)
+        if (records.length === 1) setPayerId(id => id || `local:${records[0].id}`)
+      } })
       .catch(() => { /* Connected wallets still work if the vault is unavailable. */ })
     return () => { active = false }
   }, [])
@@ -1228,7 +1227,11 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
   const selectedExternal = connectedSolana.find(wallet => `external:${wallet.id}` === payerId)
   const selectedLocal = localWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
-  const inputBalance = useSwapBalance(payerAddress, paySol ? SOL_MINT : counterMint)
+  const [balanceRefresh, setBalanceRefresh] = useState(0)
+  const inputMint = paySol ? SOL_MINT : counterMint
+  const inputBalance = useSwapBalance(payerAddress, inputMint, inspection && {
+    payer: payerAddress, mint: inputMint, maxNetworkFee: inspection.maxNetworkFee, maxAccountRent: inspection.maxAccountRent,
+  }, balanceRefresh)
   useLayoutEffect(() => {
     function invalidatePayer() {
       payerRevision.current++
@@ -1296,7 +1299,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
     aiRequest.current?.abort()
     aiRequest.current = null
     setDiscussedQuote(null)
-    setReviewedSwap(null); setAccepted(false); setError('')
+    setReviewedSwap(null); setPassphrase(''); setError('')
     setAiReview(''); setAiReviewError(''); setAiReviewBusy(false)
   }
   useEffect(() => {
@@ -1313,12 +1316,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
       document.removeEventListener('visibilitychange', expire)
     }
   }, [reviewedSwap])
-  function chooseWallet() {
-    if (connectedSolana.length || localWallets.length) {
-      payerSelect.current?.focus()
-      try { payerSelect.current?.showPicker?.() } catch { /* A focused select remains keyboard-accessible. */ }
-      return
-    }
+  function connectAnotherWallet() {
     const validAmount = /^\d{0,20}(\.\d{0,18})?$/.test(amount.trim()) ? amount.trim() : ''
     const mint = custom ? parseLaunchTokenInput(tokenInput)?.mint ?? '' : ''
     tradeWalletReturnDraft = { scope: draftScope, routeMint, routeSide, custom, paySol, mint, token: counterToken, amount: validAmount, slippageBps }
@@ -1388,7 +1386,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
       const identity = custom ? parseLaunchTokenInput(tokenInput) : null
       if (custom && !identity) throw new Error('Enter a Solana mint address or supported token share link.')
       if (!/^\d{1,20}(\.\d{0,18})?$/.test(amount.trim()) || !/[1-9]/.test(amount.trim())) throw new Error('Enter a valid positive amount.')
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(JUPITER_REVIEW_MS)])
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)])
       const connection = new Connection(solanaMainnetRpcUrl, {
         commitment: 'confirmed', fetch: (input, init) => fetch(input, { ...init, signal }),
       })
@@ -1430,7 +1428,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
   }
 
   const executeSwap = async () => {
-    if (!order || !inspection || !accepted || !payerAddress || pending || operation.current) return
+    if (!order || !inspection || !payerAddress || pending || operation.current) return
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('execute'); setError('')
@@ -1464,7 +1462,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
       if (mounted.current) setProviderResult(result)
     } catch (reason) {
       if (mounted.current && !request.signal.aborted) {
-        clearQuote()
+        if (!(reason instanceof Error && reason.message === 'The passphrase did not unlock this wallet.' && Date.now() < order.expiresAt)) clearQuote()
         setPassphrase('')
         setError(reason instanceof Error ? reason.message : 'The Jupiter order could not be submitted.')
       }
@@ -1506,11 +1504,13 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
     </div>
     <button type="button" className="swap-flip" aria-label="Reverse assets" disabled={Boolean(busy)} onClick={() => changeDirection(!paySol)}><ArrowDownUp size={20} /></button>
     <div className="swap-leg">
-      <span className="swap-leg-label">You receive{order && ' · Estimated'}</span>
-      <div className="swap-leg-row"><output aria-label="Estimated amount">{reviewedSwap?.quote.estimatedOutput ?? '—'}</output>
+      <span className="swap-leg-label">You receive{(order || estimate.value) && ' · Estimated'}</span>
+      <div className="swap-leg-row"><output aria-label="Estimated amount">{reviewedSwap?.quote.estimatedOutput ?? estimate.value ?? '—'}</output>
         {assetButton('receive', outputToken, to, paySol ? counterMint : SOL_MINT)}
       </div>
     </div>
+    {estimate.unavailable && <div className="swap-preview-retry"><small role="status">Price preview unavailable.</small>
+      <button type="button" className="button-secondary" onClick={estimate.refresh}>Refresh price</button></div>}
     {custom && <p className="swap-mint" title={counterMint}>Selected mint <bdi dir="ltr">{counterMint}</bdi></p>}
     <details className="swap-settings"><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
     <label className="trade-payer-select">Price tolerance<select value={slippageBps} disabled={busy === 'execute'} onChange={event => {
@@ -1524,12 +1524,17 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
       <option value={50}>Allow up to 0.5% worse</option>
       <option value={100}>Allow up to 1% worse</option>
     </select></label></details>
-    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Signing wallet<select ref={payerSelect} disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
+    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Signing wallet<select disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
-    }}><option value="">Select a Solana wallet</option>{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PrivateDAO local · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}</select></label>}
-    {order && selectedLocal && <label className="trade-passphrase">Unlock this local wallet<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
+    }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
+    {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit">
+      <summary>Receive {from} in your PDAO wallet</summary>
+      <p>Send {from} on Solana to this address. {paySol ? 'Leave some SOL for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
+      <PublicWalletAddress address={selectedLocal.solanaAddress} label="PDAO wallet Solana" onToast={onToast ?? (() => {})} />
+      <button type="button" className="button-secondary" disabled={inputBalance.loading} onClick={() => setBalanceRefresh(key => key + 1)}>Refresh balance</button>
+    </details>}
     {reviewedSwap && order && inspection && <div className="swap-review">
-      <div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>Review window {JUPITER_REVIEW_MS / 1000} seconds from quote request. Solana may expire the transaction sooner.</small></div>
+      <div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>Review by <time dateTime={new Date(order.expiresAt).toISOString()}>{new Date(order.expiresAt).toLocaleTimeString()}</time>. Network validity is checked again before submission.</small></div>
       <dl>
         {order.token && <><dt>Verified SPL mint</dt><dd><bdi dir="ltr">{order.token.mint}</bdi></dd></>}
         <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
@@ -1542,7 +1547,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
         <dt>Account rent ceiling</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
       </dl>
       <p>The fill may improve. The swap can fail if the minimum is unavailable. Solana network fees are separate and may apply to a failed transaction.</p>
-      <label className="swap-review-check"><input type="checkbox" checked={accepted} disabled={Boolean(busy)} onChange={event => setAccepted(event.target.checked)} /> I reviewed the amounts and fees.</label>
       <details key={reviewedSwap.quote.reference} className="trade-ai-review"
         onToggle={event => setDiscussedQuote(event.currentTarget.open ? reviewedSwap.quote.reference : null)}>
         <summary>Discuss this quote</summary>
@@ -1557,14 +1561,19 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
     {error && <div className="form-error" role="alert">{error}</div>}
     {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' || chainState === 'expired' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} />}</div>}
-    {!order && (!payerAddress
-      ? <button type="button" className="button-primary trade-submit" disabled={Boolean(busy)} onClick={chooseWallet}>Choose or connect a wallet<ArrowRight size={16} /></button>
-      : <button type="button" className="button-primary trade-submit" onClick={() => void getQuote()} disabled={Boolean(busy || pending || !amount.trim())}>{busy === 'quote' ? 'Getting quote…' : 'Get quote'}<ArrowRight size={16} /></button>)}
+    {!order && !pending && !localWallets.length && <LocalWalletSetup onSaved={record => {
+      operation.current?.abort()
+      clearQuote()
+      setLocalWallets(records => [...records, record])
+      setPayerId(`local:${record.id}`)
+    }} onConnect={connectAnotherWallet} compact={connectedSolana.length > 0} />}
+    {!order && payerAddress && <button type="button" className="button-primary trade-submit" onClick={() => void getQuote()} disabled={Boolean(busy || pending || !amount.trim())}>{busy === 'quote' ? 'Getting quote…' : 'Review swap'}<ArrowRight size={16} /></button>}
     {busy === 'quote' && <button type="button" className="button-secondary trade-cancel" onClick={() => {
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()
     }}>Cancel quote</button>}
     {order && inspection && <div className="routed-trade-review-actions">
-      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !accepted || !payerAddress || (selectedLocal && !passphrase))}>{busy === 'execute' ? 'Waiting for wallet approval…' : 'Approve in wallet & execute'}<ArrowLeftRight size={16} /></button>
+      {selectedLocal && <label className="trade-passphrase">PDAO wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
+      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !passphrase))}>{busy === 'execute' ? (selectedLocal ? 'Submitting swap…' : 'Waiting for wallet…') : selectedLocal ? 'Confirm swap in PDAO' : `Confirm with ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>
@@ -1645,35 +1654,12 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
 }) {
   const [records, setRecords] = useState<WalletRecord[]>([])
   const [privacyToolsOpen, setPrivacyToolsOpen] = useState(false)
-  const [flow, setFlow] = useState<'create' | 'import' | 'unlock' | null>(null)
-  const [selected, setSelected] = useState<WalletRecord | null>(null)
-  const [phrase, setPhrase] = useState('')
-  const [passphrase, setPassphrase] = useState('')
-  const [backupConfirmed, setBackupConfirmed] = useState(false)
+  const [action, setAction] = useState<VaultAction | null>(null)
   const [verifiedWalletId, setVerifiedWalletId] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [storageError, setStorageError] = useState('')
   const [importMode, setImportMode] = useState<'account' | 'watch' | null>(null)
   const exchangeEntry = useRef<HTMLButtonElement>(null)
   const watchEntry = useRef<HTMLButtonElement>(null)
-  const vaultDialog = useRef<HTMLDialogElement>(null)
-  const dialogTitle = useRef<HTMLHeadingElement>(null)
-  const opener = useRef<HTMLButtonElement | null>(null)
-  const submitting = useRef(false)
-  const backdropPress = useRef(false)
-
-  useLayoutEffect(() => {
-    const dialog = vaultDialog.current
-    if (!dialog || !flow) return
-    const launcher = opener.current
-    dialog.showModal()
-    dialogTitle.current?.focus({ preventScroll: true })
-    return () => {
-      dialog.close()
-      if (launcher?.isConnected) launcher.focus({ preventScroll: true })
-    }
-  }, [flow])
-
   const closeExchangeImport = () => {
     const trigger = importMode === 'watch' ? watchEntry : exchangeEntry
     setImportMode(null)
@@ -1682,82 +1668,12 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
 
   const reload = async () => {
     try { const { listWallets } = await import('./lib/walletVault'); setRecords(await listWallets()) }
-    catch { setError('This browser does not provide secure local wallet storage.') }
+    catch { setStorageError('This browser does not provide secure local wallet storage.') }
   }
   useEffect(() => { void reload() }, [])
 
-  function openFlow(next: 'create' | 'import' | 'unlock', launcher: HTMLButtonElement, record: WalletRecord | null = null) {
-    opener.current = launcher
-    backdropPress.current = false
-    setSelected(record)
-    setPhrase(next === 'create' ? createRecoveryPhrase() : '')
-    setPassphrase('')
-    setBackupConfirmed(false)
-    setError('')
-    setFlow(next)
-  }
-
-  function closeFlow() {
-    setFlow(null)
-    setSelected(null)
-    setPhrase('')
-    setPassphrase('')
-    setBackupConfirmed(false)
-    setError('')
-  }
-
-  function handleDialogKey(event: React.KeyboardEvent<HTMLDialogElement>) {
-    // Keep app-level shortcuts from acting on the inert page behind the dialog.
-    event.stopPropagation()
-    if (event.key !== 'Tab') return
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled')
-    const first = controls[0]
-    const last = controls[controls.length - 1]
-    const active = document.activeElement
-    if (!first || (event.shiftKey ? active === first || active === dialogTitle.current : active === last)) {
-      event.preventDefault()
-      const target = (event.shiftKey ? last : first) ?? dialogTitle.current
-      target?.focus()
-    }
-  }
-
-  function outsideDialog(event: React.PointerEvent<HTMLDialogElement> | React.MouseEvent<HTMLDialogElement>) {
-    if (event.target !== event.currentTarget) return false
-    const { left, top, right, bottom } = event.currentTarget.getBoundingClientRect()
-    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
-  }
-
-  const canSubmit = flow === 'unlock' ? !!selected && !!passphrase :
-    passphrase.length >= 12 && (flow === 'create' ? backupConfirmed : flow === 'import' && checkRecoveryPhrase(phrase))
-
-  async function submitWallet(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting.current || !canSubmit) return
-    submitting.current = true
-    dialogTitle.current?.focus({ preventScroll: true })
-    setBusy(true)
-    setError('')
-    try {
-      const { saveWallet, unlockWallet } = await import('./lib/walletVault')
-      if (flow === 'unlock' && selected) {
-        await unlockWallet(selected, passphrase)
-        setVerifiedWalletId(selected.id)
-        onToast('Wallet unlocked locally. You can sign PrivatePAY transactions after reviewing their terms.')
-      } else {
-        const record = await saveWallet(phrase, passphrase)
-        setRecords(existing => [...existing, record])
-        onToast('Wallet encrypted and saved on this device.')
-      }
-      closeFlow()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : flow === 'unlock' ? 'Could not unlock this wallet.' : 'Could not save this wallet.')
-    } finally {
-      submitting.current = false
-      setBusy(false)
-    }
-  }
-
   return <div className="wallets-layout">
+    {storageError && <p className="form-error" role="alert">{storageError}</p>}
     <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
@@ -1780,11 +1696,11 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
       <summary><KeyRound size={17} aria-hidden="true" /> On-device wallets <ChevronDown size={16} aria-hidden="true" /></summary>
       <p>Your recovery phrase is encrypted with your passphrase and stays on this device.</p>
       <div className="wallet-buttons">
-        <button id="portfolio-wallet-create" className="button-secondary" onClick={event => openFlow('create', event.currentTarget)}><Plus size={16} /> Create a new wallet</button>
-        <button id="on-device-wallet-restore" className="button-secondary" onClick={event => openFlow('import', event.currentTarget)}><Wallet size={16} /> Import recovery phrase</button>
+        <button id="portfolio-wallet-create" className="button-secondary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} /> Create a new wallet</button>
+        <button id="on-device-wallet-restore" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} /> Import recovery phrase</button>
       </div>
       {records.length > 0 && <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
-        <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PrivateDAO wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => openFlow('unlock', event.currentTarget, record)}>Unlock wallet</button></div>
+        <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PrivateDAO wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
         <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>
         <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>
         <div className="record-actions"><span>{verifiedWalletId === record.id ? <><i className="status-light live" /> Wallet unlocked locally</> : 'Encrypted on this device'}</span><button onClick={() => {
@@ -1813,58 +1729,13 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
     </details>
     <SendNative records={records} connectedWallets={connectedWallets} />
     <ReceiveAddresses records={records} connectedWallets={connectedWallets} onToast={onToast} />
-    {flow && <dialog ref={vaultDialog} className="wallet-modal card-surface" aria-labelledby="wallet-modal-title"
-      aria-busy={busy} onKeyDown={handleDialogKey}
-      onCancel={event => { event.preventDefault(); if (!submitting.current) closeFlow() }}
-      onPointerDown={event => { backdropPress.current = event.button === 0 && outsideDialog(event) }}
-      onClick={event => {
-        if (backdropPress.current && !submitting.current && outsideDialog(event)) closeFlow()
-        backdropPress.current = false
-      }}>
-      <form onSubmit={submitWallet}>
-        <fieldset disabled={busy}>
-          <div className="modal-heading"><div>
-            <span className="small-label">LOCAL WALLET VAULT</span>
-            <h2 id="wallet-modal-title" ref={dialogTitle} tabIndex={-1}>
-              {flow === 'create' ? 'Create your wallet' : flow === 'import' ? 'Restore your wallet' : 'Unlock your wallet'}
-            </h2>
-          </div><button type="button" className="icon-button" aria-label="Close" onClick={closeFlow}><X size={18} /></button></div>
-          {flow === 'create' && <>
-            <p className="modal-copy">Write these words down and keep them offline. This is the only recovery key to your wallet.</p>
-            <div className="phrase-grid">{phrase.split(' ').map((word, index) => <div key={`${word}-${index}`}>
-              <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
-            </div>)}</div>
-            <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
-              .then(() => onToast('Recovery phrase copied. Clear your clipboard after saving it offline.'))
-              .catch(() => setError('Clipboard access failed. Write the words down manually.'))}>
-              Copy recovery phrase <ArrowUpRight size={14} />
-            </button>
-            <label className="backup-confirm"><input type="checkbox" checked={backupConfirmed} onChange={event => setBackupConfirmed(event.target.checked)} />
-              <span>I’ve written the recovery phrase down and stored it offline.</span>
-            </label>
-          </>}
-          {flow === 'import' && <>
-            <label className="modal-field">Recovery phrase<textarea value={phrase} onChange={event => setPhrase(event.target.value)}
-              placeholder="Enter your 12 or 24 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label>
-            <p className={`phrase-validity ${phrase.trim() ? checkRecoveryPhrase(phrase) ? 'valid' : 'invalid' : ''}`}>
-              {phrase.trim() ? checkRecoveryPhrase(phrase) ? 'Recovery phrase verified' : 'Check the words and their order' : 'Phrase is processed on this device only'}
-            </p>
-          </>}
-          <label className="modal-field">Unlock passphrase<input type="password" value={passphrase}
-            onChange={event => setPassphrase(event.target.value)} minLength={flow === 'unlock' ? undefined : 12}
-            autoComplete={flow === 'unlock' ? 'current-password' : 'new-password'}
-            placeholder={flow === 'unlock' ? 'Your wallet passphrase' : 'At least 12 characters'} /></label>
-          {flow !== 'unlock' && <p className="passphrase-hint">This passphrase encrypts the wallet on this device. It cannot recover a lost recovery phrase.</p>}
-          {error && <div className="form-error" role="alert">{error}</div>}
-          <div className="modal-actions">
-            <button type="button" className="button-secondary" onClick={closeFlow}>Cancel</button>
-            <button type="submit" className="button-primary" disabled={!canSubmit}>
-              {flow === 'unlock' ? busy ? 'Unlocking…' : 'Unlock wallet' : busy ? 'Encrypting…' : flow === 'create' ? 'Encrypt & save wallet' : 'Restore & encrypt'}
-            </button>
-          </div>
-        </fieldset>
-      </form>
-    </dialog>}
+    {action && <LocalWalletDialog action={action} onClose={() => setAction(null)} onSaved={record => {
+      setRecords(existing => [...existing, record])
+      onToast('Wallet encrypted and saved on this device.')
+    }} onUnlocked={record => {
+      setVerifiedWalletId(record.id)
+      onToast('Passphrase verified. You can approve a transaction on this device after reviewing it.')
+    }} />}
   </div>
 }
 

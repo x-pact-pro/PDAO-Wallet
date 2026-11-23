@@ -1,3 +1,4 @@
+import { swapDisplayUnits } from './swapAmounts.ts'
 import { SOL_MINT, USDC_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import type { InspectedSwap } from './solanaTransactionSecurity.ts'
 
@@ -19,11 +20,6 @@ export type ReviewedVoiceQuote = Readonly<{
   rentCeilingSol: string
 }>
 
-function swapDisplayUnits(value: bigint, decimals: number): string {
-  const scale = 10n ** BigInt(decimals)
-  const fraction = (value % scale).toString().padStart(decimals, '0').replace(/0+$/, '')
-  return (value / scale).toString() + (fraction ? `.${fraction}` : '')
-}
 
 export function describeInspectedQuote(intent: JupiterIntent, inspection: InspectedSwap): ReviewedVoiceQuote {
   const tokenDecimals = intent.token?.decimals ?? 6

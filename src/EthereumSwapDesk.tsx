@@ -1,3 +1,4 @@
+import { LocalWalletSetup } from './LocalWalletSetup'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { formatUnits, getAddress, ZeroAddress } from 'ethers'
@@ -145,8 +146,10 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
     let active = true
     void import('./lib/walletVault')
       .then((v) => v.listWallets())
-      .then((r) => {
-        if (active) setRecords(r)
+      .then(records => {
+        if (!active) return
+        setRecords(current => [...records, ...current.filter(saved => !records.some(record => record.id === saved.id))])
+        if (records.length === 1) setWalletId(id => id || `local:${records[0].id}`)
       })
       .catch(() => {
         if (active) setVaultError('Local Ethereum wallets could not be loaded.')
@@ -160,7 +163,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
       ...records.map((local) => ({
         id: `local:${local.id}`,
         address: local.evmAddress,
-        name: 'On-device wallet',
+        name: 'PDAO Wallet',
         local,
       })),
       ...connectedWallets.flatMap((external) =>
@@ -172,6 +175,11 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
     [records, connectedWallets],
   )
   const selected = wallets.find((w) => w.id === walletId)
+  const setup = <LocalWalletSetup compact={wallets.length > 0} onConnect={wallets.length ? undefined : onOpenWallets}
+    onSaved={record => {
+      setRecords(rows => [...rows.filter(row => row.id !== record.id), record])
+      setWalletId(`local:${record.id}`)
+    }} />
   const walletControl = wallets.length > 0 && (
     <label className="eth-swap-payer">Ethereum paying wallet
       <select disabled={!!selected && busyWallet === selected.id} value={selected?.id ?? ''}
@@ -187,7 +195,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
       {vaultError && <p role="alert">{vaultError}</p>}
       {!selected ? (
         <EthereumMarketForm draft={draft} onChange={setDraft} walletControl={walletControl} onExternalPair={onExternalPair}
-          action={<button type="button" className="button-primary eth-swap-action" onClick={onOpenWallets}>Connect wallet</button>} />
+          action={setup} />
       ) : (
         <EthereumAccountDesk
           key={JSON.stringify([accountScope, selected.id, selected.address])}
@@ -198,6 +206,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
           setDraft={setDraft}
           onExternalPair={onExternalPair}
           walletControl={walletControl}
+          localSetup={selected.external && setup}
         />
       )}
     </section>
@@ -210,6 +219,7 @@ function EthereumAccountDesk({
   draft,
   setDraft,
   walletControl,
+  localSetup,
   onExternalPair,
 }: {
   onExternalPair?: Props['onExternalPair']
@@ -219,6 +229,7 @@ function EthereumAccountDesk({
   draft: SwapDraft
   setDraft: (draft: SwapDraft) => void
   walletControl: ReactNode
+  localSetup?: ReactNode
 }) {
   const { direction, input, slippage } = draft
   const [password, setPassword] = useState('')
@@ -307,6 +318,7 @@ function EthereumAccountDesk({
   function quote() {
     void run(async (version) => {
       setReview(null)
+      setPassword('')
       await checkNativeWallet(wallet.external, wallet.address)
       current(version)
       const q = await quoteEthereumSwap(rpc, wallet.address, direction, input, slippage),
@@ -317,9 +329,9 @@ function EthereumAccountDesk({
   }
   function confirm(r: EthReview) {
     void run(async (version) => {
-      const db = await ethereumSwapRecovery(scope, wallet.address)
       const pass = password
       setPassword('')
+      const db = await ethereumSwapRecovery(scope, wallet.address)
       const guard = async () => {
         current(version)
         await checkNativeWallet(wallet.external, wallet.address)
@@ -446,7 +458,7 @@ function EthereumAccountDesk({
       {!attempt && (
         <EthereumMarketForm draft={draft} onChange={(next) => change(() => setDraft(next))} onExternalPair={onExternalPair}
           disabled={busy || !ready} estimate={q ? show(q.quoted, buy ? 6 : 18) : undefined}
-          walletControl={walletControl}
+          walletControl={<>{walletControl}{!review && !busy && localSetup}</>}
           action={<button type="button" className="button-primary eth-swap-action" disabled={busy || !ready || !input} onClick={quote}>
             Review Ethereum swap
           </button>} />
@@ -483,16 +495,19 @@ function EthereumAccountDesk({
           {!attempt && (
             <>
               {wallet.local && (
-                <label>
-                  Unlock Ethereum wallet
-                  <input
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    type="password"
-                    autoComplete="current-password"
-                    disabled={busy}
-                  />
-                </label>
+                <>
+                  <label>
+                    Unlock Ethereum wallet
+                    <input
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      type="password"
+                      autoComplete="current-password"
+                      disabled={busy}
+                    />
+                  </label>
+                  <p>Confirming signs this {displayed.action} on this device and submits it to Ethereum Mainnet.</p>
+                </>
               )}
               <button
                 type="button"

@@ -33,6 +33,7 @@ export const CURATED_TRADE_TOKENS: readonly TradeToken[] = [
   { chain: 'solana', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', symbol: 'USDT', name: 'Tether USD', image: `${imageBase}/325/small/Tether.png` },
   { chain: 'solana', address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', symbol: 'JUP', name: 'Jupiter', image: `${imageBase}/34188/small/jup.png` },
   { chain: 'solana', address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', symbol: 'BONK', name: 'Bonk', image: `${imageBase}/28600/small/bonk.jpg` },
+  { chain: 'solana', address: '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump', symbol: 'PDAO', name: 'PrivateDAO' },
 ]
 
 function canonicalAddress(chain: TradeChain, input: unknown): string | undefined {

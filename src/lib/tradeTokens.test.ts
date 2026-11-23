@@ -20,11 +20,13 @@ describe('picker address policy', () => {
   it('indexes all catalog entries by canonical chain and address, including both USDC logos', () => {
     for (const token of CURATED_TRADE_TOKENS) {
       expect(getCatalogTradeToken(token.chain, token.address)).toEqual(token)
-      expect(scopedTradeToken(token, both)?.image).toMatch(/^https:\/\/coin-images\.coingecko\.com\//)
+      expect(scopedTradeToken(token, both)).toEqual(token)
+      if (token.image) expect(token.image).toMatch(/^https:\/\/coin-images\.coingecko\.com\//)
     }
     expect(getCatalogTradeToken('ethereum', ETH_USDC_ADDRESS.toLowerCase())).toEqual(usdc)
     expect(getCatalogTradeToken('solana', SOL_USDC_ADDRESS)?.image).toBe(usdc.image)
     expect(getCatalogTradeToken('ethereum', SOL_USDC_ADDRESS)).toBeUndefined()
+    expect(pickerTokens({ chains: ['solana'] }, '', [], []).map(token => token.symbol)).toEqual(['SOL', 'USDC', 'USDT', 'JUP', 'BONK', 'PDAO'])
   })
   it('applies chains, caller whitelist and per-chain limits together on every path', () => {
     const fixed = { ...mixed, tokens: [eth, usdc, weth] }

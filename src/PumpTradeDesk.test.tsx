@@ -73,7 +73,9 @@ describe('PumpTradeDesk review', () => {
   it('offers the wallet route without preparing, signing or submitting on the initial render', () => {
     const adapter = { quote: vi.fn(), execute: vi.fn(), readReceipt: vi.fn(), readStatus: vi.fn() }
     const html = renderToStaticMarkup(<PumpTradeDeskView adapter={adapter} connectedWallets={[]} onOpenWallets={vi.fn()} />)
-    expect(html).toContain('Open Wallets')
+    expect(html).toContain('Create a PDAO wallet')
+    expect(html).toContain('Restore a PDAO wallet')
+    expect(html).toContain('Connect another wallet')
     expect(html).toContain('Amount in SOL')
     expect(html).toContain('<option value="0" selected="">Quoted price or better (0%)</option>')
     expect(html).toContain('<option value="50">Allow up to 0.5% lower</option>')

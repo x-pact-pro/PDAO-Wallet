@@ -135,7 +135,7 @@ def run(dist):
                 expect(page.get_by_label('Amount to trade')).to_have_value('')
                 if return_via_wallet:
                     page.get_by_label('Amount to trade').fill('1.25')
-                    page.get_by_role('button', name='Choose or connect a wallet').click()
+                    page.get_by_role('button', name='Connect another wallet').click()
                 page.locator('nav.mobile-tabs').get_by_role('button', name='Markets').click()
                 if return_via_wallet:
                     lookup_solana()

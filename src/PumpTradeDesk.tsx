@@ -1,3 +1,4 @@
+import { LocalWalletSetup } from './LocalWalletSetup'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
@@ -41,7 +42,7 @@ type PumpTradeAdapter = {
 export type PumpTradeDeskProps = {
   connectedWallets: readonly ConnectedExternalWallet[]
   onOpenWallets: () => void
-  onOpenRoutedSwap?: (mint: string, side: 'buy' | 'sell') => void
+  onOpenRoutedSwap?: (mint: string, side: 'buy' | 'sell', draft: { amount: string; slippageBps: PumpSlippageBps }) => void
   onReviewQuote?: (summary: string, signal: AbortSignal) => Promise<{ answer: string }>
 }
 
@@ -116,7 +117,6 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [review, setReview] = useState<{ quote: PumpDeskQuote; revision: number } | null>(null)
-  const [accepted, setAccepted] = useState(false)
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
@@ -129,9 +129,9 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const revision = useRef(0)
   const mounted = useRef(false)
   const wallets = useMemo<TradeWallet[]>(() => [
+    ...localWallets.map(wallet => ({ id: `local:${wallet.id}`, name: 'PDAO Wallet', address: wallet.solanaAddress, local: wallet })),
     ...connectedWallets.filter(canSignMainnetSwap).map(wallet =>
       ({ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address, external: wallet })),
-    ...localWallets.map(wallet => ({ id: `local:${wallet.id}`, name: 'PrivateDAO local wallet', address: wallet.solanaAddress, local: wallet })),
   ], [connectedWallets, localWallets])
   const wallet = wallets.find(option => option.id === walletId)
   const balance = useSwapBalance(wallet?.address ?? '', side === 'buy' ? NATIVE_SOL_ADDRESS : tokenInput)
@@ -149,7 +149,6 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     }
     cancelAnalysis()
     setReview(null)
-    setAccepted(false)
     setExpired(false)
     setAnalysis(null)
   }
@@ -163,7 +162,10 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   useEffect(() => {
     const controller = new AbortController()
     void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => {
-      if (!controller.signal.aborted) setLocalWallets(records)
+      if (!controller.signal.aborted) {
+        setLocalWallets(records)
+        if (records.length === 1) setWalletId(id => id || `local:${records[0].id}`)
+      }
     }).catch(() => { /* Connected wallets remain available if local storage cannot be opened. */ })
     return () => controller.abort()
   }, [])
@@ -229,7 +231,6 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     if (!review) return
     const timer = window.setTimeout(() => {
       setExpired(true)
-      setAccepted(false)
       setPassphrase('')
       cancelAnalysis()
     }, Math.max(0, review.quote.expiresAt - Date.now()))
@@ -282,11 +283,10 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   }
 
   function execute() {
-    if (!review || !wallet || !accepted || expired || busy || pending || !receiptReady || (wallet.local && !passphrase)) return
+    if (!review || !wallet || expired || busy || pending || !receiptReady || (wallet.local && !passphrase)) return
     const { quote, revision: reviewRevision } = review
     const localPassphrase = passphrase
     setPassphrase('')
-    setAccepted(false)
     cancelAnalysis()
     void run('execute', async signal => {
       const assertCurrent = () => {
@@ -415,10 +415,15 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       <div className="pump-trade-actions">
         {wallet
           ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady)}>Get quote</button>
-          : <button type="button" className="button-secondary" onClick={onOpenWallets}>Open Wallets</button>}
+          : null}
+        {!localWallets.length && !pending && !review && <LocalWalletSetup compact={wallets.length > 0} onConnect={onOpenWallets} onSaved={record => {
+          edit()
+          setLocalWallets(records => [...records, record])
+          setWalletId(`local:${record.id}`)
+        }} />}
         {busy === 'quote' && <button type="button" className="button-secondary" onClick={edit}>Cancel quote</button>}
         {routedMint && onOpenRoutedSwap && <button type="button" className="button-secondary" disabled={inputsLocked}
-          onClick={() => { edit(); onOpenRoutedSwap(routedMint, side) }}>Check routed liquidity</button>}
+          onClick={() => { edit(); onOpenRoutedSwap(routedMint, side, { amount, slippageBps }) }}>Open in Swap</button>}
       </div>
     </form>
     {busy && <p role="status">{busy === 'quote' ? 'Fetching and inspecting quote…' : 'Checking the quote and waiting for wallet approval…'}</p>}
@@ -429,13 +434,9 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         <input type="password" autoComplete="current-password" value={passphrase} disabled={inputsLocked}
           onChange={event => setPassphrase(event.target.value)} />
       </label>}
-      <label className="pump-trade-accept">
-        <input type="checkbox" checked={accepted} disabled={Boolean(expired || busy || pending)} onChange={event => setAccepted(event.target.checked)} />
-        I reviewed the mint, wallet, amounts and fees.
-      </label>
       <div className="pump-trade-actions">
         <button type="button" className="button-primary" onClick={execute}
-          disabled={Boolean(expired || busy || pending || !accepted || !receiptReady || (wallet?.local && !passphrase))}>Approve in wallet and submit</button>
+          disabled={Boolean(expired || busy || pending || !receiptReady || (wallet?.local && !passphrase))}>{wallet?.local ? 'Confirm trade in PDAO' : `Confirm with ${wallet?.name ?? 'wallet'}`}</button>
         {onReviewQuote && <button type="button" className="button-secondary" onClick={() => void askAboutQuote()}
           disabled={Boolean(expired || busy || analyzing)}>{analyzing ? 'Reviewing…' : 'Ask PDAO to review'}</button>}
         <button type="button" className="button-secondary" onClick={edit} disabled={busy === 'execute'}>Discard quote</button>
