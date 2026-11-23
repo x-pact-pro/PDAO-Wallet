@@ -32,6 +32,11 @@ def check_android_assets(artifact, prefix, web_files):
 
 def check_chrome():
     root = Path("dist-chrome")
+    if (root / "_redirects").exists():
+        raise ValueError("Chrome package contains the web-only _redirects file")
+    web_redirects = Path("dist/_redirects")
+    if not web_redirects.is_file() or web_redirects.read_bytes() != Path("public/_redirects").read_bytes():
+        raise ValueError("Web build must preserve public/_redirects")
     manifest = json.loads((root / "manifest.json").read_bytes())
     source = json.loads(Path("platforms/chrome/manifest.json").read_bytes())
     if manifest != source or manifest.get("manifest_version") != 3:
