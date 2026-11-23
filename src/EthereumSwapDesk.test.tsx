@@ -26,14 +26,14 @@ describe('Ethereum market swap guest entry', () => {
     expect(html).not.toContain('Confirm Ethereum swap')
     expect(openWallets).not.toHaveBeenCalled()
   })
-  it('offers on-device setup alongside a connected Ethereum account', () => {
+  it('shows create and restore directly when only an external Ethereum wallet is connected', () => {
     const provider = { request: vi.fn() }
     const html = renderToStaticMarkup(<EthereumSwapDesk accountScope="guest" onOpenWallets={vi.fn()}
       connectedWallets={[{ id: 'fixture', chain: 'evm', name: 'Fixture wallet', icon: '', chainId: '0x1',
         address: '0x1111111111111111111111111111111111111111', provider }]} />)
     expect(html).toContain('Ethereum paying wallet')
     expect(html).toContain('Fixture wallet')
-    expect(html).toContain('Use a PDAO wallet')
+    expect(html).not.toContain('Use a PDAO wallet')
     expect(html).toContain('Restore a PDAO wallet')
     expect(html).toContain('Create a PDAO wallet')
     expect(html).not.toContain('Confirm Ethereum swap')

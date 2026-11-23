@@ -228,14 +228,23 @@ try:
         desk = enter(p)
         desk.get_by_label('Ethereum paying wallet').select_option(index=1)
         expect(button(desk, 'Review Ethereum swap')).to_be_visible()
+        expect(desk.get_by_label('Ethereum paying wallet').locator('option:checked')).to_contain_text('Fixture EVM')
+        create = button(desk, 'Create a PDAO wallet')
+        restore = button(desk, 'Restore a PDAO wallet')
+        expect(create).to_be_visible()
+        expect(restore).to_be_visible()
+        expect(desk.get_by_text('Use a PDAO wallet', exact=True)).to_have_count(0)
         button(desk, 'Reverse swap direction').click()
         desk.get_by_label('Input amount (USDC)').fill('3.25')
-        desk.get_by_text('Use a PDAO wallet', exact=True).click()
-        button(desk, 'Restore a PDAO wallet').click()
+        create.scroll_into_view_if_needed()
+        p.screenshot(path=out / 'external-payer-inline-setup.png')
+        create.click()
         dialog = p.get_by_role('dialog')
+        expect(dialog.get_by_role('heading', name='Create your wallet')).to_be_visible()
         button(dialog, 'Cancel').click()
         expect(desk.get_by_label('Ethereum paying wallet').locator('option:checked')).to_contain_text('Fixture EVM')
-        button(desk, 'Restore a PDAO wallet').click()
+        expect(desk.get_by_label('Input amount (USDC)')).to_have_value('3.25')
+        restore.click()
         dialog.get_by_label('Recovery phrase').fill(' '.join(['abandon'] * 11 + ['about']))
         dialog.get_by_label('Unlock passphrase').fill(password)
         button(dialog, 'Restore & encrypt').click()
@@ -252,7 +261,8 @@ try:
     detail = {'entry': entry.name, 'sha256': hashlib.sha256(entry.read_bytes()).hexdigest(),
               'signedWithNewLocalVault': True, 'wrongPasswordCleared': True, 'signedAfterExplicitConfirm': True,
               'interceptedTransactions': checked, 'liveSubmissions': 0, 'externalMutations': 0,
-              'lostAckReadOriginalOnly': True, 'externalRestorePreservedUsdcToEthDraft': True}
+              'lostAckReadOriginalOnly': True, 'externalCreateRestoreVisibleBeforeReview': True,
+              'externalRestorePreservedUsdcToEthDraft': True}
     (out / 'result.json').write_text(json.dumps(detail, indent=2) + '\n')
     print('PASS local Ethereum Market consent, intercepted signature, recovery and selected external → local restore')
 finally:

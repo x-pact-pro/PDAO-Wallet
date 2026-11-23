@@ -175,7 +175,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
     [records, connectedWallets],
   )
   const selected = wallets.find((w) => w.id === walletId)
-  const setup = <LocalWalletSetup compact={wallets.length > 0} onConnect={wallets.length ? undefined : onOpenWallets}
+  const setup = <LocalWalletSetup compact={records.length > 0} onConnect={wallets.length ? undefined : onOpenWallets}
     onSaved={record => {
       setRecords(rows => [...rows.filter(row => row.id !== record.id), record])
       setWalletId(`local:${record.id}`)
