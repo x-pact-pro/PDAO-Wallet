@@ -1,11 +1,21 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const appId = 'org.privatedao.wallet'
 const localOrigin = 'https://localhost'
 const guestParser = fileURLToPath(new URL('./android-smoke-guest.py', import.meta.url))
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 25_000 }).trim()
+function runAdb(args, timeout) {
+  try {
+    return execFileSync('adb', args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  } catch (error) {
+    const command = args[0] === 'shell' ? `shell ${args[1]}` : args[0]
+    const state = error.code === 'ETIMEDOUT' ? 'timed out' : 'failed'
+    throw Object.assign(new Error(`ADB ${command} ${state}`), { code: error.code, status: error.status })
+  }
+}
+const adb = (...args) => runAdb(args, 25_000)
+const nativeGuestTimeout = 75_000
 const failures = []
 let socket
 let disconnect
@@ -37,14 +47,14 @@ async function waitFor(label, read, timeout = 45_000) {
   throw new Error(`Timed out waiting for ${label}`)
 }
 
-function send(method, params = {}) {
+function send(method, params = {}, timeout = 45_000) {
   assertInspectionHealthy()
   const id = ++sequence
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(new Error(`WebView did not answer ${method} during the emulator cold start`))
-    }, 45_000)
+    }, timeout)
     pending.set(id, message => {
       clearTimeout(timer)
       if (message instanceof Error) reject(message)
@@ -56,11 +66,15 @@ function send(method, params = {}) {
 }
 
 async function evaluate(fn, ...args) {
+  return evaluateWithin(fn, args)
+}
+
+async function evaluateWithin(fn, args, timeout) {
   const { result, exceptionDetails } = await send('Runtime.evaluate', {
     expression: `(${fn})(${args.map(value => JSON.stringify(value)).join(',')})`,
     awaitPromise: true,
     returnByValue: true,
-  })
+  }, timeout)
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
   return result.value
 }
@@ -75,14 +89,14 @@ export function focusedWalletWindow(displayDump) {
   return focused.length === 1 ? focused[0][1] : null
 }
 
-function currentWalletWindow() {
-  return focusedWalletWindow(adb('shell', 'dumpsys', 'window', 'displays'))
+function currentWalletWindow(readAdb = adb) {
+  return focusedWalletWindow(readAdb('shell', 'dumpsys', 'window', 'displays'))
 }
 
-function requireOriginalPid(expected, stage) {
+function requireOriginalPid(expected, stage, readAdb = adb) {
   let pid
   try {
-    pid = adb('shell', 'pidof', appId)
+    pid = readAdb('shell', 'pidof', appId)
   } catch (error) {
     if (error.status !== 1) throw error
   }
@@ -179,43 +193,91 @@ async function measureTap(readTarget, label, selector, text) {
   return { x, y, label }
 }
 
-function tap({ x, y, label }) {
+function tap({ x, y, label }, sendInput = adb) {
   assertInspectionHealthy()
-  adb('shell', 'input', 'tap', String(x), String(y))
+  sendInput('shell', 'input', 'tap', String(x), String(y))
   console.log(`Android tap ${label} at ${x},${y}`)
 }
 
-export function guestPoint(xml, frame) {
-  const parsed = JSON.parse(execFileSync('python3', [guestParser], { input: xml, encoding: 'utf8' }))
+export function guestHierarchy(xml, frame, timeout = 2_000) {
+  const check = spawnSync('python3', [guestParser], { input: xml, encoding: 'utf8', timeout })
+  if (check.error && check.error.code !== 'ETIMEDOUT') throw new Error('Could not run Android accessibility parser')
+  if (check.error) return { stage: 'parser-timeout' }
+  if (check.status !== 0) return { stage: 'invalid-hierarchy' }
+  const parsed = JSON.parse(check.stdout)
   if (parsed.count > 1) throw new Error('Multiple visible guest buttons in the wallet WebView')
-  if (!frame || !parsed.bounds) return null
+  if (!parsed.bounds) return { stage: 'guest-absent' }
+  if (!frame) return { stage: 'webview-geometry-pending' }
   const [left, top, right, bottom] = parsed.bounds
-  if (left < frame.left || top < frame.top || right > frame.right || bottom > frame.bottom) return null
-  return { x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2), label: 'guest entry' }
+  if (left < frame.left || top < frame.top || right > frame.right || bottom > frame.bottom) return { stage: 'guest-outside-webview' }
+  return { stage: 'ready', point: { x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2), label: 'guest entry' } }
 }
 
-async function nativeGuestTap(appPid) {
-  const path = '/data/local/tmp/pdao-smoke-window.xml'
-  let attempt = 0
+export function guestPoint(xml, frame) {
+  return guestHierarchy(xml, frame).point ?? null
+}
+
+export function guestDumpStage({ error, status, stdout, stderr }, path) {
+  if (error?.code === 'ETIMEDOUT') return 'dump-timeout'
+  if (error || status !== 0) return 'dump-failed'
+  const output = `${stdout}\n${stderr}`
+  if (/null root node/i.test(output)) return 'null-accessibility-root'
+  if (/could not get idle state/i.test(output)) return 'accessibility-not-idle'
+  // Android 15 prints "hierchary" with an exit status of zero.
+  if (stdout.trim().endsWith(`dumped to: ${path}`)) return 'written'
+  return 'no-hierarchy-file'
+}
+
+async function nativeGuestTap(appPid, readTarget) {
+  const path = `/data/local/tmp/pdao-smoke-window-${process.pid}.xml`
+  const deadline = performance.now() + nativeGuestTimeout
+  const budget = cap => Math.max(1, Math.min(cap, Math.ceil(deadline - performance.now())))
+  const readAdb = (...args) => runAdb(args, budget(5_000))
+  let probes = 0
+  let lastStage
+  async function readPoint() {
+    requireOriginalPid(appPid, 'native guest', readAdb)
+    const focus = currentWalletWindow(readAdb)
+    if (!focus) return { stage: 'wallet-not-focused' }
+    const target = await readTarget(readAdb, budget(1500))
+    if (!target) return { stage: 'bundled-webview-pending' }
+    const frame = nativeWebViewBounds(target, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
+    if (!frame) return { stage: 'webview-geometry-pending' }
+    readAdb('shell', 'rm', '-f', path)
+    const dump = spawnSync('adb', ['shell', 'uiautomator', 'dump', path], { encoding: 'utf8', timeout: budget(15_000) })
+    const stage = guestDumpStage(dump, path)
+    if (stage !== 'written') return { stage }
+    const xml = readAdb('exec-out', 'cat', path)
+    const guest = guestHierarchy(xml, frame, budget(2_000))
+    if (!guest.point) return guest
+    const current = await readTarget(readAdb, budget(1500))
+    if (!current || currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-changed-before-tap' }
+    const currentFrame = nativeWebViewBounds(current, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
+    if (!currentFrame || ['left', 'top', 'right', 'bottom'].some(edge => currentFrame[edge] !== frame[edge])) return { stage: 'webview-moved-before-tap' }
+    requireOriginalPid(appPid, 'before native guest tap', readAdb)
+    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-changed-before-tap' }
+    return guest
+  }
+
   try {
-    const point = await waitFor('visible guest button in Android accessibility hierarchy', () => {
-      requireOriginalPid(appPid, 'native guest')
-      const focus = currentWalletWindow()
-      console.log(`Native guest probe ${++attempt}: pid=${appPid} walletFocused=${Boolean(focus)}`)
-      if (!focus) return null
-      adb('shell', 'rm', '-f', path)
-      const result = adb('shell', 'uiautomator', 'dump', path)
-      if (!result.endsWith(path)) return null
-      const xml = adb('exec-out', 'cat', path)
-      if (currentWalletWindow() !== focus) return null
-      const frame = walletWindowFrame(adb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
-      const point = guestPoint(xml, frame)
-      requireOriginalPid(appPid, 'before native guest tap')
-      return currentWalletWindow() === focus && point
-    })
-    tap(point)
+    console.log('Checking visible guest button in Android accessibility hierarchy')
+    while (performance.now() < deadline) {
+      const { stage, point } = await readPoint().catch(error => {
+        if (error.code !== 'ETIMEDOUT') throw error
+        return { stage: 'native-read-timeout' }
+      })
+      probes++
+      if (stage !== lastStage || probes % 5 === 0) console.log(`Native guest probe ${probes}: pid=${appPid} stage=${stage}`)
+      lastStage = stage
+      if (point && performance.now() < deadline) {
+        tap(point, readAdb)
+        return
+      }
+      if (performance.now() < deadline) await delay(budget(750))
+    }
+    throw new Error(`Timed out waiting for visible guest button in Android accessibility hierarchy (last stage: ${lastStage ?? 'no-probe'})`)
   } finally {
-    adb('shell', 'rm', '-f', path)
+    spawnSync('adb', ['shell', 'rm', '-f', path], { timeout: 2_000 })
   }
 }
 
@@ -244,7 +306,7 @@ export function offlinePrivatePayGuestGate(root = document) {
     && !panel.querySelector('.quote-result, [role="alert"]')
 }
 
-async function connectInspector(url) {
+async function connectInspector(url, timeout = 5000) {
   disconnect = undefined
   assertInspectionHealthy()
   const client = new WebSocket(url)
@@ -276,10 +338,32 @@ async function connectInspector(url) {
       failures.push(`Bundled resource failed: ${params.entry.url} ${params.entry.text}`)
     }
   })
-  await Promise.race([open.promise, delay(5000, undefined, { ref: false }).then(() => {
+  await Promise.race([open.promise, delay(timeout, undefined, { ref: false }).then(() => {
     throw new Error('Timed out connecting to the wallet WebView')
   })])
-  for (const domain of ['Inspector', 'Runtime', 'Page', 'Log']) await send(`${domain}.enable`)
+}
+
+// Keep diagnostics independent of the gesture. Report only fixed state flags.
+export function guestViewState() {
+  const welcome = document.querySelector('.welcome-screen')
+  const button = welcome?.querySelector('button.wallet-entry-guest')
+  const rect = button?.getBoundingClientRect()
+  return {
+    bundled: location.origin === 'https://localhost' && ['/', '/index.html'].includes(location.pathname),
+    route: ['', '#overview', '#ask', '#cards', '#payments'].includes(location.hash) ? location.hash || 'initial' : 'other',
+    state: document.readyState,
+    visible: document.visibilityState === 'visible',
+    android: window.Capacitor?.getPlatform() === 'android',
+    configLoaded: Boolean(window.PDAO_CONFIG),
+    mounted: Boolean(document.getElementById('root')?.childElementCount),
+    welcome: Boolean(welcome),
+    guestButton: Boolean(button),
+    guestButtonVisible: Boolean(rect && rect.width > 0 && rect.height > 0 && window.getComputedStyle(button).visibility === 'visible'),
+  }
+}
+
+function inspectorUrl(port, target) {
+  return `ws://127.0.0.1:${port}${new URL(target.webSocketDebuggerUrl).pathname}`
 }
 
 async function bundledDocument() {
@@ -322,30 +406,36 @@ async function runSmoke() {
   const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${appPid}`)
   if (!/^\d+$/.test(port)) throw new Error('ADB did not allocate a WebView inspection port')
   const debuggerOrigin = `http://127.0.0.1:${port}`
-  try {
-    async function readPages() {
-      try {
-        const response = await fetch(`${debuggerOrigin}/json/list`, { signal: AbortSignal.timeout(1500) })
-        return response.ok ? await response.json() : null
-      } catch {
-        return null
-      }
+  async function readPages(timeout = 1500) {
+    try {
+      const response = await fetch(`${debuggerOrigin}/json/list`, { signal: AbortSignal.timeout(timeout) })
+      return response.ok ? await response.json() : null
+    } catch {
+      return null
     }
-    await nativeGuestTap(appPid)
-    let target
+  }
+  let target
+  let tapped = false
+  try {
     let documentTime
     let probes = 0
-    const readWalletTarget = async (observationStage) => {
-      requireOriginalPid(appPid, 'inspect target')
-      const result = classifyTarget(await readPages(), target)
+    let beforeGuestStage
+    const readWalletTarget = async (observationStage, readAdb = adb, timeout) => {
+      requireOriginalPid(appPid, 'inspect target', readAdb)
+      const result = classifyTarget(await readPages(timeout), target)
       const counts = `pages=${result.count ?? 'unknown'} bundled=${result.bundled ?? 'unknown'} visible=${result.visible ?? 'unknown'} unresolved=${result.unresolved ?? 'unknown'}`
       if (observationStage === 'after-guest' && result.page && new URL(result.page.url).hash !== '#overview') {
         target ??= result.page
         console.log(`Target probe ${++probes}: pid=${appPid} phase=after-guest stage=portfolio-route-pending ${counts}`)
         return null
       }
-      if (observationStage || result.stage !== 'ready') {
+      const shouldLog = observationStage === 'before-guest' ? result.stage !== beforeGuestStage : observationStage || result.stage !== 'ready'
+      if (shouldLog) {
         console.log(`Target probe ${++probes}: pid=${appPid} phase=${observationStage ?? 'tap-geometry'} stage=${result.stage} ${counts}`)
+      }
+      if (observationStage === 'before-guest') {
+        beforeGuestStage = result.stage
+        target ??= result.page
       }
       if (result.stage === 'target-replaced' || result.stage === 'target-left-bundle' || result.stage === 'ambiguous-pages') {
         throw new Error(`Android WebView discovery: ${result.stage} (${result.count} pages)`)
@@ -353,11 +443,14 @@ async function runSmoke() {
       return result.page
     }
     // The native gesture is single-shot. Only observation may briefly reconnect.
+    await nativeGuestTap(appPid, (readAdb, timeout) => readWalletTarget('before-guest', readAdb, timeout))
+    tapped = true
     target = await waitFor('bundled Portfolio target after the native guest tap', () => readWalletTarget('after-guest'), 30_000)
-    const socketUrl = `ws://127.0.0.1:${port}${new URL(target.webSocketDebuggerUrl).pathname}`
+    const socketUrl = inspectorUrl(port, target)
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await connectInspector(socketUrl)
+        for (const domain of ['Inspector', 'Runtime', 'Page', 'Log']) await send(`${domain}.enable`)
         const observedTime = await bundledDocument()
         if (documentTime !== undefined && observedTime !== documentTime) throw new Error('Bundled document was replaced')
         documentTime = observedTime
@@ -401,12 +494,19 @@ async function runSmoke() {
     await waitFor('offline PrivatePAY guest gate', () => evaluate(offlinePrivatePayGuestGate))
     console.log('PrivatePAY guest gate passed')
   } catch (error) {
+    if (!tapped) {
+      const pages = await readPages()
+      const { page, ...counts } = classifyTarget(pages, target)
+      const blank = Array.isArray(pages) ? pages.filter(entry => entry?.type === 'page' && entry.url === 'about:blank').length : null
+      console.error('Android guest startup target at failure', JSON.stringify({ ...counts, blank }))
+      if (page) {
+        try { await connectInspector(inspectorUrl(port, page), 2500) }
+        catch { console.error('Android guest startup inspection could not connect') }
+      }
+    }
     if (socket?.readyState === WebSocket.OPEN) {
-      const page = await evaluate(() => ({
-        origin: location.origin, route: location.hash, state: document.readyState, platform: window.Capacitor?.getPlatform(),
-        buttons: [...document.querySelectorAll('button')].slice(0, 12).map(button => button.textContent.trim()),
-      })).catch(() => undefined)
-      console.error('Android guest view at failure', page)
+      const page = await evaluateWithin(guestViewState, [], 2500).catch(() => null)
+      console.error('Android guest view at failure', page ? JSON.stringify(page) : 'unavailable')
     }
     throw error
   } finally {

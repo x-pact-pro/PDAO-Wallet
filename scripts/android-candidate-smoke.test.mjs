@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestPoint, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestPoint, guestViewState,
+  nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+import { runInNewContext } from 'node:vm'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
 const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
@@ -89,6 +91,48 @@ test('rejects ambiguous, obscured, wrong-package, disabled and out-of-frame nati
     button.replace('bounds=', 'visible-to-user="false" bounds='), button.replace('[980,1480]', '[980,2300]')]) {
     assert.equal(guestPoint(xml(bad), frame), null)
   }
+})
+
+test('distinguishes UI Automator temporary failures that can return exit code zero', () => {
+  const path = '/data/local/tmp/pdao-test.xml'
+  const result = { status: 0, stdout: '', stderr: '' }
+  assert.equal(guestDumpStage({ ...result, stdout: `UI hierchary dumped to: ${path}\r\n` }, path), 'written')
+  assert.equal(guestDumpStage({ ...result, stdout: `UI hierarchy dumped to: ${path}.old` }, path), 'no-hierarchy-file')
+  assert.equal(guestDumpStage({ ...result, stderr: 'ERROR: null root node returned by UiTestAutomationBridge.' }, path), 'null-accessibility-root')
+  assert.equal(guestDumpStage({ ...result, stdout: 'ERROR: could not get idle state.' }, path), 'accessibility-not-idle')
+  assert.equal(guestDumpStage({ ...result, status: null, error: { code: 'ETIMEDOUT' } }, path), 'dump-timeout')
+  assert.equal(guestDumpStage({ ...result, status: 1 }, path), 'dump-failed')
+})
+
+test('classifies blank and malformed hierarchies without including the hierarchy in logs', () => {
+  assert.deepEqual(guestHierarchy(xml(''), frame), { stage: 'guest-absent' })
+  assert.deepEqual(guestHierarchy('<private broken="contact@example.invalid">', frame), { stage: 'invalid-hierarchy' })
+  assert.deepEqual(guestHierarchy(xml(button), null), { stage: 'webview-geometry-pending' })
+  assert.deepEqual(guestHierarchy(xml(button), { ...frame, bottom: 1400 }), { stage: 'guest-outside-webview' })
+})
+
+test('failure diagnostics distinguish an unmounted document and visible guest UI using only fixed labels', () => {
+  const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
+  const document = {
+    readyState: 'complete', visibilityState: 'visible',
+    querySelector: () => null, getElementById: () => ({ childElementCount: 0 }),
+  }
+  const globals = {
+    document, location: { origin: 'https://localhost', pathname: '/', hash: '#unrecognized-private-content' },
+    window: { Capacitor: { getPlatform: () => 'android' }, PDAO_CONFIG: { secret: 'private' }, getComputedStyle: () => ({ visibility: 'visible' }) },
+  }
+  const read = () => JSON.parse(JSON.stringify(runInNewContext(`(${guestViewState})()`, globals)))
+  assert.deepEqual(read(), {
+    bundled: true, route: 'other', state: 'complete', visible: true, android: true,
+    configLoaded: true, mounted: false, welcome: false, guestButton: false, guestButtonVisible: false,
+  })
+  document.querySelector = () => ({ querySelector: () => button })
+  document.getElementById = () => ({ childElementCount: 2 })
+  globals.location.hash = ''
+  assert.deepEqual(read(), {
+    bundled: true, route: 'initial', state: 'complete', visible: true, android: true,
+    configLoaded: true, mounted: true, welcome: true, guestButton: true, guestButtonVisible: true,
+  })
 })
 
 test('distinguishes an unlisted pinned wallet from an observed replacement or navigation away', () => {
