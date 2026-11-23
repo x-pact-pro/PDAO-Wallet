@@ -71,7 +71,7 @@ export function CardEarlyAccess({ signIn, authEnabled }: { signIn: () => void; a
     </figure>
     <div className="card-interest">
       <h2>Card early access</h2>
-      <p>Save your interest to your PrivateDAO account. You can check your registration here whenever you sign in.</p>
+      <p id="card-registration-disclosure">If you register, the wallet saves your interest and registration time under your signed-in account. When you return to Cards, it reads that record to show your status.</p>
       {isLoading ? <p role="status">Checking your account…</p>
         : !isAuthenticated || !user?.sub ? <>
           <button className="button-primary" disabled={!authEnabled} onClick={signIn}>Sign in for early access <ArrowRight size={16} /></button>
@@ -81,7 +81,7 @@ export function CardEarlyAccess({ signIn, authEnabled }: { signIn: () => void; a
         : state === 'authorize' ? <button className="button-primary" onClick={signIn}>Authorize account access <ArrowRight size={16}/></button>
         : state === 'error' ? <><p role="alert">We couldn’t confirm your registration.</p>
           <button className="button-secondary" onClick={() => setRefresh(value => value + 1)}>Check again</button></>
-        : <button className="button-primary" disabled={state !== 'available'} onClick={() => void join()}>
+        : <button className="button-primary" aria-describedby="card-registration-disclosure" disabled={state !== 'available'} onClick={() => void join()}>
           {state === 'loading' ? 'Checking registration…' : state === 'joining' ? 'Registering…' : 'Register my interest'}
         </button>}
     </div>
