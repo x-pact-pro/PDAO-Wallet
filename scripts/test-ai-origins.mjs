@@ -37,14 +37,18 @@ const manifestHash = createHash('sha256').update(Buffer.from(manifest.key, 'base
 const extensionId = Array.from(manifestHash.slice(0, 32), nibble => String.fromCharCode(97 + parseInt(nibble, 16))).join('')
 const extensionOrigin = `chrome-extension://${extensionId}`
 const stack = JSON.parse(readFileSync(new URL('../infra/stacks/pdao-wallet-beta-backend.template.json', import.meta.url), 'utf8'))
-assert.ok(stack.Resources.WalletHttpApi.Properties.CorsConfiguration.AllowOrigins.includes(extensionOrigin))
-const allowedOrigins = [
-  extensionOrigin,
+const gatewayOrigins = [
   'https://wallet.privatedao.org',
   'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com',
   'https://localhost',
+  'https://pdaowallet.com',
+  'https://www.pdaowallet.com',
 ]
+assert.deepEqual([...stack.Resources.WalletHttpApi.Properties.CorsConfiguration.AllowOrigins].sort(), [...gatewayOrigins].sort())
+// The managed HTTP API rejected chrome-extension origins. Ask still validates the
+// canonical extension ID when the request reaches the Lambda through a supported path.
+const allowedOrigins = [...gatewayOrigins, extensionOrigin]
 for (const [index, origin] of allowedOrigins.entries()) {
   const response = await moduleExports.handler({
     rawPath: '/v1/ai/ask',
