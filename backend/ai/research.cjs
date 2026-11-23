@@ -6,6 +6,12 @@ const PROJECT = [
   { title: 'The Coordination Thesis', url: 'https://privatedao.org/thesis', tags: /thesis|coordination|kernel|proof|أطروح|تنسيق|كيرنل/i },
   { title: 'PrivateDAO Agent Exchange', url: 'https://agents.privatedao.org', tags: /agent|exchange|kernel|وكيل|وكلاء|كيرنل/i },
 ];
+const WALLET = 'https://main.d2iwf2bo6lci0r.amplifyapp.com';
+const HELIUS_PRIVACY = 'https://www.helius.dev/docs/privacy';
+const CARD_PAGES = [
+  { title: 'PrivateDAO Wallet Terms of Use: Card early access', url: `${WALLET}/terms.html` },
+  { title: 'PrivateDAO Wallet Privacy Policy: Card early access', url: `${WALLET}/privacy.html` },
+];
 const HEADERS = { 'User-Agent': 'PrivateDAO-Wallet-Research/1.0 (+https://privatedao.org)' };
 const MAX_BYTES = 320_000;
 
@@ -67,6 +73,63 @@ async function projectSource(source, topic, fetchImpl) {
   const relevant = blocks.filter(block => terms.some(term => block.toLowerCase().includes(term)));
   const excerpt = [...new Set([...relevant, ...blocks])].slice(0, 4).join(' ').slice(0, 900);
   return excerpt ? { title: source.title, url: source.url, excerpt } : null;
+}
+
+async function cardSource(source, fetchImpl) {
+  const html = (await read(source.url, fetchImpl, 'text/html'))
+    .replace(/<(script|style|nav|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const passage = html.match(/<h3\b[^>]*>\s*Card early access\s*<\/h3>\s*<p\b[^>]*>([\s\S]*?)<\/p>/i);
+  if (!passage) return null;
+  const excerpt = text(passage[1], 900);
+  if (!excerpt) return null;
+  const effective = text(html.match(/<time\b[^>]*>([\s\S]*?)<\/time>/i)?.[1], 160);
+  return { ...source, excerpt: [effective, excerpt].filter(Boolean).join(' ') };
+}
+
+function markdownSection(markdown, heading) {
+  const sections = markdown.split(/^(?:#{1,6})[ \t]+/m);
+  return sections.find(section => section.split(/\r?\n/, 1)[0].trim() === heading)
+    ?.replace(/^[^\n]*\n/, '') ?? '';
+}
+
+function privacyGuarantees(markdown) {
+  const defaultRing = markdownSection(markdown, 'Privacy Guarantees')
+    .split(/^> \[tab\] /m).find(tab => /^Default Ring[ \t]*\r?\n/.test(tab)) ?? '';
+  const disclosure = defaultRing.match(/^> (Sender and recipient addresses[^\r\n]+)/m)?.[1];
+  const delegated = markdownSection(markdown, 'Delegated Decryption')
+    .match(/^This lets the provider decrypt balances and history, but it does not grant spending authority\.[ \t]*$/m)?.[0];
+  return [disclosure, delegated && `Delegated decryption: ${delegated}`].filter(Boolean).join(' ');
+}
+
+function privacyFlow(markdown, heading) {
+  const rows = markdownSection(markdown, heading)
+    .split(/\r?\n/)
+    .map(line => line.match(/^\|\s*(Asset|Amount|Sender|Recipient)\s*\|\s*([^|]+?)\s*\|$/))
+    .filter(Boolean);
+  if (new Set(rows.map(row => row[1])).size !== 4) return '';
+  return rows.map(([, field, visibility]) => `${field}: ${visibility}`).join(' ');
+}
+
+function privacyArchitecture(markdown) {
+  const signing = markdownSection(markdown, 'Private Wallet and User')
+    .match(/^Users hold their encrypted balance[^.\r\n]+\./m)?.[0];
+  const indexer = markdownSection(markdown, 'RPC').match(/^\* \*\*Indexer\*\* (.+)/m)?.[1];
+  return signing && indexer ? `${signing} Indexer ${indexer}` : '';
+}
+
+const PRIVACY_PAGES = [
+  { title: 'Helius: Encryption and Privacy Guarantees', path: 'concepts/encryption', excerpt: privacyGuarantees },
+  { title: 'Helius: Deposit Visibility', path: 'guides/deposit', excerpt: body => privacyFlow(body, 'Deposit: What Is Private') },
+  { title: 'Helius: Withdraw Visibility', path: 'guides/withdraw', excerpt: body => privacyFlow(body, 'Withdraw: What Is Private') },
+  { title: 'Helius: Solana Privacy Rings Architecture', path: 'concepts/architecture', excerpt: privacyArchitecture },
+];
+
+async function privacySource(source, fetchImpl) {
+  const url = `${HELIUS_PRIVACY}/${source.path}`;
+  // Helius publishes smaller first-party Markdown documents alongside the linked HTML guides.
+  const body = await read(`${url}.md`, fetchImpl, 'text/markdown');
+  const excerpt = text(source.excerpt(body), 1_200);
+  return excerpt ? { title: source.title, url, excerpt } : null;
 }
 
 async function referenceSearch(topic, fetchImpl) {
@@ -131,6 +194,19 @@ async function researchSources(publicTopic, fetchImpl = fetch) {
   if (typeof publicTopic !== 'string') return [];
   const topic = publicTopic.trim();
   if (topic.length < 2 || topic.length > 120) return [];
+  const card = /\b(?:cards?|waitlist)\b|بطاق[ةت]|ويتليست/iu.test(topic) &&
+    /\b(?:pdao|privatedao|private dao|wallet cards?|early[-\s]+access|card waitlist)\b|برايفت\s*داو|محفظ|الوصول المبكر|التسجيل المبكر|قائمة (?:ال)?انتظار/iu.test(topic);
+  const privacy = /\b(?:solana privacy rings?|solana\s+(?:spr|default ring)|shielded utxos?)\b|\bhelius\b.{0,40}\b(?:spr|shielded|privacy|confidential|delegated)\b|حلق(?:ات|ة) (?:ال)?خصوصية (?:في |على )?(?:سولانا|هيليوس)|حلقة سولانا الخاصة/iu.test(topic) ||
+    (/\b(?:spr|default ring)\b/iu.test(topic) &&
+    /\b(?:helius|solana|privacy|indexer|wallet|transfer|deposit|withdraw\w*)\b|سولانا|هيليوس/iu.test(topic));
+  if (card || privacy) {
+    const tasks = [
+      ...(card ? CARD_PAGES.map(source => cardSource(source, fetchImpl)) : []),
+      ...(privacy ? PRIVACY_PAGES.map(source => privacySource(source, fetchImpl)) : []),
+    ];
+    const results = await Promise.allSettled(tasks);
+    return results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
+  }
   const project = /\b(pdao|privatedao|privatepay|fahd kotb)\b|برايفت\s*داو|فهد\s*قطب/i.test(topic);
   const news = /\b(latest|recent|news|headlines|today)\b|أخبار|اخبار|اليوم/i.test(topic);
   const tasks = [];
