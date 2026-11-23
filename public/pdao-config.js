@@ -22,6 +22,7 @@ window.PDAO_CONFIG = Object.freeze({
     network: 'sapphire_mainnet',
   }),
   walletConnect: Object.freeze({ projectId: 'd720170cf7b79ae3bfbaf37608ea7afd' }),
+  walletConnectPay: Object.freeze({ appId: '1d790dc1df4478338517f0510e3cc296' }),
   voice: Object.freeze({ origin: '' }),
   persona: Object.freeze({ templateId: '', environmentId: '' }),
   marketData: Object.freeze({

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowRight, ArrowUpRight, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { signWithExternalSolanaWallet } from './lib/externalWallets'
@@ -9,6 +9,8 @@ import { PRIVATEPAY_STATUS_ENDPOINT, createPrivatePayClient, createPrivatePaySta
 import { openPrivatePayRecovery } from './lib/privatepayRecovery'
 import { createPrivatePaySession } from './lib/privatepaySession'
 import type { PaymentState } from './lib/privatepaySession'
+
+const WalletConnectPay = lazy(() => import('./WalletConnectPay'))
 
 type Props = {
   onToast: (message: string) => void
@@ -198,6 +200,9 @@ export default function Payments({ onToast, onNavigate, connectedWallets, status
     catch { onToast('Clipboard access is unavailable.') }
   }
   return <div className="payments-layout">
+    <Suspense fallback={null}><WalletConnectPay key={accountScope} accountScope={accountScope} records={wallets}
+      onSaved={record => setWallets(rows => [...rows.filter(row => row.id !== record.id), record])}
+      connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} /></Suspense>
     <section className="payment-intro">
       <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
       <h2>Private payments</h2>

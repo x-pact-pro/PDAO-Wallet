@@ -6,6 +6,7 @@ interface Window {
     descope: { enabled: boolean; projectId: string; agentApiOrigin: string }
     web3auth: { enabled: boolean; clientId: string; network: 'sapphire_mainnet' | 'sapphire_devnet' }
     walletConnect?: { projectId: string }
+    walletConnectPay?: { appId: string }
     voice?: { origin: string }
     persona: { templateId: string; environmentId: string }
     marketData: { origin: string }
