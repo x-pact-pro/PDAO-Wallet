@@ -7,6 +7,7 @@ const PROJECT = [
   { title: 'PrivateDAO Agent Exchange', url: 'https://agents.privatedao.org', tags: /agent|exchange|kernel|وكيل|وكلاء|كيرنل/i },
 ];
 const WALLET = 'https://main.d2iwf2bo6lci0r.amplifyapp.com';
+const TOKEN_UTILITY = 'https://pdaowallet.com/pdao-token.html';
 const HELIUS_PRIVACY = 'https://www.helius.dev/docs/privacy';
 const CARD_PAGES = [
   { title: 'PrivateDAO Wallet Terms of Use: Card early access', url: `${WALLET}/terms.html` },
@@ -84,6 +85,15 @@ async function cardSource(source, fetchImpl) {
   if (!excerpt) return null;
   const effective = text(html.match(/<time\b[^>]*>([\s\S]*?)<\/time>/i)?.[1], 160);
   return { ...source, excerpt: [effective, excerpt].filter(Boolean).join(' ') };
+}
+
+async function tokenUtilitySource(fetchImpl) {
+  const html = (await read(TOKEN_UTILITY, fetchImpl, 'text/html'))
+    .replace(/<(script|style|nav|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const passages = [...html.matchAll(/<article\b[^>]*>\s*<h2\b[^>]*>[\s\S]*?<\/h2>\s*<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+    .map(match => text(match[1], 360));
+  if (passages.length !== 3 || passages.some(passage => !passage)) return null;
+  return { title: 'PDAO token utility and the developers’ treasury', url: TOKEN_UTILITY, excerpt: passages.join(' ').slice(0, 900) };
 }
 
 function markdownSection(markdown, heading) {
@@ -199,10 +209,13 @@ async function researchSources(publicTopic, fetchImpl = fetch) {
   const privacy = /\b(?:solana privacy rings?|solana\s+(?:spr|default ring)|shielded utxos?)\b|\bhelius\b.{0,40}\b(?:spr|shielded|privacy|confidential|delegated)\b|حلق(?:ات|ة) (?:ال)?خصوصية (?:في |على )?(?:سولانا|هيليوس)|حلقة سولانا الخاصة/iu.test(topic) ||
     (/\b(?:spr|default ring)\b/iu.test(topic) &&
     /\b(?:helius|solana|privacy|indexer|wallet|transfer|deposit|withdraw\w*)\b|سولانا|هيليوس/iu.test(topic));
-  if (card || privacy) {
+  const treasury = /(?:\b(?:pdao|privatedao|private\s+dao)\b|بيداو|برايفت\s*داو)/iu.test(topic)
+    && /(?:\b(?:utility|treasur(?:y|ies)|commissions?|subscriptions?|revenue|collections?|tokenomics)\b|يوتيلتي|استخدام|فائدة|خز[اي]ن|تحصيل|عمو?ل[ةا]|اشتراك|إيراد)/iu.test(topic);
+  if (card || privacy || treasury) {
     const tasks = [
       ...(card ? CARD_PAGES.map(source => cardSource(source, fetchImpl)) : []),
       ...(privacy ? PRIVACY_PAGES.map(source => privacySource(source, fetchImpl)) : []),
+      ...(treasury ? [tokenUtilitySource(fetchImpl)] : []),
     ];
     const results = await Promise.allSettled(tasks);
     return results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);

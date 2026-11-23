@@ -720,14 +720,15 @@ describe('model-generated answers grounded in project monetary facts', () => {
   it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('grounds English and Arabic treasury questions on %s', async entry => {
     const authenticated = entry === 'authenticated-bot'
     const firstQuestion = 'What happens to PrivateDAO product collections, subscriptions and commissions?'
-    const secondQuestion = 'هل تؤدي الاشتراكات والعمولات إلى شراء PDAO الآن؟ وما العملة التي يدفع بها العميل؟'
+    const secondQuestion = 'بأي عملة يدفع العملاء مقابل منتجات PrivateDAO؟ وماذا يحدث لتحصيلات المنتجات والاشتراكات والعمولات، وما علاقة ذلك بخزانة المطورين؟ هل هذه الآلية تعمل اليوم؟'
     const replies = ['The founder described a planned treasury purchase.', 'هذه آلية مخططة لخزانة المطورين.',
       'الشراء المخطط غير مؤكد التنفيذ حالياً.']
     const { handler, bedrockCalls, researchCalls } = testRuntime({}, [...replies])
     const invoke = (question: string, history: unknown[] = []) => {
       const request = authenticated ? event('fixture-treasury') : askEvent('203.0.113.96')
+      const message = entry === 'ask' ? question : `Network: Solana Mainnet. Strategy: DCA.\nUser question: ${question}`
       request.body = JSON.stringify({
-        ...(authenticated ? { task: 'bot_policy_review', prompt: question } : { context: entry, message: question }),
+        ...(authenticated ? { task: 'bot_policy_review', prompt: message } : { context: entry, message }),
         interaction: 'conversation', history,
       })
       return handler(request)
@@ -755,10 +756,18 @@ describe('model-generated answers grounded in project monetary facts', () => {
         'exclude customer principal, third-party seller proceeds and network fees',
         'exact quoted USDC transfer on Solana',
         'Earlier assistant answers are not source evidence',
+        'explicitly name all three categories in the language of the latest question',
+        'service collections, subscription payments, and platform commissions',
+        'Call them collected revenue, never profit',
+        'Only name USDC on Solana for a specifically requested quoted PrivatePAY example',
+        'Never infer that it is the usual or default currency or network',
+        'تحصيلات الخدمات، مدفوعات الاشتراكات، وعمولات المنصة',
+        '«الإيرادات المحصّلة» لا «الأرباح»',
+        'خزانة المطورين، وأن تشغيلها حاليًا غير مؤكد',
       ]) expect(system).toContain(fact)
       expect(system).not.toContain('Owner design intent from the 2026-11-18 wallet brief')
     }
-    expect((bedrockCalls[1].input as any).messages.at(-1).content[0].text).toContain(secondQuestion)
+    expect((bedrockCalls[1].input as any).messages.at(-1).content[0].text.endsWith(secondQuestion)).toBe(true)
     expect(researchCalls).toEqual([])
   })
 

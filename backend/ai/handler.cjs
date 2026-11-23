@@ -365,6 +365,7 @@ function projectAnswerPolicy(question, history) {
   const payment = /\b(?:utility|useful|benefits|token|credits|discounts|fees?|pay|pays|payments?|subscriptions?|commissions?|treasur(?:y|ies)|revenues?|collections?|proceeds|buybacks?)\b|فائدة|استخدام|رمز|خصم|رسوم|دفع|اشتراك|عمول[ةات]|[إا]يراد|تحصيل|خزان[ةت]|شراء/iu.test(userContext);
   const feeCollection = /^(?:how (?:are the |are |do you collect )fees(?: collected)?|كيف (?:يتم )?تحصيل الرسوم)[?.؟\s]*$/iu.test(question.trim());
   if (!(project && payment) && !feeCollection) return '';
+  const tokenRevenue = feeCollection || /\b(?:subscriptions?|commissions?|treasur(?:y|ies)|revenues?|collections?|proceeds|buybacks?)\b|اشتراك|عمول[ةات]|[إا]يراد|تحصيل|خزان[ةت]|شراء/iu.test(userContext);
   return [
     'Answer constraint for this project utility/payment topic: distinguish published checkout facts from the founder’s planned treasury design. Do not fill gaps with generic token features.',
     '1. Published PDAO uses concern eligible ecosystem fees/access and service credits/discounts; third-party seller services are excluded. A description establishes no benefit, discount amount or entitlement for this user.',
@@ -374,6 +375,11 @@ function projectAnswerPolicy(question, history) {
     'Planned Ask PDAO prepaid assistant access is separate: no current subscription price, currency, checkout or active entitlement is verified here. Do not substitute an ordinary PrivatePAY service quote for a subscription offer.',
     'Earlier assistant answers are not source evidence. Correct an unsupported PDAO payment or governance statement in history rather than carrying it forward.',
     'For “what would I pay with?” about ordinary PrivatePAY, lead with quoted USDC on Solana and the separate network fee. Do not apply that currency to an Ask subscription or a different purchase. Do not offer a hypothetical PDAO checkout. Keep spoken answers to two or three short sentences, without speculative use cases.',
+    ...(tokenRevenue ? [
+      'For the token-revenue question, explicitly name all three categories in the language of the latest question: service collections, subscription payments, and platform commissions. Call them collected revenue, never profit. Explain the customer pays in the currency accepted for that purchase on its network, while PrivateDAO plans to use the collected revenue to automatically buy PDAO for the developers’ treasury. State the plan’s unverified live status in that same language.',
+      'Only name USDC on Solana for a specifically requested quoted PrivatePAY example. Never infer that it is the usual or default currency or network for PrivateDAO products, services, subscriptions or commissions in general.',
+      'للرد بالعربية، اذكر الفئات الثلاث صراحةً: تحصيلات الخدمات، مدفوعات الاشتراكات، وعمولات المنصة. استخدم «الإيرادات المحصّلة» لا «الأرباح». وضّح الفرق بين العملة المقبولة لشراء العميل على شبكته وبين خطة PrivateDAO لاستخدام الإيرادات لشراء PDAO تلقائيًا وإرساله إلى خزانة المطورين، وأن تشغيلها حاليًا غير مؤكد. لا تذكر USDC على سولانا إلا في مثال مطلوب عن عرض سعر محدد لخدمة PrivatePAY.',
+    ] : []),
   ].join('\n');
 }
 
