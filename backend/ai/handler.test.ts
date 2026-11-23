@@ -11,7 +11,7 @@ type Counter = { requests: number; expiresAt: number }
 function testRuntime(env: Record<string, string> = {}, answers: (string | Error)[] = [],
   research: { result?: unknown; error?: Error } = {}) {
   const counters = new Map<string, Counter>()
-  const bedrockCalls: { input: unknown }[] = []
+  const bedrockCalls: { input: unknown; maxAttempts?: number; abortSignal?: AbortSignal }[] = []
   const researchCalls: string[] = []
   class TransactWriteItemsCommand { constructor(public input: any) {} }
   class ConverseCommand { constructor(public input: any) {} }
@@ -41,8 +41,9 @@ function testRuntime(env: Record<string, string> = {}, answers: (string | Error)
     }
   }
   class BedrockRuntimeClient {
-    async send(command: ConverseCommand) {
-      bedrockCalls.push({ input: command.input })
+    constructor(private readonly config: { maxAttempts?: number }) {}
+    async send(command: ConverseCommand, options?: { abortSignal?: AbortSignal }) {
+      bedrockCalls.push({ input: command.input, maxAttempts: this.config.maxAttempts, abortSignal: options?.abortSignal })
       const answer = answers.shift() ?? 'Test answer only'
       if (answer instanceof Error) throw answer
       return { output: { message: { content: [{ text: answer }] } },
@@ -50,7 +51,7 @@ function testRuntime(env: Record<string, string> = {}, answers: (string | Error)
     }
   }
   let source = readFileSync(new URL('./handler.cjs', import.meta.url), 'utf8')
-  const exports: { handler?: (event: unknown) => Promise<{ statusCode: number; body: string }> } = {}
+  const exports: { handler?: (event: unknown, runtime?: { getRemainingTimeInMillis: () => number }) => Promise<{ statusCode: number; body: string }> } = {}
   runInNewContext(source, {
     exports,
     process: { env: {
@@ -65,6 +66,7 @@ function testRuntime(env: Record<string, string> = {}, answers: (string | Error)
     } },
     Date,
     URL,
+    AbortSignal,
     console,
     require: (name: string) => {
       if (name === '@aws-sdk/client-bedrock-runtime') return { BedrockRuntimeClient, ConverseCommand }
@@ -570,7 +572,7 @@ describe('SPR public guidance on the three text entries', () => {
       ['Write a haiku about autumn.', false],
       ['Can you write a haiku about autumn?', false],
     ] as const) {
-      const { handler, bedrockCalls } = testRuntime()
+      const { handler, bedrockCalls } = testRuntime({}, relevant ? ['يحتاج البوت إلى تفويض منفصل من صاحب الأموال.'] : [])
       const res = await handler(requestFor(entry, question, { interaction: 'conversation', history, responseLanguage: 'en-US' }))
       expect(res.statusCode).toBe(200)
       const command = bedrockCalls[0].input as any
@@ -581,6 +583,66 @@ describe('SPR public guidance on the three text entries', () => {
         expect(command.system[0].text).not.toContain('Helius Solana Privacy Rings')
         expect(command.messages[0].content[0].text).toContain(question)
       }
+    }
+  })
+
+  it.each(entries)('corrects a wrong-script Arabic SPR reply once using the same public evidence on %s', async entry => {
+    const source = { title: 'Helius encryption reference', url: 'https://www.helius.dev/docs/privacy/concepts/encryption',
+      excerpt: 'Delegated decryption does not grant spending authority.' }
+    const wrong = 'The holder signs and delegated viewing cannot spend. عنوان [1]'
+    const arabic = 'يوقّع صاحب الأموال التحويل في الحلقة الافتراضية، ويرى مزوّد فك التشفير الرصيد والسجل دون صلاحية الإنفاق [1].'
+    const question = 'إذًا من يوقّع التحويل في Helius Default Ring، وما الذي يراه مفوّض فك التشفير؟'
+    const history = [
+      { role: 'user', content: 'What can the Helius SPR bot see? fixture-earlier-private-note' },
+      { role: 'assistant', content: 'fixture-earlier-model-answer' },
+    ]
+    const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [wrong, arabic], { result: [source] })
+    const result = await handler(requestFor(entry, `Wallet policy fixture-private-wrapper.\nUser question: ${question} fixture-private-tail`, {
+      interaction: 'conversation', history, research: true, researchQuery: 'Helius Solana Privacy Rings delegated decryption',
+      walletSummary: { sol: 93275 }, services: [{ title: 'fixture-private-catalog' }],
+    }))
+    expect(result.statusCode).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      [entry === 'authenticated-bot' ? 'analysis' : 'answer']: arabic,
+      tokens: 24, executable: false, sources: [source],
+    })
+    expect(bedrockCalls).toHaveLength(2)
+    const first = bedrockCalls[0].input as any
+    const second = bedrockCalls[1].input as any
+    expect(bedrockCalls[1].maxAttempts).toBe(1)
+    expect(bedrockCalls[1].abortSignal).toBeInstanceOf(AbortSignal)
+    expect(first.messages).toHaveLength(1)
+    const content = first.messages[0].content
+    expect(content[0].text).toContain('من يوقّع التحويل في الحلقة الافتراضية؟')
+    expect(content[0].text).toContain('مزوّد فك التشفير')
+    expect(content[1].text).toContain(source.url)
+    expect(content.at(-1).text).toContain('أجب بالعربية فقط')
+    expect(second.messages).toHaveLength(1)
+    expect(second.messages[0].content.slice(0, -1)).toEqual(content)
+    expect(second.messages[0].content.at(-1).text).toContain('جواباً جديداً بالعربية')
+    expect(second.modelId).toBe(first.modelId)
+    expect(second.guardrailConfig).toEqual(first.guardrailConfig)
+    expect(second.inferenceConfig).toEqual(first.inferenceConfig)
+    expect(JSON.stringify([first, second])).not.toMatch(/fixture-|93275|holder signs and delegated viewing|إذًا من/)
+    expect(researchCalls).toEqual(['Helius Solana Privacy Rings'])
+    expect(counters.size).toBeGreaterThan(0)
+    expect([...counters.values()].every(counter => counter.requests === 1)).toBe(true)
+  })
+
+  it('never releases the wrong-script draft or retries more than once', async () => {
+    for (const [corrected, budget, calls, tokens] of [
+      ['Still English.', 10_000, 2, 24],
+      [new Error('Provider timeout'), 10_000, 2, null],
+      ['سيبقى هذا الرد غير مستخدم.', 800, 1, 12],
+    ] as const) {
+      const { handler, bedrockCalls } = testRuntime({}, ['First English answer.', corrected])
+      const result = await handler(requestFor('bot_policy_review', 'من يوقّع التحويل في Helius Default Ring؟'),
+        { getRemainingTimeInMillis: () => budget })
+      expect(result.statusCode).toBe(503)
+      const body = JSON.parse(result.body)
+      expect(body).toMatchObject({ code: 'AI_RESPONSE_LANGUAGE_UNAVAILABLE', tokens })
+      expect(body).not.toHaveProperty('answer')
+      expect(bedrockCalls).toHaveLength(calls)
     }
   })
 
