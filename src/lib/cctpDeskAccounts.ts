@@ -1,5 +1,6 @@
 import { canSignMainnetSwap, type ConnectedExternalWallet } from './externalWallets'
 import { supportsNativeSend } from './nativeSend'
+import { isWalletConnectSigner } from './walletConnectSigner'
 import type { WalletRecord } from './walletVault'
 import type { ImportedExchangeRecord } from './exchangeAccountImport'
 
@@ -18,6 +19,7 @@ export function bridgeAccounts(records: WalletRecord[], wallets: ConnectedExtern
     if (wallet.chain === 'evm' ? !/^0x0*1$/i.test(wallet.chainId) : (wallet.solanaChain ?? 'solana:mainnet') !== 'solana:mainnet') continue
     const account = { id: `connected:${wallet.id}:${chain}`, chain, name: wallet.name, address: wallet.address, external: wallet } as const
     receivers.push(account)
+    if (wallet.chain === 'evm' && isWalletConnectSigner(wallet.provider)) continue
     if (supportsNativeSend(wallet) || canSignMainnetSwap(wallet)) payers.push(account)
   }
   for (const item of imports) {

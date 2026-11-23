@@ -12,6 +12,7 @@ import { LocalMandateReview } from './LocalMandateReview'
 import { DelegatedTrading } from './DelegatedTrading'
 import { botPolicyKey, readBotPolicy, saveBotPolicy, type BotPolicy } from './lib/botPolicy'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
+import type { WalletConnectSignerHandle } from './lib/walletConnectSigner'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
 import type { WalletRecord } from './lib/walletVault'
 import { freshPortfolioObservation, valuePortfolioToken, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
@@ -78,6 +79,7 @@ const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
 const ChromeWalletAccountImport = lazy(() => import('./platform/ChromeWalletAccountImport').then(module => ({ default: module.ChromeWalletAccountImport })))
 const WalletConnectAccountImport = lazy(() => import('./WalletConnectAccountImport'))
+const WalletConnectSigning = lazy(() => import('./WalletConnectSigning'))
 const PumpTradeDesk = lazy(() => import('./PumpTradeDesk'))
 const EthereumSwapDesk = lazy(() => import('./EthereumSwapDesk'))
 const CrossChainDesk = lazy(() => import('./CrossChainDesk'))
@@ -220,6 +222,11 @@ function App() {
   const [mobileWalletSetupError, setMobileWalletSetupError] = useState('')
   const evmDiscovery = useRef<EvmWalletDiscovery | null>(null)
   const walletSessions = useRef<ReturnType<typeof createExternalWalletSessions> | null>(null)
+  const signingAccountScope = isAuthenticated ? user?.sub ?? 'guest' : 'guest'
+  const remoteSessions = useRef<{
+    scope: string
+    handles: Map<EvmProviderOption['provider'], WalletConnectSignerHandle>
+  } | null>(null)
   const embeddedCleanup = useRef<(() => void) | null>(null)
   const embeddedPending = useRef(false)
   const pendingWallets = useRef(new Set<ReturnType<typeof getExternalWalletProvider>>())
@@ -234,6 +241,19 @@ function App() {
       walletSessions.current = null
     }
   }, [])
+
+  useLayoutEffect(() => {
+    const current = { scope: signingAccountScope, handles: new Map<EvmProviderOption['provider'], WalletConnectSignerHandle>() }
+    remoteSessions.current = current
+    return () => {
+      remoteSessions.current = null
+      for (const handle of current.handles.values()) {
+        walletSessions.current?.remove(handle.option.provider)
+        void handle.close().catch(() => {})
+      }
+      current.handles.clear()
+    }
+  }, [signingAccountScope])
 
   useEffect(() => {
     let active = true
@@ -304,6 +324,26 @@ function App() {
   }
   const connectStandard = (wallet: StandardWallet) => connectExternal(wallet, wallet.name, () => connectSolanaWallet(wallet))
   const connectEvm = (option: EvmProviderOption) => connectExternal(option.provider, option.info.name, () => connectEvmWallet(option))
+  const adoptRemoteSession = async (handle: WalletConnectSignerHandle) => {
+    const owner = remoteSessions.current
+    const sessions = walletSessions.current
+    const provider = handle.option.provider
+    try {
+      if (!owner || owner.scope !== signingAccountScope || !sessions || !handle.isActive()) throw new Error('WalletConnect session expired.')
+      owner.handles.set(provider, handle)
+      handle.onInvalidated(() => {
+        owner.handles.delete(provider)
+        sessions.remove(provider)
+      })
+      const wallet = await connectEvmWallet(handle.option)
+      if (owner !== remoteSessions.current || sessions !== walletSessions.current || !handle.isActive()) throw new Error('WalletConnect session expired.')
+      sessions.add(wallet)
+      setToast('WalletConnect connected for ETH transfers on Ethereum Mainnet.')
+    } catch (error) {
+      void handle.close().catch(() => {})
+      throw error
+    }
+  }
   const disconnectExternal = (id: string) => {
     const target = connectedWallets.find(item => item.id === id)
     const sessions = walletSessions.current
@@ -320,6 +360,13 @@ function App() {
     }
     const provider = getExternalWalletProvider(target)
     sessions.remove(provider)
+    const remote = target.chain === 'evm' && remoteSessions.current?.handles.get(target.provider)
+    if (remote) {
+      void remote.close().catch(() => {
+        if (walletSessions.current === sessions) setToast('WalletConnect closed in PDAO. Check the connection in your wallet.')
+      })
+      return
+    }
     if (target.chain === 'solana') {
       pendingWallets.current.add(provider)
       void disconnectSolanaWallet(target.wallet).catch(() => {
@@ -643,7 +690,7 @@ function App() {
         {section === 'wallet' && <Wallets
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime}
-          accountScope={isAuthenticated ? user?.sub ?? 'guest' : 'guest'}
+          accountScope={signingAccountScope} onRemoteSession={adoptRemoteSession}
           openOnDeviceTools={openOnDeviceTools}
           openPrivateBalance={openPrivateBalance}
           onSignInForImport={authEnabled ? () => startHumanSignIn(undefined, 'wallet') : undefined}
@@ -1432,7 +1479,7 @@ function ServiceCard({ service, onSelect }: { service: Service; onSelect: (servi
   return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
 }
 
-function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, onSignInForImport, onConnectSolana, onConnectEvm, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
+function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
   onToast: (message: string) => void
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
@@ -1447,6 +1494,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
   onSignInForImport?: () => void
   onConnectSolana: (wallet: StandardWallet) => void
   onConnectEvm: (provider: EvmProviderOption) => void
+  onRemoteSession: (handle: WalletConnectSignerHandle) => Promise<void>
   onConnectEmbedded: () => void
   onDisconnectExternal: (id: string) => void
   onRescanWallets: () => void
@@ -1506,7 +1554,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
   }
 
   return <div className="wallets-layout">
-    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
+    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-exchange-entry-summary">
@@ -1716,7 +1764,7 @@ function WalletProviderButton({ id, name, icon, connected, mobileChooser = false
   </div>
 }
 
-function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
+function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
   accountScope: string
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
@@ -1727,6 +1775,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
   extensionRuntime: boolean
   onConnectSolana: (wallet: StandardWallet) => void
   onConnectEvm: (provider: EvmProviderOption) => void
+  onRemoteSession: (handle: WalletConnectSignerHandle) => Promise<void>
   onConnectEmbedded: () => void
   onDisconnect: (id: string) => void
   onRescan: () => void
@@ -1779,6 +1828,10 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
       <ChromeWalletAccountImport accountScope={accountScope} onToast={onToast} />
     </Suspense>}
     {!nativeAndroid && mobileWalletSetupError && <p className="wallet-provider-error" role="alert" dir="auto">{mobileWalletSetupError}</p>}
+    {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject) &&
+      <Suspense fallback={<p role="status">Loading WalletConnect…</p>}>
+        <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} onSession={onRemoteSession} />
+      </Suspense>}
     <div className={nativeAndroid ? 'wallet-provider-group native-wallet-import' : undefined}>
       {nativeAndroid && <div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain" aria-hidden="true"><Link2 size={16} /></span><div><b>Import a public address</b><small>WalletConnect</small></div></div>}
       {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject)

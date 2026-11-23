@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, getAddress } from 'ethers'
 import { checkNativeWallet } from './lib/nativeSend'
+import { isWalletConnectSigner } from './lib/walletConnectSigner'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
 import {
@@ -68,7 +69,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
         local,
       })),
       ...connectedWallets.flatMap((external) =>
-        external.chain === 'evm' && /^0x0*1$/i.test(external.chainId)
+        external.chain === 'evm' && /^0x0*1$/i.test(external.chainId) && !isWalletConnectSigner(external.provider)
           ? [{ id: external.id, address: external.address, name: external.name, external }]
           : [],
       ),
