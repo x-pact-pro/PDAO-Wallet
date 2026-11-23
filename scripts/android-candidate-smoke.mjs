@@ -85,8 +85,7 @@ function isWalletActivity(component) {
 
 export function focusedWalletWindow(displayDump) {
   const focused = [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(Window\{[\da-f]+ u\d+ ([^\s}]+)\})[ \t]*\r?$/gmi)]
-    .filter(([, , component]) => isWalletActivity(component))
-  return focused.length === 1 ? focused[0][1] : null
+  return focused.length === 1 && isWalletActivity(focused[0][2]) ? focused[0][1] : null
 }
 
 function currentWalletWindow(readAdb = adb) {
@@ -199,7 +198,7 @@ function tap({ x, y, label }, sendInput = adb) {
   console.log(`Android tap ${label} at ${x},${y}`)
 }
 
-export function guestHierarchy(xml, frame, timeout = 2_000) {
+export function guestHierarchy(xml, frame, timeout = 5_000) {
   const check = spawnSync('python3', [guestParser], { input: xml, encoding: 'utf8', timeout })
   if (check.error && check.error.code !== 'ETIMEDOUT') throw new Error('Could not run Android accessibility parser')
   if (check.error) return { stage: 'parser-timeout' }
@@ -235,9 +234,17 @@ async function nativeGuestTap(appPid, readTarget) {
   const readAdb = (...args) => runAdb(args, budget(5_000))
   let probes = 0
   let lastStage
+  let originalWindow
+  function readWindow() {
+    const focus = currentWalletWindow(readAdb)
+    if (originalWindow && focus !== originalWindow) throw new Error('Original foreground wallet window changed or became ambiguous before the guest tap')
+    originalWindow ??= focus ?? undefined
+    return focus
+  }
+
   async function readPoint() {
     requireOriginalPid(appPid, 'native guest', readAdb)
-    const focus = currentWalletWindow(readAdb)
+    const focus = readWindow()
     if (!focus) return { stage: 'wallet-not-focused' }
     const target = await readTarget(readAdb, budget(1500))
     if (!target) return { stage: 'bundled-webview-pending' }
@@ -248,21 +255,22 @@ async function nativeGuestTap(appPid, readTarget) {
     const stage = guestDumpStage(dump, path)
     if (stage !== 'written') return { stage }
     const xml = readAdb('exec-out', 'cat', path)
-    const guest = guestHierarchy(xml, frame, budget(2_000))
+    const guest = guestHierarchy(xml, frame, budget(5_000))
     if (!guest.point) return guest
     const current = await readTarget(readAdb, budget(1500))
-    if (!current || currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-changed-before-tap' }
+    readWindow()
     const currentFrame = nativeWebViewBounds(current, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
-    if (!currentFrame || ['left', 'top', 'right', 'bottom'].some(edge => currentFrame[edge] !== frame[edge])) return { stage: 'webview-moved-before-tap' }
+    const finalStage = guestMeasurementStage(target, current, frame, currentFrame)
+    if (finalStage !== 'ready') return { stage: finalStage }
     requireOriginalPid(appPid, 'before native guest tap', readAdb)
-    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-changed-before-tap' }
-    return guest
+    readWindow()
+    return { ...guest, target: current }
   }
 
   try {
     console.log('Checking visible guest button in Android accessibility hierarchy')
     while (performance.now() < deadline) {
-      const { stage, point } = await readPoint().catch(error => {
+      const { stage, point, target } = await readPoint().catch(error => {
         if (error.code !== 'ETIMEDOUT') throw error
         return { stage: 'native-read-timeout' }
       })
@@ -271,7 +279,7 @@ async function nativeGuestTap(appPid, readTarget) {
       lastStage = stage
       if (point && performance.now() < deadline) {
         tap(point, readAdb)
-        return
+        return target
       }
       if (performance.now() < deadline) await delay(budget(750))
     }
@@ -366,6 +374,17 @@ function inspectorUrl(port, target) {
   return `ws://127.0.0.1:${port}${new URL(target.webSocketDebuggerUrl).pathname}`
 }
 
+function sameWalletTarget(left, right) {
+  return left.id === right.id &&
+    new URL(left.webSocketDebuggerUrl).pathname === new URL(right.webSocketDebuggerUrl).pathname
+}
+
+export function guestMeasurementStage(target, current, frame, currentFrame) {
+  if (!current || !sameWalletTarget(current, target) || current.url !== target.url) return 'target-changed-during-guest-measurement'
+  if (!currentFrame || ['left', 'top', 'right', 'bottom'].some(edge => currentFrame[edge] !== frame[edge])) return 'webview-moved-before-tap'
+  return 'ready'
+}
+
 async function bundledDocument() {
   return waitFor('native wallet at its bundled origin', () => evaluate(() =>
     location.origin === 'https://localhost' && window.Capacitor?.getPlatform() === 'android'
@@ -391,8 +410,7 @@ export function classifyTarget(pages, pinnedPage) {
   if (pinnedPage) {
     const pinned = listed.find(entry => entry.id === pinnedPage.id)
     if (pinned && !isBundledEntry(pinned)) return { stage: 'target-left-bundle', ...counts }
-    if (page && (page.id !== pinnedPage.id
-      || new URL(page.webSocketDebuggerUrl).pathname !== new URL(pinnedPage.webSocketDebuggerUrl).pathname)) {
+    if (page && !sameWalletTarget(page, pinnedPage)) {
       return { stage: 'target-replaced', ...counts }
     }
   }
@@ -425,7 +443,6 @@ async function runSmoke() {
       const result = classifyTarget(await readPages(timeout), target)
       const counts = `pages=${result.count ?? 'unknown'} bundled=${result.bundled ?? 'unknown'} visible=${result.visible ?? 'unknown'} unresolved=${result.unresolved ?? 'unknown'}`
       if (observationStage === 'after-guest' && result.page && new URL(result.page.url).hash !== '#overview') {
-        target ??= result.page
         console.log(`Target probe ${++probes}: pid=${appPid} phase=after-guest stage=portfolio-route-pending ${counts}`)
         return null
       }
@@ -435,15 +452,14 @@ async function runSmoke() {
       }
       if (observationStage === 'before-guest') {
         beforeGuestStage = result.stage
-        target ??= result.page
       }
       if (result.stage === 'target-replaced' || result.stage === 'target-left-bundle' || result.stage === 'ambiguous-pages') {
         throw new Error(`Android WebView discovery: ${result.stage} (${result.count} pages)`)
       }
       return result.page
     }
-    // The native gesture is single-shot. Only observation may briefly reconnect.
-    await nativeGuestTap(appPid, (readAdb, timeout) => readWalletTarget('before-guest', readAdb, timeout))
+    // Pin the target only after tapping against its own fresh native measurement.
+    target = await nativeGuestTap(appPid, (readAdb, timeout) => readWalletTarget('before-guest', readAdb, timeout))
     tapped = true
     target = await waitFor('bundled Portfolio target after the native guest tap', () => readWalletTarget('after-guest'), 30_000)
     const socketUrl = inspectorUrl(port, target)

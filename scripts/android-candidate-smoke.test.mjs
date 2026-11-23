@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestPoint, guestViewState,
+import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
   nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
@@ -145,6 +145,21 @@ test('distinguishes an unlisted pinned wallet from an observed replacement or na
   assert.equal(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page).stage, 'target-replaced')
   assert.equal(classifyTarget([{ ...page, url: 'https://example.invalid/' }], page).stage, 'target-left-bundle')
   assert.equal(classifyTarget([blank, page], page).page, page)
+})
+
+test('accepts a new unique target at startup and discards a measurement taken across replacement', () => {
+  const newPage = { ...page, id: 'recreated', webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/page/recreated' }
+  assert.equal(classifyTarget([newPage]).page, newPage)
+  assert.equal(guestMeasurementStage(page, newPage, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, null, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, { ...newPage, url: 'https://localhost/#overview' }, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, newPage, frame, { ...frame, top: 120 }), 'webview-moved-before-tap')
+  assert.equal(guestMeasurementStage(newPage, newPage, frame, frame), 'ready')
+  assert.equal(classifyTarget([page], newPage).stage, 'target-replaced')
+})
+
+test('a second focused display makes native wallet coordinates ambiguous', () => {
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\n  mCurrentFocus=Window{aa12 u0 other.app/.MainActivity}\n`), null)
 })
 
 function privatePayGuestFixture() {
