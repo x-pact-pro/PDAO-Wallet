@@ -267,7 +267,7 @@ export function SendNative({ records, connectedWallets }: { records: WalletRecor
   const currentReview = review && review.revision === revision.current && sameAccount(review.account, selected) ? review.transfer : null
 
   return <section id="send-assets" className="send-native card-surface">
-    <div className="section-card-heading"><div><span className="small-label">NATIVE TRANSFER</span><h2>Send assets</h2></div><span className="heading-icon"><ArrowUpRight size={17} /></span></div>
+    <div className="section-card-heading"><div><span className="small-label">NATIVE TRANSFER</span><h2 id="portfolio-wallet-send" tabIndex={-1}>Send assets</h2></div><span className="heading-icon"><ArrowUpRight size={17} /></span></div>
     {!accounts.length && !pending && <div className="holdings-message">Create a local wallet or connect a Solana/EVM wallet to send native assets.</div>}
     {accounts.length > 0 && !pending && <>
       <label className="send-field">From wallet<select disabled={disabled} value={selected?.id ?? ''} onChange={event => selectAccount(event.target.value)}>

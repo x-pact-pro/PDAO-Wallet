@@ -1,5 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
+import { getCatalogTradeToken, NATIVE_SOL_ADDRESS, TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
+import { TokenArtwork } from './TokenDiscovery'
+import { useSwapBalance } from './useSwapBalance'
 import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/features'
 import { canSignMainnetSwap, signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import type { JupiterChainState, JupiterReceipt } from './lib/jupiterOrder'
@@ -103,6 +107,8 @@ export default function PumpTradeDesk(props: PumpTradeDeskProps) {
 export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoutedSwap, onReviewQuote, adapter }: PumpTradeDeskProps & { adapter: PumpTradeAdapter }) {
   const titleId = useId()
   const [tokenInput, setTokenInput] = useState('')
+  const [picker, setPicker] = useState<'pay' | 'receive' | null>(null)
+  const [pickedToken, setPickedToken] = useState<TradeToken>()
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [amount, setAmount] = useState('')
   const [slippageBps, setSlippageBps] = useState<PumpSlippageBps>(0)
@@ -128,6 +134,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     ...localWallets.map(wallet => ({ id: `local:${wallet.id}`, name: 'PrivateDAO local wallet', address: wallet.solanaAddress, local: wallet })),
   ], [connectedWallets, localWallets])
   const wallet = wallets.find(option => option.id === walletId)
+  const balance = useSwapBalance(wallet?.address ?? '', side === 'buy' ? NATIVE_SOL_ADDRESS : tokenInput)
   const activeWallet = useRef(wallet)
   const receipt = observation?.receipt
   const pending = Boolean(observation && !isTerminal(observation.status))
@@ -346,25 +353,45 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const inputsLocked = busy === 'execute' || pending
   const routedMint = onOpenRoutedSwap ? parseLaunchTokenInput(tokenInput)?.mint : undefined
   const approvedReview = review && review.revision === revision.current ? review.quote : null
-  return <section className="pump-trade-desk card-surface" aria-labelledby={titleId}>
+  const sol = getCatalogTradeToken('solana', NATIVE_SOL_ADDRESS)!
+  function choose(token: TradeToken) {
+    setPicker(null)
+    if (!picker || inputsLocked || token.chain !== 'solana') return
+    const isSol = token.address === NATIVE_SOL_ADDRESS
+    const nextSide = (picker === 'pay') === isSol ? 'buy' : 'sell'
+    if (side === nextSide && (isSol || token.address === tokenInput)) return
+    edit()
+    setSide(nextSide)
+    setAmount('')
+    if (!isSol) { setTokenInput(token.address); setPickedToken(token) }
+  }
+  function pickerButton(leg: 'pay' | 'receive') {
+    const token = ((leg === 'pay') === (side === 'buy')) ? sol : pickedToken
+    const label = token?.symbol ?? 'Select token'
+    return <button type="button" disabled={inputsLocked} className="swap-asset-button" aria-label={`Choose token to ${leg}, ${label}`} onClick={() => setPicker(leg)}>
+      {token && <TokenArtwork address={token.address} image={token.image} label={label}/>}<span>{label}</span><ChevronDown size={16}/>
+    </button>
+  }
+  return <section className="pump-trade-desk pump-market" aria-labelledby={titleId}>
     <header>
-      <span className="small-label">SOLANA MAINNET</span>
       <h2 id={titleId}>Trade on Pump.fun</h2>
     </header>
+    {picker && <TradeTokenPicker title={`Select token to ${picker}`} chains={['solana']} onSelect={choose} onClose={() => setPicker(null)} />}
     <form onSubmit={requestQuote}>
-      <div className="pump-trade-fields">
-        <label className="pump-trade-wide">Token mint or verified share link
-          <input value={tokenInput} onChange={event => { edit(); setAmount(''); setTokenInput(event.target.value) }} disabled={inputsLocked}
-            dir="ltr" spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={2048} placeholder="Solana mint or supported share link" />
-          <small>Share links identify the mint. This desk quotes active Pump.fun bonding curves.</small>
-        </label>
-        <label>Side<select value={side} disabled={inputsLocked} onChange={event => { edit(); setAmount(''); setSide(event.target.value === 'sell' ? 'sell' : 'buy') }}>
-          <option value="buy">Buy</option><option value="sell">Sell</option>
-        </select></label>
-        <label>{side === 'buy' ? 'Amount in SOL' : 'Amount in tokens'}
-          <input value={amount} inputMode="decimal" maxLength={39} disabled={inputsLocked}
-            onChange={event => { edit(); setAmount(event.target.value) }} />
-        </label>
+      <div className="pump-market-legs">
+        <div className="swap-leg"><span className="swap-leg-label">You pay</span><div className="swap-leg-row">
+          <input aria-label={side === 'buy' ? 'Amount in SOL' : 'Amount in tokens'} value={amount} inputMode="decimal" maxLength={39} disabled={inputsLocked} placeholder="0"
+            onChange={event => { edit(); setAmount(event.target.value) }} />{pickerButton('pay')}</div>
+          {balance.balance !== null && <span className="swap-available">Balance {balance.balance} {side === 'buy' ? 'SOL' : pickedToken?.symbol}
+            {balance.max && balance.max !== '0' && <button type="button" disabled={inputsLocked} onClick={() => { edit(); setAmount(balance.max!) }}>Max</button>}</span>}
+        </div>
+        <button type="button" className="swap-flip" disabled={inputsLocked} aria-label="Reverse assets" onClick={() => { edit(); setAmount(''); setSide(side === 'buy' ? 'sell' : 'buy') }}><ArrowDownUp size={20}/></button>
+        <div className="swap-leg"><span className="swap-leg-label">You receive</span><div className="swap-leg-row">
+          <output aria-label="Estimated amount">{approvedReview ? formatAmount(approvedReview.output) : '—'}</output>{pickerButton('receive')}
+        </div></div>
+      </div>
+      {pickedToken && <p className="swap-mint">Selected mint <bdi>{pickedToken.address}</bdi></p>}
+      <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span><small>{slippageBps / 100}% protection</small><ChevronDown size={16}/></summary>
         <label className="pump-trade-wide">Price protection
           <select value={slippageBps} disabled={inputsLocked} onChange={event => {
             const value = Number(event.target.value)
@@ -378,13 +405,13 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
             <option value={100}>Allow up to 1% lower</option>
           </select>
         </label>
-        <label className="pump-trade-wide">Signing wallet
+      </details>
+        {wallets.length > 0 && <label className="pump-trade-wide">Signing wallet
           <select value={walletId} disabled={inputsLocked} onChange={event => { edit(); setWalletId(event.target.value) }}>
             <option value="">Select a Solana wallet</option>
             {wallets.map(option => <option key={option.id} value={option.id}>{option.name} · {option.address.slice(0, 6)}…{option.address.slice(-5)}</option>)}
           </select>
-        </label>
-      </div>
+        </label>}
       <div className="pump-trade-actions">
         {wallet
           ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady)}>Get quote</button>

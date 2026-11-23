@@ -130,7 +130,8 @@ def run(dist):
             lookup_solana()
             for return_via_wallet in (True, False):
                 panel.get_by_role('button', name='Open in Swap').click()
-                expect(page.get_by_label('Solana token mint or share link')).to_have_value(mint)
+                expect(page.get_by_text(mint, exact=True)).to_be_visible()
+                expect(page.get_by_role('button', name='Choose token to receive, Token')).to_be_visible()
                 expect(page.get_by_label('Amount to trade')).to_have_value('')
                 if return_via_wallet:
                     page.get_by_label('Amount to trade').fill('1.25')

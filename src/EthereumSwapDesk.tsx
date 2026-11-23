@@ -1,5 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, getAddress } from 'ethers'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
+import { formatUnits, getAddress, ZeroAddress } from 'ethers'
+import { getCatalogTradeToken, TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
+import { TokenArtwork } from './TokenDiscovery'
+import { tradePriceSummary } from './lib/executionPrice'
+import './EthereumSwapDesk.css'
 import { checkNativeWallet } from './lib/nativeSend'
 import { isWalletConnectSigner } from './lib/walletConnectSigner'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
@@ -22,7 +27,19 @@ import {
 } from './lib/ethereumSwap'
 import { ethereumSwapRecovery } from './lib/ethereumSwapRecovery'
 
-type Props = { connectedWallets: ConnectedExternalWallet[]; accountScope: string; onOpenWallets: () => void }
+type Props = {
+  connectedWallets: ConnectedExternalWallet[]
+  accountScope: string
+  onOpenWallets: () => void
+  initialDirection?: SwapDirection
+  onExternalPair?: (pay: TradeToken, receive: TradeToken) => void
+}
+type SwapDraft = { direction: SwapDirection; input: string; slippage: string }
+const ether: TradeToken = getCatalogTradeToken('ethereum', ZeroAddress) ??
+  { chain: 'ethereum', address: ZeroAddress, symbol: 'ETH', name: 'Ether' }
+const usdc: TradeToken = getCatalogTradeToken('ethereum', ETH_SWAP.usdc) ??
+  { chain: 'ethereum', address: ETH_SWAP.usdc, symbol: 'USDC', name: 'USD Coin' }
+const marketTokens = [ether, usdc]
 type Wallet = {
   id: string
   address: string
@@ -41,7 +58,85 @@ const statusLabels: Record<EthOutcome['state'], string> = {
   unverified: 'Transaction finalized successfully. Reviewed economic outcome could not be verified.',
 }
 
-export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets }: Props) {
+function EthereumMarketForm({ draft, onChange, disabled = false, estimate, walletControl, action, onExternalPair }: {
+  onExternalPair?: Props['onExternalPair']
+  draft: SwapDraft
+  onChange: (draft: SwapDraft) => void
+  disabled?: boolean
+  estimate?: string
+  walletControl: ReactNode
+  action: ReactNode
+}) {
+  const [picker, setPicker] = useState<'pay' | 'receive' | null>(null)
+  const buy = draft.direction === 'ETH to USDC'
+  const pay = buy ? ether : usdc
+  const receive = buy ? usdc : ether
+  function reverse() {
+    onChange({ ...draft, direction: buy ? 'USDC to ETH' : 'ETH to USDC', input: '' })
+  }
+  function choose(token: TradeToken) {
+    setPicker(null)
+    const opposite = picker === 'pay' ? receive : pay
+    if (disabled || token.chain !== 'ethereum' || !picker) return
+    if (token.address.toLowerCase() === opposite.address.toLowerCase()) reverse()
+    else if (!marketTokens.some(asset => asset.address.toLowerCase() === token.address.toLowerCase()))
+      onExternalPair?.(picker === 'pay' ? token : pay, picker === 'receive' ? token : receive)
+  }
+  function pill(asset: TradeToken, side: 'pay' | 'receive') {
+    return <button type="button" className="eth-swap-pill" aria-haspopup="dialog"
+      aria-label={`Choose ${side} token, ${asset.symbol}`} disabled={disabled} onClick={() => setPicker(side)}>
+      <TokenArtwork image={asset.image} label={asset.symbol} address={asset.address} />
+      {asset.symbol}<ChevronDown size={15} aria-hidden="true" />
+    </button>
+  }
+  return <div className="eth-swap-composer">
+    <div className="eth-swap-pair">
+      <div className="eth-swap-leg">
+        <span className="eth-swap-leg-label">You pay</span>
+        <div className="eth-swap-leg-value">
+          <input aria-label={`Input amount (${pay.symbol})`} inputMode="decimal" autoComplete="off"
+            placeholder="0" value={draft.input} disabled={disabled}
+            onChange={(e) => onChange({ ...draft, input: e.target.value })} />
+          {pill(pay, 'pay')}
+        </div>
+      </div>
+      <div className="eth-swap-flip-row">
+        <button type="button" className="eth-swap-flip" aria-label="Reverse swap direction" disabled={disabled} onClick={reverse}>
+          <ArrowDownUp size={17} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="eth-swap-leg">
+        <span className="eth-swap-leg-label">You receive</span>
+        <div className="eth-swap-leg-value">
+          <output aria-label={`Estimated amount (${receive.symbol})`}>{estimate ?? '—'}</output>
+          {pill(receive, 'receive')}
+        </div>
+        <small>{estimate ? 'Estimated at review' : 'Estimated when you review'}</small>
+      </div>
+    </div>
+    {walletControl}
+    {action}
+    <details className="eth-swap-settings">
+      <summary><SlidersHorizontal size={16} aria-hidden="true" />Swap settings<span>{draft.slippage || '—'}%</span></summary>
+      <label>Maximum slippage (%)
+        <input inputMode="decimal" value={draft.slippage} disabled={disabled}
+          onChange={(e) => onChange({ ...draft, slippage: e.target.value })} />
+      </label>
+      <dl className="eth-swap-identities">
+        <dt>Network</dt><dd>Ethereum Mainnet · Chain ID 1</dd>
+        <dt>ETH</dt><dd>Native Ether</dd>
+        <dt>USDC contract</dt><dd><bdi>{ETH_SWAP.usdc}</bdi></dd>
+        <dt>Pool asset for ETH</dt><dd>WETH · <bdi>{ETH_SWAP.weth}</bdi></dd>
+        <dt>Uniswap SwapRouter02</dt><dd><bdi>{ETH_SWAP.router}</bdi></dd>
+      </dl>
+    </details>
+    {picker && <TradeTokenPicker title={picker === 'pay' ? 'Choose pay token' : 'Choose receive token'}
+      chains={['ethereum']} tokens={onExternalPair ? undefined : marketTokens} onSelect={choose} onClose={() => setPicker(null)} />}
+  </div>
+}
+
+export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', onExternalPair }: Props) {
+  const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: '', slippage: '0' })
   const [records, setRecords] = useState<WalletRecord[]>([]),
     [vaultError, setVaultError] = useState(''),
     [walletId, setWalletId] = useState('')
@@ -77,36 +172,32 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
     [records, connectedWallets],
   )
   const selected = wallets.find((w) => w.id === walletId)
+  const walletControl = wallets.length > 0 && (
+    <label className="eth-swap-payer">Ethereum paying wallet
+      <select disabled={!!selected && busyWallet === selected.id} value={selected?.id ?? ''}
+        onChange={(e) => setWalletId(e.target.value)}>
+        <option value="">Select an Ethereum wallet</option>
+        {wallets.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
+      </select>
+    </label>
+  )
   return (
-    <section className="card-surface trade-card" aria-label="Ethereum same-chain swap">
-      <h2>Ethereum swap</h2>
-      <p>ETH and native USDC · Ethereum Mainnet · Uniswap V3</p>
-      <label>
-        Ethereum paying wallet
-        <select
-          disabled={!!selected && busyWallet === selected.id}
-          value={selected?.id ?? ''}
-          onChange={(e) => setWalletId(e.target.value)}
-        >
-          <option value="">Select an Ethereum wallet</option>
-          {wallets.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name} · {w.address}
-            </option>
-          ))}
-        </select>
-      </label>
+    <section className="card-surface eth-swap-desk" aria-label="Ethereum same-chain swap">
+      <header className="eth-swap-heading"><h2>Market swap</h2><p>Ethereum Mainnet · Uniswap V3</p></header>
       {vaultError && <p role="alert">{vaultError}</p>}
       {!selected ? (
-        <button type="button" className="button-secondary" onClick={onOpenWallets}>
-          Open wallets
-        </button>
+        <EthereumMarketForm draft={draft} onChange={setDraft} walletControl={walletControl} onExternalPair={onExternalPair}
+          action={<button type="button" className="button-primary eth-swap-action" onClick={onOpenWallets}>Connect wallet</button>} />
       ) : (
         <EthereumAccountDesk
           key={JSON.stringify([accountScope, selected.id, selected.address])}
           scope={accountScope}
           wallet={selected}
           setBusyWallet={setBusyWallet}
+          draft={draft}
+          setDraft={setDraft}
+          onExternalPair={onExternalPair}
+          walletControl={walletControl}
         />
       )}
     </section>
@@ -116,15 +207,21 @@ function EthereumAccountDesk({
   scope,
   wallet,
   setBusyWallet,
+  draft,
+  setDraft,
+  walletControl,
+  onExternalPair,
 }: {
+  onExternalPair?: Props['onExternalPair']
   scope: string
   wallet: Wallet
   setBusyWallet: (value: string) => void
+  draft: SwapDraft
+  setDraft: (draft: SwapDraft) => void
+  walletControl: ReactNode
 }) {
-  const [direction, setDirection] = useState<SwapDirection>('ETH to USDC'),
-    [input, setInput] = useState(''),
-    [slippage, setSlippage] = useState('0'),
-    [password, setPassword] = useState('')
+  const { direction, input, slippage } = draft
+  const [password, setPassword] = useState('')
   const [review, setReview] = useState<EthReview | null>(null),
     [attempt, setAttempt] = useState<EthAttempt | null>(null),
     [outcome, setOutcome] = useState<EthOutcome | null>(null)
@@ -327,7 +424,7 @@ function EthereumAccountDesk({
         setAttempt(null)
         setOutcome(null)
         setReview(null)
-        setInput('')
+        setDraft({ direction: saved.review.quote.direction, input: '', slippage })
         setOriginal('')
       } finally {
         db.close()
@@ -339,43 +436,24 @@ function EthereumAccountDesk({
     buy = (q?.direction ?? direction) === 'ETH to USDC',
     inputAsset = buy ? 'ETH' : 'USDC',
     outputAsset = buy ? 'USDC' : 'ETH'
+  const price = q && tradePriceSummary({
+    inputMint: buy ? ether.address : usdc.address, outputMint: buy ? usdc.address : ether.address,
+    inputDecimals: buy ? 18 : 6, outputDecimals: buy ? 6 : 18, inputLabel: inputAsset, outputLabel: outputAsset,
+    inputUnits: q.amount, expectedOutputUnits: q.quoted, minimumOutputUnits: q.minimum,
+  })
   return (
-    <div className="trade-form">
-      <p>
-        Paying and receiving account <bdi dir="ltr">{getAddress(wallet.address)}</bdi>
-      </p>
+    <div className="eth-swap-account">
       {!attempt && (
-        <fieldset disabled={busy || !ready}>
-          <label>
-            Swap direction
-            <select
-              value={direction}
-              onChange={(e) =>
-                change(() => {
-                  setDirection(e.target.value as SwapDirection)
-                  setInput('')
-                })
-              }
-            >
-              <option>ETH to USDC</option>
-              <option>USDC to ETH</option>
-            </select>
-          </label>
-          <label>
-            Input amount ({inputAsset})
-            <input inputMode="decimal" value={input} onChange={(e) => change(() => setInput(e.target.value))} />
-          </label>
-          <label>
-            Maximum slippage (%)
-            <input inputMode="decimal" value={slippage} onChange={(e) => change(() => setSlippage(e.target.value))} />
-          </label>
-          <button type="button" className="button-secondary" disabled={!input} onClick={quote}>
+        <EthereumMarketForm draft={draft} onChange={(next) => change(() => setDraft(next))} onExternalPair={onExternalPair}
+          disabled={busy || !ready} estimate={q ? show(q.quoted, buy ? 6 : 18) : undefined}
+          walletControl={walletControl}
+          action={<button type="button" className="button-primary eth-swap-action" disabled={busy || !ready || !input} onClick={quote}>
             Review Ethereum swap
-          </button>
-        </fieldset>
+          </button>} />
       )}
+      {attempt && walletControl}
       {displayed && q && (
-        <section aria-label="Reviewed Ethereum transaction">
+        <section className="eth-swap-review" aria-label="Reviewed Ethereum transaction">
           <h3>{displayed.action === 'approval' ? 'Exact USDC approval' : 'Ethereum swap review'}</h3>
           <p>
             {show(q.amount, buy ? 18 : 6)} {inputAsset} → estimated {show(q.quoted, buy ? 6 : 18)} {outputAsset}
@@ -384,15 +462,18 @@ function EthereumAccountDesk({
             Minimum received {show(q.minimum, buy ? 6 : 18)} {outputAsset} · slippage {q.bps / 100}%
           </p>
           <p>
-            Pool fee {q.fee / 10000}% · pool <bdi>{q.pool}</bdi>
-          </p>
-          <p>
-            Swap deadline {new Date(q.deadline * 1000).toLocaleTimeString()} · recipient <bdi>{q.owner}</bdi>
-          </p>
-          <p>
             Maximum network fee for this {displayed.action}{' '}
             {show(String(BigInt(displayed.gas) * BigInt(displayed.gasPrice)), 18)} ETH
           </p>
+          <details className="eth-swap-settings" open>
+            <summary>Quote details</summary>
+            <div className="eth-swap-quote-details">
+              {price && <p>Quoted rate {price.quoted} {price.direction}</p>}
+              <p>Pool fee {q.fee / 10000}% · pool <bdi>{q.pool}</bdi></p>
+              <p>Swap deadline {new Date(q.deadline * 1000).toLocaleTimeString()} · recipient <bdi>{q.owner}</bdi></p>
+              <p>Paying account <bdi dir="ltr">{getAddress(wallet.address)}</bdi></p>
+            </div>
+          </details>
           {displayed.action === 'approval' && (
             <p>
               Current allowance {show(displayed.allowance, 6)} USDC. Approve exactly {show(q.amount, 6)} USDC for
@@ -426,7 +507,7 @@ function EthereumAccountDesk({
         </section>
       )}
       {attempt && (
-        <section aria-label="Original Ethereum transaction">
+        <section className="eth-swap-review" aria-label="Original Ethereum transaction">
           <p>{outcome ? statusLabels[outcome.state] : 'Check the original transaction for its receipt.'}</p>
           {attempt.hash ? (
             <p>
