@@ -113,6 +113,7 @@ it.each(['stale', 'error', 'repeat', 'page limit', 'conflict', 'malformed'])('ru
 })
 
 it('binds metadata and fresh market prices by network, token address and decimals, never by ticker', async () => {
+  const dexLogo = `https://cdn.dexscreener.com/cms/images/${'f4'.repeat(32)}`
   const requests: string[] = []
   vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
     const url = new URL(input); requests.push(url.href)
@@ -126,7 +127,7 @@ it('binds metadata and fresh market prices by network, token address and decimal
     if (url.hostname === 'api.dexscreener.com') {
       if (!url.pathname.includes('/solana/')) return reply([])
       return reply([{ chainId: 'solana', baseToken: { address: tokenAccount }, quoteToken: { address: mint }, pairAddress: owner,
-        dexId: 'orca', priceUsd: '2', liquidity: { usd: 90000 }, txns: { m5: { buys: 1, sells: 2 } } }])
+        dexId: 'orca', priceUsd: '2', liquidity: { usd: 90000 }, txns: { m5: { buys: 1, sells: 2 } }, info: { imageUrl: dexLogo } }])
     }
     const call = JSON.parse(String(options.body))
     if (call.method === 'getGenesisHash') return reply({ jsonrpc: '2.0', id: 1, result: solanaMainnet })
@@ -138,7 +139,7 @@ it('binds metadata and fresh market prices by network, token address and decimal
   const result = await portfolio.readPortfolioTokens([owner], [ethOwner])
   expect(result.notes).toEqual([])
   const held = result.tokens.find(t => t.contract === tokenAccount)!
-  expect(held).toMatchObject({ source: 'Token-2022', owner, name: 'Test coin', image: 'https://coin-images.coingecko.com/coins/images/fixture.png', scaledUnits: false,
+  expect(held).toMatchObject({ source: 'Token-2022', owner, name: 'Test coin', image: dexLogo, fallbackImage: 'https://coin-images.coingecko.com/coins/images/fixture.png', scaledUnits: false,
     contractPrice: { network: 'solana', address: tokenAccount, status: 'single-source', priceUsd: 2 } })
   expect(portfolio.valuePortfolioToken(held).usd).toBe(50.000002)
   expect(portfolio.valuePortfolioToken({ ...held, network: 'ethereum-mainnet' }).usd).toBeNull()
@@ -148,6 +149,7 @@ it('binds metadata and fresh market prices by network, token address and decimal
   expect(portfolio.valuePortfolioToken({ ...held, amount: null, decimals: null }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken(held, Date.now() + 301000).usd).toBeNull()
   expect(result.tokens.find(t => t.contract === otherToken)?.contractPrice).toMatchObject({ status: 'unavailable' })
+  expect(result.tokens.find(t => t.contract === otherToken)?.image).toBeUndefined()
   expect(result.tokens.find(t => t.contract === usdc)).toMatchObject({ name: 'USD Coin', contractPrice: { status: 'unavailable', priceUsd: null } })
   expect(portfolio.portfolioAssetUsd('25.000001', price)).toBeCloseTo(24.25000097)
   expect(portfolio.portfolioAssetUsd('0', price)).toBe(0)

@@ -1,23 +1,17 @@
-/* Interaction states share the wallet's navy, silver, blue and gold palette. */
+/* Navigation uses a filled selection and a visible edge in addition to color. */
 .app-shell .nav-link[aria-current="page"] {
-  border-color: #52799c;
-  background: #1b3450;
-  color: #f1f7fc;
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
 }
 
 .app-shell .nav-link[aria-current="page"] .nav-glyph {
-  background: #254866;
-  color: #c3e4ff;
+  background: transparent;
+  color: var(--brand-focus);
 }
 
 .app-shell .mobile-tabs button[aria-current="page"] {
-  box-shadow: inset 0 -2px #93c9ff;
-}
-
-/* The workspace is a label. The account button performs a direct account action. */
-.app-shell .sidebar .workspace-select > .lucide-chevron-down,
-.app-shell .topbar .account-button > .lucide-chevron-down {
-  display: none;
+  box-shadow: inset 0 -2px var(--brand-focus);
 }
 
 [dir="rtl"] :is(.wallet-entry-controls, .card-interest) .lucide-arrow-right {
@@ -34,27 +28,33 @@
   height: auto;
   border: 1px solid transparent;
   border-radius: 8px;
-  color: #b5c6d7;
+  color: var(--muted);
 }
 
 .app-shell :is(.market-tabs button.tab-active, .category-scroll button.chosen, .bots-tabs button[aria-selected="true"]) {
-  border-color: #608aab;
-  background: #203d58;
-  color: #f1f7fc;
-  box-shadow: inset 0 -2px #a9d6fa;
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--brand-focus);
+}
+
+.app-shell .trade-venue-options button {
+  border-color: var(--brand-edge);
+  background: var(--panel);
+  color: var(--text);
 }
 
 .app-shell .trade-venue-options button[aria-pressed="true"] {
-  border-color: #a6d5f6;
-  background: #a6d5f6;
-  color: #0b2336;
-  box-shadow: inset 0 -2px #5485a9;
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--brand-focus);
 }
 
 .app-shell :is(.wallet-exchange-entry-actions button, .shortcut-trigger, .ask-trigger)[aria-expanded="true"] {
-  border-color: #86b8dd;
-  background: #203d58;
-  color: #f1f7fc;
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
 }
 
 .app-shell .market-table .watch-toggle:has(svg[fill="currentColor"]) {
@@ -132,7 +132,7 @@
 }
 
 .app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure a:focus-visible {
-  outline: 2px solid #f3cb89;
+  outline: 2px solid var(--brand-focus);
   outline-offset: 2px;
 }
 
@@ -162,7 +162,7 @@
 
 /* Focus stays inside horizontally scrolling tab strips. */
 .app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button:focus-visible {
-  outline: 2px solid #f3cb89;
+  outline: 2px solid var(--brand-focus);
   outline-offset: -3px;
 }
 
@@ -173,37 +173,38 @@
   .content-wrap .icon-button, .content-wrap .refresh-inline,
   .watch-toggle, .wallet-provider-option, .bot-toggle,
   .service-card-main, .service-card-link, .swap-direction):focus-visible {
-  outline: 2px solid #f3cb89;
+  outline: 2px solid var(--brand-focus);
   outline-offset: 3px;
 }
 
 @media (hover: hover) {
   .app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button):hover {
-    background-color: #203b54;
-    color: #f1f7fc;
+    background-color: var(--panel-2);
+    color: var(--text);
   }
 
   .app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button:not(.tab-active, .chosen, [aria-selected="true"]):hover {
-    background-color: #1c344b;
-    color: #f1f7fc;
+    background-color: var(--panel-2);
+    color: var(--text);
   }
 
   .app-shell :is(.trade-venue-options button:not([aria-pressed="true"]), .trade-shortcuts button,
     .content-wrap .button-secondary, .wallet-provider-option,
     .content-wrap .icon-button, .content-wrap .refresh-inline):not(:disabled):hover {
-    border-color: #789fbd;
-    background-color: #203a51;
-    color: #f1f7fc;
+    border-color: #937d84;
+    background-color: var(--panel-2);
+    color: var(--text);
     transform: none;
   }
 
   .app-shell :is(.content-wrap .button-primary, .content-wrap .button-bright):not(:disabled):hover {
-    filter: brightness(1.08);
+    background: var(--brand-action-hover);
+    filter: none;
     transform: none;
   }
 
   .app-shell :is(.content-wrap .text-action, .portfolio-shortcuts button):not(:disabled):hover {
-    color: #d5ecff;
+    color: var(--brand-focus);
   }
 }
 

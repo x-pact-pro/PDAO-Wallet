@@ -24,6 +24,11 @@ export function preferredResponseLanguage(locales: readonly string[] = navigator
   return undefined
 }
 
+/** A number or emoji has no written language. Let the assistant interpret turns that contain words. */
+export function typedLanguageFallback(question: string): string | undefined {
+  return /\p{L}/u.test(question) ? undefined : preferredResponseLanguage()
+}
+
 /**
  * Build request context from the prior visible transcript, excluding the pending
  * question. Keep only the latest three completed turns; never mutate the UI's

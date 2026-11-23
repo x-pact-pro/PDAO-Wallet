@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Search } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
-import { effectiveContractPrice, readContractPrices, type ContractPrice } from './lib/contractPrices'
+import { effectiveContractPrice, readContractPrices, tokenImageUrl, type ContractPrice } from './lib/contractPrices'
 import {
-  canOpenTokenSwap, decimalSupply, readTokenIdentity, type DiscoveryNetwork, type TokenIdentity,
+  canOpenTokenSwap, decimalSupply, discoveryArtwork, readTokenIdentity, type DiscoveryNetwork, type TokenIdentity,
 } from './lib/tokenDiscovery'
 import './TokenDiscovery.css'
 
@@ -21,6 +21,29 @@ const sourceStatus = { current: 'Current', stale: 'Stale', unavailable: 'Unavail
 const timestamp = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' })
 const precisePrice = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumSignificantDigits: 3, maximumSignificantDigits: 7 })
 const liquidity = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+
+export function TokenArtwork({ image, fallback, label, address }: { image?: string; fallback?: string; label?: string; address: string }) {
+  const [failed, setFailed] = useState<string[]>([])
+  const primary = tokenImageUrl(image)
+  const dexFrame = primary && tokenImageUrl(primary, 'DEX Screener') &&
+    typeof HTMLIFrameElement !== 'undefined' && 'credentialless' in HTMLIFrameElement.prototype
+  const alternative = tokenImageUrl(fallback, 'GeckoTerminal')
+  const src = dexFrame || (primary && failed.includes(primary)) ? alternative : primary
+  const initials = Array.from(label?.trim() || address.replace(/^0x/, '')).slice(0, 2).join('').toUpperCase()
+  // The DEX CDN serves images without CORS. This scriptless, opaque frame can display them
+  // without the publisher's cookies. A failed image occupies no space over the fallback.
+  const frameHtml = dexFrame ? `<!doctype html><meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://cdn.dexscreener.com; style-src 'unsafe-inline'">
+    <style>body{margin:0;display:grid;place-items:center;height:100vh}img{display:block;max-width:100%;max-height:100vh;background:#182635}</style>
+    <img alt="" referrerpolicy="no-referrer" src="${primary.replaceAll('&', '&amp;')}">` : undefined
+  return <span className="token-artwork" aria-hidden="true">
+    {initials}
+    {src && !failed.includes(src) && <img key={src} src={src} alt="" loading="lazy" crossOrigin="anonymous"
+      referrerPolicy="no-referrer" onError={() => setFailed(previous => [...previous, src])} />}
+    {frameHtml && <iframe key={primary} {...{ credentialless: true }} sandbox="" srcDoc={frameHtml}
+      title="" tabIndex={-1} loading="lazy" referrerPolicy="no-referrer" />}
+  </span>
+}
 
 function displayPrice(value: number) {
   return value < 1e-8 ? formatUsdPrice(value) : precisePrice.format(value)
@@ -103,6 +126,7 @@ export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSw
 
   const name = token?.name ?? quote?.metadata?.name
   const symbol = token?.symbol ?? quote?.metadata?.symbol
+  const artwork = token && discoveryArtwork(token, quote)
   return <section className="card-surface token-discovery" aria-labelledby="token-discovery-title">
     <h2 id="token-discovery-title">Find a token by address</h2>
     <form onSubmit={lookUp}>
@@ -130,7 +154,8 @@ export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSw
       {error && <p className="token-discovery-error">{error}</p>}
     </div>
     {token && <article className="token-discovery-result" aria-label="Token details" aria-live="polite">
-      <header><h3>{name ?? token.kind}{symbol && <small>{symbol}</small>}</h3></header>
+      <header><TokenArtwork key={token.address} image={artwork?.imageUrl} fallback={artwork?.fallbackImageUrl}
+        label={symbol ?? name} address={token.address} /><h3>{name ?? token.kind}{symbol && <small>{symbol}</small>}</h3></header>
       <dl>
         <div><dt>Network</dt><dd>{networks[token.network]}</dd></div>
         <div><dt>{token.network === 'solana' ? 'Token program' : 'Contract reads'}</dt><dd>{token.network === 'solana' ? token.kind : 'ERC-20 supply and allowance'}</dd></div>

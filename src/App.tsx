@@ -22,13 +22,13 @@ import {
   BookOpen, Bot, ChevronDown, CircleHelp, Coins, Command, Compass, Copy, CreditCard, ExternalLink,
   Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Mail, Menu,
   Layers, Link2, MessageCircle, Network, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck, Store,
-  Sparkles, Star, Trash2, Wallet, X,
+  Sparkles, Star, Trash2, UserRound, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
 import { effectiveMarket, freshMarketTime, marketChangeHints, marketHoldingUsd, marketStatusLabel, readMarketPrices, type Market } from './lib/marketPrices'
 import { useMarketWatchlist, type MarketWatchlist } from './lib/marketWatchlist'
-import { TokenDiscovery, type TokenSwapHandoff } from './TokenDiscovery'
+import { TokenArtwork, TokenDiscovery, type TokenSwapHandoff } from './TokenDiscovery'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
@@ -49,7 +49,7 @@ import {
   type BotCatalogService, type BotStatusRead, type PrivatePayAutopilotStatus,
 } from './lib/botStatus'
 import { openNativeAuthUrl } from './authNativeRuntime'
-import { buildAskBody, preferredResponseLanguage, type AskHistoryMessage } from './aiHistory'
+import { buildAskBody, preferredResponseLanguage, typedLanguageFallback, type AskHistoryMessage } from './aiHistory'
 import { explainPublicBalance, publicBalanceAnalysisPrompt, publicBalanceFact, readAgentPublicBalance, type AgentPublicBalance, type PublicChain } from './lib/agentPublicBalance'
 import AssistantVoice from './AssistantVoice'
 import AgentAvatar from './AgentAvatar'
@@ -140,7 +140,7 @@ function Mark({ size = 34 }: { size?: number }) {
 }
 
 function BrandLockup({ detail, size }: { detail: string; size: number }) {
-  return <><Mark size={size} /><span className="brand-wordmark"><b>Private<span>DAO</span></b><small>{detail}</small></span></>
+  return <><Mark size={size} /><span className="brand-wordmark"><b>PDAO</b><small>{detail}</small></span></>
 }
 
 function Sparkline({ data, positive = true, large = false }: { data?: number[]; positive?: boolean; large?: boolean }) {
@@ -618,8 +618,8 @@ function App() {
         const destination = event.shiftKey ? last : first
         destination?.focus()
       }}>
-      <div className="sidebar-brand"><BrandLockup size={39} detail="WALLET · MAINNET" /><button ref={navigationClose} className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18} /></button></div>
-      <div className="workspace-select"><span className="workspace-avatar">P</span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span><ChevronDown size={15} /></div>
+      <div className="sidebar-brand"><BrandLockup size={39} detail="Wallet" /><button ref={navigationClose} className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18} /></button></div>
+      <div className="workspace-select"><span className="workspace-avatar" aria-hidden="true"><Layers size={17} /></span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span></div>
       <nav className="primary-nav" aria-label="Main navigation">
         {navItems.map((item, index) => <div key={item.id}>
           {item.group && <span className="nav-group">{item.group}</span>}
@@ -646,7 +646,7 @@ function App() {
       <header className="topbar">
         <button ref={navigationTrigger} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileNav} aria-controls="wallet-navigation" onClick={() => { setMenuOpen(false); setMobileNav(true) }}><Menu size={20} /></button>
         <div className="breadcrumb"><span className="compact-brand"><Mark size={24} /></span><span>Workspace</span><span className="crumb-slash">/</span><b>{navItems.find(item => item.id === section)?.label}</b></div>
-        <div className="topbar-actions"><button className="network-pill"><i /> MAINNET</button><button className="account-button" onClick={() => {
+        <div className="topbar-actions"><span className="network-pill"><i aria-hidden="true" /> MAINNET</span><button className="account-button" onClick={() => {
           if (isAuthenticated) void logout({
             logoutParams: { returnTo: nativeAuth ? nativeRedirectUri : extensionRuntime ? chromeAuthRedirectUri('') : `${window.location.origin}${import.meta.env.BASE_URL}` },
             ...(nativeAuth ? { openUrl: async (url: string) => { await Browser.open({ url, windowName: '_self' }) } } : {}),
@@ -655,7 +655,7 @@ function App() {
           else if (authEnabled) setWelcome(true)
           else if (authEnvironmentMismatch) setToast('Secure sign-in is not configured for this release environment. You can still connect a wallet directly.')
           else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
-        }}><span className="account-dot">{isAuthenticated ? (user?.name?.slice(0, 1) ?? 'P') : 'P'}</span><span>{authLoading ? 'Loading…' : isAuthenticated ? (user?.name ?? 'Account') : 'Sign in'}</span><ChevronDown size={14} /></button></div>
+        }}><span className="account-dot" aria-hidden="true">{isAuthenticated && user?.name ? user.name.slice(0, 1) : <UserRound size={15} />}</span><span>{authLoading ? 'Loading…' : isAuthenticated ? (user?.name ?? 'Account') : 'Sign in'}</span></button></div>
       </header>
       {section !== 'overview' && section !== 'ask' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className="content-wrap">
@@ -770,15 +770,16 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
 
 function Welcome({ onEnter, onGoogle, onEmail, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onEmail: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
   return <main className="welcome-screen portfolio-welcome">
-    <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={36} detail="WALLET" /></div></header>
+    <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={36} detail="Wallet" /></div></header>
     <section className="wallet-entry" aria-labelledby="wallet-entry-title">
       <div className="wallet-entry-heading">
-        <h1 id="wallet-entry-title">Open your <em>wallet.</em></h1>
+        <h1 id="wallet-entry-title">Open your wallet.</h1>
         <p>Connect a wallet you own or sign in to your PrivateDAO workspace.</p>
       </div>
-      <div className="wallet-entry-art" aria-hidden="true">
-        <div className="wallet-entry-emblem"><img src={`${import.meta.env.BASE_URL}assets/private-dao-emblem.png`} width="640" height="640" alt="" /></div>
-      </div>
+      <picture className="wallet-entry-art">
+        <source media="(max-width: 700px) and (max-resolution: 2dppx)" srcSet={`${import.meta.env.BASE_URL}assets/pdao-brand-hero-384.webp`} />
+        <img src={`${import.meta.env.BASE_URL}assets/pdao-brand-hero.webp`} width="1024" height="1024" fetchPriority="high" alt="" />
+      </picture>
       <div className="wallet-entry-controls">
         <button className="wallet-entry-connect" type="button" onClick={onConnectWeb3}><Wallet size={19} aria-hidden="true" />Connect a Web3 wallet<ArrowRight size={17} aria-hidden="true" /></button>
         <div className="wallet-entry-local" role="group" aria-label="On-device wallets">
@@ -950,7 +951,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           return <section key={String(priced)} className="portfolio-token-group" aria-label={priced ? 'Priced tokens' : 'Unpriced tokens'}>
             <h3>{priced ? 'Priced tokens' : 'Unpriced tokens'}</h3>
             {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}`}>
-              <summary><span className="portfolio-token-identity">{token.image && <img src={token.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}<span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'ethereum-mainnet' ? 'Ethereum · ERC-20' : `Solana · ${token.source}`}</small></span></span>
+              <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} fallback={token.fallbackImage} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'ethereum-mainnet' ? 'Ethereum · ERC-20' : `Solana · ${token.source}`}</small></span></span>
                 <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.quote?.status === 'divergent' ? 'Prices disagree' : token.quote?.status === 'stale' ? 'Price is stale' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
               <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'ethereum-mainnet' ? 'Contract' : 'Mint'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
@@ -2028,7 +2029,8 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
     + (previous.length ? `\nPreviously saved values for changed fields: ${describeFields(previous)}` : '')
   const questionPrefix = `${policyContext}\nUser question: `
   const questionLimit = Math.min(960, 1200 - questionPrefix.length)
-  const reviewQuestion = 'Review my strategy, limits and risks. What should I verify before trading?'
+  const reviewLanguage = DIRECT_VOICE_LANGUAGES.find(([locale]) => locale === botLanguage) ?? DIRECT_VOICE_LANGUAGES[0]
+  const reviewQuestion = `Review my strategy, limits and risks. What should I verify before trading? Answer in ${reviewLanguage[1]}.`
   const question = botQuestion.trim()
   const lengthError = questionLimit < 1 || (!question && questionLimit < reviewQuestion.length)
     ? 'Shorten the watch list to include this policy in a review.'
@@ -2055,7 +2057,8 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
       if (hints && message.length + marketContext.length <= 1200) message = `${policyContext}${marketContext}\nUser question: ${prompt}`
     }
     try {
-      const body = buildAskBody(message, botHistory, [], botLanguage, researchTopic?.trim(), { context: 'bot_policy_review', interaction: 'conversation' })
+      const language = question ? typedLanguageFallback(question) : reviewLanguage[0]
+      const body = buildAskBody(message, botHistory, [], language, researchTopic?.trim(), { context: 'bot_policy_review', interaction: 'conversation' })
       const result = await fetchPdaoReply(body, researchTopic !== null, controller.signal)
       if (controller.signal.aborted) return
       setBotHistory(current => [...current, { role: 'user', content: prompt }, { role: 'assistant', content: result.answer, sources: result.sources }])
@@ -2271,7 +2274,7 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
     setMessages(current => [...current, pendingMessage])
     try {
       const { answer, sources } = await fetchPdaoReply(
-        buildAskBody(message, messages.filter(item => !item.balanceLabel), services, voiceLanguage, researchTopic?.trim(), signal ? { interaction: 'conversation' } : undefined),
+        buildAskBody(message, messages.filter(item => !item.balanceLabel), services, typedLanguageFallback(message), researchTopic?.trim(), signal ? { interaction: 'conversation' } : undefined),
         researchTopic !== null, signal,
       )
       signal?.throwIfAborted()

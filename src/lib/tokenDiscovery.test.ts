@@ -2,7 +2,7 @@ import { AbiCoder } from 'ethers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, USDC_MINT } from './jupiterOrder'
 import { createContractPriceReader } from './contractPrices'
-import { canOpenTokenSwap, decimalSupply, readTokenIdentity } from './tokenDiscovery'
+import { canOpenTokenSwap, decimalSupply, discoveryArtwork, readTokenIdentity } from './tokenDiscovery'
 
 const secondMint = 'D6Qn4GGYgrZsJ9WBS4w1rNe7eHjg4pdfkWkkscvXpump'
 const ethContract = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -51,6 +51,11 @@ describe('address-based Markets discovery', () => {
         attributes: { address: first.address, decimals: 6, name: 'USD Coin', symbol: 'USDC' } }] }) })
     const [listed, unlisted] = await marketRead([first, second], signal)
     expect(listed.metadata).toMatchObject({ name: 'USD Coin', symbol: 'USDC' })
+    expect(discoveryArtwork(first, listed)).toEqual(listed.metadata)
+    expect(discoveryArtwork(second, listed)).toBeUndefined()
+    expect(discoveryArtwork({ ...first, decimals: undefined }, listed)).toBeUndefined()
+    expect(discoveryArtwork({ ...first, decimals: 9 }, listed)).toBeUndefined()
+    expect(discoveryArtwork(first, { ...listed, network: 'ethereum' })).toBeUndefined()
     expect(unlisted.address).toBe(second.address)
     expect(unlisted.metadata).toBeUndefined()
     expect(unlisted.status).toBe('unavailable')

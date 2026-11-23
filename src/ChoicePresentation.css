@@ -1,18 +1,18 @@
 /* Shared wallet controls. Keep the closed field and disclosures in the shell palette. */
 .app-shell {
-  --choice-field: #142437;
-  --choice-border: #526a80;
-  --choice-focus: var(--wallet-blue, #93c9ff);
-  --choice-popup: #101d2c;
-  --choice-ink: #eef4fa;
-  --choice-divider: #33475c;
-  --choice-hover: #203449;
-  --choice-selected: #253e53;
-  --choice-indicator: #a6d3ff;
-  --choice-disabled: #a7b7c5;
+  --choice-field: var(--ink-2);
+  --choice-border: #806d73;
+  --choice-focus: var(--brand-focus);
+  --choice-popup: var(--panel);
+  --choice-ink: var(--text);
+  --choice-divider: var(--brand-edge);
+  --choice-hover: var(--panel-2);
+  --choice-selected: var(--brand-selected);
+  --choice-indicator: var(--brand-focus);
+  --choice-disabled: var(--muted);
 }
 
-/* The shell is navy in both system modes. The top-layer picker follows the user’s preference. */
+/* The shell stays dark. The top-layer picker follows the user’s preference. */
 @media (prefers-color-scheme: light) {
   .app-shell {
     --choice-popup: #f8fafc;
@@ -106,8 +106,8 @@
 }
 
 .app-shell details[open] > summary {
-  background-color: rgb(147 201 255 / 7%);
-  box-shadow: inset 0 -1px rgb(147 201 255 / 20%);
+  background-color: rgb(245 222 223 / 7%);
+  box-shadow: inset 0 -1px var(--line);
 }
 
 .app-shell details > summary:focus-visible {
@@ -154,7 +154,7 @@
   }
 
   .app-shell details > summary:hover {
-    background-color: rgb(147 201 255 / 10%);
+    background-color: rgb(245 222 223 / 10%);
   }
 }
 

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createContractPriceReader, effectiveContractPrice, type ContractPriceAsset } from './contractPrices'
+import { createContractPriceReader, effectiveContractPrice, tokenImageUrl, type ContractPriceAsset } from './contractPrices'
 
 const base = '0x' + 'ab'.repeat(20), counter = '0x' + 'cd'.repeat(20), pool = '0x' + '12'.repeat(20)
 const asset: ContractPriceAsset = { network: 'ethereum', address: base, decimals: 6 }
@@ -59,6 +59,60 @@ it('rejects thin, inactive, wrong-chain, unrelated and quote-side-only DEX rows'
   const { read } = setup(() => json(g), () => json([{ ...dex(), chainId: 'base' }, { ...dex(), txns: { m5: { buys: 0, sells: 0 } } },
     { ...dex(), baseToken: { address: counter }, quoteToken: { address: base } }, { ...dex(), pairAddress: 'https://example.org/' }, { ...dex(), liquidity: { usd: 24_999 } }]))
   expect((await read([asset]))[0].status).toBe('unavailable')
+})
+
+const dexLogo = 'https://cdn.dexscreener.com/cms/images/' + 'e7'.repeat(32) + '?width=800&height=800&quality=95&format=auto'
+const geckoLogo = 'https://coin-images.coingecko.com/coins/images/29850/large/pepe-token.jpeg?1696528776'
+
+it('gets artwork from the exact DEX base token, even without a qualified USD price, and retains the Gecko alternative', async () => {
+  const g = gecko()
+  Object.assign(g.data[0].attributes, { image_url: geckoLogo })
+  const thin = { ...dex(), liquidity: { usd: 90 }, info: { imageUrl: dexLogo } }
+  const { read } = setup(() => json(g), () => json([thin, dex('2.1')]))
+  const [good, wrongUnits] = await read([asset, { ...asset, decimals: 9 }])
+  expect(good).toMatchObject({ metadata: { symbol: 'TEST', imageUrl: dexLogo, fallbackImageUrl: geckoLogo },
+    status: 'verified', sources: [{ priceUsd: 2 }, { priceUsd: 2.1 }] })
+  expect(wrongUnits.metadata).toBeUndefined()
+  const noPrices = setup(() => json({ data: [] }), () => json([thin]))
+  expect((await noPrices.read([asset]))[0]).toMatchObject({ metadata: { imageUrl: dexLogo }, priceUsd: null, status: 'unavailable' })
+})
+
+it('retains Gecko when a DEX logo belongs to a different chain, token, side or invalid pool', async () => {
+  const g = gecko()
+  Object.assign(g.data[0].attributes, { image_url: geckoLogo })
+  const pair = { ...dex(), info: { imageUrl: dexLogo } }
+  const rows = [{ ...pair, chainId: 'base' }, { ...pair, baseToken: { address: counter }, quoteToken: { address: base } },
+    { ...pair, quoteToken: { address: base } }, { ...pair, pairAddress: 'invalid' },
+    { ...dex(), info: { header: dexLogo, openGraph: dexLogo, imageUrl: 'https://outside.example/token.png' } }]
+  const { read } = setup(() => json(g), () => json(rows))
+  expect((await read([asset]))[0].metadata).toEqual({ symbol: 'TEST', imageUrl: geckoLogo, name: undefined })
+})
+
+it('keeps a Solana mint case-sensitive and selects artwork from the most liquid eligible pictured base row', async () => {
+  const mint = '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump'
+  const wsol = 'So11111111111111111111111111111111111111112'
+  const row = { ...dex(), chainId: 'solana', baseToken: { address: mint }, quoteToken: { address: wsol },
+    pairAddress: 'Ajx72ydLkFTh8HYjUhfjvvAxRqhf1KpAfakJMq8bu8Bu', info: { imageUrl: dexLogo } }
+  const weaker = { ...row, liquidity: { usd: 26_000 }, info: { imageUrl: dexLogo.replace('e7', 'b0') } }
+  for (const rows of [[row, weaker], [weaker, row]]) {
+    const { read } = setup(() => json({ data: [] }), () => json(rows))
+    const [good, differentCase] = await read([{ network: 'solana', address: mint }, { network: 'solana', address: mint.replace('pump', 'PumP') }])
+    expect(good.metadata?.imageUrl).toBe(dexLogo)
+    expect(differentCase.metadata).toBeUndefined()
+  }
+})
+
+it('accepts only publisher-bound HTTPS artwork and rejects credentials, proxies and untrusted URLs', () => {
+  expect(tokenImageUrl(dexLogo, 'DEX Screener')).toBe(dexLogo)
+  expect(tokenImageUrl(geckoLogo, 'GeckoTerminal')).toBe(geckoLogo)
+  expect(tokenImageUrl(dexLogo, 'GeckoTerminal')).toBeUndefined()
+  expect(tokenImageUrl(geckoLogo, 'DEX Screener')).toBeUndefined()
+  for (const bad of [dexLogo.replace('https:', 'http:'), dexLogo.replace('//', '//user:password@'),
+    dexLogo.replace('.com/', '.com.example/'), dexLogo.replace('.com/', '.com:8081/'), dexLogo.replace('/cms/images/', '/proxy/'),
+    dexLogo + '&url=https://other.example', dexLogo + '&apiKey=test', dexLogo + '#fragment', 'data:image/svg+xml,test', 'blob:https://example/a',
+    'https://coin-images.coingecko.com@example.org/image.png', 'https://user:pass@assets.geckoterminal.com/image.png']) {
+    expect(tokenImageUrl(bad)).toBeUndefined()
+  }
 })
 
 it.each(['wrong side', 'wrong network', 'unlinked', 'duplicate', 'inactive'])('rejects Gecko pool mismatch %s and preserves eligible DEX fallback', async variant => {

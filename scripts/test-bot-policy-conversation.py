@@ -2,17 +2,32 @@
 import mimetypes
 import os
 import sys
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
 dist = Path(sys.argv[1]).resolve()
-origin = 'http://127.0.0.1:5187'
 questions = []
 pending = []
 blocked_writes = []
 tickets = []
+
+@contextmanager
+def serve_build():
+    # Chromium's AudioWorklet loader also needs a reachable same-origin asset.
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(dist))) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}'
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def respond(route, answer):
@@ -22,7 +37,7 @@ def respond(route, answer):
 def intercept(route):
     req = route.request
     url = urlsplit(req.url)
-    if url.netloc == '127.0.0.1:5187':
+    if req.method == 'GET' and req.url.startswith(origin + '/'):
         file = (dist / (url.path.lstrip('/') or 'index.html')).resolve()
         if file.is_relative_to(dist) and file.is_file():
             if url.path == '/pdao-config.js':
@@ -44,7 +59,7 @@ def intercept(route):
         assert req.method == 'POST'
         body = req.post_data_json
         assert body['context'] == 'bot_policy_review' and body['interaction'] == 'conversation'
-        assert body['responseLanguage'] == 'en-US' and len(body['message'].encode('utf-16-le')) <= 2400
+        assert len(body['message'].encode('utf-16-le')) <= 2400
         questions.append(body)
         if body['message'].endswith('Hold this reply'):
             pending.append(route)
@@ -58,9 +73,9 @@ def intercept(route):
     route.abort()
 
 
-with sync_playwright() as playwright:
+with serve_build() as origin, sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get('PDAO_CHROMIUM'),
-        args=['--disable-background-networking', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND',
+        args=['--disable-background-networking', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
               '--use-fake-device-for-media-stream'])
     context = browser.new_context(service_workers='block')
     context.grant_permissions(['microphone'], origin=origin)
@@ -113,14 +128,18 @@ with sync_playwright() as playwright:
     expect(chat).to_contain_text('Fixture analysis 1')
     msg = questions[0]['message']
     assert msg.endswith('\nUser question: What fits these limits?') and not questions[0]['history']
+    assert 'responseLanguage' not in questions[0]
     for field in ('Unsaved draft', 'Network: Solana Mainnet', 'Strategy: DCA', 'Watch symbols: SOL, USDC',
                   'Maximum order USD: 0', 'Daily budget USD: not configured', 'Slippage bps: 35',
                   'Stop-loss %: 3', 'Take-profit %: 18', 'Execution privacy: Private only'):
         assert field in msg, field
     assert 'DO_NOT_SEND_NAME' not in msg and 'not/a/symbol' not in msg
-    ask.fill('What should I verify first?')
+    followup = 'ما الذي يجب أن أتحقّق منه أولًا؟'
+    ask.fill(followup)
     send.click()
     expect(chat).to_contain_text('Fixture analysis 2')
+    assert questions[-1]['message'].endswith('\nUser question: ' + followup)
+    assert 'responseLanguage' not in questions[-1]
     assert questions[-1]['history'] == [{'role': 'user', 'content': 'What fits these limits?'},
                                          {'role': 'assistant', 'content': 'Fixture analysis 1'}]
     page.get_by_role('button', name='Save policy').click()
@@ -129,6 +148,8 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Review policy').click()
     expect(chat).to_contain_text('Fixture analysis 3')
     assert questions[-1]['message'].startswith('Saved policy') and not questions[-1]['history']
+    assert questions[-1]['message'].endswith('Answer in English.')
+    assert questions[-1]['responseLanguage'] == 'en-US'
     page.get_by_label('Maximum order (USD)').fill('11')
     expect(chat).to_have_count(0)
     ask.fill('🚦' * 600)

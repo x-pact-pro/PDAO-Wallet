@@ -1,5 +1,5 @@
 import bs58 from 'bs58'
-import { effectiveContractPrice, readContractPrices, type ContractPrice, type ContractPriceAsset } from './contractPrices'
+import { effectiveContractPrice, readContractPrices, tokenImageUrl, type ContractPrice, type ContractPriceAsset } from './contractPrices'
 import { USDC_MINT } from './jupiterOrder'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
 
@@ -35,6 +35,7 @@ export type PortfolioToken = {
   name?: string
   symbol?: string
   image?: string
+  fallbackImage?: string
   contractPrice?: ContractPrice
   scaledUnits?: boolean
 }
@@ -87,13 +88,7 @@ function displayText(value: unknown) {
   return typeof value === 'string' ? value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, 80) || undefined : undefined
 }
 
-export function portfolioLogoUrl(value: unknown) {
-  if (typeof value !== 'string') return undefined
-  try {
-    const url = new URL(value)
-    return ['https://coin-images.coingecko.com', 'https://assets.coingecko.com', 'https://assets.geckoterminal.com'].includes(url.origin) && !url.username && !url.password ? url.href : undefined
-  } catch { return undefined }
-}
+export { tokenImageUrl as portfolioLogoUrl } from './contractPrices'
 
 async function publicJson(url: URL | string, signal = AbortSignal.timeout(8_000)): Promise<unknown> {
   const response = await fetch(url, { headers: { accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store', signal })
@@ -408,6 +403,7 @@ async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsse
     const quote = results[i]
     for (const token of rows) {
       attempted.add(token)
+      if (quote.network !== network || quote.address !== token.contract) continue
       token.contractPrice = quote
       if (token.decimals === null || quote.decimals !== token.decimals) continue
       if (token.contract === (network === 'ethereum' ? ETH_USDC : USDC_MINT) && token.decimals === 6) {
@@ -416,7 +412,8 @@ async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsse
         token.name = quote.metadata?.name ?? token.name
         token.symbol = quote.metadata?.symbol ?? token.symbol
       }
-      token.image = portfolioLogoUrl(quote.metadata?.imageUrl)
+      token.image = tokenImageUrl(quote.metadata?.imageUrl)
+      token.fallbackImage = tokenImageUrl(quote.metadata?.fallbackImageUrl)
     }
   }
   return pending.length < groups.size

@@ -15,7 +15,7 @@ export type ContractPrice = {
   network: ContractPriceAsset['network']; address: string; decimals: number | null; currency: 'USD'
   status: 'verified' | 'single-source' | 'divergent' | 'stale' | 'unavailable'
   priceUsd: number | null; observedAt: number | null; sources: ContractPriceSource[]
-  metadata?: { name?: string; symbol?: string; imageUrl?: string }
+  metadata?: { name?: string; symbol?: string; imageUrl?: string; fallbackImageUrl?: string }
 }
 
 type Network = ContractPriceAsset['network']
@@ -52,6 +52,20 @@ function positive(value: unknown): number | null {
 function displayText(value: unknown) {
   return typeof value === 'string' ? value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, 80) || undefined : undefined
 }
+const geckoImageOrigins = new Set(['https://coin-images.coingecko.com', 'https://assets.coingecko.com', 'https://assets.geckoterminal.com'])
+export function tokenImageUrl(value: unknown, provider?: Provider): string | undefined {
+  if (typeof value !== 'string' || value.length > 1024 || !value.startsWith('https://')) return
+  try {
+    const url = new URL(value)
+    if (url.username || url.password || url.hash) return
+    if (provider !== 'DEX Screener' && geckoImageOrigins.has(url.origin)) return url.href
+    // Accept the publisher's content-addressed images, excluding its arbitrary URL proxy.
+    if (provider !== 'GeckoTerminal' && url.origin === 'https://cdn.dexscreener.com' &&
+        /^\/cms\/images\/[a-f0-9]{64}$/i.test(url.pathname) &&
+        [...url.searchParams].every(([key, val]) => /^(width|height|quality)$/.test(key) ? /^\d{1,4}$/.test(val) :
+          key === 'format' && /^(?:auto|avif|webp|png|jpeg|jpg)$/.test(val))) return url.href
+  } catch { /* Treat an invalid publisher URL as missing artwork. */ }
+}
 function unavailable(provider: Provider): ContractPriceSource {
   return { provider, status: 'unavailable', priceUsd: null, observedAt: null, timeBasis: 'retrieved', liquidityUsd: null }
 }
@@ -74,9 +88,15 @@ function dexReadings(body: unknown, network: Network, requested: Set<string>, at
     const pair = object(row), base = addressOf(network, object(pair.baseToken).address), quote = addressOf(network, object(pair.quoteToken).address)
     if (pair.chainId !== network || !base || !requested.has(base) || !quote || base === quote) continue
     // DEX Screener priceUsd prices one whole BASE token, including when the URL queried the quote side.
-    const candidate = poolQuote('DEX Screener', poolId(network, pair.pairAddress), pair.dexId, pair.priceUsd, object(pair.liquidity).usd, pair.txns, at)
-    const source = mostLiquid(readings.get(base)?.source, candidate)
-    if (source) readings.set(base, { source })
+    const pool = poolId(network, pair.pairAddress)
+    if (!pool) continue
+    const candidate = poolQuote('DEX Screener', pool, pair.dexId, pair.priceUsd, object(pair.liquidity).usd, pair.txns, at)
+    const previous = readings.get(base)
+    const source = mostLiquid(previous?.source.status === 'current' ? previous.source : undefined, candidate)
+    // A thin or inactive base-token pool may still publish the token's artwork.
+    const image = tokenImageUrl(object(pair.info).imageUrl, 'DEX Screener')
+    const imageUrl = (source && source === candidate && image) || previous?.metadata?.imageUrl || image
+    if (source || imageUrl) readings.set(base, { source: source ?? unavailable('DEX Screener'), ...(imageUrl && { metadata: { imageUrl } }) })
   }
   return readings
 }
@@ -122,7 +142,7 @@ function geckoReadings(body: unknown, network: Network, requested: Set<string>, 
       if (pool) best = mostLiquid(best, geckoPool(pool, network, address, at))
     }
     readings.set(address, { source: best ?? unavailable('GeckoTerminal'), decimals, metadata: {
-      name: displayText(attrs.name), symbol: displayText(attrs.symbol), imageUrl: typeof attrs.image_url === 'string' && attrs.image_url.length <= 1024 ? attrs.image_url : undefined,
+      name: displayText(attrs.name), symbol: displayText(attrs.symbol), imageUrl: tokenImageUrl(attrs.image_url, 'GeckoTerminal'),
     } })
   }
   return readings
@@ -256,8 +276,10 @@ export function createContractPriceReader({ fetchImpl = (url, init) => fetch(url
       const gecko = readings.get(cacheKey('GeckoTerminal', network, address))
       const mismatch = asset.decimals != null && (decimalsOf(asset.decimals) === undefined || (gecko?.decimals !== undefined && gecko.decimals !== asset.decimals))
       const sources = providers.map(provider => mismatch ? unavailable(provider) : { ...(readings.get(cacheKey(provider, network, address))?.source ?? unavailable(provider)) })
+      const dexImage = readings.get(cacheKey('DEX Screener', network, address))?.metadata?.imageUrl
+      const metadata = dexImage ? { ...gecko?.metadata, imageUrl: dexImage, fallbackImageUrl: gecko?.metadata?.imageUrl } : gecko?.metadata
       return effectiveContractPrice({ network, address, decimals: decimalsOf(asset.decimals) ?? gecko?.decimals ?? null, currency: 'USD',
-        sources, status: 'unavailable', priceUsd: null, observedAt: null, ...(!mismatch && gecko?.metadata && { metadata: { ...gecko.metadata } }) }, now())
+        sources, status: 'unavailable', priceUsd: null, observedAt: null, ...(!mismatch && metadata && { metadata: { ...metadata } }) }, now())
     })
   }
 }

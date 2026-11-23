@@ -1,4 +1,5 @@
 import { AbiCoder, decodeBytes32String } from 'ethers'
+import type { ContractPrice } from './contractPrices'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT } from './jupiterOrder'
 import { parseLaunchTokenInput } from './launchTokenInput'
 import { createNativeRpc, type NativeRpc } from './nativeSend'
@@ -125,4 +126,10 @@ export async function readTokenIdentity(network: DiscoveryNetwork, input: string
 
 export function canOpenTokenSwap(token: TokenIdentity) {
   return token.network === 'solana' && token.kind === 'SPL Token' && token.address !== SOL_MINT
+}
+
+export function discoveryArtwork(token: TokenIdentity, quote?: ContractPrice | null) {
+  const address = token.network === 'ethereum' ? token.address.toLowerCase() : token.address
+  if (quote?.network !== token.network || quote.address !== address || token.decimals === undefined || quote.decimals !== token.decimals) return
+  return quote.metadata
 }
