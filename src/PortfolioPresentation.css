@@ -126,11 +126,11 @@
 }
 @media (max-width: 700px) {
   .portfolio-welcome .welcome-top { min-height: 65px; }
-  .wallet-entry { max-width: 490px; grid-template: 'title art' auto 'detail detail' auto 'choices choices' auto / minmax(0,1.15fr) minmax(0,1fr); column-gap: 4px; padding-block: 20px max(24px,env(safe-area-inset-bottom)); }
+  .wallet-entry { max-width: 490px; grid-template: 'title art' auto 'detail detail' auto 'choices choices' auto / minmax(0,1.25fr) minmax(0,1fr); column-gap: 12px; padding-block: 20px max(24px,env(safe-area-inset-bottom)); }
   .wallet-entry-heading { display: contents; }
   .wallet-entry-heading h1 { grid-area: title; align-self: center; font-size: clamp(2.6rem, 11vw, 4.1rem); }
   .wallet-entry-heading p { grid-area: detail; margin-block: 8px 24px; font-size: 1rem; }
-  .wallet-entry-art { inline-size: 116%; max-inline-size: 220px; }
+  .wallet-entry-art { justify-self: start; inline-size: 106%; max-inline-size: 220px; }
   .portfolio-summary { border-radius: 14px; }
   .portfolio-shortcuts { justify-content: space-between; gap: 0; }
   .portfolio-shortcuts button { gap: 5px; padding-inline: 4px; font-size: .78rem; }
