@@ -1,0 +1,37 @@
+# PDAO Wallet
+
+> PDAO Wallet is the PrivateDAO web wallet for exploring Solana and Ethereum balances, reviewing swap quotes, and researching a trade with Ask PDAO. Open pdaowallet.com and choose “Explore privately without sign-in” to visit the workspace as a guest.
+
+## Explore the wallet
+
+- [Portfolio](https://pdaowallet.com/#overview): View balances for the accounts you add, including SOL, supported Solana tokens, and native ETH.
+- [Markets](https://pdaowallet.com/#markets): Look up a token by its Ethereum contract address or Solana mint. Check its network and decimals, then compare prices and the sources behind them.
+- [Trade](https://pdaowallet.com/#trade): Choose from five desks: Swap with Jupiter, Pump.fun, Ethereum swap, Bridge USDC, and ETH ↔ SOL. Review the quoted amounts and fees for your route. The ETH ↔ SOL desk opens deBridge for the final quote and wallet approval.
+- [Ask PDAO](https://pdaowallet.com/#ask): Start a conversation with PDAO Agent in English or Arabic. Turn on web research and enter a public topic to get an answer with sources.
+- [Bots](https://pdaowallet.com/#bots): Set a draft trading policy and ask the assistant how a proposed order compares with your limits.
+- [PrivatePAY](https://pdaowallet.com/#payments): Review the merchant and quoted USDC amount for a Solana service payment. PrivatePAY uses the x402 protocol to present the payment request.
+- [Agent Exchange service catalog](https://agents.privatedao.org/api/services): Read the Exchange’s public, machine-readable service descriptions and published prices.
+
+## Technology used in the wallet and Agent Exchange
+
+- [Auth0](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce): Handles human account sign-in. Wallet transaction approvals take place separately.
+- [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html): Runs the language model behind Ask PDAO and the trading-policy assistant.
+- [Helius Privacy Rings](https://www.helius.dev/docs/privacy/concepts/architecture): The Wallet’s Solana deposit review shows which details are public, including the payer, recipient, asset, and amount.
+- [Web3Auth](https://docs.metamask.com/embedded-wallets/): Provides the optional embedded wallet connection, now called MetaMask Embedded Wallets.
+- [MagicBlock](https://payments.magicblock.app/): Supplies the payment integration used by PrivatePAY for quoted USDC service payments on Solana.
+- [Descope](https://docs.descope.com/sessions/validation): Supports a scoped agent-identity check in the backend gateway. Agent-client access is a separate rollout from human sign-in.
+- [MongoDB on Agent Exchange](https://agents.privatedao.org/api/providers/status): The Exchange uses MongoDB for service-job evidence and history. Its public provider status describes that role.
+
+## Roadmap
+
+- [Stripe Checkout](https://docs.stripe.com/payments/checkout): PrivateDAO is evaluating Stripe as a way to buy prepaid access.
+- [Chrome Web Store](https://developer.chrome.com/docs/webstore/publish): A PDAO Wallet Chrome extension has been built. Public store distribution is a release goal.
+- [Google Play](https://support.google.com/googleplay/android-developer/answer/9859348?hl=en): An Android app has been packaged for testing. Google Play distribution is a release goal.
+- [AWS Marketplace](https://aws.amazon.com/marketplace/partners/): PrivateDAO plans to pursue a Wallet listing for customers who buy software through AWS.
+- [WalletConnect](https://walletconnect.network/): Pairing with external Ethereum wallets is in testing for a future Wallet release.
+
+## Website and policies
+
+- [Official web wallet](https://pdaowallet.com/): The branded site supports TLS 1.3. Its domain certificate was issued by Amazon Trust Services.
+- [Terms of use](https://pdaowallet.com/terms.html): The Wallet’s published launch-draft terms describe the software and connected services.
+- [Privacy policy](https://pdaowallet.com/privacy.html): The Wallet’s published launch-draft policy explains how account, wallet, and service data are handled.
