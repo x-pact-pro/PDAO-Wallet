@@ -6,7 +6,7 @@
   --wallet-muted: #a5b6ca;
   --wallet-blue: #93c9ff;
   --wallet-edge: #2b415b;
-  --wallet-tabs: calc(64px + env(safe-area-inset-bottom, 0px));
+  --wallet-tabs: calc(max(64px, 4rem) + env(safe-area-inset-bottom, 0px));
   --wallet-dock: max(14px, env(safe-area-inset-right, 0px));
 }
 
@@ -764,14 +764,17 @@
   }
 
   .app-shell .mobile-tabs {
-    height: var(--wallet-tabs);
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    min-height: var(--wallet-tabs);
+    height: auto;
+    grid-template-columns: repeat(2, minmax(44px, 1fr)) minmax(44px, 1.25fr) repeat(2, minmax(44px, 1fr));
     padding: 4px max(10px, env(safe-area-inset-right, 0px)) max(4px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   }
 
   .app-shell .mobile-tabs button {
     min-height: 44px;
     min-width: 0;
+    padding-inline: 2px;
+    overflow-wrap: anywhere;
     border-radius: 8px;
     color: var(--wallet-muted);
     font-size: .72rem;
