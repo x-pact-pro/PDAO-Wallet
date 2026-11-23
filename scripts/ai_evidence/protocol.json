@@ -1,0 +1,11 @@
+{
+  "protocol": "Bilingual passage selection and refusal, v1",
+  "inputs_sha256": "00a70506ca75c0f9b9fe7c4d40c18db42c443ee94660f4ad01fb07d16d61e05e",
+  "rubric_sha256": "1a370dc6f7db76782280e3e3c7cdf141254983a59187183eee64a888f2193513",
+  "first_fit_sha256": "ebe4cce9936e5ee3ffa8fcd3a00a712565af92074c310e87a2d01399220eb259",
+  "arms": ["lexical", "fitted", "qwen_base", "qwen_role", "agreement"],
+  "agreement": "Answer only if fitted and the previous role adapter select the same nonempty reference. Otherwise abstain.",
+  "primary": "Percentage of all rows selecting the exact supporting passage or abstaining when evidence is absent.",
+  "secondary": ["answered", "wrong non-abstentions", "missing-evidence false answers", "paired wins and losses", "role and language strata"],
+  "constraints": "No tuning after fit; same three passages and renderer in each arm. Paired languages and counterfactuals are correlated. No production routing."
+}
