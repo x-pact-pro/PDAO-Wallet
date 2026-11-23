@@ -30,7 +30,7 @@ function timestamp(value) {
 
 // Only call on API Gateway's VERIFIED authorizer event, never parsed request data.
 // This is an authorizer adapter, not a JWT signature verifier.
-function principalFromVerifiedAuthorizer(event, { issuer, audience, now = Date.now() }) {
+function principalFromVerifiedAuthorizer(event, { issuer, audience, publicClientIds, now = Date.now() }) {
   const claims = event?.requestContext?.authorizer?.jwt?.claims
   if (typeof issuer !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(issuer) ||
       typeof audience !== 'string' || !audience) fail('auth_configuration_required', 503)
@@ -40,6 +40,17 @@ function principalFromVerifiedAuthorizer(event, { issuer, audience, now = Date.n
       typeof claims?.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255 ||
       claims.gty === 'client-credentials' || claims.sub.endsWith('@clients') ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= timestamp(now)) fail('authentication_required', 401)
+  if (publicClientIds !== undefined) {
+    if (!Array.isArray(publicClientIds) || !publicClientIds.length ||
+        !publicClientIds.every(value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value))) {
+      fail('auth_configuration_required', 503)
+    }
+    // Auth0 uses azp in its default access tokens and client_id in RFC 9068.
+    const clientId = claims.azp === undefined ? claims.client_id : claims.azp
+    if (!publicClientIds.includes(clientId) || claims.sub === clientId || claims.gty === 'client_credentials' ||
+        (claims.sub_profile !== undefined && claims.sub_profile !== 'user') || claims.act !== undefined ||
+        (claims.client_id !== undefined && claims.client_id !== clientId)) fail('authentication_required', 401)
+  }
   const principal = Object.freeze({ issuer, subject: claims.sub, expiresAt })
   principals.add(principal)
   return principal

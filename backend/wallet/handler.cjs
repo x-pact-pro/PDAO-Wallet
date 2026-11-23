@@ -63,7 +63,10 @@ exports.handler = async event => {
       // API Gateway verifies the JWT. Never trust a principal, receipt or paid
       // flag from the body/headers. No simulation service or database is invoked.
       try {
-        principalFromVerifiedAuthorizer(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE })
+        principalFromVerifiedAuthorizer(event, {
+          issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE,
+          publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS || '').split(',').map(id => id.trim()),
+        })
       } catch (error) {
         return reply(error.statusCode === 503 ? 503 : 401, {
           error: error.statusCode === 503 ? 'billing_unavailable' : 'authentication_required',

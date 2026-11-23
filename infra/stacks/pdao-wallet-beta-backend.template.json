@@ -201,6 +201,7 @@
             },
             "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
+            "BILLING_HUMAN_CLIENT_IDS": "wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh,njohdXm9hwDoX6xh6HYtKS6eisF5plR5",
             "HELIUS_SPR_SECRET_ARN": { "Ref": "HeliusSprSecretArn" },
             "COINBASE_OAUTH_SECRET_ARN": {
               "Ref": "CoinbaseOAuthSecretArn"

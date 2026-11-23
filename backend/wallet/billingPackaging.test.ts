@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,9 @@ const template = JSON.parse(execFileSync(process.execPath, [
 const lambda = Object.values(template.Resources).find((r: any) => r.Type === 'AWS::Lambda::Function') as any
 const source = lambda.Properties.Code.ZipFile
 const issuer = 'https://issuer.example/'
+const walletWindow = { PDAO_CONFIG: { auth0: { clientId: '', nativeClientId: '' } } }
+runInNewContext(readFileSync(join(root, 'public/pdao-config.js'), 'utf8'), { window: walletWindow })
+const { clientId: webClient, nativeClientId: nativeClient } = walletWindow.PDAO_CONFIG.auth0
 
 function packaged(env = {}) {
   const io = vi.fn(() => { throw new Error('Network/database access forbidden in this test') })
@@ -26,7 +29,7 @@ function packaged(env = {}) {
   const exports: any = {}
   runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, Date, fetch: io, console: { info: vi.fn(), error: vi.fn() },
-    process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: BILLING_API_AUDIENCE, ...env } },
+    process: { env: { ...lambda.Properties.Environment.Variables, AUTH_ISSUER: issuer, ...env } },
     require: (name: string) => {
       if (name === 'node:crypto') return nodeRequire(name)
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, PutItemCommand, GetItemCommand }
@@ -41,7 +44,7 @@ function event(overrides = {}, method = 'GET', path = '/v1/billing/status') {
     headers: { authorization: 'Bearer not-a-real-token' },
     body: JSON.stringify({ paidAccess: true, mode: 'simulation', owner: 'another-owner', testGrant: true }),
     requestContext: { http: { method }, authorizer: { jwt: { claims: {
-      iss: issuer, aud: BILLING_API_AUDIENCE, sub: 'auth0|fixture-owner',
+      iss: issuer, aud: BILLING_API_AUDIENCE, azp: webClient, sub: 'auth0|fixture-owner',
       exp: String(Math.floor(Date.now() / 1000) + 300), ...overrides,
     } } } } }
 }
@@ -53,6 +56,8 @@ describe('actual one-file Lambda billing route', () => {
     expect(source).not.toMatch(/createBillingService|dispatchLocal|simulateSettlement|BILLING_SIM_V1|sim\.bundle/)
     expect(source).not.toContain('__PDAO_SOURCE_FILE__')
     expect(lambda.Properties.Environment.Variables.AUTH_AUDIENCE).toBe(BILLING_API_AUDIENCE)
+    expect(lambda.Properties.Environment.Variables.BILLING_HUMAN_CLIENT_IDS.split(',').sort())
+      .toEqual([webClient, nativeClient].sort())
     const routes = Object.values(template.Resources).filter((r: any) =>
       r.Type === 'AWS::ApiGatewayV2::Route' && r.Properties.RouteKey.includes('/billing/')) as any[]
     expect(routes).toHaveLength(1)
@@ -67,9 +72,26 @@ describe('actual one-file Lambda billing route', () => {
     { aud: 'https://other.example/api' }, { aud: `${BILLING_API_AUDIENCE}.other` },
     { exp: '0' }, { exp: 'NaN' }, { sub: '' }, { sub: '   ' },
     { sub: 'fixture@clients' }, { gty: 'client-credentials' },
+    { azp: undefined }, { azp: null, client_id: webClient }, { azp: '', client_id: nativeClient },
+    { azp: 'service-client', sub: 'agent-id-with-no-client-suffix' },
+    { azp: undefined, client_id: 'service-client', sub: 'agent-id-with-no-client-suffix' },
+    { azp: webClient, client_id: nativeClient }, { azp: webClient, client_id: null },
+    { azp: undefined, client_id: nativeClient, sub: nativeClient }, { gty: 'client_credentials' },
+    { sub_profile: 'ai_agent' }, { sub_profile: 'service' }, { sub_profile: 'browser_app' },
+    { sub_profile: 'user', act: { sub: 'delegated-actor' } },
   ])('rejects wrong verified-authorizer bindings %# before any IO', async claims => {
     const p = packaged()
     expect((await p.handler(event(claims))).statusCode).toBe(401)
+    expect(p.io).not.toHaveBeenCalled()
+  })
+
+  it.each([webClient, nativeClient])('accepts the verified public client in either Auth0 profile', async id => {
+    const p = packaged()
+    for (const claims of [{ azp: id }, { azp: undefined, client_id: id }, { azp: id, client_id: id, sub_profile: 'user' }]) {
+      const response = await p.handler(event(claims))
+      expect(response.statusCode).toBe(200)
+      expect(JSON.parse(response.body)).toMatchObject({ paidAccess: false, access: [], offers: [] })
+    }
     expect(p.io).not.toHaveBeenCalled()
   })
 
@@ -105,6 +127,12 @@ describe('actual one-file Lambda billing route', () => {
 
   it('returns unavailable for missing server auth configuration', async () => {
     const p = packaged({ AUTH_ISSUER: '' })
+    expect((await p.handler(event())).statusCode).toBe(503)
+    expect(p.io).not.toHaveBeenCalled()
+  })
+
+  it.each(['', `${webClient},`])('rejects incomplete public client configuration', async ids => {
+    const p = packaged({ BILLING_HUMAN_CLIENT_IDS: ids })
     expect((await p.handler(event())).statusCode).toBe(503)
     expect(p.io).not.toHaveBeenCalled()
   })
