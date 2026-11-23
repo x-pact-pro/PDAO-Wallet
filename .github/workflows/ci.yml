@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          image='system-images;android-35;default;x86_64'
+          image='system-images;android-36;default;x86_64'
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" 'platform-tools' 'emulator' "$image"
           export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-android-user"
