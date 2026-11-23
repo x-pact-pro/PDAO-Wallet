@@ -45,6 +45,7 @@ export function makeCctpEthereumFixture() {
     nonce: 7n, paused: false, blacklisted: false, used: false, loseSendAck: false,
     transactions: new Map<string, Record<string, unknown>>(), receipts: new Map<string, Record<string, unknown>>(),
     calls: [] as { method: string; params: unknown[] }[], overrides: new Map<string, unknown>(),
+    historicalBlocks: new Map<string, { number: string; hash: string }>(),
   }
   function registerWire(wire: string) {
     const tx = Transaction.from(wire)
@@ -55,11 +56,11 @@ export function makeCctpEthereumFixture() {
       blockHash: null, blockNumber: null })
     return hash
   }
-  function finalize(hash: string, logs: Record<string, unknown>[], status = '0x1') {
+  function finalize(hash: string, logs: Record<string, unknown>[], status = '0x1', includedBlock = block) {
     const tx = state.transactions.get(hash)
     if (!tx) throw new Error('Unknown fixture transaction.')
-    Object.assign(tx, { blockHash: block.hash, blockNumber: block.number })
-    state.receipts.set(hash, { transactionHash: hash, blockHash: block.hash, blockNumber: block.number, status, logs })
+    Object.assign(tx, { blockHash: includedBlock.hash, blockNumber: includedBlock.number })
+    state.receipts.set(hash, { transactionHash: hash, blockHash: includedBlock.hash, blockNumber: includedBlock.number, status, logs })
   }
   function contract(to: string, data: string): string {
     const key = to.toLowerCase()
@@ -91,8 +92,9 @@ export function makeCctpEthereumFixture() {
     try {
       let result: unknown
       if (method === 'eth_chainId') result = '0x1'
-      else if (method === 'eth_getBlockByNumber') result = block
-      else if (method === 'eth_getCode') result = state.overrides.get(`code:${String(params[0]).toLowerCase()}`) ?? addressCode.get(String(params[0]).toLowerCase()) ?? '0x'
+      else if (method === 'eth_getBlockByNumber') result = state.historicalBlocks.get(String(params[0])) ?? block
+      else if (method === 'eth_getCode') result = state.overrides.get(`code:${String(params[0]).toLowerCase()}:${String(params[1])}`)
+        ?? state.overrides.get(`code:${String(params[0]).toLowerCase()}`) ?? addressCode.get(String(params[0]).toLowerCase()) ?? '0x'
       else if (method === 'eth_getStorageAt') result = zeroPadValue(implementations.get(String(params[0]).toLowerCase()) ?? '0x00', 32)
       else if (method === 'eth_call') { const call = params[0] as { to: string; data: string }; result = contract(call.to, call.data) }
       else if (method === 'eth_estimateGas') result = toQuantity(state.gas)

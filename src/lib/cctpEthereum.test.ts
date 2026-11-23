@@ -149,6 +149,13 @@ describe('CCTP V2 Ethereum', () => {
     const burned = await submitCctpEthereum({ rpc: fixture.rpc, review: burn, signer: localSigner, isCurrent: () => true, persist: async () => {}, now: clock })
     fixture.finalize(burned.reference!, sourceLogs(intent))
     expect((await readCctpEthereumBurn(intent, burned.reference!, fixture.rpc)).sourceMessage).toBe(message(intent))
+    const historicalBlock = { number: '0x100', hash: `0x${'ab'.repeat(32)}` }
+    fixture.state.historicalBlocks.set(historicalBlock.number, historicalBlock)
+    fixture.finalize(burned.reference!, sourceLogs(intent), '0x1', historicalBlock)
+    expect((await readCctpEthereumBurn(intent, burned.reference!, fixture.rpc)).sourceMessage).toBe(message(intent))
+    fixture.state.overrides.set(`code:${CCTP_ETHEREUM_TOKEN_MESSENGER.toLowerCase()}:${historicalBlock.number}`, '0x00')
+    await expect(readCctpEthereumBurn(intent, burned.reference!, fixture.rpc)).rejects.toThrow(/different Circle deployment/i)
+    fixture.state.overrides.delete(`code:${CCTP_ETHEREUM_TOKEN_MESSENGER.toLowerCase()}:${historicalBlock.number}`)
     const observed = await observeCctpEthereum({ rpc: fixture.rpc, pending: burned })
     expect(observed.status).toBe('finalized'); expect(observed.sourceMessage).toBe(message(intent))
     await expect(readCctpEthereumBurn({ ...intent, amountUnits: '1', minimumReceiveUnits: '1' }, burned.reference!, fixture.rpc)).rejects.toThrow(/match/i)

@@ -133,7 +133,7 @@ function fixture() {
           const cfg = binary(177, [162, 4, 242, 52, 147, 243, 221, 96])
           cfg.writeUInt32LE(1, 104)
           cfg.set(feeOwner.toBytes(), 109)
-          const mtData = binary(224, [71, 40, 180, 142, 19, 203, 35, 252])
+          const mtData = binary(153 + 32 * fixtureAttesters.length + 8, [71, 40, 180, 142, 19, 203, 35, 252])
           mtData.writeUInt32LE(5, 137)
           mtData.writeUInt32LE(1, 141)
           mtData.writeUInt32LE(2, 145)

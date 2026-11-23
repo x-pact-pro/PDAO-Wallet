@@ -40,7 +40,9 @@ const mint = new PublicKey(CCTP_SOLANA_USDC),
   mt = new PublicKey(CCTP_SOLANA_TRANSMITTER)
 const token = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
   system = new PublicKey('11111111111111111111111111111111')
-const attester = new SigningKey(keccak256(new TextEncoder().encode('CCTP synthetic test attester')))
+const attesters = ['first', 'second']
+  .map((label) => new SigningKey(keccak256(new TextEncoder().encode(`CCTP synthetic ${label} attester`))))
+  .sort((a, b) => (BigInt(computeAddress(a.publicKey)) < BigInt(computeAddress(b.publicKey)) ? -1 : 1))
 const asWord = (v: string) => getBytes(zeroPadValue(v, 32)),
   enc = new TextEncoder(),
   pda = async (p: PublicKey, s: string, ...args: Uint8Array[]) =>
@@ -48,7 +50,6 @@ const asWord = (v: string) => getBytes(zeroPadValue(v, 32)),
 const tokenMinter = await pda(tm, 'token_minter'),
   local = await pda(tm, 'local_token', mint.toBytes()),
   custody = await pda(tm, 'custody', mint.toBytes()),
-  remote = await pda(tm, 'remote_token_messenger', enc.encode('0')),
   pair = await pda(tm, 'token_pair', enc.encode('0'), asWord(CCTP_ETHEREUM_USDC)),
   sender = await pda(tm, 'sender_authority'),
   transmitter = await pda(mt, 'message_transmitter')
@@ -89,7 +90,7 @@ const sourceTx = '0x' + '1'.repeat(64),
     sourceTransaction: sourceTx,
     sourceMessage: message(false, false),
     message: msg,
-    attestation: attester.sign(keccak256(msg)).serialized,
+    attestation: '0x' + attesters.map((key) => key.sign(keccak256(msg)).serialized.slice(2)).join(''),
     nonce: hexlify(getBytes(msg).slice(12, 44)),
     feeUnits: '7',
     receiveUnits: '999993',
@@ -114,23 +115,22 @@ function tokenAccount(owner: PublicKey, units = 2000000n) {
   return acct(token, b)
 }
 const nativeProgram = { executable: true, owner: 'BPFLoaderUpgradeab1e11111111111111111111111' }
+// Exact public Circle mainnet ALT snapshot. Test uses synthetic payers, attesters and balances.
 const tableKeys = [
-  tokenMinter,
-  local,
-  custody,
-  remote,
-  pair,
-  tm,
-  mt,
-  token,
-  system,
-  transmitter,
-  await pda(tm, 'token_messenger'),
-  await pda(tm, '__event_authority'),
-  await pda(mt, '__event_authority'),
-  await pda(mt, 'message_transmitter_authority', tm.toBytes()),
-  new PublicKey(cctpSolanaUsdcAta(feeOwner.toBase58())),
-]
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  'CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC',
+  'CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe',
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  '11111111111111111111111111111111',
+  'AawthJCGRmggpfv9MMWV6Jmo9cue4gL9wUZgRBShg58W',
+  'E1bQJ8eMMn3zmeSewW3HQ8zmJr7KR75JonbwAtWx2bux',
+  'W1k5ijkaSTo5iA5zChNpfzcy796fLhkBxfmJuR8W8HU',
+  'CRBBbuLCyrkQy4dCTHxqstSmDQv4ajBeUVb9qUdMVaP1',
+  '6xTBTqJMBr5m7BKqVxmW2x11DfqUwtD3TJsqpxELx72L',
+  'DsAdX23SVpTPYhKP2ua1mx8gTPqLyzx7a43cyxYjS2up',
+  '6TCCnJ9R1m1RXFzyoH7GYH2J6NJDtZaUvfipPuLWxHNd',
+  'H1AL6KrVjbL3brz8YUd8MFiZ1vGmfi41HEDJq4LXvLjT',
+].map((address) => new PublicKey(address))
 const sign = vi.fn(async ({ transaction }: { transaction: Uint8Array }) => {
   const tx = VersionedTransaction.deserialize(transaction)
   await tx.sign([signer])
@@ -192,12 +192,17 @@ function fixture(sourceOwner = signer.publicKey) {
           const cfg = binary(177, [162, 4, 242, 52, 147, 243, 221, 96])
           cfg.writeUInt32LE(1, 104)
           cfg.set(feeOwner.toBytes(), 109)
-          const mtData = binary(193, [71, 40, 180, 142, 19, 203, 35, 252])
+          const mtData = binary(225, [71, 40, 180, 142, 19, 203, 35, 252])
           mtData.writeUInt32LE(5, 137)
           mtData.writeUInt32LE(1, 141)
-          mtData.writeUInt32LE(1, 145)
-          mtData.writeUInt32LE(1, 149)
-          mtData.set(asWord(state.wrongAttester ? ethOwner : computeAddress(attester.publicKey)), 153)
+          mtData.writeUInt32LE(2, 145)
+          mtData.writeUInt32LE(2, 149)
+          attesters.forEach((key, i) =>
+            mtData.set(
+              asWord(state.wrongAttester && i === 0 ? ethOwner : computeAddress(key.publicKey)),
+              153 + 32 * i,
+            ),
+          )
           const peer = binary(44, [105, 115, 174, 34, 95, 233, 138, 252])
           peer.set(asWord(CCTP_ETHEREUM_TOKEN_MESSENGER), 12)
           const lt = binary(128, [159, 131, 58, 170, 193, 84, 128, 182])
@@ -234,6 +239,7 @@ function fixture(sourceOwner = signer.publicKey) {
           const raw = Buffer.from(frozen.data[0], 'base64')
           raw[108] = 2
           frozen.data[0] = base64(raw)
+          if (keys.length === 7) expect(keys[3]).toBe(pair.toBase58())
           accounts =
             keys.length === 1
               ? [keys[0] === CCTP_SOLANA_ALT ? lookup : state.used ? nonce : null]

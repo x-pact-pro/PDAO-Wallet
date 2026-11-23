@@ -190,6 +190,13 @@ async function finalizedBlock(rpc: NativeRpc): Promise<{ number: string; hash: s
   return { number, hash }
 }
 
+async function boundedReads(tasks: Array<() => Promise<void>>) {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(6, tasks.length) }, async () => {
+    while (next < tasks.length) await tasks[next++]()
+  }))
+}
+
 /** Verify chain-selected finalized runtime bytes, proxy implementations, and Circle linkage. */
 export async function verifyCctpEthereumDeployment(rpc: NativeRpc): Promise<{ number: string; hash: string }> {
   const block = await finalizedBlock(rpc)
@@ -236,13 +243,36 @@ export async function verifyCctpEthereumDeployment(rpc: NativeRpc): Promise<{ nu
     async () => { if ((await callContract(rpc, CCTP_ETHEREUM_MESSAGE_TRANSMITTER, transmitterAbi, 'version', [], block.number))[0] !== 1n) throw new Error('The Circle message version changed.') },
   ]
   tasks.push(...identities)
-  let next = 0
-  await Promise.all(Array.from({ length: Math.min(6, tasks.length) }, async () => {
-    while (next < tasks.length) await tasks[next++]()
-  }))
+  await boundedReads(tasks)
   const check = asObject(await readEvm(rpc, 'eth_getBlockByNumber', [block.number, false]))
   if (fixedHex(check.hash, 32, 'block hash') !== block.hash) throw new Error('Ethereum finalized block changed during review.')
   return block
+}
+
+async function verifyHistoricalCctpEthereumCode(rpc: NativeRpc, block: string) {
+  const tasks: Array<() => Promise<void>> = []
+  for (const deployment of deployments) {
+    tasks.push(async () => {
+      const code = await readEvm(rpc, 'eth_getCode', [deployment.address, block])
+      if (typeof code !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(code) || keccak256(code) !== deployment.codeHash)
+        throw new Error('The finalized transaction used a different Circle deployment.')
+    }, async () => {
+      const slot = fixedHex(await readEvm(rpc, 'eth_getStorageAt', [deployment.address, deployment.slot, block]), 32, 'implementation slot')
+      if (getAddress(`0x${slot.slice(-40)}`) !== getAddress(deployment.implementation))
+        throw new Error('The finalized transaction used a different Circle implementation.')
+    }, async () => {
+      const code = await readEvm(rpc, 'eth_getCode', [deployment.implementation, block])
+      if (typeof code !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(code) || keccak256(code) !== deployment.implementationHash)
+        throw new Error('The finalized transaction used a different Circle implementation code.')
+    })
+  }
+  tasks.push(async () => {
+    const code = await readEvm(rpc, 'eth_getCode', [CCTP_ETHEREUM_TOKEN_MINTER, block])
+    if (typeof code !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(code)
+      || keccak256(code) !== '0xfc330d52b7656b971ef47bbb8cd44877181fbc9ac0fe76cb4cb5bb364a992eff')
+      throw new Error('The finalized transaction used a different Circle TokenMinter.')
+  })
+  await boundedReads(tasks)
 }
 
 function expectedMessage(intent: CctpIntent): CctpMessageExpected {
@@ -390,6 +420,7 @@ export async function readCctpEthereumBurn(intent: CctpIntent, sourceTransaction
   await verifyCctpEthereumDeployment(rpc)
   const proof = await finalizedReceipt(rpc, sourceTransaction)
   if (!proof || proof.status !== 1n) throw new Error('The original Ethereum burn is not finalized successfully.')
+  await verifyHistoricalCctpEthereumCode(rpc, proof.blockNumber)
   checkTransaction(proof.transaction, intent.sourceOwner, CCTP_ETHEREUM_TOKEN_MESSENGER, cctpEthereumBurnData(intent))
   const sent = logsFor(proof.logs, CCTP_ETHEREUM_MESSAGE_TRANSMITTER, transmitterAbi, 'MessageSent')
   const burns = logsFor(proof.logs, CCTP_ETHEREUM_TOKEN_MESSENGER, messengerAbi, 'DepositForBurn')
@@ -687,21 +718,7 @@ export async function readCctpEthereumDestinationReceipt(
   const proof = await finalizedReceipt(rpc, reference)
   if (!proof || proof.status !== 1n) throw new Error('The Ethereum destination transaction is not finalized successfully.')
   await verifyCctpEthereumDeployment(rpc)
-  // The mint event must have executed against the reviewed implementations in its own block.
-  for (const deployment of deployments) {
-    const code = await readEvm(rpc, 'eth_getCode', [deployment.address, proof.blockNumber])
-    const slot = fixedHex(await readEvm(rpc, 'eth_getStorageAt', [deployment.address, deployment.slot, proof.blockNumber]), 32, 'implementation slot')
-    const implementation = await readEvm(rpc, 'eth_getCode', [deployment.implementation, proof.blockNumber])
-    if (typeof code !== 'string' || keccak256(code) !== deployment.codeHash
-      || getAddress(`0x${slot.slice(-40)}`) !== getAddress(deployment.implementation)
-      || typeof implementation !== 'string' || keccak256(implementation) !== deployment.implementationHash) {
-      throw new Error('The finalized mint used a different Circle deployment.')
-    }
-  }
-  const minterCode = await readEvm(rpc, 'eth_getCode', [CCTP_ETHEREUM_TOKEN_MINTER, proof.blockNumber])
-  if (typeof minterCode !== 'string' || keccak256(minterCode) !== '0xfc330d52b7656b971ef47bbb8cd44877181fbc9ac0fe76cb4cb5bb364a992eff') {
-    throw new Error('The finalized mint used a different Circle TokenMinter.')
-  }
+  await verifyHistoricalCctpEthereumCode(rpc, proof.blockNumber)
   verifyCctpAttestation(attestation.message, attestation.attestation, await attesterTrust(rpc, proof.blockNumber))
   const payer = getAddress(String(proof.transaction.from))
   const calldata = transmitterAbi.encodeFunctionData('receiveMessage', [attestation.message, attestation.attestation]).toLowerCase()

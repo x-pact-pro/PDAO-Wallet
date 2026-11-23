@@ -126,8 +126,9 @@ def run_fixture(dist, origin, proc):
         def new_page_context():
             context = browser.new_context(service_workers='block', viewport={'width': 1200, 'height': 900})
             context.set_default_timeout(90000)
-            context.route('**/*', intercept)
+            context.route(re.compile(r'^(?!' + re.escape(origin + '/') + ').+'), intercept)
             page = context.new_page()
+            page.on('pageerror', lambda error: print(f'Browser exception: {error}', file=sys.stderr, flush=True))
             page.goto(origin, wait_until='domcontentloaded')
             button(page, 'Explore privately without sign-in').click()
             return context, page
@@ -147,6 +148,7 @@ def run_fixture(dist, origin, proc):
             click(panel, 'Review source transaction', error_ok=True)
             expect(panel.get_by_role('alert')).to_be_visible()
             first_error = panel.get_by_role('alert').inner_text()
+            assert 'Insufficient SOL' in first_error if destination == 'solana' else 'gas headroom' in first_error, first_error
             assert not journal(page)
             assert peer({'command': 'stats'})['ethereumTransactions'] == peer({'command': 'stats'})['solanaTransactions'] == 0
             peer({'command': 'destination-funded'})
