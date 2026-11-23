@@ -83,12 +83,20 @@ function isWalletActivity(component) {
   return component === `${appId}/.MainActivity` || component === `${appId}/${appId}.MainActivity`
 }
 
-export function focusedWalletWindow(displayDump) {
-  const focused = [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(.+?)[ \t]*\r?$/gm)]
+function focusedWindows(displayDump) {
+  return [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(.+?)[ \t]*\r?$/gm)]
     .map(([, value]) => value).filter(value => value !== 'null')
+}
+
+function isWalletWindow(focus) {
+  const match = /^Window\{[\da-f]+ u\d+ ([^\s}]+)\}$/i.exec(focus)
+  return Boolean(match && isWalletActivity(match[1]))
+}
+
+export function focusedWalletWindow(displayDump) {
+  const focused = focusedWindows(displayDump)
   if (focused.length !== 1) return null
-  const match = /^Window\{[\da-f]+ u\d+ ([^\s}]+)\}$/i.exec(focused[0])
-  return match && isWalletActivity(match[1]) ? focused[0] : null
+  return isWalletWindow(focused[0]) ? focused[0] : null
 }
 
 function currentWalletWindow(readAdb = adb) {
@@ -121,12 +129,31 @@ function focusedWindowRecord(windowDump, focusedWindow) {
   return windows.length === 1 ? windows[0] : null
 }
 
+function windowSession(record) {
+  // AOSP WindowState prints rootTaskId on Android 15 and taskId on Android 16.
+  return record?.match(/^[ \t]*mDisplayId=(\d+)(?: (?:rootTaskId|taskId)=\d+)? mSession=Session\{[\da-f]+ (\d+):[^{}\r\n]+\}/im)
+}
+
+export function nativeFocusDiagnostics(displayDump, windowDump, appPid) {
+  const focused = focusedWindows(displayDump)
+  const walletFocus = focused.filter(isWalletWindow)
+  const session = windowSession(focusedWindowRecord(windowDump, focusedWalletWindow(displayDump)))
+  const topDisplay = /^[ \t]*mTopFocusedDisplayId=(\d+)[ \t]*\r?$/m.exec(windowDump)?.[1]
+  return {
+    displays: [...displayDump.matchAll(/^[ \t]*Display: mDisplayId=\d+\b/gm)].length,
+    focused: focused.length,
+    walletFocus: walletFocus.length,
+    topDisplay: topDisplay === undefined ? 'unknown' : topDisplay === '0' ? 'primary' : 'other',
+    walletWindowPrimary: session ? session[1] === '0' : null,
+    walletWindowOriginalOwner: session ? session[2] === appPid : null,
+  }
+}
+
 export function walletWindowFrame(windowDump, focusedWindow, appPid) {
   const record = focusedWindowRecord(windowDump, focusedWindow)
   if (!record) return null
   if (appPid !== undefined) {
-    // Android 15 WindowState prints the display and the owning Session's PID on the same line.
-    const session = /\bmDisplayId=(\d+)(?: rootTaskId=\d+)? mSession=Session\{[\da-f]+ (\d+):[^{}\r\n]+\}/i.exec(record)
+    const session = windowSession(record)
     if (session?.[1] !== '0' || session[2] !== appPid) return null
   }
   const frame = record.match(/\b(?:mFrame|frame)=\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/)
@@ -148,20 +175,20 @@ export function nativeWebViewBounds(target, windowDump, focusedWindow, appPid) {
   return { left, top, right: left + width, bottom: top + height }
 }
 
-async function getWebViewBounds(readTarget) {
+async function getWebViewBounds(readTarget, appPid) {
   return waitFor('foreground native WebView bounds', async () => {
     const target = await readTarget()
     const focusedWindow = currentWalletWindow()
     if (!target || !focusedWindow) return null
     const windows = adb('shell', 'dumpsys', 'window', '-a', 'windows')
-    const bounds = nativeWebViewBounds(target, windows, focusedWindow)
+    const bounds = nativeWebViewBounds(target, windows, focusedWindow, appPid)
     return bounds ? { ...bounds, focusedWindow } : null
   }, 30_000)
 }
 
-async function measureTap(readTarget, label, selector, text) {
+async function measureTap(readTarget, appPid, label, selector, text) {
   // Measure the CSS target after reading the native screen rectangle.
-  const { left, top, right, bottom, focusedWindow } = await getWebViewBounds(readTarget)
+  const { left, top, right, bottom, focusedWindow } = await getWebViewBounds(readTarget, appPid)
   const point = await waitFor(label, () => evaluate(async (query, expectedText) => {
     const button = [...document.querySelectorAll(query)]
       .find(element => !expectedText || element.textContent.trim() === expectedText)
@@ -193,6 +220,7 @@ async function measureTap(readTarget, label, selector, text) {
     }
     return point
   }, selector, text ?? null))
+  requireOriginalPid(appPid, label)
   if (currentWalletWindow() !== focusedWindow) {
     throw new Error(`Wallet is not in the foreground for ${label}`)
   }
@@ -493,7 +521,7 @@ async function runSmoke() {
       }
     }
     requireOriginalPid(appPid, 'guest overview')
-    const click = async (label, selector, text) => tap(await measureTap(readWalletTarget, label, selector, text))
+    const click = async (label, selector, text) => tap(await measureTap(readWalletTarget, appPid, label, selector, text))
     console.log('Guest overview passed')
 
     await navigate(click, 'PDAO Agent', '#ask')
@@ -518,6 +546,13 @@ async function runSmoke() {
     console.log('PrivatePAY guest gate passed')
   } catch (error) {
     if (!tapped) {
+      try {
+        const displays = runAdb(['shell', 'dumpsys', 'window', 'displays'], 2500)
+        const windows = runAdb(['shell', 'dumpsys', 'window', '-a', 'windows'], 2500)
+        console.error('Android native focus at failure', JSON.stringify(nativeFocusDiagnostics(displays, windows, appPid)))
+      } catch {
+        console.error('Android native focus at failure unavailable')
+      }
       const pages = await readPages()
       const { page, ...counts } = classifyTarget(pages, target)
       const blank = Array.isArray(pages) ? pages.filter(entry => entry?.type === 'page' && entry.url === 'about:blank').length : null

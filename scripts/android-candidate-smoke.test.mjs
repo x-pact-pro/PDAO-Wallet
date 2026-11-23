@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
-  nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+  nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
@@ -165,12 +165,28 @@ test('a second focused display makes native wallet coordinates ambiguous', () =>
 })
 
 test('a new focused wallet window must belong to the original PID on the primary display', () => {
-  const owner = '    mDisplayId=0 rootTaskId=12 mSession=Session{bf7d1 1659:u0a97} mClient=android.os.BinderProxy@36f'
-  const current = windows.replace(`${focus}:\n`, `${focus}:\n${owner}\n`)
-  assert.deepEqual(nativeWebViewBounds(page, current, focus, '1659'), { left: 8, top: 70, right: 1072, bottom: 2265 })
-  assert.equal(nativeWebViewBounds(page, current, focus, '1660'), null)
-  assert.equal(nativeWebViewBounds(page, current.replace('mDisplayId=0', 'mDisplayId=2'), focus, '1659'), null)
+  for (const task of ['', ' rootTaskId=12', ' taskId=12']) {
+    const owner = `    mDisplayId=0${task} mSession=Session{bf7d1 1659:u0a97} mClient=android.os.BinderProxy@36f`
+    const current = windows.replace(`${focus}:\n`, `${focus}:\n${owner}\n`)
+    assert.deepEqual(nativeWebViewBounds(page, current, focus, '1659'), { left: 8, top: 70, right: 1072, bottom: 2265 })
+    assert.equal(nativeWebViewBounds(page, current, focus, '1660'), null)
+    assert.equal(nativeWebViewBounds(page, current.replace('mDisplayId=0', 'mDisplayId=2'), focus, '1659'), null)
+  }
   assert.equal(nativeWebViewBounds(page, windows, focus, '1659'), null)
+})
+
+test('focus diagnostics expose counts and original owner checks without revealing window titles', () => {
+  const display = `  Display: mDisplayId=0\n  mCurrentFocus=${focus}\n`
+  const current = windows.replace(`${focus}:\n`, `${focus}:\n    mDisplayId=0 taskId=12 mSession=Session{bf7d1 1659:u0a97}\n`)
+  assert.deepEqual(nativeFocusDiagnostics(display, `${current}\n  mTopFocusedDisplayId=0\n`, '1659'), {
+    displays: 1, focused: 1, walletFocus: 1, topDisplay: 'primary',
+    walletWindowPrimary: true, walletWindowOriginalOwner: true,
+  })
+  assert.deepEqual(nativeFocusDiagnostics(`${display}  Display: mDisplayId=2\n  mCurrentFocus=Window{ab123 u0 Private window title}\n`,
+    `${current}\n  mTopFocusedDisplayId=2\n`, '1659'), {
+    displays: 2, focused: 2, walletFocus: 1, topDisplay: 'other',
+    walletWindowPrimary: null, walletWindowOriginalOwner: null,
+  })
 })
 
 function privatePayGuestFixture() {
