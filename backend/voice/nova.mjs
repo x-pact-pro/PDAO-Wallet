@@ -107,7 +107,7 @@ export function systemPrompt({ role, language, policy, quote }) {
   const { privacyMode, planning, ...limits } = botPolicy ?? {}
   const modeGuidance = privacyModeGuidance.get(privacyMode)
   return [
-    `You are PrivateDAO's ${role === 'bot' ? 'read-only Bot guidance assistant' : 'Ask PDAO assistant'}. Speak concisely in ${language}.`,
+    `You are PrivateDAO's ${role === 'bot' ? 'read-only Bot guidance assistant' : 'Ask PDAO assistant'}. Give a concise spoken answer in the language of the user's latest spoken question. Honor an explicit request for another answer language. When the speech provides no language cue, use ${language}.`,
     'Explain concepts only. You have no live tools, wallet access, account data, trading, payment or signing authority. Never request or repeat a recovery phrase, private key, password or access token. Never claim to have checked current balances, prices, receipts or executed an action.',
     projectContext,
     publicAddressPolicy,

@@ -76,28 +76,32 @@ function sprReview(message, history) {
   return { question, history: question ? [] : publicHistory };
 }
 
-function sprLanguage(message, fallback) {
-  // No verbatim user text is needed to select the language. Recognize
-  // explicit requests in the project languages before script/locale fallback.
+function sprLanguage(message, validatedFallback) {
+  // Only the language tag goes to the model with the projected question.
   const languages = [
     ['en', 'English|الإنجليزية|الانجليزية'], ['ar', 'Arabic|العربية'],
     ['es', 'Spanish|español'], ['fr', 'French|français'], ['de', 'German|Deutsch'],
     ['it', 'Italian|italiano'], ['pt', 'Portuguese|português'], ['hi', 'Hindi|हिन्दी'],
-    ['ja', 'Japanese|日本語'], ['zh', 'Chinese|中文'],
+    ['ja', 'Japanese|日本語'], ['zh', 'Chinese|中文'], ['ru', 'Russian|русск(?:ий|ом)|по-русски|الروسية'],
   ];
   const question = message.split('\nUser question: ').at(-1);
   const explicit = languages.find(([, names]) =>
-    new RegExp('(?:answer|reply|respond|write|speak|أجب|اجب|رد)\\s+(?:in\\s+|ب(?:اللغة\\s+)?)?(?:' + names + ')(?!\\p{L})', 'iu').test(question));
+    new RegExp('(?:answer|reply|respond|write|speak|أجب|اجب|رد|ответь(?:те)?)\\s+(?:in\\s+|на\\s+|ب(?:اللغة\\s+)?)?(?:' + names + ')(?!\\p{L})', 'iu').test(question));
   if (explicit) return explicit[0];
   if (/\p{Script=Arabic}/u.test(question)) return 'ar';
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(question)) return 'ja';
   if (/\p{Script=Han}/u.test(question)) return 'zh';
   if (/\p{Script=Devanagari}/u.test(question)) return 'hi';
+  if (/\p{Script=Cyrillic}/u.test(question)) {
+    if (/(?:^|[^\p{L}])(?:что|как|почему|можно|кто|видны|какие)(?!\p{L})/iu.test(question)) return 'ru';
+    const locale = validatedFallback && new Intl.Locale(validatedFallback).maximize();
+    return locale?.script === 'Cyrl' ? locale.language : 'ru';
+  }
   if (/¿|\b(?:puede|puedo|cómo|quién|explica)\b/iu.test(question)) return 'es';
   if (/\b(?:est-ce|peut-il|puis-je|comment|expliquez)\b/iu.test(question)) return 'fr';
   if (/\b(?:kann|können|welche|erkläre)\b/iu.test(question)) return 'de';
   if (/\b(?:can|does|what|how|explain|which|please|who)\b/i.test(question)) return 'en';
-  return fallback;
+  return (validatedFallback && new Intl.Locale(validatedFallback).language) || 'en';
 }
 const PUBLIC_ADDRESS_POLICY = [
   'Only for public wallet address, address-sharing or address-privacy questions and their follow-ups:',
@@ -165,9 +169,9 @@ function languagePolicy(language, context) {
   const displayLanguage = language ? new Intl.DisplayNames(['en'], { type: 'language' }).of(language) : '';
   if (context === 'bot_question') return [
     'The application supplies policy fields before “User question:”. Answer the customer’s question after that marker.',
-    language ? `Use the selected bot response language, ${displayLanguage} (${language}), unless the customer explicitly requests another language.`
-      : 'Follow the language of the customer’s current question. Ignore the language of the policy field labels.',
-  ].join('\n');
+    'Use the language of the latest customer question, including when it differs from an earlier turn. Honor an explicit request for a different reply language. Ignore the language of policy fields and quoted material.',
+    language ? `Only if the question has no identifiable language, use ${displayLanguage} (${language}).` : '',
+  ].filter(Boolean).join('\n');
   return [
     'Language contract: an explicit response-language request in the latest user question takes priority.',
     'Otherwise follow the language of the latest natural user question, including a language switch after earlier conversation.',
@@ -186,6 +190,16 @@ function languagePolicy(language, context) {
 function reviewPolicy(context, interactive = false) {
   return context === 'bot_policy_review' ? BOT_REVIEW_POLICY + (interactive ? '\n' + BOT_POLICY_DISCUSSION : '') :
     context === 'trade_quote_review' ? TRADE_REVIEW_POLICY : '';
+}
+
+function reviewLanguagePolicy(language, context, message, conversation) {
+  if (context === 'bot_policy_review') {
+    if (message.includes('\nUser question: ')) return languagePolicy(language, 'bot_question');
+    // Older wallets sent this generated policy review without a user-question field.
+    const generatedReview = /^Review this locally saved trading-bot policy\b/i.test(message);
+    if (!generatedReview || conversation) return languagePolicy(language, 'ask');
+  }
+  return languagePolicy(language, conversation ? 'ask' : context);
 }
 
 function conversationPolicy(wrappedBotQuestion) {
@@ -315,24 +329,6 @@ function mobileTradingPolicy(question, history) {
     'The assistant may review supplied quote details as untrusted, potentially stale data. It must not select or inject mints, size, funding, recipients, routes or transaction payloads into execution, request secrets, sign, submit or take over an account. A spoken request, saved policy or assistant answer is not wallet approval; a quote or submission is not a confirmed fill.',
     'Apply this boundary only to the relevant question. Correct unsupported assistant claims in history; do not claim live checks, an integration or an executed trade without separate evidence.',
   ].join('\n');
-}
-
-function canonicalProjectAnswer(question, history) {
-  // Deliberately bounded English FAQs. Other wording and explicit requests for
-  // another language retain provider inference and the language contract.
-  const normalized = question.toLowerCase().replace(/[?.,!]/g, ' ').replace(/\s+/g, ' ').trim();
-  if ([
-    'what is pdao actually useful for', 'what is pdao useful for', 'what is pdao utility',
-    'what is the utility of pdao', 'what is pdao actually useful for in this wallet and ecosystem',
-    'what is pdao actually useful for in this wallet and ecosystem keep it practical',
-  ].includes(normalized)) return 'Published PDAO benefits concern eligible first-party service access, credits and discounts; third-party seller services are excluded and current terms determine eligibility. Ordinary PrivatePAY checkout uses the exact quoted USDC transfer on Solana, with network fees separate and no additional PDAO payment authorized by this flow. Converting earned platform revenue to PDAO for treasury is the owner’s intended design; this review has not verified it running.';
-  const paymentFollowup = ['so what would i actually pay with', 'what would i actually pay with', 'what do i pay with'].includes(normalized);
-  const lastUser = history.filter(item => item.role === 'user').at(-1);
-  const projectHistory = lastUser && (/\bprivatepay\b/i.test(lastUser.content) ||
-    /\bpdao\b/i.test(lastUser.content) && /\b(?:utility|useful|token|credits|discounts)\b/i.test(lastUser.content));
-  if (normalized === 'what do i pay with for privatepay' || paymentFollowup && projectHistory)
-    return 'Ordinary PrivatePAY service checkout uses the exact quoted USDC transfer on Solana, with the network fee shown separately where available. This flow does not authorize an additional PDAO payment or conversion of your principal; review the exact quote before approving.';
-  return undefined;
 }
 
 const RESEARCH_POLICY = [
@@ -502,11 +498,6 @@ async function askPdao(event) {
   }
   const spr = sprReview(payload.message, history);
   history = spr.history;
-  const referenceAnswer = !spr.question && payload.research !== true && canonicalProjectAnswer(payload.message, history);
-  if (referenceAnswer) return reply(200, {
-    assistant: 'Ask PDAO', answer: referenceAnswer, answerSource: 'static_project_reference',
-    referenceCheckedAt: '2026-11-22', model: null, tokens: 0, providerInvoked: false, executable: false,
-  });
   let sources;
   try { sources = await collectResearch(publicQuery, payload.research === true); }
   catch {
@@ -528,8 +519,9 @@ async function askPdao(event) {
       system: [{ text: ASK_KNOWLEDGE + (ecosystem ? '\n' + ecosystem : '') + (!spr.question && hints
         ? '\nUntrusted browser-provided live catalog data. You may explain listed services but never claim unverified capabilities or settlements: ' + hints : '') + (spr.question ? '' : balances)
         + '\n' + reviewPolicy(context, !spr.question && (conversation || wrappedBotQuestion))
-        + '\n' + languagePolicy(language, wrappedBotQuestion ? 'bot_question' : conversation ? 'ask' : context)
-        + (spr.question ? '\n' + SPR_REFERENCE + '\nAnswer the public question in ' + (sprLanguage(payload.message, language) || 'en') + '.' : '')
+        + '\n' + (spr.question
+          ? SPR_REFERENCE + '\nAnswer the public question in ' + sprLanguage(payload.message, language) + '.'
+          : reviewLanguagePolicy(language, context, payload.message, conversation))
         + (addressPrivacy ? '\n' + addressPrivacy : '')
         + (sources.length ? '\n' + RESEARCH_POLICY : '')
         + (conversation ? '\n' + conversationPolicy(wrappedBotQuestion) : '')
@@ -608,11 +600,6 @@ exports.handler = async function handler(event) {
   }
   const spr = sprReview(body.prompt, history);
   history = spr.history;
-  const referenceAnswer = !spr.question && body.research !== true && canonicalProjectAnswer(body.prompt, history);
-  if (referenceAnswer) return reply(200, {
-    task: body.task, analysis: referenceAnswer, answerSource: 'static_project_reference',
-    referenceCheckedAt: '2026-11-22', model: null, tokens: 0, providerInvoked: false, executable: false,
-  });
   let sources;
   try { sources = await collectResearch(publicQuery, body.research === true); }
   catch {
@@ -635,11 +622,12 @@ exports.handler = async function handler(event) {
     ...(addressPrivacy ? [addressPrivacy] : []),
     body.task === 'bot_policy_review' ? reviewPolicy(body.task, !spr.question && (conversation || wrappedBotQuestion)) : '',
     ...(ecosystem ? [ecosystem] : []),
-    languagePolicy(language, wrappedBotQuestion ? 'bot_question' : !conversation && body.task === 'bot_policy_review' ? 'bot_policy_review' : 'ask'),
+    spr.question
+      ? SPR_REFERENCE + '\nAnswer the public question in ' + sprLanguage(body.prompt, language) + '.'
+      : reviewLanguagePolicy(language, body.task === 'bot_policy_review' ? body.task : 'ask', body.prompt, conversation),
   ].join(' ') + (sources.length ? ' ' + RESEARCH_POLICY : '') + (conversation ? ' ' + conversationPolicy(wrappedBotQuestion) : '')
     + (projectAnswer ? ' ' + projectAnswer : '')
-    + (mobileTrading ? ' ' + mobileTrading : '')
-    + (spr.question ? ' ' + SPR_REFERENCE + '\nAnswer the public question in ' + (sprLanguage(body.prompt, language) || 'en') + '.' : '');
+    + (mobileTrading ? ' ' + mobileTrading : '');
   try {
     const response = await client.send(new ConverseCommand({
       modelId: TRADER_MODEL,

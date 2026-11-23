@@ -337,6 +337,9 @@ test('loads project context for voice without asking the model to execute action
     assert.equal(systemPrompt(options), prompt)
     assert.ok(prompt.includes(context))
     assert.match(prompt, /no live tools/)
+    assert.match(prompt, /language of the user's latest spoken question/)
+    assert.match(prompt, /explicit request for another answer language/)
+    assert.match(systemPrompt({ ...options, language: 'fr-FR' }), /no language cue, use fr-FR/)
   }
   assert.match(systemPrompt(bot), /"maxOrderUsd":10/)
   assert.doesNotMatch(systemPrompt(ask), /"maxOrderUsd"/)

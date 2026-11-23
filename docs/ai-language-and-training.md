@@ -162,7 +162,7 @@ active entitlement is established. The reviewed backend still enforces its
 existing identity/origin and request quotas. These context additions do not
 implement billing or authorize model-controlled spending.
 
-## Grounding failure and bounded canonical replies
+## Model replies to project and payment questions
 
 Seven additional real synthetic Converse calls ran against recorded candidate
 hashes: three English dialogue turns, two utility turns and two authorized
@@ -172,20 +172,17 @@ instructions corrected the payment answer; the corrected utility answer still
 overstated unverified conversion as “not live yet.” Those results remain
 recorded as limitations, not silently relabeled as passing.
 
-A small exact English FAQ set now renders reviewed monetary facts after the
-same input, identity/origin and quota checks. These replies report
-`answerSource: "static_project_reference"`, `providerInvoked: false`,
-`model: null` and `tokens: 0`. They claim neither inference nor live research.
-An implicit payment follow-up requires the most recent user turn to establish
-PDAO utility or PrivatePAY context; an Ask-subscription question cannot inherit
-the ordinary service payment currency from an older topic.
+Ask and Bots send project utility and payment questions through Bedrock after
+the same input, identity, origin and quota checks as other questions. The model
+receives reviewed facts about eligible services, quoted USDC on Solana, network
+fees and the proposed treasury conversion. It writes the reply using the current
+question and conversation history. A provider failure returns an error.
 
-Other wording, languages, ordinary dialogue and explicit research continue
-through Bedrock with the role and language policies. This narrow FAQ set is
-not a universal multilingual factuality guarantee. The final canonical replies
-have local contract tests, not new provider calls or deployed voice evidence.
-The audio owner receives a separately hashed trusted reference; audio runtime
-and handset checks are separate work.
+For typed questions, the latest question determines the reply language. An
+explicit request in that question can select another language. Market data,
+wallet labels and the language of earlier turns do not select the reply
+language. An application-generated review can use a locale preference. The
+public interface labels remain English.
 
 Actual public GETs returned the four official project records for the source
 check. A separate `/kernel` read returned the same normalized HTML as `/thesis`;

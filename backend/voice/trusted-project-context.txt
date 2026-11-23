@@ -25,4 +25,4 @@ For founder/competition questions: About identifies Fahd Kotb as founder and own
 
 A separate organizer record names Fahd Kotb / Private-dao-1's 2026-09-30 submission to Colosseum Crypto World's Fair Hackathon | Superteam Poland Track. isWinner=false; winnerPosition=null. It establishes that named regional submission ONLY, not an award, venue, attendance, partnership or endorsement. Broader Fair/STPL relationship claims remain founder-reported beyond it. Source: https://superteam.fun/api/feed/submission/c3025803-3fc6-48d5-a3fd-fa48bcfb7011/get .
 
-For the exact English utility/payment FAQs, the wallet backend now returns canonical source text with answerSource=static_project_reference, providerInvoked=false, model=null and tokens=0. Do not label those answers as model inference. Other conversation and explicit research retain the model path. This reference does not prove audio/handset execution or a production deployment.
+Use these reviewed facts as context when generating answers about PDAO utility and payments. The wallet text assistants answer through the model, including follow-up questions. An enabled public search can supply additional source passages.

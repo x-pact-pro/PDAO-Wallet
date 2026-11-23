@@ -584,6 +584,26 @@ describe('SPR public guidance on the three text entries', () => {
     }
   })
 
+  it.each(entries)('sends only a projected question and resolved language tag on %s', async entry => {
+    for (const [question, fallback, expected] of [
+      ['Что остаётся публичным в Helius SPR? У меня запись fixture-current-note.', 'en-US', 'ru'],
+      ['Helius SPR? Ответьте по-русски. fixture-current-note', 'en-US', 'ru'],
+      ['Что остаётся публичным в Helius SPR? Answer in English. fixture-current-note', 'ru-RU', 'en'],
+      ['Helius SPR? fixture-current-note', 'fr-CA-x-fixture-locale', 'fr'],
+      ['Helius SPR? fixture-current-note', undefined, 'en'],
+    ] as const) {
+      const { handler, bedrockCalls } = testRuntime()
+      const res = await handler(requestFor(entry, `Policy context: fixture-wrapper-note.\nUser question: ${question}`,
+        { responseLanguage: fallback }))
+      expect(res.statusCode).toBe(200)
+      const command = bedrockCalls[0].input as any
+      expect(command.system[0].text).toContain(`Answer the public question in ${expected}.`)
+      expect(command.messages).toHaveLength(1)
+      expect(JSON.stringify(command)).not.toMatch(/fixture-(?:current-note|wrapper-note|locale)|Что остаётся|Ответьте/)
+      expect(command.system[0].text).not.toMatch(/UI locale fallback|Required language for this generated review/)
+    }
+  })
+
   it.each(entries)('blocks supplied SPR private fields before external calls on %s', async entry => {
     for (const request of [
       requestFor(entry, 'SPR viewingKey: fixture-private-content'),
@@ -632,9 +652,10 @@ describe('SPR public guidance on the three text entries', () => {
   })
 })
 
-describe('bounded canonical monetary FAQs after real grounding failures', () => {
-  it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('returns sourced facts with truthful non-model metadata in %s', async entry => {
-    const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [new Error('Model must not decide these monetary facts')])
+describe('model-generated answers grounded in project monetary facts', () => {
+  it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('uses provider output for the project FAQ and its follow-up in %s', async entry => {
+    const replies = ['First provider response about eligible services.', 'Second provider response about the USDC quote.']
+    const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [...replies])
     const authenticated = entry === 'authenticated-bot'
     const request = authenticated ? event('fixture-canonical-user') : askEvent('203.0.113.99')
     const payload = (question: string, history: unknown[] = []) => ({
@@ -647,10 +668,7 @@ describe('bounded canonical monetary FAQs after real grounding failures', () => 
     expect(first.statusCode).toBe(200)
     const firstBody = JSON.parse(first.body)
     const answer = firstBody[authenticated ? 'analysis' : 'answer']
-    expect(answer).toContain('current terms determine eligibility')
-    expect(answer).toContain('third-party seller services are excluded')
-    expect(answer).toContain('this review has not verified it running')
-    expect(answer).not.toContain('not live yet')
+    expect(answer).toBe(replies[0])
     request.body = JSON.stringify(payload('So what would I actually pay with?', [
       { role: 'user', content: firstQuestion }, { role: 'assistant', content: answer },
     ]))
@@ -658,23 +676,25 @@ describe('bounded canonical monetary FAQs after real grounding failures', () => 
     expect(second.statusCode).toBe(200)
     const secondBody = JSON.parse(second.body)
     const followup = secondBody[authenticated ? 'analysis' : 'answer']
-    expect(followup).toContain('exact quoted USDC transfer on Solana')
-    expect(followup).toContain('network fee shown separately where available')
-    expect(followup).toContain('does not authorize an additional PDAO payment or conversion of your principal')
+    expect(followup).toBe(replies[1])
     for (const body of [firstBody, secondBody]) {
-      expect(body.answerSource).toBe('static_project_reference')
-      expect(body.providerInvoked).toBe(false)
-      expect(body.model).toBeNull()
-      expect(body.tokens).toBe(0)
+      expect(body.model).toBe('qwen.qwen3-32b-v1:0')
+      expect(body.tokens).toBe(12)
       expect(body.executable).toBe(false)
       expect(body).not.toHaveProperty('sources')
     }
-    expect(bedrockCalls).toEqual([])
+    expect(bedrockCalls).toHaveLength(2)
+    for (const call of bedrockCalls) {
+      const input = call.input as any
+      expect(input.system[0].text).toContain('exact quoted USDC transfer on Solana')
+      expect(input.system[0].text).toContain('third-party seller services are excluded')
+      expect(input.system[0].text).toContain('not verified running conversion')
+    }
     expect(researchCalls).toEqual([])
     expect([...counters.values()].every(value => value.requests === 2)).toBe(true)
   })
 
-  it('keeps origin, identity and quota checks on canonical answers', async () => {
+  it('keeps origin, identity and quota checks on project questions', async () => {
     const { handler, bedrockCalls, counters } = testRuntime()
     const request = askEvent('203.0.113.100', 'What is PDAO useful for?')
     expect((await handler({ ...request, headers: { origin: 'https://unlisted.invalid' } })).statusCode).toBe(403)
@@ -684,7 +704,19 @@ describe('bounded canonical monetary FAQs after real grounding failures', () => 
     expect(counters.size).toBe(0)
     for (let i = 0; i < 3; i++) expect((await handler(request)).statusCode).toBe(200)
     expect((await handler(request)).statusCode).toBe(429)
-    expect(bedrockCalls).toEqual([])
+    expect(bedrockCalls).toHaveLength(3)
+  })
+
+  it.each(['ask', 'authenticated-bot'])('reports an unavailable provider on project questions in %s', async entry => {
+    const { handler, bedrockCalls } = testRuntime({}, [new Error('Provider unavailable')])
+    const request = entry === 'ask' ? askEvent() : event('fixture-faq-owner')
+    const question = 'What do I pay with for PrivatePAY?'
+    request.body = JSON.stringify(entry === 'ask' ? { message: question } : { task: 'bot_policy_review', prompt: question })
+    const res = await handler(request)
+    expect(res.statusCode).toBe(503)
+    expect(bedrockCalls).toHaveLength(1)
+    expect(JSON.parse(res.body)).not.toHaveProperty('answer')
+    expect(JSON.parse(res.body)).not.toHaveProperty('analysis')
   })
 
   it('preserves provider inference for other languages, wording, ungrounded follow-ups and explicit research', async () => {
@@ -1085,7 +1117,7 @@ describe('multilingual Ask and Trader provider contracts (fixture transport)', (
     for (const [index, context] of ['ask', 'bot_policy_review', 'trade_quote_review'].entries()) {
       const request = askEvent(`203.0.113.${40 + index}`)
       request.body = JSON.stringify({
-        message: 'Review the supplied data. No timestamped prices or liquidity supplied.',
+        message: 'Review this locally saved trading-bot policy as research only. No timestamped prices or liquidity supplied.',
         context, responseLanguage: 'ar-EG', modelId: 'caller-cannot-select-a-model',
       })
       const response = await handler(request)
@@ -1138,13 +1170,13 @@ describe('multilingual Ask and Trader provider contracts (fixture transport)', (
     expect(JSON.parse(response.body)).toMatchObject({ model: 'fixture-trader-model', executable: false })
     const command = bedrockCalls[0].input as any
     expect(command.messages.at(-1).content[0].text).toBe('What does my daily limit mean?')
-    expect(command.system[0].text).toMatch(/Required language for this generated review: (?:American English|English \(United States\)) \(en-US\)/)
+    expect(command.system[0].text).toContain('follow the language of the latest natural user question')
     expect(command.system[0].text).toContain('trading-bot policy reviewer')
     expect(command.system[0].text).toContain('Never sign, broadcast, place or authorize a trade')
     expect(command.toolConfig).toBeUndefined()
   })
 
-  it('forwards the native bot draft and a budget follow-up to Trader with the selected language', async () => {
+  it('forwards the native bot draft and a language-switching follow-up with the original policy', async () => {
     const { handler, bedrockCalls, researchCalls } = testRuntime({
       PDAO_ASK_MODEL_ID: 'fixture-ask', PDAO_TRADER_MODEL_ID: 'fixture-trader',
     }, ['First fixture reply', 'Second fixture reply'])
@@ -1156,7 +1188,7 @@ describe('multilingual Ask and Trader provider contracts (fixture transport)', (
     request.body = buildAskBody(first, [], [], 'en-US', undefined, { context: 'bot_policy_review' })
     const response = await handler(request)
     expect(JSON.parse(response.body)).toMatchObject({ answer: 'First fixture reply', model: 'fixture-trader', executable: false })
-    const second = `Saved policy. ${fields.replace('order USD: 25', 'order USD: 20')}\nUser question: Suppose $20 was already counted against today’s USD budget. What if I use $15 instead?`
+    const second = `Saved policy. ${fields.replace('order USD: 25', 'order USD: 20')}\nUser question: لو صرفت ٢٠ دولار قبل كده، ينفع أستخدم ١٥ دولار دلوقتي؟`
     const history = [{ role: 'user', content: question }, { role: 'assistant', content: 'First fixture reply' }]
     request.body = buildAskBody(second, history, [], 'en-US', undefined, { context: 'bot_policy_review', interaction: 'conversation' })
     const followup = await handler(request)
@@ -1172,7 +1204,8 @@ describe('multilingual Ask and Trader provider contracts (fixture transport)', (
       expect(command.modelId).toBe('fixture-trader')
       expect(command.toolConfig).toBeUndefined()
       const system = command.system[0].text
-      expect(system).toMatch(/selected bot response language, .* \(en-US\), unless the customer explicitly requests another language/)
+      expect(system).toContain('Use the language of the latest customer question')
+      expect(system).toMatch(/Only if the question has no identifiable language, use .* \(en-US\)/)
       expect(system).toContain('Respect its draft or saved label; neither establishes active enforcement')
       expect(system).toContain('Compare a proposed order with the per-order cap in the same currency')
       expect(system).toContain('No. $40 exceeds the $25 limit by $15.')
