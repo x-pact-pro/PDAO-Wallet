@@ -7,16 +7,17 @@ import { bytesToNativeBase64 } from './nativeSend'
 import { preparePumpCurve, simulatePump, type PumpQuote, type PumpQuoteRpc, type PumpSelection } from './pumpCurve'
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 import type { PreparedSolanaTransaction } from './walletVault'
+import { assertNewSwapSignature, checkPriorSwap, pumpReceiptKey as receiptKey } from './swapReceiptHistory'
 
-type PumpRpc = PumpQuoteRpc & Pick<Connection, 'sendRawTransaction' | 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid'>
+type PumpRpc = PumpQuoteRpc & Pick<Connection, 'sendRawTransaction' | 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid' | 'getTransaction' | 'getGenesisHash'>
 type PumpExecution = {
   signal: AbortSignal
   assertCurrent(): void
   sign(transaction: PreparedSolanaTransaction): Promise<string>
   onReceipt(receipt: JupiterReceipt): void
+  acknowledgedSignature?: string
 }
 type PumpLock = (action: () => Promise<void>) => Promise<void>
-const receiptKey = 'pdao-pump-curve-receipt-v1'
 
 export function describePumpPriceReview(quote: PumpQuote): TradePriceReview {
   const buy = quote.selection.side === 'buy'
@@ -63,16 +64,14 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
         }
         current()
         const previous = readReceipt()
-        if (previous && !['finalized', 'failed', 'expired'].includes(await readStatus(previous))) {
-          options.onReceipt(previous)
-          throw new Error('Wait for the previous Pump transaction status before trading again.')
-        }
+        const unsigned = prepared.transaction
+        const messageHash = await jupiterMessageHash(unsigned)
+        await checkPriorSwap(storage(), receiptKey, previous, messageHash, prepared.blockhash, options.acknowledgedSignature, readStatus, options.onReceipt)
+        current()
         await simulatePump(rpc, prepared, options.signal)
         current()
         quotes.delete(quote)
-        const unsigned = prepared.transaction
         const priceReview = describePumpPriceReview(prepared.quote)
-        const messageHash = await jupiterMessageHash(unsigned)
         current()
         const signedBase64 = await options.sign({ version: 'v0', requiredSigners: [quote.selection.payer],
           transactionBase64: bytesToNativeBase64(unsigned.serialize()) })
@@ -93,6 +92,8 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
         const receipt = Object.freeze({ signature: bs58.encode(signature), blockhash: prepared.blockhash,
           lastValidBlockHeight: prepared.lastValidBlockHeight.toString(), messageHash, priceReview })
         const store = storage()
+        if (readReceipt()?.signature !== previous?.signature) throw new Error('The saved Pump receipt changed. Check the original transaction.')
+        assertNewSwapSignature(store, receiptKey, receipt.signature, previous)
         saveJupiterReceipt({ setItem: (_, value) => store.setItem(receiptKey, value) }, receipt)
         const saved = readReceipt()
         if (saved?.signature !== receipt.signature || saved.messageHash !== receipt.messageHash ||

@@ -1,7 +1,17 @@
 import { PublicKey } from '@solana/web3.js'
 
 export const PUMP_AMM = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'
+export const PUMP_AMM_DEX_LABEL = 'Pump.fun Amm'
 export const PUMP_VOLUME_SIZE = 137
+export class UnsupportedJupiterRouteShape extends Error {}
+
+export function pumpAmmInRoutePlan(order: unknown): boolean | undefined {
+  if (!order || typeof order !== 'object' || !('router' in order) || order.router !== 'metis' ||
+      !('routePlan' in order) || !Array.isArray(order.routePlan) || !order.routePlan.length) return undefined
+  const labels = order.routePlan.map(step => step?.swapInfo?.label)
+  if (!labels.every(label => typeof label === 'string' && label.trim())) return undefined
+  return labels.includes(PUMP_AMM_DEX_LABEL)
+}
 // Pump AMM Anchor IDL close_user_volume_accumulator, f945a4da9667548a in base58.
 export const CLOSE_PUMP_VOLUME = 'ihFZiQrP7CM'
 export function matchesPumpVolumeClose(accounts: string[], payer: string, volume: string | null) {

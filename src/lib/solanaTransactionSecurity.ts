@@ -3,7 +3,7 @@ import type { Connection, SimulatedTransactionResponse, TokenBalance, Transactio
 import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, readJupiterSwapMint, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
-import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, type TransitAccount } from './jupiterTransit.ts'
+import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
@@ -140,9 +140,14 @@ function inspectSimulation(
     const program = inner.programId.toBase58()
     if (inner.stackHeight === 2) parentProgram = program
     if (program === PUMP_AMM && 'data' in inner && inner.data === CLOSE_PUMP_VOLUME) {
-      if (inner.stackHeight !== 2 || !paidVolumeRent || volumeClosed ||
-          !matchesPumpVolumeClose(inner.accounts.map(key => key.toBase58()), payer, volume))
+      if (inner.stackHeight !== 2 || volumeClosed || !matchesPumpVolumeClose(inner.accounts.map(key => key.toBase58()), payer, volume))
         throw new Error('Pump AMM tried to close an unreviewed volume account.')
+      if (!paidVolumeRent) {
+        const index = volume ? keys.indexOf(volume) : -1
+        if (preBalances[index] > 0n && postBalances[index] === 0n)
+          throw new UnsupportedJupiterRouteShape('This route closes an existing Pump AMM volume account.')
+        throw new Error('Pump AMM tried to close an unreviewed volume account.')
+      }
       volumeClosed = true
     }
     if (program !== SPL && program !== TOKEN_2022 && program !== SYSTEM) continue
@@ -218,7 +223,7 @@ function inspectSimulation(
 export async function inspectJupiterSwap({ connection, transaction, intent }: {
   connection: SwapRpc
   transaction: VersionedTransaction
-  intent: JupiterIntent
+  intent: JupiterIntent & { excludePumpAmm?: true }
 }): Promise<InspectedSwap> {
   const message = transaction.message
   const payer = message.staticAccountKeys[0]
@@ -251,6 +256,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   const [wsol, tokenAccount] = await Promise.all([derive(SOL_MINT, SPL), derive(token.mint, token.program)])
   const keyList = message.getAccountKeys({ accountKeysFromLookups })
   const addresses = Array.from({ length: keyList.length }, (_, index) => keyList.get(index)!.toBase58())
+  if (intent.excludePumpAmm && addresses.some(address => address === PUMP_AMM))
+    throw new Error('The alternate transaction still includes Pump AMM.')
   if (new Set(addresses).size !== addresses.length) throw new Error('Swap contains duplicate resolved account keys.')
   const writableAccounts = addresses.filter((_, index) => message.isAccountWritable(index))
   const route = instructions.find(ix => ix.programId.toBase58() === JUPITER)
@@ -258,7 +265,11 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   const transit = new Map<string, TransitAccount>()
   await Promise.all((intent.intermediateMints ?? []).map(async mint => {
     const address = await derive(mint, SPL)
-    if (!writableRouteKey(address)) return // Shared Jupiter custody does not touch a wallet ATA.
+    if (!writableRouteKey(address)) {
+      if (writableRouteKey(await derive(mint, TOKEN_2022)))
+        throw new UnsupportedJupiterRouteShape('This route uses a Token-2022 intermediate wallet account.')
+      return // Shared Jupiter custody does not touch a wallet ATA.
+    }
     const current = await readJupiterSwapMint(connection, mint)
     if (current.program !== SPL) throw new Error('Unsupported intermediate token program.')
     transit.set(address, { mint, decimals: current.decimals, credit: 0n, used: false })

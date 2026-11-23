@@ -40,6 +40,7 @@ import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMessage, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
+import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
@@ -51,6 +52,7 @@ import {
 } from './lib/jupiterOrder'
 import { executeJupiterSwap } from './lib/jupiterExecution'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
+import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
 import {
@@ -1144,6 +1146,7 @@ function reviewLaunchQuote(summary: string, signal: AbortSignal) {
 }
 
 type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageBps?: 0 | 50 | 100 }
+type AlternateRouteRequest = Pick<JupiterIntent, 'platformFeeBps' | 'feeMint' | 'maxSignatureFee' | 'maxPriorityFee'> & { params: string }
 
 let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; custom: boolean; paySol: boolean; mint: string; amount: string
@@ -1199,9 +1202,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
   const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy))
   const [error, setError] = useState('')
+  const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
   const [chainState, setChainState] = useState<JupiterChainState>('pending')
+  const [receiptCheck, setReceiptCheck] = useState(0)
+  const [acknowledgedSignature, setAcknowledgedSignature] = useState<string>()
   const operation = useRef<AbortController | null>(null)
   const mounted = useRef(false)
   const payerRevision = useRef(0)
@@ -1263,7 +1269,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     return () => { mounted.current = false; operation.current?.abort(); aiRequest.current?.abort() }
   }, [])
   const inputDecimals = paySol ? 9 : order?.token?.decimals ?? 6
-  const pending = Boolean(execution && !['finalized', 'failed', 'expired'].includes(chainState))
+  const pending = Boolean(execution && !['finalized', 'failed'].includes(chainState) &&
+    !(chainState === 'expired' && acknowledgedSignature === execution.signature))
   useEffect(() => {
     const updateReceipt = (event: StorageEvent) => {
       if (event.key !== jupiterReceiptKey) return
@@ -1290,7 +1297,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     }
     void observe()
     return () => { active = false; window.clearTimeout(timer) }
-  }, [execution])
+  }, [execution, receiptCheck])
   const marketId = paySol ? 'solana' : counterMint === USDC_MINT ? 'usd-coin' : undefined
   const marketAsset = priceState === 'live' && marketId ? prices.find(coin => coin.id === marketId) : undefined
   const marketEstimate = marketHoldingUsd(amount, marketAsset)
@@ -1299,6 +1306,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     aiRequest.current?.abort()
     aiRequest.current = null
     setDiscussedQuote(null)
+    setAlternateRequest(undefined)
     setReviewedSwap(null); setPassphrase(''); setError('')
     setAiReview(''); setAiReviewError(''); setAiReviewBusy(false)
   }
@@ -1377,11 +1385,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       }
     }
   }
-  const getQuote = async () => {
-    if (operation.current || pending || !payerAddress || !amount.trim()) return
+  const getQuote = async (alternate = false) => {
+    if (operation.current || pending || !payerAddress || !amount.trim() || (alternate && !alternateRequest)) return
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('quote'); clearQuote()
+    let originalPumpRequest: AlternateRouteRequest | undefined
     try {
       const identity = custom ? parseLaunchTokenInput(tokenInput) : null
       if (custom && !identity) throw new Error('Enter a Solana mint address or supported token share link.')
@@ -1402,14 +1411,28 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         slippageBps: String(slippageBps),
         priorityFeeLamports: String(MAX_JUPITER_PRIORITY_LAMPORTS), broadcastFeeType: 'maxCap',
       })
+      if (alternate) {
+        if (alternateRequest?.params !== params.toString()) throw new Error('The swap changed. Review the new selection.')
+        params.set('excludeDexes', PUMP_AMM_DEX_LABEL)
+      }
       const requestedAt = Date.now()
       const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, {
         headers: { accept: 'application/json' }, signal,
       })
       const body: unknown = await response.json()
       if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
-      const intent = readJupiterIntent(body, selection, requestedAt)
+      const quote = readJupiterIntent(body, selection, requestedAt)
+      const usesPump = pumpAmmInRoutePlan(body)
+      if (alternate && usesPump !== false) throw new Error('Jupiter did not return a route excluding Pump AMM.')
+      if (alternate && (!alternateRequest || quote.platformFeeBps !== alternateRequest.platformFeeBps ||
+          quote.feeMint !== alternateRequest.feeMint || quote.maxSignatureFee !== alternateRequest.maxSignatureFee ||
+          quote.maxPriorityFee !== alternateRequest.maxPriorityFee))
+        throw new Error('The alternate route has different fee terms.')
+      const intent = alternate ? Object.freeze({ ...quote, excludePumpAmm: true as const }) : quote
       const transaction = decodeJupiterTransaction(intent.transactionBase64)
+      if (!alternate && usesPump) originalPumpRequest = { params: params.toString(),
+        platformFeeBps: quote.platformFeeBps, feeMint: quote.feeMint,
+        maxSignatureFee: quote.maxSignatureFee, maxPriorityFee: quote.maxPriorityFee }
       const checked = await inspectJupiterSwap({ connection, transaction, intent })
       assertCurrentSigner(revision, signal)
       assertJupiterReviewCurrent(intent, selection)
@@ -1418,7 +1441,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         price: tradePriceSummary(describeJupiterPriceReview(intent)),
       })
     } catch (reason) {
-      if (mounted.current && !request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.')
+      if (mounted.current && !request.signal.aborted) {
+        const detail = reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.'
+        setError(alternate ? `No supported alternate quote is ready. ${detail}` : detail)
+        if (reason instanceof UnsupportedJupiterRouteShape && originalPumpRequest)
+          setAlternateRequest(originalPumpRequest)
+      }
     } finally {
       if (operation.current === request) {
         operation.current = null
@@ -1443,6 +1471,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const connection = new Connection(solanaMainnetRpcUrl, 'confirmed')
       const result = await executeJupiterSwap({
         order, inspection, connection, storage: localStorage, assertCurrent: current,
+        acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
         reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
         async sign(prepared) {
           if (selectedExternal) return signWithExternalSolanaWallet(selectedExternal, prepared)
@@ -1474,7 +1503,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 
   const receiptLabel: Record<JupiterChainState, string> = {
     pending: 'Awaiting Solana confirmation', confirmed: 'Confirmed on Solana', finalized: 'Finalized on Solana',
-    failed: 'Solana finalized the transaction with an error', expired: 'Blockhash expired without an observed transaction',
+    failed: 'Solana finalized the transaction with an error', expired: 'Blockhash expired · original swap outcome unknown',
     unavailable: 'Solana receipt lookup unavailable',
   }
   function assetButton(leg: 'pay' | 'receive', token: TradeToken | undefined, symbol: string, address: string) {
@@ -1527,26 +1556,31 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Signing wallet<select disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
-    {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit">
+    {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit" open={inputBalance.balance === '0' || undefined}>
       <summary>Receive {from} in your PDAO wallet</summary>
-      <p>Send {from} on Solana to this address. {paySol ? 'Leave some SOL for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
+      <p>{inputBalance.balance === '0' && `This PDAO wallet has 0 ${from}. `}Send {from} on Solana to this address. {paySol ? 'Leave some SOL for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
       <PublicWalletAddress address={selectedLocal.solanaAddress} label="PDAO wallet Solana" onToast={onToast ?? (() => {})} />
       <button type="button" className="button-secondary" disabled={inputBalance.loading} onClick={() => setBalanceRefresh(key => key + 1)}>Refresh balance</button>
     </details>}
     {reviewedSwap && order && inspection && <div className="swap-review">
-      <div><span className="status-light live" /><b>Inspected order · simulation passed</b><small>Review by <time dateTime={new Date(order.expiresAt).toISOString()}>{new Date(order.expiresAt).toLocaleTimeString()}</time>. Network validity is checked again before submission.</small></div>
+      <div><span className="status-light live" /><b>Review your swap</b><small>Price valid until <time dateTime={new Date(order.expiresAt).toISOString()}>{new Date(order.expiresAt).toLocaleTimeString()}</time></small></div>
       <dl>
-        {order.token && <><dt>Verified SPL mint</dt><dd><bdi dir="ltr">{order.token.mint}</bdi></dd></>}
-        <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
-        <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
-        <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
+        <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>Maximum slippage in signed order</dt><dd>{order.slippageBps} bps</dd>
         <dt>Jupiter fee</dt><dd>{order.platformFeeBps} bps{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'Selected token'}` : ''}</dd>
         <dt>Network fee ceiling</dt><dd>{reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
         <dt>Account rent ceiling</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
       </dl>
-      <p>The fill may improve. The swap can fail if the minimum is unavailable. Solana network fees are separate and may apply to a failed transaction.</p>
+      <details className="routed-trade-help"><summary>Wallet and route details</summary>
+        <dl>
+          <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
+          {order.token && <><dt>Verified SPL mint</dt><dd><bdi dir="ltr">{order.token.mint}</bdi></dd></>}
+          <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
+          <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
+          <dt>Maximum slippage in signed order</dt><dd>{order.slippageBps} bps</dd>
+        </dl>
+        <p>Simulation passed. Solana checks the minimum when the swap executes. Network fees can apply if it fails.</p>
+      </details>
       <details key={reviewedSwap.quote.reference} className="trade-ai-review"
         onToggle={event => setDiscussedQuote(event.currentTarget.open ? reviewedSwap.quote.reference : null)}>
         <summary>Discuss this quote</summary>
@@ -1559,14 +1593,20 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       </details>
     </div>}
     {error && <div className="form-error" role="alert">{error}</div>}
-    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' || chainState === 'expired' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
+    {alternateRequest && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
+      onClick={() => void getQuote(true)}>Try another route</button>}
+    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
+      {chainState === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === execution.signature}
+        onCheck={() => setReceiptCheck(value => value + 1)}
+        onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} />}</div>}
+    <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
     {!order && !pending && !localWallets.length && <LocalWalletSetup onSaved={record => {
       operation.current?.abort()
       clearQuote()
       setLocalWallets(records => [...records, record])
       setPayerId(`local:${record.id}`)
-    }} onConnect={connectAnotherWallet} compact={connectedSolana.length > 0} />}
+    }} onConnect={connectAnotherWallet} />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit" onClick={() => void getQuote()} disabled={Boolean(busy || pending || !amount.trim())}>{busy === 'quote' ? 'Getting quote…' : 'Review swap'}<ArrowRight size={16} /></button>}
     {busy === 'quote' && <button type="button" className="button-secondary trade-cancel" onClick={() => {
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()

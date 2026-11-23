@@ -1,8 +1,7 @@
-import { verifyAsync } from '@noble/ed25519'
-import { Connection, PublicKey, VersionedTransaction, type CompiledInnerInstruction, type MessageV0, type TokenBalance, type VersionedTransactionResponse } from '@solana/web3.js'
+import { Connection, PublicKey, type CompiledInnerInstruction, type MessageV0, type TokenBalance, type VersionedTransactionResponse } from '@solana/web3.js'
 import bs58 from 'bs58'
 import type { VerifiedTradeFill } from './executionPrice'
-import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, jupiterMessageHash, type JupiterReceipt } from './jupiterOrder'
+import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, verifyFinalizedSwapReceipt, type JupiterReceipt } from './jupiterOrder'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute'
 import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, type TransitAccount } from './jupiterTransit'
 import { solanaMainnetRpcUrl } from './solanaMainnet'
@@ -50,23 +49,9 @@ function tokenChanges(payer: string, before?: TokenBalance[] | null, after?: Tok
 }
 
 export async function inspectFinalizedSwap(receipt: JupiterReceipt, response: VersionedTransactionResponse | null): Promise<FinalizedSwap> {
-  const message = response?.transaction.message
-  const meta = response?.meta
-  if (!response || !message || message.version !== 0 || !meta || response.transaction.signatures.length !== 1 ||
-      response.transaction.signatures[0] !== receipt.signature || message.recentBlockhash !== receipt.blockhash ||
-      message.header.numRequiredSignatures !== 1 || typeof response.slot !== 'bigint' || response.slot < 0n ||
-      typeof meta.fee !== 'bigint' || meta.fee < 0n || typeof meta.preBalances[0] !== 'bigint' ||
-      typeof meta.postBalances[0] !== 'bigint' || meta.preBalances[0] < 0n || meta.postBalances[0] < 0n ||
-      meta.preBalances.length !== meta.postBalances.length || meta.err === undefined) {
-    throw new Error('Finalized transaction details are unavailable for this receipt.')
-  }
-  const owner = message.staticAccountKeys[0]
-  if (!owner || !await verifyAsync(bs58.decode(receipt.signature), message.serialize(), owner.toBytes(), { zip215: false }))
-    throw new Error('The finalized message does not match the wallet signature.')
-  if (receipt.messageHash !== undefined && await jupiterMessageHash(new VersionedTransaction(message)) !== receipt.messageHash)
-    throw new Error('The finalized message does not match the saved review.')
+  const { owner, meta, slot } = await verifyFinalizedSwapReceipt(receipt, response)
   return {
-    payer: owner.toBase58(), slot: response.slot.toString(), successful: meta.err === null,
+    payer: owner.toBase58(), slot: slot.toString(), successful: meta.err === null,
     networkFee: exactAmount(meta.fee, 9), nativeChange: exactAmount(meta.postBalances[0] - meta.preBalances[0], 9, true),
     tokenChanges: tokenChanges(owner.toBase58(), meta.preTokenBalances, meta.postTokenBalances),
     fill: null,
@@ -350,10 +335,11 @@ export async function readFinalizedSwap(receipt: JupiterReceipt, signal: AbortSi
   ])
   const original = status.value[0]
   if (genesis !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' || !response?.meta || status.value.length !== 1 ||
-      !original || original.confirmationStatus !== 'finalized' || original.slot !== response.slot || status.context.slot < response.slot ||
-      (original.err === null) !== (response.meta.err === null)) throw new Error('Solana could not corroborate this finalized receipt.')
+      original === undefined || status.context.slot < response.slot || (original !== null &&
+      (original.confirmationStatus !== 'finalized' || original.slot !== response.slot ||
+      (original.err === null) !== (response.meta.err === null)))) throw new Error('Solana could not corroborate this finalized receipt.')
   const details = await inspectFinalizedSwap(receipt, response)
-  if (details.successful) details.fill = await finalizedFill(connection, response)
+  if (original && details.successful) details.fill = await finalizedFill(connection, response)
   signal.throwIfAborted()
   return details
 }

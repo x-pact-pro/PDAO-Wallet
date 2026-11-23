@@ -9,6 +9,8 @@ import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/fea
 import { canSignMainnetSwap, signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import type { JupiterChainState, JupiterReceipt } from './lib/jupiterOrder'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
+import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
+import { pumpReceiptKey } from './lib/swapReceiptHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
 import { describePumpPriceReview, pumpTradeAdapter } from './lib/pumpTrade'
@@ -34,6 +36,7 @@ type PumpTradeAdapter = {
     assertCurrent(): void
     sign(transaction: PreparedSolanaTransaction): Promise<string>
     onReceipt(receipt: JupiterReceipt): void
+    acknowledgedSignature?: string
   }): Promise<void>
   readReceipt(): JupiterReceipt | null
   readStatus(receipt: JupiterReceipt): Promise<JupiterChainState>
@@ -62,7 +65,7 @@ const chainLabel: Record<JupiterChainState, string> = {
   confirmed: 'Confirmed on Solana',
   finalized: 'Finalized on Solana',
   failed: 'Solana finalized the transaction with an error',
-  expired: 'The blockhash expired without an observed transaction',
+  expired: 'Blockhash expired · original swap outcome unknown',
   unavailable: 'Solana status unavailable. The transaction may still land.',
 }
 
@@ -122,6 +125,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
   const [observation, setObservation] = useState<{ receipt: JupiterReceipt; status: JupiterChainState } | null>(null)
   const [receiptReady, setReceiptReady] = useState(false)
+  const [acknowledgedSignature, setAcknowledgedSignature] = useState<string>()
+  const [receiptCheck, setReceiptCheck] = useState(0)
   const [analysis, setAnalysis] = useState<{ text: string; error: boolean } | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const operation = useRef<{ controller: AbortController; kind: 'quote' | 'execute' } | null>(null)
@@ -137,7 +142,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const balance = useSwapBalance(wallet?.address ?? '', side === 'buy' ? NATIVE_SOL_ADDRESS : tokenInput)
   const activeWallet = useRef(wallet)
   const receipt = observation?.receipt
-  const pending = Boolean(observation && !isTerminal(observation.status))
+  const pending = Boolean(observation && !['finalized', 'failed'].includes(observation.status) &&
+    !(observation.status === 'expired' && acknowledgedSignature === observation.receipt.signature))
 
   function clearReview() {
     revision.current++
@@ -225,7 +231,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     }
     void observe(receipt)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [adapter, receipt])
+  }, [adapter, receipt, receiptCheck])
 
   useEffect(() => {
     if (!review) return
@@ -301,6 +307,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         assertCurrent()
         await adapter.execute(quote, {
           signal,
+          acknowledgedSignature: acknowledgedSignature === receipt?.signature ? acknowledgedSignature : undefined,
           assertCurrent,
           async sign(prepared) {
             assertCurrent()
@@ -416,7 +423,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         {wallet
           ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady)}>Get quote</button>
           : null}
-        {!localWallets.length && !pending && !review && <LocalWalletSetup compact={wallets.length > 0} onConnect={onOpenWallets} onSaved={record => {
+        {!localWallets.length && !pending && !review && <LocalWalletSetup onConnect={onOpenWallets} onSaved={record => {
           edit()
           setLocalWallets(records => [...records, record])
           setWalletId(`local:${record.id}`)
@@ -447,7 +454,11 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       <h3>{chainLabel[observation.status]}</h3>
       <a href={`https://solscan.io/tx/${encodeURIComponent(receipt.signature)}`} target="_blank" rel="noopener noreferrer">View transaction on Solscan</a>
       <code dir="ltr">{receipt.signature}</code>
+      {observation.status === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === receipt.signature}
+        onCheck={() => setReceiptCheck(value => value + 1)}
+        onContinue={() => { edit(); setAcknowledgedSignature(receipt.signature) }} />}
       {(observation.status === 'finalized' || observation.status === 'failed') && <SwapReceiptDetails key={receipt.signature} receipt={receipt} />}
     </section>}
+    <SwapRecoveryHistory storageKey={pumpReceiptKey} currentSignature={receipt?.signature} />
   </section>
 }

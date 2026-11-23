@@ -1,22 +1,23 @@
-import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
+import { Keypair, PublicKey, TransactionMessage, VersionedTransaction, type VersionedTransactionResponse } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { describe, expect, it, vi } from 'vitest'
 import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
 import { inspectFinalizedSwap } from './finalizedSwap'
+import { readSwapArchive } from './swapReceiptHistory'
 import {
-  describeJupiterPriceReview, jupiterMessageHash, jupiterReceiptKey, readJupiterIntent, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
+  describeJupiterPriceReview, jupiterMessageHash, jupiterReceiptKey, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, SOL_MINT, USDC_MINT, type JupiterIntent,
 } from './jupiterOrder'
 
-async function fixture() {
+async function fixture(lifetime = 33, lastValidBlockHeight = '120') {
   // The deterministic signer and message exist only in this fixture. All RPC and provider I/O is injected.
   const payer = await Keypair.fromSeed(new Uint8Array(32).fill(21))
-  const blockhash = new PublicKey(new Uint8Array(32).fill(33)).toBase58() as unknown as NonNullable<ConstructorParameters<typeof TransactionMessage>[0]['recentBlockhash']>
+  const blockhash = new PublicKey(new Uint8Array(32).fill(lifetime)).toBase58() as unknown as NonNullable<ConstructorParameters<typeof TransactionMessage>[0]['recentBlockhash']>
   const transaction = new VersionedTransaction(new TransactionMessage({
     payerKey: payer.publicKey, recentBlockhash: blockhash, instructions: [],
   }).compileToV0Message())
   const base64 = (tx: VersionedTransaction) => Buffer.from(tx.serialize()).toString('base64')
   const order: JupiterIntent = {
-    transactionBase64: base64(transaction), requestId: 'fixture-order', lastValidBlockHeight: '120',
+    transactionBase64: base64(transaction), requestId: 'fixture-order', lastValidBlockHeight,
     payer: payer.publicKey.toBase58(), inputMint: SOL_MINT, outputMint: USDC_MINT, inputAmount: 100n,
     expiresAt: Date.now() + 25_000, quotedOutput: 20n, minimumOutput: 19n, slippageBps: 100,
     platformFeeBps: 0, feeMint: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
@@ -38,9 +39,11 @@ async function fixture() {
   return {
     order, inspection, signedTransaction, receipt, storage, request,
     connection: {
+      getTransaction: vi.fn().mockResolvedValue(null),
+      getGenesisHash: vi.fn(async () => new PublicKey('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d').toBase58()),
       getSignatureStatuses: vi.fn(async () => ({ context: { slot: 1n }, value: [null] })),
       getBlockHeight: vi.fn(async () => 115n),
-      isBlockhashValid: vi.fn(async () => ({ context: { slot: 1n }, value: true })),
+      isBlockhashValid: vi.fn(async (_hash: typeof blockhash) => ({ context: { slot: 1n }, value: true })),
     },
     assertCurrent: vi.fn(), reinspect: vi.fn(async () => inspection),
     sign: vi.fn(async () => signedTransaction), onReceipt: vi.fn(),
@@ -204,6 +207,68 @@ describe('Jupiter keyless execution', () => {
     expect(reloadedSigner).not.toHaveBeenCalled()
     expect(f.request).toHaveBeenCalledOnce()
     expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
+  })
+
+  it('reconciles a finalized original by signature when the status index has no entry', async () => {
+    const f = await fixture()
+    f.connection.getBlockHeight.mockResolvedValue(121n)
+    f.connection.isBlockhashValid.mockResolvedValue({ context: { slot: 1n }, value: false })
+    const message = VersionedTransaction.deserialize(Buffer.from(f.signedTransaction, 'base64')).message
+    const original: VersionedTransactionResponse = { slot: 1n, version: 0,
+      transaction: { message, signatures: [f.receipt.signature] },
+      meta: { fee: 5000n, err: null, preBalances: [6000n], postBalances: [1000n] } }
+    f.connection.getTransaction.mockResolvedValue(original)
+    const read = () => readJupiterChainStatus(f.connection, f.receipt)
+    expect(await read()).toBe('finalized')
+    expect(f.connection.getTransaction).toHaveBeenCalledWith(f.receipt.signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })
+    f.connection.getSignatureStatuses.mockRejectedValueOnce(Error('history index unavailable')).mockRejectedValueOnce(Error('history index unavailable'))
+    expect(await read()).toBe('finalized')
+    original.meta!.err = 'AccountInUse'
+    expect(await read()).toBe('failed')
+    expect(await readJupiterChainStatus(f.connection, { ...f.receipt, messageHash: '0'.repeat(64) })).toBe('unavailable')
+    original.transaction.signatures[0] = bs58.encode(new Uint8Array(64).fill(9))
+    expect(await read()).toBe('unavailable')
+    f.connection.getTransaction.mockResolvedValueOnce(null).mockRejectedValueOnce(Error('pruned'))
+    expect(await read()).toBe('expired')
+    expect(await read()).toBe('expired')
+    f.connection.getGenesisHash.mockResolvedValueOnce(PublicKey.default.toBase58())
+    expect(await read()).toBe('unavailable')
+  })
+
+  it('preserves a legacy signature before any prompt and keeps the current receipt if archival storage is full', async () => {
+    const old = await fixture(), fresh = await fixture(39)
+    const legacy = { signature: old.receipt.signature, blockhash: old.receipt.blockhash, lastValidBlockHeight: '120' }
+    old.storage.setItem(jupiterReceiptKey, JSON.stringify(legacy))
+    await expect(executeJupiterSwap({ ...old, acknowledgedSignature: legacy.signature })).rejects.toThrow(/already recorded/)
+    expect(old.sign).not.toHaveBeenCalled()
+    fresh.connection.getBlockHeight.mockResolvedValueOnce(121n)
+    fresh.connection.isBlockhashValid.mockResolvedValueOnce({ context: { slot: 1n }, value: false })
+    old.storage.setItem.mockImplementationOnce(() => { throw Error('Archival storage full') })
+    await expect(executeJupiterSwap({ ...fresh, storage: old.storage, acknowledgedSignature: legacy.signature })).rejects.toThrow(/storage full/)
+    expect(readJupiterReceipt(old.storage)).toEqual(legacy)
+    expect(fresh.sign).not.toHaveBeenCalled()
+    expect(fresh.request).not.toHaveBeenCalled()
+  })
+
+  it('requires acknowledgment of the exact original and archives it before a distinct signature', async () => {
+    const old = await fixture(38), fresh = await fixture(39, '160')
+    await executeJupiterSwap(old)
+    fresh.connection.getBlockHeight.mockResolvedValue(121n)
+    fresh.connection.isBlockhashValid.mockImplementation(async hash => ({ context: { slot: 1n }, value: hash === fresh.receipt.blockhash }))
+    const attempt = (acknowledgedSignature?: string) => executeJupiterSwap({ ...fresh, storage: old.storage, acknowledgedSignature })
+    await expect(attempt()).rejects.toThrow(/previous swap/)
+    await expect(attempt(fresh.receipt.signature)).rejects.toThrow(/previous swap/)
+    expect(fresh.sign).not.toHaveBeenCalled()
+    fresh.sign.mockImplementationOnce(async () => {
+      expect(readSwapArchive(old.storage, jupiterReceiptKey)).toEqual([old.receipt])
+      expect(readJupiterReceipt(old.storage)).toEqual(old.receipt)
+      return fresh.signedTransaction
+    })
+    await expect(attempt(old.receipt.signature)).resolves.toHaveProperty('state', 'accepted')
+    expect(readJupiterReceipt(old.storage)).toEqual(fresh.receipt)
+    await expect(executeJupiterSwap({ ...old, acknowledgedSignature: old.receipt.signature })).rejects.toThrow(/archived/)
+    expect(old.request).toHaveBeenCalledOnce()
+    expect(fresh.request).toHaveBeenCalledOnce()
   })
 
   it('refuses a simultaneous approval across wallet windows', async () => {

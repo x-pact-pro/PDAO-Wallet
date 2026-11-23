@@ -1,5 +1,5 @@
 import { verifyAsync } from '@noble/ed25519'
-import { PACKET_DATA_SIZE, PublicKey, VersionedTransaction, type Connection } from '@solana/web3.js'
+import { PACKET_DATA_SIZE, PublicKey, VersionedTransaction, type Connection, type VersionedTransactionResponse } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { parseTradePriceReview, type TradePriceReview } from './executionPrice.ts'
 import { CLASSIC_TOKEN_PROGRAM, decodeSwapMint, TOKEN_2022_PROGRAM, type SwapTokenProgram } from './swapMint.ts'
@@ -211,27 +211,68 @@ export function saveJupiterReceipt(storage: Pick<Storage, 'setItem'>, receipt: J
   storage.setItem(jupiterReceiptKey, JSON.stringify(receipt))
 }
 
+function hasTransactionResult(error: unknown) {
+  return error === null || (typeof error === 'string' && error.length > 0) ||
+    (typeof error === 'object' && !Array.isArray(error) && Object.keys(error).length === 1)
+}
+
+export async function verifyFinalizedSwapReceipt(receipt: JupiterReceipt, response: VersionedTransactionResponse | null) {
+  const message = response?.transaction.message, meta = response?.meta
+  if (!response || (response.version !== undefined && response.version !== 0) || message?.version !== 0 || !meta || response.transaction.signatures.length !== 1 ||
+      response.transaction.signatures[0] !== receipt.signature || message.recentBlockhash !== receipt.blockhash ||
+      message.header.numRequiredSignatures !== 1 || typeof response.slot !== 'bigint' || response.slot < 0n ||
+      typeof meta.fee !== 'bigint' || meta.fee < 0n || meta.fee > MAX_U64 || !Array.isArray(meta.preBalances) ||
+      !Array.isArray(meta.postBalances) || !meta.preBalances.length || meta.preBalances.length !== meta.postBalances.length ||
+      ![...meta.preBalances, ...meta.postBalances].every(n => typeof n === 'bigint' && n >= 0n && n <= MAX_U64) ||
+      !hasTransactionResult(meta.err)) {
+    throw new Error('Finalized transaction details are unavailable for this receipt.')
+  }
+  const owner = message.staticAccountKeys[0]
+  if (!owner || !await verifyAsync(bs58.decode(receipt.signature), message.serialize(), owner.toBytes(), { zip215: false }))
+    throw new Error('The finalized message does not match the wallet signature.')
+  if (receipt.messageHash !== undefined && await jupiterMessageHash(new VersionedTransaction(message)) !== receipt.messageHash)
+    throw new Error('The finalized message does not match the saved review.')
+  return { owner, meta, slot: response.slot }
+}
+
 export async function readJupiterChainStatus(
-  connection: Pick<Connection, 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid'>,
-  { signature, blockhash, lastValidBlockHeight }: JupiterReceipt,
+  connection: Pick<Connection, 'getSignatureStatuses' | 'getBlockHeight' | 'isBlockhashValid' | 'getTransaction' | 'getGenesisHash'>,
+  receipt: JupiterReceipt,
 ): Promise<JupiterChainState> {
+  const { signature, blockhash, lastValidBlockHeight } = receipt
   try {
     const read = async () => {
-      const { value } = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })
-      if (value.length !== 1 || value[0] === undefined) throw new Error('Incomplete Solana signature status response.')
+      const result = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true }).catch(() => undefined)
+      if (!result) return undefined
+      const { value } = result
+      if (value.length !== 1 || value[0] === undefined || (value[0] && !hasTransactionResult(value[0].err)))
+        throw new Error('Incomplete Solana signature status response.')
       return value[0]
     }
     const classify = (status: Awaited<ReturnType<typeof read>>): JupiterChainState => {
-      if (!status) return 'pending'
+      if (!status) return status === undefined ? 'unavailable' : 'pending'
       if (status.err !== null) return status.confirmationStatus === 'finalized' ? 'failed' : 'pending'
       return status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized'
         ? status.confirmationStatus : 'pending'
     }
     const status = await read()
-    if (status || await connection.getBlockHeight('finalized') <= BigInt(lastValidBlockHeight) ||
-        (await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value) return classify(status)
-    const afterExpiry = await read()
-    return afterExpiry ? classify(afterExpiry) : 'expired'
+    if (status) return classify(status)
+    const height = await connection.getBlockHeight('finalized')
+    if (typeof height !== 'bigint' || height < 0n) return 'unavailable'
+    if (height <= BigInt(lastValidBlockHeight) ||
+        (await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value !== false) return classify(status)
+    if (await connection.getGenesisHash() !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') return 'unavailable'
+    const [afterExpiry, original] = await Promise.all([
+      read(), connection.getTransaction(signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 }).catch(() => null),
+    ])
+    // A pruned RPC can return null for a landed transaction. Expiry only closes its submission window.
+    if (!original) {
+      if (afterExpiry?.confirmationStatus === 'finalized') return 'unavailable'
+      return afterExpiry ? classify(afterExpiry) : 'expired'
+    }
+    const { meta, slot } = await verifyFinalizedSwapReceipt(receipt, original)
+    if (afterExpiry && (afterExpiry.slot !== slot || (afterExpiry.err === null) !== (meta.err === null))) return 'unavailable'
+    return meta.err === null ? 'finalized' : 'failed'
   } catch {
     return 'unavailable'
   }

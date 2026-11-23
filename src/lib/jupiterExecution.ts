@@ -5,6 +5,7 @@ import {
 } from './jupiterOrder'
 import type { InspectedSwap } from './solanaTransactionSecurity'
 import type { PreparedSolanaTransaction } from './walletVault'
+import { assertNewSwapSignature, checkPriorSwap } from './swapReceiptHistory'
 
 type ReceiptConnection = Parameters<typeof readJupiterChainStatus>[0]
 type ExecuteLock = <T>(action: () => Promise<T>) => Promise<T>
@@ -53,7 +54,7 @@ async function submitOnce(request: typeof fetch, signedTransaction: string, orde
 
 export async function executeJupiterSwap({
   order, inspection, connection, storage, assertCurrent, reinspect, sign, onReceipt,
-  request = fetch, withLock = withJupiterExecutionLock,
+  acknowledgedSignature, request = fetch, withLock = withJupiterExecutionLock,
 }: {
   order: JupiterIntent
   inspection: InspectedSwap
@@ -63,6 +64,7 @@ export async function executeJupiterSwap({
   reinspect(transaction: ReturnType<typeof decodeJupiterTransaction>): Promise<InspectedSwap>
   sign(transaction: PreparedSolanaTransaction): Promise<string>
   onReceipt(receipt: JupiterReceipt): void
+  acknowledgedSignature?: string
   request?: typeof fetch
   withLock?: ExecuteLock
 }): Promise<JupiterProviderResult> {
@@ -78,20 +80,12 @@ export async function executeJupiterSwap({
     }
     const priceReview = describeJupiterPriceReview(order)
     const previous = readSavedReceipt(storage.getItem(jupiterReceiptKey))
-    if (previous) {
-      if (previous.messageHash === inspection.messageHash) {
-        onReceipt(previous)
-        throw new Error('This transaction was already recorded. Check its Solana status.')
-      }
-      const status = await readJupiterChainStatus(connection, previous)
-      if (status !== 'finalized' && status !== 'failed' && status !== 'expired') {
-        onReceipt(previous)
-        throw new Error('A previous swap is awaiting a Solana chain check.')
-      }
-      current()
-    }
-
     const transaction = decodeJupiterTransaction(order.transactionBase64)
+    const blockhash = transaction.message.recentBlockhash
+    await checkPriorSwap(storage, jupiterReceiptKey, previous, inspection.messageHash, blockhash, acknowledgedSignature,
+      receipt => readJupiterChainStatus(connection, receipt), onReceipt)
+    current()
+
     const checked = await reinspect(transaction)
     if (checked.messageHash !== inspection.messageHash || checked.maxNetworkFee !== inspection.maxNetworkFee ||
         checked.maxAccountRent !== inspection.maxAccountRent) throw new Error('The reviewed transaction or fees changed.')
@@ -99,11 +93,7 @@ export async function executeJupiterSwap({
     const signed = await sign({ transactionBase64: order.transactionBase64, version: 'v0', requiredSigners: [order.payer] })
     current()
     const signature = await verifySignedJupiterOrder(signed, order, inspection.messageHash)
-    const blockhash = transaction.message.recentBlockhash
-    if (previous?.signature === signature) {
-      onReceipt(previous)
-      throw new Error('This transaction was already recorded. Check its Solana status.')
-    }
+    assertNewSwapSignature(storage, jupiterReceiptKey, signature, previous)
     const [blockhashStatus, blockHeight] = await Promise.all([
       connection.isBlockhashValid(blockhash, { commitment: 'confirmed' }),
       connection.getBlockHeight('confirmed'),
@@ -113,8 +103,8 @@ export async function executeJupiterSwap({
     current()
     const priorValue = storage.getItem(jupiterReceiptKey)
     const concurrent = readSavedReceipt(priorValue)
-    if (concurrent && concurrent.signature !== previous?.signature) {
-      onReceipt(concurrent)
+    if (concurrent?.signature !== previous?.signature) {
+      if (concurrent) onReceipt(concurrent)
       throw new Error('A previous swap is awaiting a Solana chain check.')
     }
     const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash, priceReview }

@@ -47,10 +47,11 @@ async function fixture({ side = 'buy', slippageBps, missingAta = false, simulate
   const [userToken] = await PublicKey.findProgramAddress([payer.toBytes(), token.toBytes(), mint.toBytes()], new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'))
   const context = { slot: 50n }
   const rpc = {
-    getMultipleAccountsInfoAndContext: vi.fn().mockResolvedValueOnce({ context, value: [account(token, mintData),
-      account(maliciousOwner ? token : PUMP, curveData), account(PUMP, global), account(PUMP_FEES, fees)] }).mockResolvedValue({ context, value: [
-      missingAta ? null : tokenAccount(payer), tokenAccount(curve),
-    ] }),
+    getTransaction: vi.fn().mockResolvedValue(null),
+    getGenesisHash: vi.fn(async () => new PublicKey('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d').toBase58()),
+    getMultipleAccountsInfoAndContext: vi.fn(async (keys: PublicKey[]) => ({ context, value: keys.length === 4
+      ? [account(token, mintData), account(maliciousOwner ? token : PUMP, curveData), account(PUMP, global), account(PUMP_FEES, fees)]
+      : [missingAta ? null : tokenAccount(payer), tokenAccount(curve)] })),
     getLatestBlockhashAndContext: vi.fn().mockResolvedValue({ context, value: { blockhash, lastValidBlockHeight: 200n } }),
     getFeeForMessage: vi.fn().mockResolvedValue({ context, value: 5000n }),
     getMinimumBalanceForRentExemption: vi.fn().mockResolvedValue(2_000_000n),
@@ -157,6 +158,27 @@ it.each(['buy', 'sell'] as const)('reopens the original %s price and signed mess
   expect(fx.rpc.sendRawTransaction.mock.calls).toHaveLength(1)
   await expect(fx.adapter.execute(quote, fx.execution)).rejects.toThrow(/fresh Pump quote/)
   expect(fx.execution.sign).toHaveBeenCalledOnce()
+})
+
+it('archives an expired unresolved Pump receipt on explicit continuation and refuses the old message', async () => {
+  const fx = await fixture()
+  const first = await fx.adapter.quote(fx.selection, signal)
+  await fx.adapter.execute(first, fx.execution)
+  const original = fx.adapter.readReceipt()!
+  const sameWire = await fx.adapter.quote(fx.selection, signal)
+  await expect(fx.adapter.execute(sameWire, { ...fx.execution, acknowledgedSignature: original.signature })).rejects.toThrow(/already recorded/)
+  fx.rpc.getLatestBlockhashAndContext.mockResolvedValue({ context: { slot: 50n }, value: { blockhash: hash(12), lastValidBlockHeight: 250n } })
+  const replacement = await fx.adapter.quote(fx.selection, signal)
+  fx.rpc.getBlockHeight.mockResolvedValue(201n)
+  fx.rpc.isBlockhashValid.mockResolvedValueOnce({ context: { slot: 50n }, value: false })
+  await expect(fx.adapter.execute(replacement, fx.execution)).rejects.toThrow(/previous swap/)
+  expect(fx.execution.sign).toHaveBeenCalledTimes(1)
+  fx.rpc.isBlockhashValid.mockResolvedValueOnce({ context: { slot: 50n }, value: false })
+  await fx.adapter.execute(replacement, { ...fx.execution, acknowledgedSignature: original.signature })
+  expect(fx.adapter.readReceipt()?.signature).not.toBe(original.signature)
+  expect(JSON.parse(fx.storage.getItem('pdao-pump-curve-receipt-v1-unresolved')!)).toEqual([original])
+  await expect(fx.adapter.execute(sameWire, fx.execution)).rejects.toThrow(/archived/)
+  expect(fx.rpc.sendRawTransaction).toHaveBeenCalledTimes(2)
 })
 
 it.each(['buy', 'sell'] as const)('requires a successful second %s simulation and allows output above the reviewed quote', async side => {

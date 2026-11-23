@@ -360,6 +360,8 @@ assert.equal(normalizeJupiterExecution({ status: 'Success', code: 0, signature }
 
 let status = null, height = 100n, valid = true
 const rpc = {
+  getTransaction: async () => null,
+  getGenesisHash: async () => '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
   getSignatureStatuses: async (signatures, options) => {
     assert.deepEqual(signatures, [signature]); assert(options.searchTransactionHistory)
     return { value: [status] }
@@ -382,6 +384,8 @@ assert.equal(await observe(), 'finalized')
 status.err = { InstructionError: [1, 'InvalidArgument'] }
 assert.equal(await observe(), 'failed')
 rpc.getSignatureStatuses = async () => { throw new Error('offline') }
+assert.equal(await observe(), 'expired')
+valid = true
 assert.equal(await observe(), 'unavailable')
 
 await import('./test-jupiter-metadata-mint.mjs')

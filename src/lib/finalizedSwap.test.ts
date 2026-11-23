@@ -312,6 +312,8 @@ it('requires a Pump self-CPI event, canonical event account, SOL quote and match
 
 it('denies wrong genesis, unfinalized or mismatched status, failed bank execution and substituted original', async () => {
   const f = await setup('pump', true)
+  f.readStatus.mockResolvedValueOnce({ context: { slot }, value: [null] })
+  expect(await f.read()).toMatchObject({ successful: true, slot: slot.toString(), fill: null })
   f.network.mockResolvedValueOnce(key(55).toBase58())
   await expect(f.read()).rejects.toThrow(/corroborate/)
   f.readStatus.mockResolvedValueOnce({ context: { slot }, value: [{ ...f.status, confirmationStatus: 'confirmed' }] })

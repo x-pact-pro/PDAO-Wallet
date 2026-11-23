@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Connection } from '@solana/web3.js'
 import { decodeJupiterTransaction, readJupiterIntent, readJupiterSwapMint, USDC_MINT } from '../src/lib/jupiterOrder.ts'
-import { CLOSE_PUMP_VOLUME } from '../src/lib/jupiterTransit.ts'
+import { CLOSE_PUMP_VOLUME, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from '../src/lib/jupiterTransit.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
 import { TOKEN_2022_PROGRAM } from '../src/lib/swapMint.ts'
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/jupiter-pdao-metadata-buy.json', import.meta.url)))
 
-async function inspect(change) {
+async function inspect(change, excludePumpAmm = false) {
   const { order, rpc } = structuredClone(fixture)
   const bank = rpc.simulateTransaction.original.value
   const instructions = bank.innerInstructions.at(-1).instructions
@@ -35,7 +35,7 @@ async function inspect(change) {
   const transaction = decodeJupiterTransaction(intent.transactionBase64)
   assert.equal(transaction.signatures.length, 1)
   assert(transaction.signatures[0].every(byte => byte === 0))
-  return inspectJupiterSwap({ connection, transaction, intent })
+  return inspectJupiterSwap({ connection, transaction, intent: excludePumpAmm ? { ...intent, excludePumpAmm: true } : intent })
 }
 
 const inspected = await inspect()
@@ -63,3 +63,15 @@ await assert.rejects(inspect(({ instructions }) => {
   instructions.splice(instructions.findIndex(ix => ix.data === CLOSE_PUMP_VOLUME), 1)
 }), /rent or refund/)
 await assert.rejects(inspect(({ rent }) => { rent['137'] += 1 }), /unexpected operation/)
+
+assert.equal(pumpAmmInRoutePlan(fixture.order), true)
+for (const label of ['Pump.fun Amm', 'Raydium CLMM'])
+  assert.equal(pumpAmmInRoutePlan({ router: 'metis', routePlan: [{ swapInfo: { label } }] }), label === 'Pump.fun Amm')
+for (const plan of [[], [null], [{ swapInfo: { label: '' } }], [fixture.order.routePlan.at(-1), {}]])
+  assert.equal(pumpAmmInRoutePlan({ router: 'metis', routePlan: plan }), undefined)
+assert.equal(pumpAmmInRoutePlan({ ...fixture.order, router: 'jupiterz' }), undefined)
+await assert.rejects(inspect(undefined, true), /alternate transaction still includes Pump AMM/)
+await assert.rejects(inspect(({ bank, instructions }) => {
+  instructions.splice(instructions.findIndex(ix => ix.parsed?.type === 'createAccount'), 1)
+  bank.preBalances[4] = 1_346_200
+}), UnsupportedJupiterRouteShape)
