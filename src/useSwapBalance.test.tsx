@@ -31,6 +31,20 @@ function View(props: { input: Parameters<typeof useSwapBalance> }) {
 }
 
 const render = (...input: Parameters<typeof useSwapBalance>) => act(() => root.render(<View input={input} />))
+
+async function waitForLoadedBalance() {
+  // ATA derivation uses Web Crypto and can finish after the initial render's act.
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(observe.loading).toBe(false)
+  }, { interval: 1 })
+}
+
+async function renderLoaded(...input: Parameters<typeof useSwapBalance>) {
+  await render(...input)
+  await waitForLoadedBalance()
+}
+
 const contextual = (value: string) => `{"context":{"slot":42},"value":${value}}`
 
 function rent(method: string, params: unknown[]) {
@@ -82,17 +96,17 @@ it('keeps u64 SOL lamports exact and reserves the larger current Jupiter or Pump
     expect(params).toEqual([payer, { commitment: 'confirmed' }])
     return contextual('9007199254740993')
   }
-  await render(payer, SOL_MINT)
+  await renderLoaded(payer, SOL_MINT)
   expect(observe).toEqual({ balance: '9007199.254740993', max: '9007199.247879913', loading: false, reserve: '0.00686108' })
 })
 
 it('uses wire reserves only for matching payer and input mint and clamps Max at zero', async () => {
   read = (method, params) => method === 'getBalance' ? contextual('5000') : rent(method, params)
   const quote = { payer, mint: SOL_MINT, maxNetworkFee: 5_000n, maxAccountRent: 1n }
-  await render(payer, SOL_MINT, quote)
+  await renderLoaded(payer, SOL_MINT, quote)
   expect(observe).toEqual({ balance: '0.000005', max: '0', loading: false, reserve: '0.000005001' })
   expect(network).toHaveBeenCalledTimes(1)
-  await render(other.toBase58(), SOL_MINT, quote)
+  await renderLoaded(other.toBase58(), SOL_MINT, quote)
   expect(observe.reserve).toBe('0.00686108')
 })
 
@@ -113,7 +127,7 @@ it.each([
     expect(params).toEqual([[payer, USDC_MINT, ata.toBase58()], { commitment: 'confirmed', encoding: 'base64' }])
     return tokenSnapshot(fixture)
   }
-  await render(payer, USDC_MINT)
+  await renderLoaded(payer, USDC_MINT)
   expect(observe).toEqual({ balance, max, loading: false, reserve: '0.004787' })
 })
 
@@ -127,7 +141,7 @@ it('clears immediately on input changes and aborts superseded RPCs without publi
     signal = requestSignal
     return new Promise(resolve => { finish = resolve })
   }
-  await render(payer, SOL_MINT)
+  await renderLoaded(payer, SOL_MINT)
   expect(observe.balance).toBe('1')
   await render(other.toBase58(), SOL_MINT)
   expect(observe.balance).toBeNull()
@@ -135,6 +149,7 @@ it('clears immediately on input changes and aborts superseded RPCs without publi
   await render(payer, USDC_MINT)
   expect(signal.aborted).toBe(true)
   await act(() => finish(contextual('5000000000')))
+  await waitForLoadedBalance()
   expect(observe.balance).toBe('18446744073709.551615')
   await render('', USDC_MINT)
   expect(observe).toEqual(empty)
@@ -146,6 +161,6 @@ it('withholds Max when the rent ceiling cannot be read', async () => {
     if (params[0] === 165) throw new Error('fixture outage')
     return rent(method, params)
   }
-  await render(payer, SOL_MINT)
+  await renderLoaded(payer, SOL_MINT)
   expect(observe).toEqual({ balance: '1', max: null, reserve: null, loading: false })
 })
