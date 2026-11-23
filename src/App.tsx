@@ -1744,6 +1744,7 @@ function EcosystemResources({ detailsRef, onToast }: {
       <a href="mailto:support@privatedao.org"><Mail size={16} aria-hidden="true" /> support@privatedao.org</a>
     </nav>
     <nav className="ecosystem-links" aria-label="PrivateDAO site">
+      <a href={`${import.meta.env.BASE_URL}pdao-token.html`} target="_blank" rel="noopener noreferrer"><Mark size={16} /> PDAO token utility</a>
       {ecosystemSiteLinks.map(({ label, href, icon: Icon }) => <a key={href} href={href} target="_blank" rel="noopener noreferrer"><Icon size={16} aria-hidden="true" /> {label}</a>)}
     </nav>
     <nav className="ecosystem-links" aria-label="Agent Exchange">

@@ -24,6 +24,7 @@
 
 ## Roadmap
 
+- [PDAO token utility and the developers’ treasury](https://pdaowallet.com/pdao-token.html): Customers will pay in the currency accepted on each supported network. PrivateDAO plans to use all platform revenue, including service collections, subscriptions and commissions, to buy PDAO automatically. After each purchase, the acquired PDAO will be transferred to the developers’ treasury.
 - [Stripe Checkout](https://docs.stripe.com/payments/checkout): PrivateDAO is evaluating Stripe as a way to buy prepaid access.
 - [Chrome Web Store](https://developer.chrome.com/docs/webstore/publish): A PDAO Wallet Chrome extension has been built. Public store distribution is a release goal.
 - [Google Play](https://support.google.com/googleplay/android-developer/answer/9859348?hl=en): An Android app has been packaged for testing. Google Play distribution is a release goal.
