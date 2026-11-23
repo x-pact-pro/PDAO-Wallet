@@ -1553,7 +1553,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <option value={50}>Allow up to 0.5% worse</option>
       <option value={100}>Allow up to 1% worse</option>
     </select></label></details>
-    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Signing wallet<select disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
+    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
     {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit" open={inputBalance.balance === '0' || undefined}>

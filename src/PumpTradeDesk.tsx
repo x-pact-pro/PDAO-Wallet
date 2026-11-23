@@ -413,7 +413,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
           </select>
         </label>
       </details>
-        {wallets.length > 0 && <label className="pump-trade-wide">Signing wallet
+        {wallets.length > 0 && <label className="pump-trade-wide">Pay from
           <select value={walletId} disabled={inputsLocked} onChange={event => { edit(); setWalletId(event.target.value) }}>
             <option value="">Select a Solana wallet</option>
             {wallets.map(option => <option key={option.id} value={option.id}>{option.name} · {option.address.slice(0, 6)}…{option.address.slice(-5)}</option>)}
