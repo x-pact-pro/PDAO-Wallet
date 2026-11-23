@@ -350,9 +350,6 @@ test('loads project context for voice without asking the model to execute action
   assert.match(context, /EXACT quoted USDC transfer on Solana, with the NETWORK FEE SEPARATE/)
   assert.match(context, /eligible first-party ecosystem fees\/access, service credits and discounts/)
   assert.match(context, /Eligibility excludes third-party seller services/)
-  assert.match(context, /PROPOSED economics convert only EARNED PLATFORM REVENUE to PDAO for treasury/)
-  assert.match(context, /Customer principal, seller proceeds and network fees are excluded/)
-  assert.match(context, /Conversion has NOT BEEN VERIFIED RUNNING/)
   assert.match(context, /Founder COMMERCIAL DESIGN ONLY for assistant\/bot access, including independent interactive Ask PDAO/)
   for (const option of ['Individual prepaid:', 'Bundled prepaid:', 'Pay per use:', 'Trial quota:']) {
     assert.ok(context.includes(option), option)
@@ -362,7 +359,7 @@ test('loads project context for voice without asking the model to execute action
   assert.match(context, /Fahd Kotb as founder and owner/)
 })
 
-test('both audio roles send public address, mobile trading and SPR authority references without execution tools', async () => {
+test('both audio roles send the treasury plan, public address, trading and SPR guidance without execution tools', async () => {
   for (const options of [start, { ...start, role: 'bot' },
     { ...start, role: 'bot', policy: { planning: { status: 'saved', strategy: 'Mean reversion', network: 'Base' } } }]) {
     const events = []
@@ -389,6 +386,14 @@ test('both audio roles send public address, mobile trading and SPR authority ref
     controller.abort()
     const prompt = events.find(event => event.textInput)?.textInput.content
     assert.equal(prompt, systemPrompt(options))
+    assert.match(prompt, /all revenue PrivateDAO earns from its products and services, subscriptions, and commissions/)
+    assert.match(prompt, /customer would pay in the customary currency accepted for that purchase on the relevant network/)
+    assert.match(prompt, /PrivateDAO would automatically use its own earned revenue to buy PDAO, then transfer the purchased PDAO to the developers' treasury/)
+    assert.match(prompt, /no customer charge or wallet authorization/)
+    assert.match(prompt, /Customer principal, seller proceeds and network fees are excluded/)
+    assert.match(prompt, /customer payment receipt proves neither the PDAO purchase nor the treasury transfer\. Both are planned, with live execution unverified/)
+    assert.match(prompt, /EXACT quoted USDC transfer on Solana, with the NETWORK FEE SEPARATE/)
+    assert.match(prompt, /Agent Exchange and PrivatePAY retain their own quoted prices/)
     assert.equal(prompt.includes('Local Bot policy (saved on this device). Strategy: Mean reversion. Network: Base.'), Boolean(options.policy))
     assert.equal(events.find(event => event.contentStart?.type === 'AUDIO').contentStart.audioInputConfiguration.mediaType, 'audio/lpcm')
     assert.match(prompt, /Only for public wallet address, address-sharing or address-privacy questions and their follow-ups/)
