@@ -33,11 +33,11 @@ if (!welcomeWiring.includes("onGoogle={() => startHumanSignIn('google-oauth2')}"
 if (!welcomeWiring.includes("onEmail={() => startHumanSignIn('email')}")) {
   throw new Error('Email onboarding must use the guarded Auth0 sign-in helper')
 }
-for (const localEntry of ['onCreateWallet={enterOnDeviceWallets}', 'onRestoreWallet={enterOnDeviceWallets}', 'onConnectWeb3={() => enter(\'wallet\')}']) {
+for (const localEntry of ["onCreateWallet={() => enterOnDeviceWallets('create')}", "onRestoreWallet={() => enterOnDeviceWallets('restore')}", "onConnectWeb3={() => enter('wallet')}"]) {
   if (!welcomeWiring.includes(localEntry)) throw new Error(`Wallet onboarding must not require Auth0: ${localEntry}`)
 }
-const onDeviceEntry = source.match(/const enterOnDeviceWallets = \(\) => \{([^}]+)\}/)?.[1] ?? ''
-if (!onDeviceEntry.includes('setOpenOnDeviceTools(true)') || !onDeviceEntry.includes("enter('wallet')") || onDeviceEntry.includes('startHumanSignIn')) {
+const onDeviceEntry = source.match(/const enterOnDeviceWallets = \([^)]*\) => \{([^}]+)\}/)?.[1] ?? ''
+if (!onDeviceEntry.includes('welcomeWalletAction.current = action') || !onDeviceEntry.includes('setOpenOnDeviceTools(true)') || !onDeviceEntry.includes("enter('wallet')") || onDeviceEntry.includes('startHumanSignIn')) {
   throw new Error('Create and restore onboarding must open the on-device tools without signing in')
 }
 if (/on(?:CreateWallet|RestoreWallet|ConnectWeb3)=\{\(\) => startHumanSignIn/.test(welcomeWiring)) {

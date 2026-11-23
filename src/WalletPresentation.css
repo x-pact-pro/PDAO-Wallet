@@ -1387,3 +1387,34 @@
     justify-self: start;
   }
 }
+
+dialog.wallet-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(510px, calc(100% - 2rem));
+  max-inline-size: calc(100% - 2rem);
+  max-block-size: min(850px, calc(100dvh - 2rem));
+  overscroll-behavior: contain;
+  color: var(--text);
+}
+
+dialog.wallet-modal::backdrop {
+  background: rgb(2 7 12 / 76%);
+  backdrop-filter: blur(12px);
+}
+
+dialog.wallet-modal fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+dialog.wallet-modal .modal-actions {
+  flex-wrap: wrap;
+}
+
+.wallet-local-tools > .wallet-buttons {
+  inline-size: auto;
+}

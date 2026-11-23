@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { botPolicyKey, defaultBotPolicy, readBotPolicy, saveBotPolicy } from './botPolicy'
+import { botLimitErrors, botLimitFields, botPolicyKey, defaultBotPolicy, readBotPolicy, readBotPolicyState, saveBotPolicy } from './botPolicy'
 
 let values: Map<string, string>
 beforeEach(() => {
@@ -38,4 +38,42 @@ it('surfaces a failed write and preserves the previous private policy', () => {
   vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('storage full') })
   expect(() => saveBotPolicy('customer', { ...defaultBotPolicy, privacyMode: 'mixed' })).toThrow('storage full')
   expect(readBotPolicy('customer').privacyMode).toBe('private_only')
+})
+
+it.each(botLimitFields)('validates both inclusive bounds for $label and preserves an existing policy', ({ key, maximum }) => {
+  saveBotPolicy('owner', defaultBotPolicy)
+  for (const invalid of ['-1', 'not-a-number', '0x10', 'Infinity', '1e9999', String(maximum + 0.01)]) {
+    const draft = { ...defaultBotPolicy, [key]: invalid }
+    expect(botLimitErrors(draft)[key]).toBeTruthy()
+    expect(() => saveBotPolicy('owner', draft)).toThrow()
+    expect(readBotPolicyState('owner')).toEqual({ value: defaultBotPolicy, saved: true })
+  }
+  for (const allowed of ['0', '.125', '', '   ', ' 1.5e1 ', String(maximum)]) {
+    const draft = { ...defaultBotPolicy, [key]: allowed }
+    saveBotPolicy('owner', draft)
+    expect(readBotPolicyState('owner')).toEqual({ value: draft, saved: true })
+  }
+})
+
+it('opens legacy invalid limits for correction without rewriting stored data or labelling them saved', () => {
+  const damaged = { ...defaultBotPolicy, maxOrder: 'no', dailyBudget: '-1', name: 'Existing bot', privacyMode: 'private_only' }
+  const raw = JSON.stringify(damaged)
+  for (const key of [botPolicyKey('owner'), 'pdao-bot-policy-v1']) {
+    values.clear()
+    values.set(key, raw)
+    const state = readBotPolicyState('owner')
+    expect(state.saved).toBe(false)
+    expect(state.value).toMatchObject({ name: 'Existing bot', maxOrder: 'no', dailyBudget: '-1' })
+    expect(Object.keys(botLimitErrors(state.value))).toEqual(['maxOrder', 'dailyBudget'])
+    expect([...values.entries()]).toEqual([[key, raw]])
+    saveBotPolicy('owner', { ...state.value, maxOrder: '2', dailyBudget: '' })
+    expect(readBotPolicyState('owner').saved).toBe(true)
+  }
+})
+
+it('avoids defaulting malformed stored amounts to a spending limit and retains valid old numeric data for review', () => {
+  for (const amount of [null, {}, false]) {
+    values.set(botPolicyKey('owner'), JSON.stringify({ ...defaultBotPolicy, maxOrder: amount, dailyBudget: 0 }))
+    expect(readBotPolicyState('owner')).toMatchObject({ saved: false, value: { maxOrder: '', dailyBudget: '0' } })
+  }
 })

@@ -7,6 +7,59 @@
   background: var(--panel);
 }
 
+.bots-workspace > [role="tabpanel"],
+.bot-limit-field {
+  min-inline-size: 0;
+}
+
+.bot-limit-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.bot-limit-field .form-error {
+  margin: 0;
+}
+
+.bots-workspace .team-bot-card footer button,
+.bots-workspace .team-bot-card .bot-toggle {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+.bots-workspace .team-bot-card .bot-toggle {
+  position: relative;
+  display: grid;
+  align-items: center;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+}
+
+.team-bot-card .bot-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 12px 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: 1rem;
+  background: var(--panel-2);
+}
+
+.team-bot-card .bot-toggle.on::before {
+  border-color: var(--green);
+}
+
+.team-bot-card .bot-toggle i {
+  position: relative;
+}
+
+.team-bot-card footer button:focus-visible,
+.bots-workspace > [role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
 .bot-privacy legend {
   max-inline-size: 100%;
   padding-inline: .375rem;

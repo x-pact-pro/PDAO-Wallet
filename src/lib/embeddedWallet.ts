@@ -6,9 +6,19 @@ const name = 'PrivateDAO embedded wallet'
 let sdk: Web3Auth | undefined
 let initialization: Promise<Web3Auth> | undefined
 
+class EmbeddedWalletConnectionError extends Error {}
+
+export function embeddedWalletErrorMessage(reason: unknown): string {
+  if (reason instanceof EmbeddedWalletConnectionError) return reason.message
+  if (typeof reason === 'object' && reason !== null && 'code' in reason && reason.code === 4001) {
+    return 'Embedded wallet connection was declined. You can try again when you’re ready.'
+  }
+  return 'Could not connect the embedded wallet. Check your connection and try again.'
+}
+
 async function initialize(): Promise<Web3Auth> {
   const config = window.PDAO_CONFIG.web3auth
-  if (!config.enabled || !config.clientId) throw new Error('Embedded wallet sign-in is not configured for this release.')
+  if (!config.enabled || !config.clientId) throw new EmbeddedWalletConnectionError('Embedded wallet sign-in is not configured for this release.')
   initialization ??= (async () => {
     const module = await import('@web3auth/modal')
     const wallet = new module.Web3Auth({
@@ -40,9 +50,9 @@ async function readAccounts(connection: EmbeddedConnection, loadSolana: boolean)
 export async function connectEmbeddedWallet(): Promise<ConnectedExternalWallet[]> {
   const wallet = await initialize()
   const connection = await wallet.connect()
-  if (!connection) throw new Error('Embedded wallet connection was cancelled.')
+  if (!connection) throw new EmbeddedWalletConnectionError('Embedded wallet connection was cancelled.')
   const accounts = await readAccounts(connection, true)
-  if (!accounts.length) throw new Error('The embedded wallet did not return a supported public account.')
+  if (!accounts.length) throw new EmbeddedWalletConnectionError('The embedded wallet did not return a supported public account.')
   return accounts
 }
 
