@@ -1358,7 +1358,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
         {discussedQuote === reviewedSwap.quote.reference && <AssistantVoice role="ask" quote={reviewedSwap.quote} scopeKey={`${draftScope}-${payerId}-${reviewedSwap.quote.reference}`}
           language={voiceLanguage} onLanguageChange={setVoiceLanguage} researchActive={false} disabled={busy === 'execute'} onSignIn={onSignInForVoice} />}
         <p>{inspection.programs.length} approved programs · Message hash <code>{inspection.messageHash}</code></p>
-        <button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={Boolean(busy || aiReviewBusy)}><Sparkles size={14} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>
+        <button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={Boolean(busy || aiReviewBusy)}><AgentAvatar size={16} thinking={aiReviewBusy} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>
         {aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}
         {aiReview && <p className="trade-ai-answer" dir="auto" aria-live="polite">{aiReview}</p>}
       </details>
@@ -1378,7 +1378,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, initia
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>
       <p>Jupiter Metis quotes the selected pair. Review the minimum received and fees before approving in your wallet.</p>
-      <nav className="trade-shortcuts" aria-label="Wallet actions"><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('send-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowUpRight size={15} /><b>Send</b></button><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('receive-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowDownLeft size={15} /><b>Deposit</b></button><button onClick={() => onNavigate('payments')}><LockKeyhole size={15} /><b>Pay privately</b></button><button onClick={() => onNavigate('ask')}><MessageCircle size={15} /><b>Ask PDAO</b></button></nav>
+      <nav className="trade-shortcuts" aria-label="Wallet actions"><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('send-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowUpRight size={15} /><b>Send</b></button><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('receive-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowDownLeft size={15} /><b>Deposit</b></button><button onClick={() => onNavigate('payments')}><LockKeyhole size={15} /><b>Pay privately</b></button><button onClick={() => onNavigate('ask')}><AgentAvatar size={16} /><b>Ask PDAO</b></button></nav>
     </details>
   </section></div>
 }
@@ -1546,7 +1546,11 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
     </details>
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
     <details className="wallet-disclosure card-surface" onToggle={event => setPrivacyToolsOpen(event.currentTarget.open)}>
-      <summary><LockKeyhole size={18} /><span>Helius Privacy Rings transactions</span><ChevronDown size={16} /></summary>
+      <summary>
+        <img src={`${import.meta.env.BASE_URL}assets/helius-privacy-icon.svg`} width="28" height="20" alt="" />
+        <span>Helius Privacy Rings transactions</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
       {privacyToolsOpen && <Suspense fallback={<p role="status">Opening privacy transactions…</p>}>
         <div key={accountScope}>
           <SprRegistration records={records} />
@@ -2033,7 +2037,7 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
             placeholder="How would my daily budget affect this strategy?" />
           <button type="button" className="button-primary" onClick={() => void reviewPolicyWithAI()}
             disabled={botAiBusy || talking || Boolean(lengthError) || (researchTopic !== null && researchTopic.trim().length < 2)}>
-            <Sparkles size={15} /> {botAiBusy ? 'Reviewing…' : botAiError ? (question ? 'Retry question' : 'Retry policy review') : question ? 'Send question' : 'Review policy'}
+            <AgentAvatar size={16} thinking={botAiBusy} /> {botAiBusy ? 'Reviewing…' : botAiError ? (question ? 'Retry question' : 'Retry policy review') : question ? 'Send question' : 'Review policy'}
           </button>
           {botAiBusy && <button type="button" className="text-action" onClick={cancelBotReview}>Cancel request</button>}
           {(botAiBusy || botNotice) && <p role="status">{botAiBusy ? 'Waiting for the trading assistant…' : botNotice}</p>}

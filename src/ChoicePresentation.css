@@ -27,6 +27,7 @@
 
 .app-shell select:not([multiple]):is(:not([size]), [size="1"]) {
   appearance: auto;
+  color-scheme: dark;
   box-sizing: border-box;
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -39,12 +40,45 @@
   font: inherit;
   font-size: 1rem;
   line-height: 1.35;
+  text-align: start;
   cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: .66;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--choice-focus);
+    outline-offset: 2px;
+  }
 }
 
-.app-shell select:disabled {
-  cursor: default;
-  opacity: .66;
+.app-shell :is(.trade-payer-select, .pump-trade-fields label, .trade-card label,
+  .cctp-fields label, .token-discovery form label) {
+  display: grid;
+  gap: .375rem;
+  min-inline-size: 0;
+  font-size: .875rem;
+}
+
+.app-shell .trade-card {
+  padding: clamp(1rem, 2.6vw, 1.75rem);
+}
+
+.app-shell .trade-card label {
+  margin-block-end: .75rem;
+}
+
+.app-shell :is(.pump-trade-accept, .swap-review-check) {
+  min-block-size: 44px;
+  align-items: center;
+  font-size: .875rem;
+}
+
+.app-shell :is(.pump-trade-desk, .cctp-desk, .token-discovery-prices) details {
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--wallet-edge);
 }
 
 .app-shell details > summary {
@@ -65,12 +99,17 @@
   color: var(--choice-focus);
 }
 
+/* Leave room for the price and its source status inside a narrow table cell. */
+.app-shell .market-table .market-price-evidence > summary {
+  padding: .375rem .25rem;
+  font: .8125rem/1.4 var(--mono);
+}
+
 .app-shell details[open] > summary {
   background-color: rgb(147 201 255 / 7%);
   box-shadow: inset 0 -1px rgb(147 201 255 / 20%);
 }
 
-.app-shell select:focus-visible,
 .app-shell details > summary:focus-visible {
   outline: 2px solid var(--choice-focus);
   outline-offset: 2px;
@@ -150,6 +189,7 @@
     }
 
     &::picker(select) {
+      color-scheme: light dark;
       box-sizing: border-box;
       max-inline-size: calc(100vi - 1rem);
       max-block-size: min(22rem, 50dvb);
@@ -197,7 +237,7 @@
     }
 
     @media (hover: hover) and (pointer: fine) {
-      & option:enabled:hover {
+      & option:enabled:not(:checked):hover {
         background: var(--choice-hover);
       }
     }
@@ -229,7 +269,7 @@
     --choice-disabled: GrayText;
   }
 
-  .app-shell select:disabled {
+  .app-shell select:not([multiple]):is(:not([size]), [size="1"]):disabled {
     color: GrayText;
     opacity: 1;
   }

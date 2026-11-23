@@ -196,6 +196,10 @@
   }
 }
 
+.trade-ai-review code {
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
   .main-area {
