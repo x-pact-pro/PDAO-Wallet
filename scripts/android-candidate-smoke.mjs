@@ -84,8 +84,11 @@ function isWalletActivity(component) {
 }
 
 export function focusedWalletWindow(displayDump) {
-  const focused = [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(Window\{[\da-f]+ u\d+ ([^\s}]+)\})[ \t]*\r?$/gmi)]
-  return focused.length === 1 && isWalletActivity(focused[0][2]) ? focused[0][1] : null
+  const focused = [...displayDump.matchAll(/^[ \t]*mCurrentFocus=(.+?)[ \t]*\r?$/gm)]
+    .map(([, value]) => value).filter(value => value !== 'null')
+  if (focused.length !== 1) return null
+  const match = /^Window\{[\da-f]+ u\d+ ([^\s}]+)\}$/i.exec(focused[0])
+  return match && isWalletActivity(match[1]) ? focused[0] : null
 }
 
 function currentWalletWindow(readAdb = adb) {
@@ -111,20 +114,30 @@ function webViewDescription(target) {
   try { return JSON.parse(target?.description) } catch { return null }
 }
 
-export function walletWindowFrame(windowDump, focusedWindow) {
+function focusedWindowRecord(windowDump, focusedWindow) {
   if (!focusedWindow) return null
   const windows = windowDump.split(/^[ \t]*Window #\d+ /m).slice(1).filter(block =>
     block.split('\n', 1)[0].trimEnd() === `${focusedWindow}:`)
-  if (windows.length !== 1) return null
-  const frame = windows[0].match(/\b(?:mFrame|frame)=\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/)
+  return windows.length === 1 ? windows[0] : null
+}
+
+export function walletWindowFrame(windowDump, focusedWindow, appPid) {
+  const record = focusedWindowRecord(windowDump, focusedWindow)
+  if (!record) return null
+  if (appPid !== undefined) {
+    // Android 15 WindowState prints the display and the owning Session's PID on the same line.
+    const session = /\bmDisplayId=(\d+)(?: rootTaskId=\d+)? mSession=Session\{[\da-f]+ (\d+):[^{}\r\n]+\}/i.exec(record)
+    if (session?.[1] !== '0' || session[2] !== appPid) return null
+  }
+  const frame = record.match(/\b(?:mFrame|frame)=\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/)
   if (!frame) return null
   const [windowLeft, windowTop, windowRight, windowBottom] = frame.slice(1).map(Number)
   if (windowLeft < 0 || windowTop < 0 || windowRight <= windowLeft || windowBottom <= windowTop) return null
   return { left: windowLeft, top: windowTop, right: windowRight, bottom: windowBottom }
 }
 
-export function nativeWebViewBounds(target, windowDump, focusedWindow) {
-  const frame = walletWindowFrame(windowDump, focusedWindow)
+export function nativeWebViewBounds(target, windowDump, focusedWindow, appPid) {
+  const frame = walletWindowFrame(windowDump, focusedWindow, appPid)
   if (!frame) return null
   // Chromium's Android AwDevToolsManagerDelegate publishes the native view's screen rectangle.
   const view = webViewDescription(target)
@@ -234,22 +247,16 @@ async function nativeGuestTap(appPid, readTarget) {
   const readAdb = (...args) => runAdb(args, budget(5_000))
   let probes = 0
   let lastStage
-  let originalWindow
-  function readWindow() {
-    const focus = currentWalletWindow(readAdb)
-    if (originalWindow && focus !== originalWindow) throw new Error('Original foreground wallet window changed or became ambiguous before the guest tap')
-    originalWindow ??= focus ?? undefined
-    return focus
-  }
 
   async function readPoint() {
     requireOriginalPid(appPid, 'native guest', readAdb)
-    const focus = readWindow()
+    const focus = currentWalletWindow(readAdb)
     if (!focus) return { stage: 'wallet-not-focused' }
     const target = await readTarget(readAdb, budget(1500))
     if (!target) return { stage: 'bundled-webview-pending' }
-    const frame = nativeWebViewBounds(target, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
-    if (!frame) return { stage: 'webview-geometry-pending' }
+    const frame = nativeWebViewBounds(target, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus, appPid)
+    if (!frame) return { stage: 'wallet-window-owner-or-geometry-pending' }
+    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
     readAdb('shell', 'rm', '-f', path)
     const dump = spawnSync('adb', ['shell', 'uiautomator', 'dump', path], { encoding: 'utf8', timeout: budget(15_000) })
     const stage = guestDumpStage(dump, path)
@@ -258,12 +265,12 @@ async function nativeGuestTap(appPid, readTarget) {
     const guest = guestHierarchy(xml, frame, budget(5_000))
     if (!guest.point) return guest
     const current = await readTarget(readAdb, budget(1500))
-    readWindow()
-    const currentFrame = nativeWebViewBounds(current, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus)
+    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
+    const currentFrame = nativeWebViewBounds(current, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus, appPid)
     const finalStage = guestMeasurementStage(target, current, frame, currentFrame)
     if (finalStage !== 'ready') return { stage: finalStage }
     requireOriginalPid(appPid, 'before native guest tap', readAdb)
-    readWindow()
+    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
     return { ...guest, target: current }
   }
 

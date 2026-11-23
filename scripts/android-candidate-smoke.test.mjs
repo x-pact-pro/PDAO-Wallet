@@ -106,7 +106,7 @@ test('distinguishes UI Automator temporary failures that can return exit code ze
 
 test('classifies blank and malformed hierarchies without including the hierarchy in logs', () => {
   assert.deepEqual(guestHierarchy(xml(''), frame), { stage: 'guest-absent' })
-  assert.deepEqual(guestHierarchy('<private broken="contact@example.invalid">', frame), { stage: 'invalid-hierarchy' })
+  assert.deepEqual(guestHierarchy('<private broken="contact@example.invalid">', frame, 15_000), { stage: 'invalid-hierarchy' })
   assert.deepEqual(guestHierarchy(xml(button), null), { stage: 'webview-geometry-pending' })
   assert.deepEqual(guestHierarchy(xml(button), { ...frame, bottom: 1400 }), { stage: 'guest-outside-webview' })
 })
@@ -160,6 +160,17 @@ test('accepts a new unique target at startup and discards a measurement taken ac
 
 test('a second focused display makes native wallet coordinates ambiguous', () => {
   assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\n  mCurrentFocus=Window{aa12 u0 other.app/.MainActivity}\n`), null)
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\n  mCurrentFocus=Window{aa12 u0 Dialog with spaces}\n`), null)
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=null\n  mCurrentFocus=${focus}\n`), focus)
+})
+
+test('a new focused wallet window must belong to the original PID on the primary display', () => {
+  const owner = '    mDisplayId=0 rootTaskId=12 mSession=Session{bf7d1 1659:u0a97} mClient=android.os.BinderProxy@36f'
+  const current = windows.replace(`${focus}:\n`, `${focus}:\n${owner}\n`)
+  assert.deepEqual(nativeWebViewBounds(page, current, focus, '1659'), { left: 8, top: 70, right: 1072, bottom: 2265 })
+  assert.equal(nativeWebViewBounds(page, current, focus, '1660'), null)
+  assert.equal(nativeWebViewBounds(page, current.replace('mDisplayId=0', 'mDisplayId=2'), focus, '1659'), null)
+  assert.equal(nativeWebViewBounds(page, windows, focus, '1659'), null)
 })
 
 function privatePayGuestFixture() {
