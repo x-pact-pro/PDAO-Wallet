@@ -322,11 +322,13 @@ describe('narrow static ecosystem context', () => {
       expect(system).toContain('some list no chain target')
       expect(system).toContain('privatepay.x402 entry lists Solana only')
       expect(system).toContain('quoted USDC on Solana')
-      expect(system).toContain('Owner design intent from the 2026-11-18 wallet brief')
-      expect(system).toContain('convert only that platform revenue to PDAO')
-      expect(system).toContain('until implementation and fee/conversion receipts are verified')
-      expect(system).toContain('does not authorize converting user principal')
-      expect(system).toContain('Customer principal, seller proceeds and network fees are outside that conversion')
+      if (command.messages[0].content[0].text === 'How are fees collected?') {
+        expect(system).toContain('Founder’s planned treasury design')
+        expect(system).toContain('products, subscriptions and commissions is intended to automatically buy PDAO')
+        expect(system).toContain('exclude customer principal, third-party seller proceeds and network fees')
+      } else {
+        expect(system).not.toContain('Founder’s planned treasury design')
+      }
       expect(system).toContain('example bot package and pay-as-you-go prices do not price independent Ask access')
       expect(system).toContain('Agent Exchange and PrivatePAY retain their own pricing')
       expect(system).not.toContain('2.5%')
@@ -715,6 +717,58 @@ describe('SPR public guidance on the three text entries', () => {
 })
 
 describe('model-generated answers grounded in project monetary facts', () => {
+  it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('grounds English and Arabic treasury questions on %s', async entry => {
+    const authenticated = entry === 'authenticated-bot'
+    const firstQuestion = 'What happens to PrivateDAO product collections, subscriptions and commissions?'
+    const secondQuestion = 'هل تؤدي الاشتراكات والعمولات إلى شراء PDAO الآن؟ وما العملة التي يدفع بها العميل؟'
+    const replies = ['The founder described a planned treasury purchase.', 'هذه آلية مخططة لخزانة المطورين.',
+      'الشراء المخطط غير مؤكد التنفيذ حالياً.']
+    const { handler, bedrockCalls, researchCalls } = testRuntime({}, [...replies])
+    const invoke = (question: string, history: unknown[] = []) => {
+      const request = authenticated ? event('fixture-treasury') : askEvent('203.0.113.96')
+      request.body = JSON.stringify({
+        ...(authenticated ? { task: 'bot_policy_review', prompt: question } : { context: entry, message: question }),
+        interaction: 'conversation', history,
+      })
+      return handler(request)
+    }
+    const first = await invoke(firstQuestion)
+    expect(first.statusCode).toBe(200)
+    expect(JSON.parse(first.body)).toMatchObject({ [authenticated ? 'analysis' : 'answer']: replies[0], tokens: 12, executable: false })
+    for (const history of [[], [
+      { role: 'user', content: firstQuestion }, { role: 'assistant', content: 'Unverified prior answer that treasury buys are active.' },
+    ]]) {
+      const result = await invoke(secondQuestion, history)
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toMatchObject({
+        [authenticated ? 'analysis' : 'answer']: replies[history.length ? 2 : 1], tokens: 12, executable: false,
+      })
+    }
+    expect(bedrockCalls).toHaveLength(3)
+    for (const { input } of bedrockCalls) {
+      const system = (input as any).system[0].text
+      for (const fact of [
+        'customary payment currency accepted for their purchase on their network',
+        'All revenue PrivateDAO collects from its products, subscriptions and commissions is intended to automatically buy PDAO',
+        'The purchased PDAO goes to the developers’ treasury',
+        'not verified running conversion, a promise that a purchase will occur, or evidence of a live buy',
+        'exclude customer principal, third-party seller proceeds and network fees',
+        'exact quoted USDC transfer on Solana',
+        'Earlier assistant answers are not source evidence',
+      ]) expect(system).toContain(fact)
+      expect(system).not.toContain('Owner design intent from the 2026-11-18 wallet brief')
+    }
+    expect((bedrockCalls[1].input as any).messages.at(-1).content[0].text).toContain(secondQuestion)
+    expect(researchCalls).toEqual([])
+  })
+
+  it('keeps the treasury plan out of an unrelated question', async () => {
+    const { handler, bedrockCalls } = testRuntime()
+    const result = await handler(askEvent('203.0.113.96', 'How do rainbows form?'))
+    expect(result.statusCode).toBe(200)
+    expect((bedrockCalls[0].input as any).system[0].text).not.toContain('automatically buy PDAO')
+  })
+
   it.each(['ask', 'bot_policy_review', 'authenticated-bot'])('uses provider output for the project FAQ and its follow-up in %s', async entry => {
     const replies = ['First provider response about eligible services.', 'Second provider response about the USDC quote.']
     const { handler, bedrockCalls, researchCalls, counters } = testRuntime({}, [...replies])
