@@ -1,0 +1,24 @@
+.wallet-intro {
+  box-sizing: border-box;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 4rem);
+  color: #f8f1ee;
+  background: #130e11;
+  font: 1rem/1.6 'DM Sans', system-ui, sans-serif;
+}
+.wallet-intro h1 {
+  margin: .5rem 0;
+  font: 400 clamp(2.3rem, 6vw, 3.5rem)/1.15 'Playfair Display', Georgia, serif;
+}
+.wallet-intro h2 { margin: 1.5rem 0 .5rem; font-size: 1.2rem; }
+.wallet-intro ul { padding-inline-start: 1.3rem; }
+.wallet-intro li + li { margin-block-start: .5rem; }
+.wallet-intro nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.wallet-intro a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fec8ce;
+  text-underline-offset: .2em;
+}

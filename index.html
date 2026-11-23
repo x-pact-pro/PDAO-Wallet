@@ -28,10 +28,30 @@
     <meta name="twitter:image:alt" content="PrivateDAO Wallet. Self-custody on Ethereum and Solana. A glossy red P sits inside a burgundy ring of light." />
     <meta name="description" content="Explore Ethereum and Solana in one self-custody wallet. Compare swap quotes, choose your minimum and ask PDAO Agent to explain the terms." />
     <title>PrivateDAO Wallet · Private by design</title>
+    <link rel="stylesheet" href="%BASE_URL%wallet-intro.css" />
     <script src="%BASE_URL%pdao-config.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="wallet-intro">
+        <img src="%BASE_URL%assets/private-dao-mark.png" width="64" height="64" alt="" />
+        <h1>PrivateDAO Wallet</h1>
+        <p>PDAO Wallet is a self-custody web wallet for Ethereum and Solana. Explore as a guest, follow token prices, and review a swap before you approve it in your wallet.</p>
+        <h2>What you can do</h2>
+        <ul>
+          <li>Track balances for your accounts and look up tokens by their Ethereum contract or Solana mint.</li>
+          <li>Compare swap quotes, check fees and set the minimum amount you want to receive.</li>
+          <li>Ask PDAO Agent to explain a quote in your language or research a market question with sources.</li>
+        </ul>
+        <nav aria-label="Wallet information">
+          <a href="%BASE_URL%llms.txt">Wallet product guide</a>
+          <a href="%BASE_URL%pdao-token.html">PDAO token utility</a>
+          <a href="%BASE_URL%privacy.html">Privacy</a>
+          <a href="%BASE_URL%terms.html">Terms</a>
+        </nav>
+        <noscript><p>To open the interactive wallet, enable JavaScript in your browser and reload this page.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
