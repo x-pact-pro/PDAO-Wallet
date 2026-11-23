@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
 import qrcode from 'qrcode-generator'
 import { createNativeRpc } from './lib/nativeSend'
 import {
   isNativeWalletConnectHandoffAvailable, listNativeWalletConnectWallets, openNativeWalletConnectWallet,
 } from './lib/nativeWalletConnectHandoff'
 import { walletConnectProjectId } from './lib/walletConnectAccountImport'
+import { walletConnectMetadataOrigin } from './lib/walletConnectionModes'
 import { connectWalletConnectSigner, type WalletConnectSignerHandle } from './lib/walletConnectSigner'
 
 type Props = {
@@ -15,16 +15,6 @@ type Props = {
 }
 type NativeWallet = Awaited<ReturnType<typeof listNativeWalletConnectWallets>>[number]
 type Attempt = { controller: AbortController; handingOff: boolean }
-
-function signingOrigin() {
-  if (typeof window === 'undefined') return
-  const { protocol, hostname, origin } = window.location
-  const loopback = (protocol === 'http:' || protocol === 'https:') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
-  if (Capacitor.isNativePlatform() || protocol === 'chrome-extension:' || loopback) {
-    return 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
-  }
-  if (protocol === 'https:') return origin
-}
 
 function connectionFailure(error: unknown) {
   if (typeof error === 'object' && error !== null) {
@@ -84,7 +74,7 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
 
   async function connect(wallet?: NativeWallet) {
     if (current.current) return
-    const appOrigin = signingOrigin()
+    const appOrigin = walletConnectMetadataOrigin()
     if (!appOrigin) {
       setNotice('Open PDAO over HTTPS to connect a signing wallet.')
       return

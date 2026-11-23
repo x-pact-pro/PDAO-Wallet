@@ -10,6 +10,16 @@ import { getNativeMobileWalletProviders, makeNativeMobileWallet, type NativeMobi
 const hostedWalletOrigin = 'https://main.d1yr54h1b2l04l.amplifyapp.com'
 export const hostedWalletConnectionsUrl = `${hostedWalletOrigin}/#wallet`
 
+export function walletConnectMetadataOrigin() {
+  if (typeof window === 'undefined') return
+  const { protocol, hostname, origin } = window.location
+  const loopback = (protocol === 'http:' || protocol === 'https:') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+  if (Capacitor.isNativePlatform() || protocol === 'chrome-extension:' || loopback) {
+    return 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
+  }
+  if (protocol === 'https:') return origin
+}
+
 export type MobileWalletAdapterSetup = 'registered' | 'unavailable' | 'not-applicable'
 let mobileRegistration: Promise<MobileWalletAdapterSetup> | undefined
 const nativeWallets = new Map<NativeMobileWalletPackage, { wallet: Wallet; unregister: () => void }>()

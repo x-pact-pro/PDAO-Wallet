@@ -1,6 +1,6 @@
 import type { SignClient } from '@walletconnect/sign-client'
 import { importWatchAddress, type ImportedExchangeRecord } from './exchangeAccountImport'
-import { hostedWalletConnectionsUrl } from './walletConnectionModes'
+import { walletConnectMetadataOrigin } from './walletConnectionModes'
 
 type WatchRecord = Extract<ImportedExchangeRecord, { kind: 'watch-address' }>
 type InitOptions = NonNullable<Parameters<typeof SignClient.init>[0]>
@@ -42,7 +42,8 @@ export function getAccountClient(projectId: string): Promise<AccountClient> {
       async setItem(key, value) { memory.set(key, value) },
       async removeItem(key) { memory.delete(key) },
     }
-    const metadataOrigin = new URL(hostedWalletConnectionsUrl).origin
+    const metadataOrigin = walletConnectMetadataOrigin()
+    if (!metadataOrigin) return Promise.reject(new Error('Open PDAO over HTTPS to import an account.'))
     client = import('@walletconnect/sign-client').then(({ SignClient: Client }) => Client.init({
       projectId, relayUrl, storage, customStoragePrefix: `pdao-watch-${crypto.randomUUID()}`,
       telemetryEnabled: false, logger: 'silent',
