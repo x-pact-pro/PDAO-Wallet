@@ -5,6 +5,8 @@ import bs58 from 'bs58'
 import { blockhash } from '@solana/kit'
 import { inspectFinalizedSwap, readFinalizedSwap } from './finalizedSwap'
 import { CLASSIC_TOKEN_PROGRAM, jupiterMessageHash, SOL_MINT, USDC_MINT } from './jupiterOrder'
+import { TOKEN_2022_PROGRAM } from './swapMint'
+import { CLOSE_PUMP_VOLUME, PUMP_AMM, pumpVolumeAccount } from './jupiterTransit'
 import { PUMP, PUMP_FEES } from './pumpCurve'
 
 const slot = 9007199254740993n
@@ -16,8 +18,9 @@ const jupEvent = new PublicKey('D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf')
 const key = (n: number) => new PublicKey(new Uint8Array(32).fill(n))
 const text = (s: string) => new TextEncoder().encode(s)
 const hex = (s: string) => Uint8Array.from(Buffer.from(s, 'hex'))
-const associated = async (owner: PublicKey, asset: PublicKey) =>
-  (await PublicKey.findProgramAddress([owner.toBytes(), spl.toBytes(), asset.toBytes()], ata))[0]
+const pdao = new PublicKey('9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump')
+const associated = async (owner: PublicKey, asset: PublicKey, program = spl) =>
+  (await PublicKey.findProgramAddress([owner.toBytes(), program.toBytes(), asset.toBytes()], ata))[0]
 const pda = async (seed: string, extra?: PublicKey) =>
   (await PublicKey.findProgramAddress([text(seed), ...(extra ? [extra.toBytes()] : [])], PUMP))[0]
 
@@ -52,14 +55,17 @@ function eventBytes(buy: boolean, owner: PublicKey, feeRecipient: PublicKey, cre
 // Original synthetic v0 transaction, signed locally before any "bank" rows
 // exist. The RPC doubles below serve only this fixture, never send a packet.
 async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
-  settled?: typeof defaultTrade; signedInput?: bigint; minimumOutput?: bigint; partialFill?: boolean
+  settled?: typeof defaultTrade; signedInput?: bigint; minimumOutput?: bigint; partialFill?: boolean; sharedV2?: boolean; token2022?: boolean; transit?: boolean
 } = {}) {
   const trade = options.settled ?? defaultTrade
   const { input, output, protocolFee, creatorFee } = trade
   const venueFee = protocolFee + creatorFee
   const signer = await Keypair.fromSeed(new Uint8Array(32).fill(197)), owner = signer.publicKey
   const hash = blockhash(key(244).toBase58())
-  const tokenAta = await associated(owner, mint), solAta = await associated(owner, sol)
+  const mint = options.token2022 ? pdao : new PublicKey(USDC_MINT)
+  const tokenProgram = options.token2022 ? new PublicKey(TOKEN_2022_PROGRAM) : spl
+  const assetProgram = (asset: PublicKey) => asset.equals(mint) ? tokenProgram : spl
+  const tokenAta = await associated(owner, mint, tokenProgram), solAta = await associated(owner, sol)
   const curve = await pda('bonding-curve', mint), curveAta = await associated(curve, mint)
   const creator = key(198), vault = await pda('creator-vault', creator), eventAuthority = await pda('__event_authority')
   const feeRecipient = key(199), inputPool = key(200), outputPool = key(201), venueAuthority = key(202)
@@ -68,7 +74,7 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
   const program = venue === 'pump' ? PUMP : jup
   let accounts: PublicKey[], data: Uint8Array
   if (venue === 'jupiter') {
-    accounts = [owner, source, dest, inputMint, outputMint, spl, spl, jup, jupEvent, jup, inputPool, outputPool, venueAuthority, feeRecipient]
+    accounts = [owner, source, dest, inputMint, outputMint, assetProgram(inputMint), assetProgram(outputMint), jup, jupEvent, jup, inputPool, outputPool, venueAuthority, feeRecipient]
     data = new Uint8Array(40)
     data.set(hex('bb64facc31c4af14'))
     dv(data).setBigUint64(16, output - 2000n, true)
@@ -87,6 +93,21 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
   }
   dv(data).setBigUint64(8, options.signedInput ?? input, true)
   const writable = [owner, tokenAta, solAta, curve, curveAta, vault, feeRecipient, inputPool, outputPool]
+  const usdc = new PublicKey(USDC_MINT)
+  const usdcAta = options.transit ? await associated(owner, usdc) : null
+  const amm = new PublicKey(PUMP_AMM), ammEvent = new PublicKey('GS4CU59F31iL7aR2Q8zVS8DRrcRnXX1yjQ66TqNVQnaR')
+  const volume = options.transit ? new PublicKey(await pumpVolumeAccount(owner)) : null
+  if (usdcAta && volume) {
+    accounts.push(usdc, usdcAta, key(220), key(221), volume, amm, ammEvent, PublicKey.default)
+    writable.push(usdcAta, key(220), key(221), volume)
+  }
+  if (options.sharedV2) {
+    const [authority] = await PublicKey.findProgramAddress([text('authority'), Uint8Array.of(15)], jup)
+    const custody = await Promise.all([inputMint, outputMint].map(asset => associated(authority, asset, assetProgram(asset))))
+    accounts = [authority, owner, source, ...custody, dest, inputMint, outputMint, assetProgram(inputMint), assetProgram(outputMint), jupEvent, jup, ...accounts.slice(10)]
+    writable.push(...custody)
+    data = Uint8Array.from([...hex('d19853937cfed8e9'), 15, ...data.subarray(8)])
+  }
   const ix = new TransactionInstruction({ programId: program, data, keys: accounts.map(pubkey => ({
     pubkey, isSigner: pubkey.equals(owner), isWritable: writable.some(w => w.equals(pubkey)),
   })) })
@@ -107,7 +128,7 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
   const preTokenBalances: TokenBalance[] = [], postTokenBalances: TokenBalance[] = []
   const tokenRow = (account: PublicKey, assetOwner: PublicKey, asset: PublicKey, delta: bigint) => {
     const balance = (n: bigint) => ({ accountIndex: index(account), owner: assetOwner.toBase58(), mint: asset.toBase58(),
-      programId: CLASSIC_TOKEN_PROGRAM, uiTokenAmount: { amount: String(n), decimals: asset.equals(sol) ? 9 : 6, uiAmount: null, uiAmountString: '' } })
+      programId: assetProgram(asset).toBase58(), uiTokenAmount: { amount: String(n), decimals: asset.equals(sol) ? 9 : 6, uiAmount: null, uiAmountString: '' } })
     preTokenBalances.push(balance(10_000_000n))
     postTokenBalances.push(balance(10_000_000n + delta))
   }
@@ -117,15 +138,29 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
     bytes[0] = asset ? 12 : 3
     dv(bytes).setBigUint64(1, amount, true)
     if (asset) bytes[9] = asset.equals(sol) ? 9 : 6
-    instructions.push({ programIdIndex: index(spl), accounts: [from, ...(asset ? [asset] : []), to, authority].map(index),
+    instructions.push({ programIdIndex: index(asset ? assetProgram(asset) : spl), accounts: [from, ...(asset ? [asset] : []), to, authority].map(index),
       data: bs58.encode(bytes), stackHeight: height })
   }
   const delivered = venue === 'pump' && buy ? output : output - venueFee
   tokenRow(tokenAta, owner, mint, buy ? delivered : -input)
   if (venue === 'jupiter') {
-    transfer(source, inputPool, owner, input, undefined, 3)
+    transfer(source, inputPool, owner, input, options.token2022 && !buy ? inputMint : undefined, 3)
+    if (usdcAta && volume) {
+      tokenRow(usdcAta, owner, usdc, 0n)
+      transfer(key(220), usdcAta, venueAuthority, 3_000n, usdc, 3)
+      transfer(usdcAta, key(221), owner, 3_000n, usdc, 3)
+      preBalances[index(volume)] = postBalances[index(volume)] = 0n
+      const create = new Uint8Array(52)
+      dv(create).setBigUint64(4, 1_346_200n, true)
+      dv(create).setBigUint64(12, 137n, true)
+      create.set(amm.toBytes(), 20)
+      instructions.push(
+        { programIdIndex: index(amm), accounts: [index(owner), index(volume)], data: '1', stackHeight: 2 },
+        { programIdIndex: index(PublicKey.default), accounts: [index(owner), index(volume)], data: bs58.encode(create), stackHeight: 3 },
+        { programIdIndex: index(amm), accounts: [owner, volume, ammEvent, amm].map(index), data: CLOSE_PUMP_VOLUME, stackHeight: 2 })
+    }
     transfer(outputPool, dest, venueAuthority, output, outputMint, 3)
-    transfer(dest, feeRecipient, owner, venueFee)
+    transfer(dest, feeRecipient, owner, venueFee, options.token2022 && buy ? outputMint : undefined)
     tokenRow(inputPool, venueAuthority, inputMint, input)
     tokenRow(outputPool, venueAuthority, outputMint, -output)
     tokenRow(feeRecipient, key(211), outputMint, venueFee)
@@ -152,6 +187,38 @@ async function setup(venue: 'jupiter' | 'pump', buy: boolean, options: {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+it.each([true, false])('keeps refunded volume rent and intermediate USDC out of the original PDAO fill (buy=%s)', async buy => {
+  const f = await setup('jupiter', buy, { token2022: true, transit: true })
+  expect((await f.read()).fill).toMatchObject({ inputUnits: String(input), outputUnits: String(f.delivered) })
+  const close = f.instructions.find(i => i.data === CLOSE_PUMP_VOLUME)!
+  f.response.meta.preBalances[close.accounts[1]] = 1_346_200n
+  expect((await f.read()).fill).toBeNull()
+  f.response.meta.preBalances[close.accounts[1]] = 0n
+  f.instructions.splice(1, 1) // The outgoing USDC transfer would consume pre-existing principal.
+  expect((await f.read()).fill).toBeNull()
+})
+
+it.each([[true, false], [false, false], [true, true], [false, true]])('attributes PDAO Token-2022 principal and rejects changed program evidence (buy=%s shared=%s)', async (buy, sharedV2) => {
+  const f = await setup('jupiter', buy, { token2022: true, sharedV2 })
+  const expected = { inputUnits: String(input), outputUnits: String(f.delivered),
+    inputMint: buy ? SOL_MINT : pdao.toBase58(), outputMint: buy ? pdao.toBase58() : SOL_MINT }
+  expect((await f.read()).fill).toMatchObject(expected)
+  const row = f.response.meta.postTokenBalances.find(row => row.accountIndex === f.index(f.tokenAta))!
+  row.programId = CLASSIC_TOKEN_PROGRAM
+  expect((await f.read()).fill).toBeNull()
+  row.programId = TOKEN_2022_PROGRAM
+  f.instructions[buy ? 1 : 0].programIdIndex = f.index(spl)
+  expect((await f.read()).fill).toBeNull()
+})
+
+it.each([true, false])('attributes shared V2 ExactIn principal with the authority ID prefix (buy=%s)', async buy => {
+  const f = await setup('jupiter', buy, { sharedV2: true })
+  expect((await f.read()).fill).toMatchObject({ inputUnits: String(input), outputUnits: String(f.delivered),
+    inputMint: buy ? SOL_MINT : USDC_MINT, outputMint: buy ? USDC_MINT : SOL_MINT })
+  f.instructions.shift()
+  expect((await f.read()).fill).toBeNull()
+})
 
 it.each(['jupiter', 'pump'] as const)('%s uses exact signed buy and sell legs, separate from rent and payer fees', async venue => {
   for (const buy of [true, false]) {

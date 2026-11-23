@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, USDC_MINT } from './lib/jupiterOrder'
+import { TOKEN_2022_PROGRAM } from './lib/swapMint'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
 import { useSwapBalance } from './useSwapBalance'
 
@@ -55,11 +56,12 @@ function rent(method: string, params: unknown[]) {
 }
 
 function tokenSnapshot({ sol = 5_000_000, missing = false, frozen = false, wrongOwner = false, wrongMint = false,
-  program = CLASSIC_TOKEN_PROGRAM } = {}) {
-  const mint = new PublicKey(USDC_MINT)
+  program = CLASSIC_TOKEN_PROGRAM, mintAddress = USDC_MINT, extended = false } = {}) {
+  const mint = new PublicKey(mintAddress)
   const mintData = new Uint8Array(82)
   mintData.set([6, 1], 44)
-  const account = new Uint8Array(165)
+  const account = new Uint8Array(extended ? 170 : 165)
+  if (extended) account.set([2, 7, 0, 0, 0], 165)
   account.set((wrongMint ? new PublicKey(SOL_MINT) : mint).toBytes())
   account.set((wrongOwner ? other : owner).toBytes(), 32)
   new DataView(account.buffer).setBigUint64(64, 18_446_744_073_709_551_615n, true)
@@ -69,7 +71,7 @@ function tokenSnapshot({ sol = 5_000_000, missing = false, frozen = false, wrong
   })
   return contextual(JSON.stringify([
     encode(new Uint8Array(), PublicKey.default.toBase58(), sol),
-    encode(mintData, program), missing ? null : encode(account, program),
+    encode(mintData, program), ...(extended ? [null] : []), missing ? null : encode(account, program),
   ]))
 }
 
@@ -108,6 +110,27 @@ it('uses wire reserves only for matching payer and input mint and clamps Max at 
   expect(network).toHaveBeenCalledTimes(1)
   await renderLoaded(other.toBase58(), SOL_MINT, quote)
   expect(observe.reserve).toBe('0.00686108')
+})
+
+it('reserves two possible transit ATAs, wrapping, token ATA and volume rent before a custom Jupiter buy', async () => {
+  const pdao = '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump'
+  read = (method, params) => method === 'getBalance' ? contextual('1000000000') : rent(method, params)
+  await renderLoaded(payer, SOL_MINT, undefined, 0, USDC_MINT)
+  expect(observe.reserve).toBe('0.00686108')
+  let finishRent!: (value: string) => void
+  read = (method, params) => {
+    if (method === 'getBalance') return contextual('1000000000')
+    if (params[0] === 137) return new Promise(resolve => { finishRent = resolve })
+    return rent(method, params)
+  }
+  await render(payer, SOL_MINT, undefined, 0, pdao)
+  expect(observe.max).toBeNull()
+  expect(observe.reserve).toBeNull()
+  await act(() => finishRent(String(rents.get(137))))
+  await waitForLoadedBalance()
+  expect(observe.reserve).toBe('0.0101418')
+  await renderLoaded(payer, SOL_MINT, { payer, mint: SOL_MINT, maxNetworkFee: 6_165n, maxAccountRent: 2_860_040n }, 0, pdao)
+  expect(observe.reserve).toBe('0.002866205')
 })
 
 it.each([
@@ -163,4 +186,18 @@ it('withholds Max when the rent ceiling cannot be read', async () => {
   }
   await renderLoaded(payer, SOL_MINT)
   expect(observe).toEqual({ balance: '1', max: null, reserve: null, loading: false })
+})
+
+it('reads the exact PDAO Token-2022 ATA and preserves six-decimal u64 units', async () => {
+  const mint = new PublicKey('9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump')
+  const addresses = await Promise.all([tokenProgram, new PublicKey(TOKEN_2022_PROGRAM)].map(async program =>
+    (await PublicKey.findProgramAddress([owner.toBytes(), program.toBytes(), mint.toBytes()], associatedProgram))[0].toBase58()))
+  read = (method, params) => {
+    if (method !== 'getMultipleAccounts') return rent(method, params)
+    expect(params[0]).toEqual([payer, mint.toBase58(), ...addresses])
+    return tokenSnapshot({ extended: true, mintAddress: mint.toBase58(), program: TOKEN_2022_PROGRAM })
+  }
+  await renderLoaded(payer, mint.toBase58())
+  expect(observe.balance).toBe('18446744073709.551615')
+  expect(observe.max).toBe(observe.balance)
 })

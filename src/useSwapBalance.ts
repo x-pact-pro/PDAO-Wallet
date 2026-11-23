@@ -1,7 +1,8 @@
 import { address, createSolanaRpc } from '@solana/kit'
 import { PublicKey } from '@solana/web3.js'
 import { useEffect, useMemo, useState } from 'react'
-import { CLASSIC_TOKEN_PROGRAM, MAX_JUPITER_PRIORITY_LAMPORTS, SOL_MINT } from './lib/jupiterOrder'
+import { CLASSIC_TOKEN_PROGRAM, MAX_JUPITER_PRIORITY_LAMPORTS, SOL_MINT, USDC_MINT } from './lib/jupiterOrder'
+import { decodeSwapMint, TOKEN_2022_PROGRAM } from './lib/swapMint'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
 
 type SwapBalance = { balance: string | null; max: string | null; loading: boolean; reserve: string | null }
@@ -33,12 +34,9 @@ function amount(units: bigint, decimals: number) {
   return fraction ? `${whole}.${fraction}` : whole
 }
 
-function classicAccount(account: { owner: string; executable: boolean; data: readonly [string, string] }, size: number) {
-  if (account.owner !== CLASSIC_TOKEN_PROGRAM || account.executable || account.data[1] !== 'base64' ||
-      account.data[0].length !== 4 * Math.ceil(size / 3)) throw new Error('Unsupported token account.')
-  const data = Uint8Array.from(atob(account.data[0]), byte => byte.charCodeAt(0))
-  if (data.length !== size) throw new Error('Invalid token account size.')
-  return data
+function accountBytes(account: { executable: boolean; data: readonly [string, string] }) {
+  if (account.executable || account.data[1] !== 'base64') throw new Error('Invalid token account data.')
+  return Uint8Array.from(atob(account.data[0]), byte => byte.charCodeAt(0))
 }
 
 async function readBalance({ payer, mint }: Selection, abortSignal: AbortSignal): Promise<Balance> {
@@ -50,38 +48,48 @@ async function readBalance({ payer, mint }: Selection, abortSignal: AbortSignal)
 
   const owner = new PublicKey(payer)
   const token = new PublicKey(mint)
-  const [ata] = await PublicKey.findProgramAddress([owner.toBytes(), TOKEN_PROGRAM.toBytes(), token.toBytes()], ASSOCIATED_TOKEN_PROGRAM)
+  const programs = mint === USDC_MINT ? [TOKEN_PROGRAM] : [TOKEN_PROGRAM, new PublicKey(TOKEN_2022_PROGRAM)]
+  const atas = await Promise.all(programs.map(async program => {
+    const [ata] = await PublicKey.findProgramAddress([owner.toBytes(), program.toBytes(), token.toBytes()], ASSOCIATED_TOKEN_PROGRAM)
+    return address(ata.toBase58())
+  }))
   abortSignal.throwIfAborted()
-  const { value } = await rpc.getMultipleAccounts([payer, mint, address(ata.toBase58())], {
+  const { value } = await rpc.getMultipleAccounts([payer, mint, ...atas], {
     ...COMMITMENT, encoding: 'base64',
   }).send({ abortSignal })
-  const [payerAccount, mintAccount, tokenAccount] = value
-  if (value.length !== 3 || !mintAccount) throw new Error('Missing token mint.')
-  const mintData = classicAccount(mintAccount, 82)
-  const mintView = new DataView(mintData.buffer)
-  if (mintView.getUint32(0, true) > 1 || mintData[45] !== 1 || mintView.getUint32(46, true) > 1) {
-    throw new Error('Invalid token mint.')
-  }
-  const decimals = mintData[44]
+  const [payerAccount, mintAccount] = value
+  if (value.length !== 2 + atas.length || !mintAccount) throw new Error('Missing token mint.')
+  const { program, decimals } = decodeSwapMint(token, mintAccount.owner, accountBytes(mintAccount))
+  const programIndex = programs.findIndex(key => key.toBase58() === program)
+  if (programIndex < 0) throw new Error('Unexpected mint owner.')
+  const tokenAccount = value[2 + programIndex]
   const sol = payerAccount === null ? 0n : u64(payerAccount.lamports)
   if (tokenAccount === null) return { units: 0n, sol, decimals, spendable: false }
 
-  const data = classicAccount(tokenAccount, 165)
+  if (tokenAccount.owner !== program) throw new Error('Unexpected associated account program.')
+  const data = accountBytes(tokenAccount)
+  // The Token-2022 ATA program initializes exactly one zero-length ImmutableOwner extension.
+  if (program === TOKEN_2022_PROGRAM ? data.length !== 170 || data[165] !== 2 || data[166] !== 7 ||
+      data[167] !== 0 || data[168] !== 0 || data[169] !== 0 : data.length !== 165) throw new Error('Unsupported associated token account.')
   const state = data[108]
   if (!new PublicKey(data.subarray(0, 32)).equals(token) || !new PublicKey(data.subarray(32, 64)).equals(owner) ||
       (state !== 1 && state !== 2)) throw new Error('Invalid associated token account.')
   return { units: new DataView(data.buffer).getBigUint64(64, true), sol, decimals, spendable: state === 1 }
 }
 
-async function readReserve(mint: string, abortSignal: AbortSignal): Promise<bigint> {
+async function readReserve(mint: string, abortSignal: AbortSignal, jupiterCounterMint?: string): Promise<bigint> {
   const rent = async (size: bigint) => u64(await rpc.getMinimumBalanceForRentExemption(size, COMMITMENT).send({ abortSignal }))
   const [classicAta, volume, curve, vault, token2022Ata] = await Promise.all([
     rent(165n), rent(137n), rent(166n), rent(0n), mint === SOL_MINT ? rent(170n) : 0n,
   ])
-  // Jupiter permits up to two classic ATAs and one capped priority fee.
-  const jupiter = 5_000n + BigInt(MAX_JUPITER_PRIORITY_LAMPORTS) + 2n * classicAta
-  // Pump uses one signature and caps aggregate rent. A buy can create a Token-2022 ATA.
   const buyAta = classicAta > token2022Ata ? classicAta : token2022Ata
+  // Wrapping SOL uses a classic ATA, while the selected token can require ImmutableOwner.
+  const routed = jupiterCounterMint && jupiterCounterMint !== USDC_MINT
+  const jupiterRent = routed
+    ? classicAta * 3n + volume + (mint === SOL_MINT ? buyAta : 0n)
+    : classicAta + buyAta
+  const jupiter = 5_000n + BigInt(MAX_JUPITER_PRIORITY_LAMPORTS) + jupiterRent
+  // Pump uses one signature and caps aggregate rent.
   const pumpRent = volume + curve + vault + (mint === SOL_MINT ? buyAta : 0n)
   const pump = 5_000n + (pumpRent > 10_000_000n ? 10_000_000n : pumpRent)
   return u64(jupiter > pump ? jupiter : pump)
@@ -89,8 +97,8 @@ async function readReserve(mint: string, abortSignal: AbortSignal): Promise<bigi
 
 /** Balances and Max use input-token units. Reserve is always expressed in SOL.
  * Supply reviewed costs only while their exact wire is current. */
-export function useSwapBalance(payer: string, mint: string, reviewedCosts?: ReviewedCosts): SwapBalance {
-  const selection = useMemo(() => select(payer, mint), [payer, mint])
+export function useSwapBalance(payer: string, mint: string, reviewedCosts?: ReviewedCosts, refreshKey = 0, jupiterCounterMint?: string): SwapBalance {
+  const selection = useMemo(() => select(payer, mint), [payer, mint, refreshKey, jupiterCounterMint])
   const [observation, setObservation] = useState<{ selection: Selection; balance: Balance | null }>()
   const [estimate, setEstimate] = useState<{ selection: Selection; reserve: bigint | null }>()
   const currentCosts = reviewedCosts?.payer === payer && reviewedCosts.mint === mint ? reviewedCosts : undefined
@@ -110,11 +118,11 @@ export function useSwapBalance(payer: string, mint: string, reviewedCosts?: Revi
     if (!selection || !needsEstimate) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
-    void readReserve(selection.mint, signal).catch(() => null).then(reserve => {
+    void readReserve(selection.mint, signal, jupiterCounterMint).catch(() => null).then(reserve => {
       if (!controller.signal.aborted) setEstimate({ selection, reserve })
     })
     return () => controller.abort()
-  }, [selection, needsEstimate])
+  }, [selection, needsEstimate, jupiterCounterMint])
 
   if (!selection) return EMPTY
   const balance = observation?.selection === selection ? observation.balance : null

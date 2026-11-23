@@ -1,29 +1,26 @@
 import { verifyAsync } from '@noble/ed25519'
-import { PublicKey, VersionedTransaction, type Connection } from '@solana/web3.js'
+import { PACKET_DATA_SIZE, PublicKey, VersionedTransaction, type Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { parseTradePriceReview, type TradePriceReview } from './executionPrice.ts'
+import { CLASSIC_TOKEN_PROGRAM, decodeSwapMint, TOKEN_2022_PROGRAM, type SwapTokenProgram } from './swapMint.ts'
+export { CLASSIC_TOKEN_PROGRAM } from './swapMint.ts'
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-export const JUPITER_REVIEW_MS = 25_000
-export const CLASSIC_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+export const JUPITER_REVIEW_MS = 60_000
 export const MAX_JUPITER_PRIORITY_LAMPORTS = 100_000
 const MAX_SWAP_BPS = 100
 const MAX_U64 = (1n << 64n) - 1n
 const verifiedMint: unique symbol = Symbol('verified SPL mint')
-export type VerifiedSwapMint = Readonly<{ mint: string; decimals: number; [verifiedMint]: true }>
+export type VerifiedSwapMint = Readonly<{ mint: string; decimals: number; program: SwapTokenProgram; [verifiedMint]: true }>
 
 export async function readJupiterSwapMint(connection: Pick<Connection, 'getAccountInfo'>, mint: string): Promise<VerifiedSwapMint> {
   const key = new PublicKey(mint)
   if (key.toBase58() !== mint || mint === SOL_MINT) throw new Error('Choose a Solana token mint other than wrapped SOL.')
   const account = await connection.getAccountInfo(key, 'confirmed')
-  if (!account || account.executable || account.owner.toBase58() !== CLASSIC_TOKEN_PROGRAM || account.data.length !== 82)
-    throw new Error('This address is not a classic SPL token mint on Solana Mainnet.')
-  // The classic SPL mint layout stores decimals and initialization after the supply.
-  const view = new DataView(account.data.buffer, account.data.byteOffset, account.data.byteLength)
-  if (view.getUint32(0, true) > 1 || view.getUint8(45) !== 1 || view.getUint32(46, true) > 1)
-    throw new Error('The Solana token mint is uninitialized or has invalid mint data.')
-  return Object.freeze({ mint, decimals: view.getUint8(44), [verifiedMint]: true as const })
+  if (!account || account.executable) throw new Error('This address is not a classic SPL token mint or a supported Token-2022 mint.')
+  const decoded = decodeSwapMint(key, account.owner.toBase58(), account.data)
+  return Object.freeze({ mint, ...decoded, [verifiedMint]: true as const })
 }
 
 export type SwapSelection = Readonly<{
@@ -35,12 +32,12 @@ export type SwapSelection = Readonly<{
   token?: VerifiedSwapMint
 }>
 
-export function jupiterSwapToken(selection: SwapSelection): { mint: string; decimals: number } {
+export function jupiterSwapToken(selection: SwapSelection): { mint: string; decimals: number; program: SwapTokenProgram } {
   const { inputMint, outputMint, token } = selection
   const mint = inputMint === SOL_MINT ? outputMint : outputMint === SOL_MINT ? inputMint : null
   if (!mint || mint === SOL_MINT || (token ? token[verifiedMint] !== true || token.mint !== mint : mint !== USDC_MINT))
-    throw new Error('Choose SOL and USDC or a verified classic SPL mint.')
-  return token ?? { mint: USDC_MINT, decimals: 6 }
+    throw new Error('Choose SOL and USDC or a verified classic SPL mint or supported Token-2022 mint.')
+  return token ?? { mint: USDC_MINT, decimals: 6, program: CLASSIC_TOKEN_PROGRAM }
 }
 
 export type JupiterIntent = SwapSelection & Readonly<{
@@ -54,6 +51,7 @@ export type JupiterIntent = SwapSelection & Readonly<{
   feeMint: string | null
   maxSignatureFee: bigint
   maxPriorityFee: bigint
+  intermediateMints?: readonly string[]
 }>
 
 export function describeJupiterPriceReview(intent: JupiterIntent): TradePriceReview {
@@ -118,10 +116,19 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   const lastValidBlockHeight = typeof row.lastValidBlockHeight === 'number'
     ? String(integer(row.lastValidBlockHeight, Number.MAX_SAFE_INTEGER, 'last valid block height')) : row.lastValidBlockHeight
   if (units(lastValidBlockHeight, 'last valid block height') === 0n) throw new Error('Jupiter order has no valid block height.')
+  let intermediateMints: readonly string[] | undefined
+  if (selection.token?.program === TOKEN_2022_PROGRAM && Array.isArray(row.routePlan)) {
+    const legs = row.routePlan.map(step => record(record(step).swapInfo))
+    const inputs = new Set(legs.map(leg => leg.inputMint))
+    const intermediate = new Set(legs.map(leg => leg.outputMint).filter((mint): mint is string =>
+      typeof mint === 'string' && mint !== inputMint && mint !== outputMint && inputs.has(mint)))
+    if (intermediate.size > 2) throw new Error('This route uses too many intermediate token accounts.')
+    intermediateMints = Object.freeze([...intermediate].map(mint => new PublicKey(mint).toBase58()))
+  }
   return Object.freeze({
     ...selection, transactionBase64: row.transaction, requestId: row.requestId, lastValidBlockHeight: lastValidBlockHeight as string,
     expiresAt: requestedAt + JUPITER_REVIEW_MS, quotedOutput, minimumOutput, slippageBps, platformFeeBps,
-    feeMint: platformFeeBps === 0 ? null : row.feeMint as string,
+    feeMint: platformFeeBps === 0 ? null : row.feeMint as string, intermediateMints,
     maxSignatureFee: BigInt(integer(row.signatureFeeLamports, 5_000, 'signature fee')),
     maxPriorityFee: BigInt(integer(row.prioritizationFeeLamports, MAX_JUPITER_PRIORITY_LAMPORTS, 'priority fee')),
   })
@@ -136,8 +143,10 @@ export function assertJupiterReviewCurrent(intent: JupiterIntent, selection: Swa
 }
 
 export function decodeJupiterTransaction(base64: string) {
-  if (base64.length > 1644) throw new Error('Jupiter transaction exceeds Solana packet size.')
-  const transaction = VersionedTransaction.deserialize(Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
+  if (base64.length > 4 * Math.ceil(PACKET_DATA_SIZE / 3)) throw new Error('Jupiter transaction exceeds Solana packet size.')
+  const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+  if (bytes.length > PACKET_DATA_SIZE) throw new Error('Jupiter transaction exceeds Solana packet size.')
+  const transaction = VersionedTransaction.deserialize(bytes)
   if (transaction.version !== 0 || btoa(String.fromCharCode(...transaction.serialize())) !== base64)
     throw new Error('Trade requires a canonical Solana v0 transaction.')
   return transaction

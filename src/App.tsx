@@ -1231,7 +1231,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const inputMint = paySol ? SOL_MINT : counterMint
   const inputBalance = useSwapBalance(payerAddress, inputMint, inspection && {
     payer: payerAddress, mint: inputMint, maxNetworkFee: inspection.maxNetworkFee, maxAccountRent: inspection.maxAccountRent,
-  }, balanceRefresh)
+  }, balanceRefresh, counterMint)
   useLayoutEffect(() => {
     function invalidatePayer() {
       payerRevision.current++

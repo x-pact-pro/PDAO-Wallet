@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { AddressLookupTableAccount, Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import bs58 from 'bs58'
 import {
@@ -8,6 +9,7 @@ import {
   readJupiterSwapMint, saveJupiterReceipt, SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
+import { TOKEN_2022_PROGRAM } from '../src/lib/swapMint.ts'
 import { describeInspectedQuote, quoteReviewQuestion } from '../src/lib/reviewedVoiceQuote.ts'
 
 // Unsigned Jupiter Swap V2 Metis /order results for both sides of SOL/USDC,
@@ -91,6 +93,119 @@ for (const fixture of fixtures) {
   await assert.rejects(inspectJupiterSwap(params), /inner-instruction evidence/)
 }
 
+const sharedV2 = JSON.parse(readFileSync(new URL('./fixtures/jupiter-shared-v2-order.json', import.meta.url)))
+// Unreferenced indexes were omitted from the capture.
+sharedV2.lookupTables = sharedV2.lookupTables.map(({ key, entries, addresses }) => ({
+  key, addresses: Array.from({ length: entries }, (_, i) => addresses[i] ?? PublicKey.default.toBase58()),
+}))
+
+// Split the captured 0.005 SOL order's loaded addresses across five distinct active tables. Keep
+// their global writable/readonly order so the original Metis CPI and balance
+// evidence remains exact, including when an address is at the last u8 index.
+{
+  const { transaction, order, selection, connection, result } = replay(sharedV2)
+  const lookups = result.loadedAddresses
+  const tables = Array.from({ length: 5 }, (_, i) => {
+    const addresses = Array.from({ length: 256 }, () => PublicKey.default)
+    const writable = i === 4 ? lookups.writable.slice(i) : lookups.writable.slice(i, i + 1)
+    const readonly = i === 4 ? lookups.readonly.slice(i) : lookups.readonly.slice(i, i + 1)
+    writable.forEach((key, n) => { addresses[n] = key })
+    readonly.forEach((key, n) => { addresses[255 - n] = key })
+    const key = new PublicKey(new Uint8Array(32).fill(150 + i))
+    const state = { addresses, deactivationSlot: (1n << 64n) - 1n, lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0 }
+    return { account: new AddressLookupTableAccount({ key, state }), lookup: {
+      accountKey: key, writableIndexes: writable.map((_, n) => n), readonlyIndexes: readonly.map((_, n) => 255 - n),
+    } }
+  })
+  assert.equal(lookups.writable.length, 17)
+  assert.equal(lookups.readonly.length, 14)
+  transaction.message.addressTableLookups = tables.map(t => t.lookup)
+  const built = { ...order, transaction: wire(transaction) }
+  const intent = readJupiterIntent(built, selection, 100)
+  const decoded = decodeJupiterTransaction(intent.transactionBase64)
+  const reads = []
+  const rpc = { ...connection, getAddressLookupTable: async (key, config) => {
+    assert.equal(config.commitment, 'confirmed')
+    reads.push(key.toBase58())
+    return { value: tables.find(t => key.equals(t.lookup.accountKey))?.account ?? null }
+  } }
+  const inspect = (tx = decoded) => inspectJupiterSwap({ connection: rpc, transaction: tx, intent })
+  const inspected = await inspect()
+  assert.deepEqual(reads, tables.map(t => t.account.key.toBase58()))
+  assert.equal(inspected.messageHash, await jupiterMessageHash(decoded))
+  assert.equal(inspected.maxNetworkFee, result.fee)
+  assert.deepEqual(inspected.writableAccounts.slice(-lookups.writable.length), lookups.writable.map(k => k.toBase58()))
+
+  // The combined list of pubkeys stays identical when the role boundary moves.
+  result.loadedAddresses = { writable: lookups.writable.slice(0, -1), readonly: [lookups.writable.at(-1), ...lookups.readonly] }
+  await assert.rejects(inspect(), /Simulated address lookup table accounts differ/)
+  result.loadedAddresses = lookups
+  const last = tables.at(-1)
+  const state = last.account.state
+  last.account = null
+  await assert.rejects(inspect(), /unavailable address lookup table/)
+  last.account = new AddressLookupTableAccount({ key: last.lookup.accountKey, state: { ...state, deactivationSlot: 1n } })
+  await assert.rejects(inspect(), /unavailable address lookup table/)
+  last.account = new AddressLookupTableAccount({ key: last.lookup.accountKey, state })
+  const finalAddresses = state.addresses
+  state.addresses = finalAddresses.slice(0, 255)
+  await assert.rejects(inspect(), /index 255/)
+  state.addresses = [...finalAddresses]
+  state.addresses[255] = decoded.message.staticAccountKeys[0]
+  await assert.rejects(inspect(), /duplicate resolved account keys/)
+  state.addresses = finalAddresses
+
+  const beforeReads = reads.length
+  const overLimit = decodeJupiterTransaction(intent.transactionBase64)
+  const remaining = 64 - overLimit.message.staticAccountKeys.length - overLimit.message.numAccountKeysFromLookups
+  overLimit.message.addressTableLookups[4].readonlyIndexes.push(...Array.from({ length: remaining + 1 }, (_, i) => i))
+  await assert.rejects(inspect(overLimit), /64 account locks/)
+  const extraSigner = decodeJupiterTransaction(intent.transactionBase64)
+  extraSigner.message.header = { ...extraSigner.message.header, numRequiredSignatures: 2 }
+  await assert.rejects(inspect(extraSigner), /one unsigned wallet/)
+  assert.equal(reads.length, beforeReads)
+}
+
+// 1,232 and 1,233 raw bytes have the same base64 length.
+{
+  const { transaction } = replay(fixtures[0])
+  const ix = transaction.message.compiledInstructions[0]
+  ix.data = new Uint8Array(600)
+  ix.data = new Uint8Array(600 + 1232 - transaction.serialize().length)
+  assert.equal(decodeJupiterTransaction(wire(transaction)).serialize().length, 1232)
+  ix.data = new Uint8Array(ix.data.length + 1)
+  assert.equal(wire(transaction).length, 1644)
+  assert.throws(() => decodeJupiterTransaction(wire(transaction)), /packet size/)
+}
+
+// Actual unsigned 0.005 SOL shared-accounts Metis order and successful mainnet
+// simulation. Retain every referenced table entry; unused slots have no evidence.
+{
+  const { publicRead } = sharedV2
+  const params = replay(sharedV2)
+  const { message } = params.transaction
+  assert.equal(createHash('sha256').update(params.transaction.serialize()).digest('hex'), publicRead.wireSha256)
+  assert.equal(message.addressTableLookups.length, publicRead.tableCount)
+  assert.equal(params.intent.inputAmount, 5_000_000n)
+  assert.equal((await inspectJupiterSwap(params)).maxNetworkFee, params.result.fee)
+  const program = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+  const route = message.compiledInstructions.find(ix => message.staticAccountKeys[ix.programIdIndex].toBase58() === program)
+  assert.equal(Buffer.from(route.data.subarray(0, 8)).toString('hex'), 'd19853937cfed8e9')
+  const original = route.data.slice()
+  for (const [offset, error] of [[8, /route accounts/], [9, /amount/], [27, /platform fee/], [29, /surplus/]]) {
+    route.data = original.slice()
+    route.data[offset] ^= 1
+    await assert.rejects(inspectJupiterSwap(params), error)
+  }
+  route.data = original
+  const roles = route.accountKeyIndexes
+  for (const index of [1, 3, 4, 5, 9]) {
+    route.accountKeyIndexes = [...roles]
+    route.accountKeyIndexes[index] = roles[10] // substitute the event authority for this fixed account
+    await assert.rejects(inspectJupiterSwap(params), /route accounts/)
+  }
+}
+
 // Recompile the captured route shapes with a fixture classic mint on both sides.
 // Mint, lookup tables, and simulation responses are local fixture data.
 const tokenMint = new PublicKey(Uint8Array.from({ length: 32 }, () => 43))
@@ -130,18 +245,24 @@ for (const [inputMint, outputMint] of [[SOL_MINT, token.mint], [token.mint, SOL_
   assert.equal(question.split(token.mint).length, 2)
 }
 
-for (const fixture of fixtures) {
+async function inspectCounterMint(fixture, token, mintAccount) {
   const { selection, order, result, connection, transaction, tables } = replay(fixture)
   const payer = new PublicKey(selection.payer)
-  const deriveAta = async mint => (await PublicKey.findProgramAddress(
-    [payer.toBytes(), classic.toBytes(), mint.toBytes()], ata,
+  const tokenProgram = mintAccount.owner
+  const tokenMint = new PublicKey(token.mint)
+  const deriveAta = async (mint, program = classic) => (await PublicKey.findProgramAddress(
+    [payer.toBytes(), program.toBytes(), mint.toBytes()], ata,
   ))[0]
   const oldAccount = (await deriveAta(new PublicKey(USDC_MINT))).toBase58()
-  const newAccount = await deriveAta(tokenMint)
+  const newAccount = await deriveAta(tokenMint, tokenProgram)
   const remap = key => key.toBase58() === USDC_MINT ? tokenMint : key.toBase58() === oldAccount ? newAccount : key
   const message = TransactionMessage.decompile(transaction.message, { addressLookupTableAccounts: tables })
   for (const instruction of message.instructions) {
     instruction.keys = instruction.keys.map(key => ({ ...key, pubkey: remap(key.pubkey) }))
+    if (instruction.programId.toBase58() === 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4') {
+      const programIndex = selection.inputMint === SOL_MINT ? 6 : 5
+      instruction.keys[programIndex] = { ...instruction.keys[programIndex], pubkey: tokenProgram }
+    }
   }
   const customTables = tables.map(table => new AddressLookupTableAccount({
     key: table.key, state: { ...table.state, addresses: table.state.addresses.map(remap) },
@@ -153,13 +274,27 @@ for (const fixture of fixtures) {
   const indexes = Array.from({ length: oldKeys.length }, (_, index) => addresses.indexOf(remap(oldKeys.get(index)).toBase58()))
   assert(indexes.every(index => index >= 0))
   const balances = rows => {
-    const mapped = []
+    const mapped = Array(addresses.length).fill(0n)
     rows.forEach((value, index) => { mapped[indexes[index]] = value })
     return mapped
   }
   const tokenBalances = rows => rows.map(row => ({ ...row, accountIndex: indexes[row.accountIndex],
-    ...(row.mint === USDC_MINT ? { mint: token.mint, uiTokenAmount: { ...row.uiTokenAmount, decimals: token.decimals } } : {}),
+    ...(row.mint === USDC_MINT ? { mint: token.mint, programId: token.program,
+      uiTokenAmount: { ...row.uiTokenAmount, decimals: token.decimals } } : {}),
   }))
+  function remapTransfer(inner) {
+    if (!inner.parsed) return inner
+    const { type, info } = inner.parsed
+    const mapped = Object.fromEntries(Object.entries(info)
+      .map(([key, value]) => [key, value === oldAccount ? newAccount.toBase58() : value === USDC_MINT ? token.mint : value]))
+    if (token.program === TOKEN_2022_PROGRAM && (info.source === oldAccount || info.destination === oldAccount)) {
+      const { amount, ...accounts } = mapped
+      assert.equal(type, 'transfer')
+      return { ...inner, programId: tokenProgram, parsed: { type: 'transferChecked',
+        info: { ...accounts, mint: token.mint, tokenAmount: { amount, decimals: BigInt(token.decimals) } } } }
+    }
+    return { ...inner, parsed: { type, info: mapped } }
+  }
   const simulation = {
     ...result,
     loadedAddresses: {
@@ -167,10 +302,7 @@ for (const fixture of fixtures) {
     },
     preBalances: balances(result.preBalances), postBalances: balances(result.postBalances),
     preTokenBalances: tokenBalances(result.preTokenBalances), postTokenBalances: tokenBalances(result.postTokenBalances),
-    innerInstructions: result.innerInstructions.map(group => ({ ...group, instructions: group.instructions.map(inner => ({
-      ...inner, parsed: inner.parsed ? { ...inner.parsed, info: Object.fromEntries(Object.entries(inner.parsed.info)
-        .map(([key, value]) => [key, value === oldAccount ? newAccount.toBase58() : value === USDC_MINT ? token.mint : value])) } : inner.parsed,
-    })) })),
+    innerInstructions: result.innerInstructions.map(group => ({ ...group, instructions: group.instructions.map(remapTransfer) })),
   }
   const rewrite = mint => mint === USDC_MINT ? token.mint : mint
   const customSelection = { ...selection, inputMint: rewrite(selection.inputMint), outputMint: rewrite(selection.outputMint), token }
@@ -182,11 +314,22 @@ for (const fixture of fixtures) {
   const intent = readJupiterIntent(customOrder, customSelection, 100)
   const config = { transaction: customTx, intent, connection: {
     ...connection, getAddressLookupTable: async key => ({ value: customTables.find(table => table.key.equals(key)) }),
+    getAccountInfo: async address => { assert(address.equals(tokenMint)); return mintAccount },
     simulateTransaction: async () => ({ value: simulation }),
   } }
   await inspectJupiterSwap(config)
-  simulation.postTokenBalances.find(row => row.accountIndex === addresses.indexOf(newAccount.toBase58())).uiTokenAmount.decimals = 6
+  simulation.postTokenBalances.find(row => row.accountIndex === addresses.indexOf(newAccount.toBase58())).uiTokenAmount.decimals = token.decimals + 1
   await assert.rejects(inspectJupiterSwap(config), /mints/)
+}
+
+const pdaoFixture = JSON.parse(readFileSync(new URL('./fixtures/jupiter-pdao-metadata-buy.json', import.meta.url)))
+const pdaoMint = pdaoFixture.order.outputMint
+const published = pdaoFixture.rpc.getAccountInfo[pdaoMint].value
+const pdaoAccount = { owner: new PublicKey(published.owner), data: Buffer.from(published.data[0], 'base64'), executable: false }
+const pdaoToken = await readJupiterSwapMint({ getAccountInfo: async () => pdaoAccount }, pdaoMint)
+for (const fixture of fixtures) {
+  await inspectCounterMint(fixture, token, mintAccount)
+  await inspectCounterMint(fixture, pdaoToken, pdaoAccount)
 }
 
 const sample = replay(fixtures[0])
@@ -241,4 +384,5 @@ assert.equal(await observe(), 'failed')
 rpc.getSignatureStatuses = async () => { throw new Error('offline') }
 assert.equal(await observe(), 'unavailable')
 
+await import('./test-jupiter-metadata-mint.mjs')
 console.log('Jupiter economic inspection, wallet signing boundary and chain receipt checks pass.')

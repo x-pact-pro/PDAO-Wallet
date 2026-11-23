@@ -3,6 +3,8 @@ import { Connection, PublicKey, VersionedTransaction, type CompiledInnerInstruct
 import bs58 from 'bs58'
 import type { VerifiedTradeFill } from './executionPrice'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, jupiterMessageHash, type JupiterReceipt } from './jupiterOrder'
+import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute'
+import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, type TransitAccount } from './jupiterTransit'
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 import { PUMP } from './pumpCurve'
 
@@ -134,47 +136,86 @@ function fill(buy: boolean, mint: string, decimals: number, spent: bigint, deliv
 async function jupiterFill(trace: Trace) {
   const { accounts, data, keys, route, message, meta } = trace
   const key = (i: number) => keys[accounts[i]]
-  // These are the three ExactIn layouts admitted by inspectJupiterSwap.
-  const kind = hashPrefix(data)
-  const v2 = kind === 'bb64facc31c4af14', shared = kind === 'c1209b3341d69c81'
-  requireEvidence(v2 || shared || kind === 'e517cb977ae3ad2a')
-  const authority = v2 ? 0 : shared ? 2 : 1, source = accounts[v2 ? 1 : shared ? 3 : 2]
-  const destination = accounts[v2 ? 2 : shared ? 6 : 3], event = v2 ? 8 : shared ? 11 : 7
-  const payer = keys[0], outputMint = key(v2 ? 4 : shared ? 8 : 5)
-  requireEvidence(accounts[authority] === 0 && message.isAccountWritable(source) && message.isAccountWritable(destination) &&
-    key(event) === 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf' && key(event + 1) === JUPITER &&
-    (v2 ? key(5) === CLASSIC_TOKEN_PROGRAM && key(6) === CLASSIC_TOKEN_PROGRAM && [JUPITER, keys[destination]].includes(key(7))
-      : key(0) === CLASSIC_TOKEN_PROGRAM && (shared || [JUPITER, keys[destination]].includes(key(4)))))
+  const layout = jupiterExactInLayout(data)
+  requireEvidence(layout)
+  const { v2, shared, authority, event } = layout
+  const source = accounts[layout.source], destination = accounts[layout.destination]
+  const payer = keys[0], outputMint = key(layout.outputMint)
   const buy = outputMint !== SOL_MINT
-  const inputMint = v2 ? key(3) : shared ? key(7) : buy ? SOL_MINT : meta.preTokenBalances?.find(row => row.accountIndex === source)?.mint
+  const program = meta.postTokenBalances?.find(row => row.accountIndex === (buy ? destination : source))?.programId
+  requireEvidence(program === CLASSIC_TOKEN_PROGRAM || program === TOKEN_2022)
+  const inputProgram = buy ? CLASSIC_TOKEN_PROGRAM : program
+  const outputProgram = buy ? program : CLASSIC_TOKEN_PROGRAM
+  requireEvidence(accounts.length > event + 2 && accounts[authority] === 0 && message.isAccountWritable(source) && message.isAccountWritable(destination) &&
+    key(event) === 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf' && key(event + 1) === JUPITER &&
+    await matchesJupiterRouteAccounts(layout, data, key, i => message.isAccountWritable(accounts[i]), JUPITER, inputProgram, outputProgram))
+  const inputMint = layout.inputMint !== null ? key(layout.inputMint) : buy ? SOL_MINT : meta.preTokenBalances?.find(row => row.accountIndex === source)?.mint
   requireEvidence(inputMint && inputMint !== outputMint && (buy ? inputMint === SOL_MINT : outputMint === SOL_MINT))
   const mint = buy ? outputMint : inputMint
-  const [inputAta, outputAta] = await Promise.all([inputMint, outputMint].map(asset => associated(payer, asset, CLASSIC_TOKEN_PROGRAM)))
+  const [inputAta, outputAta] = await Promise.all([associated(payer, inputMint, inputProgram), associated(payer, outputMint, outputProgram)])
   requireEvidence(keys[source] === inputAta && keys[destination] === outputAta)
-  const token = balanceAt(trace, buy ? destination : source, payer, mint, CLASSIC_TOKEN_PROGRAM)
-  const economics = v2 ? 8 : data.length - 19, plan = v2 ? 30 : shared ? 9 : 8
+  const token = balanceAt(trace, buy ? destination : source, payer, mint, program)
+  const args = shared ? 9 : 8
+  const economics = v2 ? args : data.length - 19, plan = v2 ? args + 22 : args
   const planEnd = v2 ? data.length : economics
   requireEvidence(plan + 4 <= planEnd && economics >= 8)
   const dv = view(data), steps = dv.getUint32(plan, true)
   requireEvidence(steps > 0 && plan + 4 + steps * (v2 ? 5 : 4) <= planEnd)
   const input = dv.getBigUint64(economics, true), quote = dv.getBigUint64(economics + 8, true)
   const slippage = dv.getUint16(economics + 16, true), bps = v2 ? dv.getUint16(economics + 18, true) : dv.getUint8(economics + 18)
-  requireEvidence(slippage <= 100 && bps <= 100 && quote > 0n && (!v2 || dv.getUint16(28, true) === 0))
+  requireEvidence(slippage <= 100 && bps <= 100 && quote > 0n && (!v2 || dv.getUint16(economics + 20, true) === 0))
   const wallet = new Set([0, source, destination])
   for (const row of [...(meta.preTokenBalances ?? []), ...(meta.postTokenBalances ?? [])])
     if (row.owner === payer) wallet.add(row.accountIndex)
+  const walletAddresses = new Set([...wallet].map(index => keys[index]))
+  const transit = new Map<string, TransitAccount>()
+  const volume = program === TOKEN_2022 && accounts.some(i => keys[i] === PUMP_AMM)
+    ? await pumpVolumeAccount(new PublicKey(payer)) : null
+  if (program === TOKEN_2022) {
+    for (const row of meta.postTokenBalances ?? []) {
+      if (row.owner !== payer || row.accountIndex === source || row.accountIndex === destination ||
+          !accounts.includes(row.accountIndex)) continue
+      const address = keys[row.accountIndex]
+      requireEvidence(transit.size < 2 && row.programId === CLASSIC_TOKEN_PROGRAM &&
+        row.mint !== inputMint && row.mint !== outputMint && address === await associated(payer, row.mint, CLASSIC_TOKEN_PROGRAM))
+      const balance = balanceAt(trace, row.accountIndex, payer, row.mint, CLASSIC_TOKEN_PROGRAM)
+      requireEvidence(balance.delta === 0n)
+      transit.set(address, { mint: row.mint, decimals: balance.decimals, credit: 0n, used: false })
+    }
+  }
   const counterparties = new Map<number, { mint: string; decimals: number; delta: bigint }>()
   let spent = 0n, received = 0n, outputFee = 0n
+  let parentProgram = '', volumeRent = 0n, volumeClosed = false
   for (const inner of route.instructions) {
     const program = keys[inner.programIdIndex]
+    if (inner.stackHeight === 2) parentProgram = program
+    if (program === PUMP_AMM && inner.data === CLOSE_PUMP_VOLUME) {
+      requireEvidence(volumeRent > 0n && !volumeClosed && inner.stackHeight === 2 &&
+        matchesPumpVolumeClose(inner.accounts.map(index => keys[index]), payer, volume))
+      volumeClosed = true
+    }
     if (![CLASSIC_TOKEN_PROGRAM, TOKEN_2022, PublicKey.default.toBase58()].includes(program) ||
       !inner.accounts.some(i => wallet.has(i))) continue
-    requireEvidence(program === CLASSIC_TOKEN_PROGRAM)
+    if (program === PublicKey.default.toBase58()) {
+      const bytes = bs58.decode(inner.data), index = inner.accounts[1]
+      requireEvidence(volumeRent === 0n && volume && keys[index] === volume && accounts.includes(index) &&
+        parentProgram === PUMP_AMM && inner.stackHeight === 3 && inner.accounts.length === 2 && inner.accounts[0] === 0 &&
+        bytes.length === 52 && view(bytes).getUint32(0, true) === 0 && view(bytes).getBigUint64(12, true) === BigInt(PUMP_VOLUME_SIZE) &&
+        new PublicKey(bytes.subarray(20)).toBase58() === PUMP_AMM && meta.preBalances[index] === 0n)
+      volumeRent = view(bytes).getBigUint64(4, true)
+      requireEvidence(volumeRent > 0n)
+      continue
+    }
     const leg = tokenLeg(inner)
+    if (program === CLASSIC_TOKEN_PROGRAM && observeTransit(transit, walletAddresses, payer, {
+      source: keys[leg.source], destination: keys[leg.destination], authority: keys[leg.authority],
+      amount: leg.units, mint: leg.mint === null ? null : keys[leg.mint], decimals: leg.decimals,
+    })) continue
     const outgoing = leg.source === source && leg.authority === 0 && !wallet.has(leg.destination)
     const incoming = leg.destination === destination && !wallet.has(leg.source) && !wallet.has(leg.authority)
     const fee = leg.source === destination && leg.authority === 0 && !wallet.has(leg.destination) && inner.stackHeight === 2
     requireEvidence(outgoing || incoming || fee)
+    requireEvidence(program === (outgoing ? inputProgram : outputProgram) && (program !== TOKEN_2022 || leg.mint !== null))
     const asset = outgoing ? inputMint : outputMint, decimals = asset === SOL_MINT ? 9 : token.decimals
     requireEvidence(leg.mint === null || (keys[leg.mint] === asset && leg.decimals === decimals))
     const peer = incoming ? leg.source : leg.destination
@@ -185,13 +226,15 @@ async function jupiterFill(trace: Trace) {
     else if (incoming) received += leg.units
     else outputFee += leg.units
   }
+  if (volumeRent && volume) requireEvidence(meta.postBalances[keys.indexOf(volume)] === (volumeClosed ? 0n : volumeRent))
+  requireEvidence([...transit.values()].every(account => account.credit === 0n))
   // In particular the user's wrapped SOL account may have closed. Its
   // counterparty still has to show the actual token movement for that leg.
   for (const [peer, expected] of counterparties) {
     const owner = meta.postTokenBalances?.find(row => row.accountIndex === peer)?.owner
     requireEvidence(owner && owner !== payer && !message.compiledInstructions.some((ix, index) =>
       index !== route.index && ix.accountKeyIndexes.includes(peer)))
-    const observed = balanceAt(trace, peer, owner, expected.mint, CLASSIC_TOKEN_PROGRAM)
+    const observed = balanceAt(trace, peer, owner, expected.mint, expected.mint === inputMint ? inputProgram : outputProgram)
     requireEvidence(observed.delta === expected.delta && observed.decimals === expected.decimals)
   }
   const delivered = received - outputFee
