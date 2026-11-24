@@ -1,3 +1,5 @@
+export const DEFAULT_SWAP_SLIPPAGE_BPS = 50
+
 export function parseTokenAmount(value: string, decimals: number): string {
   if (!/^\d+(\.\d*)?$/.test(value.trim())) throw new Error('Enter a valid positive amount.')
   const [whole, fraction = ''] = value.trim().split('.')

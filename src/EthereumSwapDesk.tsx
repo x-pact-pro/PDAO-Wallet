@@ -4,6 +4,7 @@ import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { formatUnits, getAddress, ZeroAddress } from 'ethers'
 import { getCatalogTradeToken, TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
 import { TokenArtwork } from './TokenDiscovery'
+import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
 import { tradePriceSummary } from './lib/executionPrice'
 import './EthereumSwapDesk.css'
 import { checkNativeWallet } from './lib/nativeSend'
@@ -138,7 +139,7 @@ function EthereumMarketForm({ draft, onChange, disabled = false, estimate, walle
 }
 
 export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', initialAmount = '', onExternalPair }: Props) {
-  const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: initialAmount, slippage: '0' })
+  const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: initialAmount, slippage: String(DEFAULT_SWAP_SLIPPAGE_BPS / 100) })
   const [records, setRecords] = useState<WalletRecord[]>([]),
     [vaultError, setVaultError] = useState(''),
     [walletId, setWalletId] = useState('')

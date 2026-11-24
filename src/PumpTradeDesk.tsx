@@ -14,6 +14,7 @@ import { pumpReceiptKey } from './lib/swapReceiptHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
 import { describePumpPriceReview, pumpTradeAdapter } from './lib/pumpTrade'
+import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
 import { tradePriceSummary } from './lib/executionPrice'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import './PumpTradeDesk.css'
@@ -115,7 +116,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [pickedToken, setPickedToken] = useState<TradeToken>()
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [amount, setAmount] = useState('')
-  const [slippageBps, setSlippageBps] = useState<PumpSlippageBps>(0)
+  const [slippageBps, setSlippageBps] = useState<PumpSlippageBps>(DEFAULT_SWAP_SLIPPAGE_BPS)
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')

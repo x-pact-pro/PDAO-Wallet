@@ -16,7 +16,7 @@ FIXTURE = Path(__file__).parent / 'fixtures/jupiter-pdao-metadata-buy.json'
 ORIGIN = 'https://localhost:43825'
 
 
-def fixture_order(original, tolerance, number):
+def fixture_order(original, tolerance, number, *, invalid_compute=False):
     """Bind the synthetic unsigned route and the quote envelope to the same tolerance."""
     order = {**original, 'requestId': f'fixture-review-{number}'}
     if tolerance == '0':
@@ -28,6 +28,13 @@ def fixture_order(original, tolerance, number):
                      slippageBps=0, otherAmountThreshold=order['outAmount'])
     else:
         assert tolerance == str(order['slippageBps'])
+    if invalid_compute:
+        # Top-level instruction 1 is SetComputeUnitLimit in this pinned fixture.
+        # Keep its program, account count, opcode and width. Zero just the limit.
+        wire = base64.b64decode(order['transaction'])
+        original_limit = bytes.fromhex('09 00 05 02 d2 cf 03 00')
+        assert wire.count(original_limit) == 1 and wire.index(original_limit) == 487
+        order['transaction'] = base64.b64encode(wire.replace(original_limit, original_limit[:4] + bytes(4))).decode()
     return order
 
 
@@ -106,7 +113,7 @@ def run(dist, output):
                 return route.fulfill(json={'inputMint': query['inputMint'], 'outputMint': query['outputMint'],
                                            'inAmount': query['amount'], 'outAmount': original['outAmount'], 'swapMode': 'ExactIn'}, headers=cors)
             report['quotes'].append(query)
-            current = fixture_order(original, query['slippageBps'], len(report['quotes']))
+            current = fixture_order(original, query['slippageBps'], len(report['quotes']), invalid_compute=mode == 'structure')
             return route.fulfill(json=current, headers=cors)
         if url.hostname == 'solana-rpc.publicnode.com' and request.method == 'POST':
             payload = request.post_data_json
@@ -177,7 +184,8 @@ def run(dist, output):
             def expect_draft(bps):
                 expect(signer).to_have_value(signer_id)
                 expect(amount).to_have_value('0.005')
-                expect(tolerance).to_have_value(bps)
+                # The setting retains its value even while its disclosure is closed.
+                expect(desk.locator('details.swap-settings select')).to_have_value(bps)
                 expect(desk.get_by_role('button', name='Choose token to pay, SOL')).to_be_visible()
                 expect(desk.get_by_title(original['outputMint'], exact=True)).to_contain_text(original['outputMint'])
 
@@ -190,6 +198,39 @@ def run(dist, output):
                 page.wait_for_timeout(800)
                 assert counts() == before, (before, counts())
 
+            expect_draft('50')
+            mode = 'structure'
+            review.click()
+            expect(alert).to_have_text('Wallet could not verify instruction 1 (compute settings). '
+                                       'This swap was not submitted. Get a fresh quote to review the same trade.')
+            expect(fresh).to_be_enabled()
+            expect(change).to_have_count(0)
+            expect(desk.get_by_role('button', name='Try another route', exact=True)).to_have_count(0)
+            expect(confirm).to_have_count(0)
+            expect(heading).to_have_count(0)
+            expect(tolerance).to_be_hidden()
+            expect_draft('50')
+            assert counts()[1:] == (1, 0, 0, 0)
+            expect_idle(counts())
+
+            mode = 'success'
+            fresh.click()
+            expect(heading).to_be_visible()
+            expect(confirm).to_be_enabled()
+            expect(alert).to_have_count(0)
+            expect_draft('50')
+            assert counts()[1:] == (2, 1, 0, 0)
+            first_query, retry_query = report['quotes']
+            assert first_query == retry_query and 'excludeDexes' not in retry_query
+            assert retry_query['excludeRouters'] == 'jupiterz,dflow,okx'
+            assert retry_query['slippageBps'] == '50'
+            report['checks'].append('Default 0.5% structural refusal identifies compute instruction 1 before simulation; '
+                                    'manual fresh quote repeats identical Metis terms and opens review without signing')
+
+            mode = 'slippage'
+            settings.click()
+            tolerance.select_option('0')
+            settings.click()
             review.click()
             expect(alert).to_have_text('The simulated output fell below your minimum at 0% price tolerance (Jupiter 6001). '
                                        'Get a fresh quote. This swap was not submitted.')
@@ -205,7 +246,7 @@ def run(dist, output):
             report['checks'].append('Confirmed 6001 shortcut opens settings and focuses strict 0%; no request or signature')
             fresh.click()
             expect(fresh).to_be_enabled()
-            assert len(report['quotes']) == 2 and report['quotes'][0] == report['quotes'][1]
+            assert len(report['quotes']) == 4 and report['quotes'][2] == report['quotes'][3]
             amount.fill('0.006')
             expect(alert).to_have_count(0)
             expect(fresh).to_have_count(0)
@@ -253,7 +294,7 @@ def run(dist, output):
             expect(heading).to_have_count(0)
             expect(confirm).to_have_count(0)
             expect_draft('50')
-            assert len(report['quotes']) == 5
+            assert len(report['quotes']) == 7
             report['checks'].append('Pre-sign reinspection rejected, stale review discarded, same payer and 0.5% retained')
 
             page.evaluate('window.fixtureDeliverAfterCancel = true')
@@ -275,9 +316,9 @@ def run(dist, output):
             expect(heading).to_be_visible()
             expect(confirm).to_be_enabled()
             expect_draft('50')
-            assert len(report['quotes']) == 7 and report['quotes'][4:] == [report['quotes'][4]] * 3
-            assert [q['slippageBps'] for q in report['quotes']] == ['0'] * 4 + ['50'] * 3
-            assert report['simulations'] == ['slippage', 'slippage', 'downstream', 'slippage', 'success', 'hold', 'hold', 'success']
+            assert len(report['quotes']) == 9 and report['quotes'][6:] == [report['quotes'][6]] * 3
+            assert [q['slippageBps'] for q in report['quotes']] == ['50'] * 2 + ['0'] * 4 + ['50'] * 3
+            assert report['simulations'] == ['success', 'slippage', 'slippage', 'downstream', 'slippage', 'success', 'hold', 'hold', 'success']
             for query in report['quotes']:
                 assert (query['taker'], query['amount'], query['inputMint'], query['outputMint']) == (
                     original['taker'], original['inAmount'], original['inputMint'], original['outputMint'])

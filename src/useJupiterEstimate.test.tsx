@@ -8,8 +8,8 @@ let root: ReturnType<typeof createRoot>
 let preview: ReturnType<typeof useJupiterEstimate>
 const request = vi.fn<typeof fetch>()
 
-function Preview({ amount, paused = false }: { amount: string; paused?: boolean }) {
-  preview = useJupiterEstimate(SOL_MINT, USDC_MINT, amount, paused)
+function Preview({ amount, paused = false, bps }: { amount: string; paused?: boolean; bps?: number }) {
+  preview = useJupiterEstimate(SOL_MINT, USDC_MINT, amount, paused, bps)
   return null
 }
 
@@ -41,6 +41,7 @@ it('quotes a guest amount without a payer, expires it, and retries without chang
   expect(preview.value).toBe('0.36')
   const [url, options] = request.mock.calls[0]
   const params = new URL(String(url)).searchParams
+  expect(params.get('slippageBps')).toBe('50')
   expect(params.has('taker')).toBe(false)
   expect(params.get('amount')).toBe('5000000')
   expect(options?.credentials).toBe('omit')
@@ -67,4 +68,15 @@ it('discards late results and rejects a signable transaction returned to the gue
   expect(preview.unavailable).toBe(true)
   await act(() => root.render(<Preview amount="0.006" paused />))
   expect(preview.unavailable).toBe(false)
+})
+
+it('preserves explicit zero in the preview and discards the prior estimate', async () => {
+  request.mockResolvedValue(quote('5000000', '360000'))
+  await act(() => root.render(<Preview amount="0.005" />))
+  await act(() => vi.advanceTimersByTimeAsync(450))
+  expect(preview.value).toBe('0.36')
+  await act(() => root.render(<Preview amount="0.005" bps={0} />))
+  expect(preview.value).toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(450))
+  expect(request.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('slippageBps'))).toEqual(['50', '0'])
 })

@@ -1,5 +1,29 @@
 export const JUPITER_SWAP_PROGRAM = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
 
+const instructionLabels = {
+  'compute-budget': 'compute settings',
+  'token-account-setup': 'token account setup',
+  'sol-wrapping': 'SOL wrapping transfer',
+  'token-sync': 'wrapped SOL balance update',
+  'token-cleanup': 'token account cleanup',
+  'token-operation': 'token program operation',
+} as const
+
+export class JupiterInstructionReviewError extends Error {
+  readonly instructionNumber: number
+  readonly instructionIndex: number
+  readonly category: keyof typeof instructionLabels
+
+  constructor(instructionIndex: number, category: keyof typeof instructionLabels) {
+    const instructionNumber = instructionIndex + 1
+    super(`Wallet could not verify instruction ${instructionNumber} (${instructionLabels[category]}). This swap was not submitted. Get a fresh quote to review the same trade.`)
+    this.name = 'JupiterInstructionReviewError'
+    this.instructionIndex = instructionIndex
+    this.instructionNumber = instructionNumber
+    this.category = category
+  }
+}
+
 function unsignedInteger(value: unknown, max: number) {
   if (typeof value !== 'bigint' && typeof value !== 'number') return undefined
   const n = Number(value)

@@ -9,7 +9,7 @@ import {
   readJupiterSwapMint, saveJupiterReceipt, SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
-import { JUPITER_SWAP_PROGRAM, JupiterSimulationError } from '../src/lib/jupiterSimulationError.ts'
+import { JUPITER_SWAP_PROGRAM, JupiterInstructionReviewError, JupiterSimulationError } from '../src/lib/jupiterSimulationError.ts'
 import { TOKEN_2022_PROGRAM } from '../src/lib/swapMint.ts'
 import { describeInspectedQuote, quoteReviewQuestion } from '../src/lib/reviewedVoiceQuote.ts'
 
@@ -92,6 +92,37 @@ for (const fixture of fixtures) {
   params.result.postBalances[0] += 1n
   params.result.innerInstructions = null
   await assert.rejects(inspectJupiterSwap(params), /inner-instruction evidence/)
+}
+
+// The unsigned order must fail locally before simulation. Exercise all six
+// structural diagnostics, including the one-based position shown to the user.
+for (const [index, category, data] of [
+  [0, 'compute-budget', []],
+  [2, 'token-account-setup', [1]],
+  [2, 'sol-wrapping', []],
+  [3, 'token-sync', [17, 0]],
+  [5, 'token-cleanup', [9, 0]],
+  [3, 'token-operation', []],
+]) {
+  const params = replay(fixtures[0])
+  const message = TransactionMessage.decompile(params.transaction.message, { addressLookupTableAccounts: params.tables })
+  const instruction = message.instructions[index]
+  if (category === 'token-account-setup') {
+    instruction.programId = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+    instruction.keys = []
+  }
+  instruction.data = Buffer.from(data)
+  params.transaction = new VersionedTransaction(message.compileToV0Message(params.tables))
+  params.connection.simulateTransaction = () => assert.fail('Unverified instruction reached simulation')
+  await assert.rejects(inspectJupiterSwap(params), error => {
+    assert(error instanceof JupiterInstructionReviewError)
+    assert.equal(error.category, category)
+    assert.equal(error.instructionIndex, index)
+    assert.equal(error.instructionNumber, index + 1)
+    assert(error.message.includes(`instruction ${index + 1} (`))
+    assert.match(error.message, /This swap was not submitted\. Get a fresh quote to review the same trade\./)
+    return true
+  })
 }
 
 // A rejected simulation may lack account evidence. Report its bounded error

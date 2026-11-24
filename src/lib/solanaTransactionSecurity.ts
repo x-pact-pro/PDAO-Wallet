@@ -8,7 +8,7 @@ import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PU
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
 const COMPUTE = 'ComputeBudget111111111111111111111111111111'
-import { JUPITER_SWAP_PROGRAM as JUPITER, JupiterSimulationError } from './jupiterSimulationError.ts'
+import { JUPITER_SWAP_PROGRAM as JUPITER, JupiterInstructionReviewError, JupiterSimulationError } from './jupiterSimulationError.ts'
 const EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf'
 const V0_ACCOUNT_LOCK_LIMIT = 64
 
@@ -284,17 +284,17 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     const program = instruction.programId.toBase58()
     const { data, keys } = instruction
     const at = (i: number) => key(instruction, i)
-    const reject = () => { throw new Error('Swap contains an unexpected setup, cleanup or compute-budget instruction.') }
+    const reject = (category: JupiterInstructionReviewError['category']) => { throw new JupiterInstructionReviewError(index, category) }
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
     programs.add(program)
     switch (program) {
       case COMPUTE: {
         const opcode = data[0]
-        if (keys.length || routeIndex >= 0 || opcode < 1 || opcode > 4 || compute.has(opcode) || data.length !== (opcode === 3 ? 9 : 5)) reject()
+        if (keys.length || routeIndex >= 0 || opcode < 1 || opcode > 4 || compute.has(opcode) || data.length !== (opcode === 3 ? 9 : 5)) reject('compute-budget')
         const amount = opcode === 3 ? view.getBigUint64(1, true) : BigInt(view.getUint32(1, true))
         if ((opcode === 1 && (amount < 32_768n || amount > 262_144n || amount % 1024n !== 0n)) ||
             (opcode === 2 && (amount === 0n || amount > 1_400_000n)) ||
-            (opcode === 4 && (amount === 0n || amount > 67_108_864n))) reject()
+            (opcode === 4 && (amount === 0n || amount > 67_108_864n))) reject('compute-budget')
         compute.set(opcode, amount)
         break
       }
@@ -304,15 +304,15 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
         if (routeIndex >= 0 || !address || created.has(address) || data.length > 1 || ![0, 1].includes(data[0] ?? 0) ||
             (keys.length !== 6 && !(keys.length === 7 && at(6) === 'SysvarRent111111111111111111111111111111111')) ||
             at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== intent.payer || at(4) !== SYSTEM ||
-            at(5) !== (address === tokenAccount ? token.program : SPL)) reject()
+            at(5) !== (address === tokenAccount ? token.program : SPL)) reject('token-account-setup')
         created.add(address!)
         break
       }
       case SYSTEM: {
         if (routeIndex >= 0 || synced || intent.inputMint !== SOL_MINT || keys.length !== 2 || data.length !== 12 ||
-            view.getUint32(0, true) !== 2 || at(0) !== intent.payer || at(1) !== wsol) reject()
+            view.getUint32(0, true) !== 2 || at(0) !== intent.payer || at(1) !== wsol) reject('sol-wrapping')
         const amount = view.getBigUint64(4, true)
-        if (amount === 0n) reject()
+        if (amount === 0n) reject('sol-wrapping')
         wrapped += amount
         if (wrapped > intent.inputAmount) throw new Error('Swap wraps more SOL than the reviewed input amount.')
         break
@@ -322,7 +322,7 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
             intent.inputMint === SOL_MINT && routeIndex < 0 && wrapped === intent.inputAmount && !synced) { synced = true; break }
         if (data.length === 1 && data[0] === 9 && keys.length === 3 && at(0) === wsol &&
             at(1) === intent.payer && at(2) === intent.payer && routeIndex >= 0 && !closed) { closed = true; break }
-        reject()
+        reject(data[0] === 17 ? 'token-sync' : data[0] === 9 ? 'token-cleanup' : 'token-operation')
         break
       case JUPITER:
         if (routeIndex >= 0) throw new Error('Swap must contain exactly one Jupiter ExactIn route.')
