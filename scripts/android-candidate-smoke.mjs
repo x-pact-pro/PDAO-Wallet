@@ -134,15 +134,53 @@ function windowSession(record) {
   return record?.match(/^[ \t]*mDisplayId=(\d+)(?: (?:rootTaskId|taskId)=\d+)? mSession=Session\{[\da-f]+ (\d+):[^{}\r\n]+\}/im)
 }
 
-export function nativeFocusDiagnostics(displayDump, windowDump, appPid) {
+const androidPackage = '[A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)*'
+const androidClass = '\\.?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*'
+const componentToken = new RegExp(`^${androidPackage}/${androidClass}$`)
+const packageToken = new RegExp(`^${androidPackage}$`)
+
+function androidIdentifier(value, pattern) {
+  return value?.length <= 160 && pattern.test(value) ? value : null
+}
+
+function dumpBoolean(text, field) {
+  const value = new RegExp(`^[ \\t]*${field}=(true|false)[ \\t]*\\r?$`, 'm').exec(text)?.[1]
+  return value === undefined ? null : value === 'true'
+}
+
+export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activityDump = '', powerDump = '') {
   const focused = focusedWindows(displayDump)
   const walletFocus = focused.filter(isWalletWindow)
+  const active = focused.length === 1 ? focused[0] : null
+  const activeRecord = focusedWindowRecord(windowDump, active)
+  const activePackage = androidIdentifier(/^[ \t]*mOwnerUid=\d+\b[^\r\n]*\bpackage=([^\s]+)/m.exec(activeRecord ?? '')?.[1], packageToken)
+  const activeType = /\bty=([A-Z_]+)\b/.exec(activeRecord ?? '')?.[1]
+  const windowTitle = /^Window\{[\da-f]+ u\d+ (.+?)(?: EXITING)?\}$/i.exec(active ?? '')?.[1]
+  const focusedComponent = androidIdentifier(windowTitle, componentToken)
+  const knownSystemTitles = ['NotificationShade', 'StatusBar', 'Keyguard', 'KeyguardHostView',
+    'NavigationBar', 'DreamOverlay', 'StartingWindow', 'SplashScreen']
+  const systemWindow = activePackage === 'android' || activePackage === 'com.android.systemui'
+  const overlayTitle = systemWindow && knownSystemTitles.find(title => title === windowTitle || `${title} ${appId}` === windowTitle)
+  const resumed = [...activityDump.matchAll(/^[ \t]*topResumedActivity=ActivityRecord\{[\da-f]+ u\d+ ([^\s}]+)/gim)]
   const session = windowSession(focusedWindowRecord(windowDump, focusedWalletWindow(displayDump)))
   const topDisplay = /^[ \t]*mTopFocusedDisplayId=(\d+)[ \t]*\r?$/m.exec(windowDump)?.[1]
+  const wakefulness = /^[ \t]*mWakefulness=(Awake|Asleep|Dreaming|Dozing)[ \t]*\r?$/m.exec(powerDump)?.[1]
   return {
     displays: [...displayDump.matchAll(/^[ \t]*Display: mDisplayId=\d+\b/gm)].length,
     focused: focused.length,
     walletFocus: walletFocus.length,
+    foregroundOwner: activePackage === appId ? 'wallet'
+      : activePackage === 'android' ? 'android'
+      : activePackage === 'com.android.systemui' ? 'system-ui'
+      : activePackage ? 'other' : 'unknown',
+    foregroundPackage: activePackage,
+    foregroundComponent: focusedComponent,
+    systemOverlayTitle: overlayTitle || null,
+    foregroundType: ['BASE_APPLICATION', 'APPLICATION', 'APPLICATION_STARTING', 'APPLICATION_ATTACHED_DIALOG',
+      'SYSTEM_DIALOG', 'SYSTEM_ERROR', 'STATUS_BAR', 'NOTIFICATION_SHADE', 'KEYGUARD_DIALOG', 'DREAM'].includes(activeType) ? activeType : 'unknown',
+    resumedActivity: resumed.length === 1 ? androidIdentifier(resumed[0][1], componentToken) : null,
+    keyguardShowing: dumpBoolean(activityDump, 'mKeyguardShowing'),
+    wakefulness: wakefulness ?? 'unknown',
     topDisplay: topDisplay === undefined ? 'unknown' : topDisplay === '0' ? 'primary' : 'other',
     walletWindowPrimary: session ? session[1] === '0' : null,
     walletWindowOriginalOwner: session ? session[2] === appPid : null,
@@ -549,7 +587,12 @@ async function runSmoke() {
       try {
         const displays = runAdb(['shell', 'dumpsys', 'window', 'displays'], 2500)
         const windows = runAdb(['shell', 'dumpsys', 'window', '-a', 'windows'], 2500)
-        console.error('Android native focus at failure', JSON.stringify(nativeFocusDiagnostics(displays, windows, appPid)))
+        const optionalDump = (...args) => {
+          try { return runAdb(['shell', 'dumpsys', ...args], 2500) } catch { return '' }
+        }
+        const activities = optionalDump('activity', 'activities')
+        const power = optionalDump('power')
+        console.error('Android native focus at failure', JSON.stringify(nativeFocusDiagnostics(displays, windows, appPid, activities, power)))
       } catch {
         console.error('Android native focus at failure unavailable')
       }

@@ -178,15 +178,39 @@ test('a new focused wallet window must belong to the original PID on the primary
 test('focus diagnostics expose counts and original owner checks without revealing window titles', () => {
   const display = `  Display: mDisplayId=0\n  mCurrentFocus=${focus}\n`
   const current = windows.replace(`${focus}:\n`, `${focus}:\n    mDisplayId=0 taskId=12 mSession=Session{bf7d1 1659:u0a97}\n`)
+  const unknown = { foregroundPackage: null, foregroundComponent: null, systemOverlayTitle: null,
+    resumedActivity: null, keyguardShowing: null, wakefulness: 'unknown' }
   assert.deepEqual(nativeFocusDiagnostics(display, `${current}\n  mTopFocusedDisplayId=0\n`, '1659'), {
-    displays: 1, focused: 1, walletFocus: 1, topDisplay: 'primary',
+    ...unknown, foregroundComponent: 'org.privatedao.wallet/org.privatedao.wallet.MainActivity',
+    displays: 1, focused: 1, walletFocus: 1, foregroundOwner: 'unknown', foregroundType: 'unknown', topDisplay: 'primary',
     walletWindowPrimary: true, walletWindowOriginalOwner: true,
   })
   assert.deepEqual(nativeFocusDiagnostics(`${display}  Display: mDisplayId=2\n  mCurrentFocus=Window{ab123 u0 Private window title}\n`,
     `${current}\n  mTopFocusedDisplayId=2\n`, '1659'), {
-    displays: 2, focused: 2, walletFocus: 1, topDisplay: 'other',
+    ...unknown,
+    displays: 2, focused: 2, walletFocus: 1, foregroundOwner: 'unknown', foregroundType: 'unknown', topDisplay: 'other',
     walletWindowPrimary: null, walletWindowOriginalOwner: null,
   })
+  const overlay = 'Window{deadbeef u0 Private system window title}'
+  const overlayWindow = `  Window #3 ${overlay}:\n    mOwnerUid=1000 showForAllUsers=true package=android appop=NONE\n    mAttrs={(0,0) ty=SYSTEM_DIALOG}\n`
+  assert.deepEqual(nativeFocusDiagnostics(display.replace(focus, overlay), `${current}\n${overlayWindow}\n  mTopFocusedDisplayId=0\n`, '1659'), {
+    ...unknown, foregroundPackage: 'android',
+    displays: 1, focused: 1, walletFocus: 0, foregroundOwner: 'android', foregroundType: 'SYSTEM_DIALOG', topDisplay: 'primary',
+    walletWindowPrimary: null, walletWindowOriginalOwner: null,
+  })
+  const shade = 'Window{deadbeef u0 NotificationShade}'
+  const activities = '    topResumedActivity=ActivityRecord{abc u0 org.privatedao.wallet/.MainActivity t12}\n' +
+    '    mKeyguardShowing=true\n    mOccluded=true\n'
+  const shadeState = nativeFocusDiagnostics(display.replace(focus, shade),
+    `${current}\n${overlayWindow.replace(overlay, shade).replace('package=android', 'package=com.android.systemui')}`,
+    '1659', activities, '  mWakefulness=Dozing\n')
+  assert.equal(shadeState.systemOverlayTitle, 'NotificationShade')
+  assert.equal(shadeState.foregroundPackage, 'com.android.systemui')
+  assert.equal(shadeState.resumedActivity, 'org.privatedao.wallet/.MainActivity')
+  assert.equal(shadeState.keyguardShowing, true)
+  assert.equal(shadeState.wakefulness, 'Dozing')
+  assert.equal(nativeFocusDiagnostics(display, current, '1659', activities.replace('.MainActivity t12', 'data:value t12'))
+    .resumedActivity, null)
 })
 
 function privatePayGuestFixture() {
