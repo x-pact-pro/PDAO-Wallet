@@ -602,6 +602,21 @@
   gap: 10px;
 }
 
+.payment-form .magicblock-powered {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--wallet-muted);
+  font: .72rem var(--mono);
+}
+
+.payment-form .magicblock-powered img {
+  display: block;
+  inline-size: auto;
+  block-size: 1.55rem;
+  border-radius: .25rem;
+}
+
 .payment-intro .payment-disclosure {
   color: var(--wallet-muted);
   font-size: .81rem;

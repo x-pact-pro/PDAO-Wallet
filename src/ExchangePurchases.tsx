@@ -14,7 +14,8 @@ import type { WalletRecord } from './lib/walletVault'
 type Props = {
   service?: { id: string; title: string; kind: 'free' | 'paid'; seller?: true; catalogPrice?: string }
   inputText: string
-  privatePayPayerId?: string
+  selectedPayerId?: string
+  paymentMethod?: PaymentMethod
   accountScope: string
   connectedWallets: readonly ConnectedExternalWallet[]
   onOpenWallets: () => void
@@ -42,13 +43,13 @@ function canSign(wallet: ConnectedExternalWallet): wallet is Extract<ConnectedEx
     typeof feature?.signTransaction === 'function' && Boolean(feature.supportedTransactionVersions?.includes('legacy'))
 }
 
-export default function ExchangePurchases({ service, inputText, accountScope, connectedWallets, onOpenWallets, privatePayPayerId }: Props) {
+export default function ExchangePurchases({ service, inputText, accountScope, connectedWallets, onOpenWallets, selectedPayerId, paymentMethod }: Props) {
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [activeId, setActiveId] = useState('')
   const [observations, setObservations] = useState<Record<string, Observation>>({})
   const [local, setLocal] = useState<WalletRecord[]>([])
   const [catalogPayerId, setPayerId] = useState('')
-  const payerId = privatePayPayerId ?? catalogPayerId
+  const payerId = selectedPayerId ?? catalogPayerId
   const [passphrase, setPassphrase] = useState('')
   const [review, setReview] = useState<ExchangeTransactionReview>()
   const [activity, setActivity] = useState<Operation>()
@@ -68,7 +69,8 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const pendingSameService = purchases.find(item => item.serviceId === service?.id && pendingPurchase(item, observations[item.jobId]))
   const directRecovery = createPending || Boolean(pendingSameService)
   const usePrivatePay = service?.kind === 'paid' && !directRecovery &&
-    paymentChoice?.serviceId === service.id && paymentChoice.method === 'privatepay'
+    (paymentMethod === 'privatepay' || (paymentMethod === undefined &&
+      paymentChoice?.serviceId === service.id && paymentChoice.method === 'privatepay'))
   const sellerRelevant = Boolean((service?.seller && !usePrivatePay) || purchase?.quote?.seller)
 
   useLayoutEffect(() => { currentWallets.current = connectedWallets }, [connectedWallets])
@@ -299,15 +301,8 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     }))
   }
 
-  if (privatePayPayerId !== undefined && service?.kind === 'paid') {
-    return <section className="service-detail card-surface" aria-label="Service checkout and orders">
-      {directRecovery && <p>Your earlier Direct USDC order is available in Agent exchange.</p>}
-      <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText}
-        accountScope={accountScope} payer={payer ?? ''} signerId={payerId} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />
-    </section>
-  }
   if (!service && !purchases.length) return null
-  const visiblePurchases = privatePayPayerId === undefined ? purchases : purchases.filter(item => item.serviceId === serviceId)
+  const visiblePurchases = selectedPayerId === undefined ? purchases : purchases.filter(item => item.serviceId === serviceId)
   const paidReceipt = Boolean(purchase?.quote && observed?.receipt)
   const sellerQuote = purchase?.quote?.seller
   const canMutateSeller = !sellerQuote || sellerAvailable === true
@@ -317,7 +312,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     (isPayable && canMutateSeller)
   return <section className="service-detail card-surface" aria-label="Service checkout and orders">
     {service?.kind === 'paid' && <div className="service-run-side">
-      {privatePayPayerId === undefined && <label>Payment method<select value={usePrivatePay ? 'privatepay' : 'direct'} disabled={!!activity || directRecovery}
+      {paymentMethod === undefined && <label>Payment method<select value={usePrivatePay ? 'privatepay' : 'direct'} disabled={!!activity || directRecovery}
         onChange={event => setPaymentChoice({ serviceId: service.id, method: event.target.value === 'privatepay' ? 'privatepay' : 'direct' })}>
         <option value="direct">Direct USDC</option>
         <option value="privatepay">Job-specific PrivatePAY</option>
@@ -334,7 +329,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
           setSellerAvailable(await createExchangePurchaseClient().idempotency(signal, true))
         })}>Check seller checkout availability</button>}
     </div>}
-    {canChoosePayer && privatePayPayerId === undefined && <div className="service-run-side">
+    {canChoosePayer && selectedPayerId === undefined && <div className="service-run-side">
       {external.length || local.length ? <label>Solana payer<select value={payerId} disabled={!!activity}
         onChange={event => setPayerId(event.target.value)}>
         <option value="">Choose a signing wallet</option>

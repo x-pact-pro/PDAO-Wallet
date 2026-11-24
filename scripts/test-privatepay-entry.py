@@ -318,9 +318,16 @@ def exercise(context, url, args, fixture, signature_hashes):
     expect(receipt).to_have_count(0)
     expect(button(page, 'View previous checkout')).to_be_visible()
     services.select_option('verify.deep')
+    method = page.get_by_label('Pay with')
+    expect(method).to_have_value('privatepay')
     checkout = page.get_by_role('region', name='Job-specific PrivatePAY checkout')
     expect(checkout).to_contain_text('Deep verification')
     expect(checkout).to_contain_text('HTTP 404')
+    method.select_option('direct')
+    expect(checkout).to_have_count(0)
+    expect(button(page, 'Create exact quote')).to_be_visible()
+    method.select_option('privatepay')
+    expect(checkout).to_be_visible()
     expect(button(checkout, 'Create private job quote')).to_have_count(0)
     for control in ('Sign to check payment status', 'Close previous checkout'):
         expect(button(page, control)).to_have_count(0)
@@ -350,7 +357,11 @@ def exercise(context, url, args, fixture, signature_hashes):
     fixture.allow_status = False
     expect(receipt.get_by_text(reference, exact=True)).to_be_visible()
     expect(receipt).to_contain_text('Service fulfillment is unconfirmed.')
-    assert recovered_record(page, scope) == {'attempt': {**record['attempt'], 'settlementReference': reference}}
+    recovered = recovered_record(page, scope)
+    expected_recovered = {'attempt': {
+        **record['attempt'], 'origin': legacy_exchange, 'settlementReference': reference,
+    }}
+    assert recovered == expected_recovered, {'actual': recovered, 'expected': expected_recovered}
     button(receipt, 'Close previous checkout').click()
     expect(receipt).to_have_count(0)
     assert recovered_record(page, scope) is None

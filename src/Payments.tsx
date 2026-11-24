@@ -46,6 +46,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const [merchantCheck, setMerchantCheck] = useState(0)
   const [serviceId, setServiceId] = useState('')
   const [serviceInput, setServiceInput] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<'direct' | 'privatepay'>('privatepay')
   const paymentServices = services.filter(firstPartyPaymentService)
   const selectedService = paymentServices.find(service => service.id === serviceId)
   const servicePrice = selectedService && catalogPrice(selectedService)
@@ -185,11 +186,13 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
             setRailCheck(previous => previous + 1)
           }}>Retry PrivatePAY rail status</button>}
       </div><ShieldCheck size={19} /></div>
-      <div className="payment-disclosure"><ShieldCheck size={17} /><span>Your recovery phrase stays in the local vault. Wallet approval signs this payment; only your separate confirmation requests settlement.</span></div>
-      <div className="payment-disclosure"><LockKeyhole size={16} /><span>The facilitator can see payment details. Private settlement is on the ephemeral rollup; deposits and withdrawals have a separate public-chain boundary.</span></div>
+      <div className="payment-disclosure"><ShieldCheck size={17} /><span>Choose regular or protected USDC. The payment request keeps the merchant address and exact total.</span></div>
     </section>
     <section className="payment-form card-surface">
-      <div className="payment-form-head"><span className="small-label">PRIVATEPAY CHECKOUT</span><span className="form-lock"><LockKeyhole size={14} /> {railState === 'live' ? 'CONNECTED' : 'PROVIDER STATUS'}</span></div>
+      <div className="payment-form-head">
+        <span className="small-label">PAYMENT</span>
+        <span className="magicblock-powered"><span>Powered by</span><img src="/assets/magicblock-logo.png" alt="MagicBlock" /></span>
+      </div>
       <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
         <option value="">Select a Solana wallet</option>
         {wallets.map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PrivateDAO · {wallet.solanaAddress.slice(0, 8)}…{wallet.solanaAddress.slice(-6)}</option>)}
@@ -209,9 +212,15 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       </select></label>
       {catalogState === 'unavailable' && <div className="wallet-needed"><span>Could not refresh Agent Exchange services.</span><button type="button" className="text-action" onClick={onRefreshCatalog}>Refresh services</button></div>}
       {selectedService?.id && servicePrice && (servicePrice.kind === 'paid' || servicePrice.kind === 'free') && <>
+        {servicePrice.kind === 'paid' && <label>Pay with<select value={paymentMethod} disabled={state.busy} onChange={event =>
+          setPaymentMethod(event.target.value === 'direct' ? 'direct' : 'privatepay')}>
+          <option value="direct">Regular USDC</option>
+          <option value="privatepay">Protected USDC</option>
+        </select></label>}
         <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} /></label>
         <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind }}
-          inputText={serviceInput} privatePayPayerId={localPayer ? `vault:${localPayer.id}` : payerId} connectedWallets={connectedWallets}
+          inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}
+          connectedWallets={connectedWallets}
           accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
       </>}
       {serviceId && attempt && <button type="button" className="text-action" onClick={() => { setServiceId(''); setServiceInput('') }}>View previous checkout</button>}
