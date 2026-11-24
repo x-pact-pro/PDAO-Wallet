@@ -1,0 +1,89 @@
+.app-shell .eth-swap-desk {
+  box-sizing: border-box;
+  width: min(100%, 42rem);
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(.85rem, 3vw, 1.6rem);
+  color: #faf5f3;
+  background: #1e191b;
+  border: 1px solid #4a383d;
+  border-radius: 1.35rem;
+}
+.eth-swap-heading h2, .eth-swap-heading p { margin: 0; }
+.eth-swap-heading h2 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
+.eth-swap-heading p { margin-top: .35rem; color: #c7b6b9; font-size: .875rem; }
+.eth-swap-heading { margin-bottom: 1.1rem; }
+.eth-swap-composer, .eth-swap-account, .eth-swap-review { display: grid; min-width: 0; gap: .85rem; }
+.eth-swap-pair { display: grid; min-width: 0; }
+.eth-swap-leg {
+  display: grid;
+  min-width: 0;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  gap: .4rem;
+  border: 1px solid #504145;
+  border-radius: .95rem;
+  background: #2b2527;
+}
+.eth-swap-leg-label { color: #dbccce; font-size: .875rem; font-weight: 600; }
+.eth-swap-leg-value { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+.eth-swap-leg-value :is(input, output) {
+  min-width: 0;
+  width: 100%;
+  color: #fff8f7;
+  font: inherit;
+  font-size: clamp(1.5rem, 5vw, 2.35rem);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.eth-swap-leg-value input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: .1rem .15rem;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+  box-shadow: none;
+}
+.eth-swap-leg-value input::placeholder, .eth-swap-leg small { color: #baaaae; }
+.eth-swap-leg-value output, .eth-swap-desk bdi { overflow-wrap: anywhere; }
+.eth-swap-leg small { font-size: .8rem; }
+.eth-swap-pill, .eth-swap-flip {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  color: #fff8f6;
+  border: 1px solid #70595e;
+  background: #392f32;
+}
+.eth-swap-pill { gap: .4rem; padding: .25rem .6rem .25rem .35rem; border-radius: 2rem; font: inherit; font-weight: 650; }
+.eth-swap-pill .token-artwork { width: 1.65rem; height: 1.65rem; }
+.eth-swap-flip-row { display: grid; place-items: center; height: .55rem; position: relative; z-index: 1; }
+.eth-swap-flip { position: absolute; inset-block-start: 50%; transform: translateY(-50%); width: 44px; border-radius: .8rem; background: #2b1c20; color: #ffadb3; }
+.eth-swap-payer, .eth-swap-settings label, .eth-swap-review label { display: grid; min-width: 0; gap: .35rem; color: #e7d9d9; font-size: .875rem; }
+.eth-swap-desk select, .eth-swap-settings input, .eth-swap-review input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  color: #fff9f8;
+  background-color: #292326;
+  border: 1px solid #655159;
+  border-radius: .65rem;
+  font: inherit;
+}
+.app-shell .eth-swap-desk .eth-swap-action { width: 100%; min-height: 46px; border-radius: .8rem; }
+.eth-swap-settings { min-width: 0; border-block-start: 1px solid #493b3f; }
+.app-shell .eth-swap-settings > summary { display: flex; list-style: none; align-items: center; gap: .55rem; color: #ead9db; cursor: pointer; font-size: .9rem; }
+.eth-swap-settings summary::-webkit-details-marker { display: none; }
+.eth-swap-settings summary span { margin-inline-start: auto; color: #e9adb6; }
+.eth-swap-settings label { margin-block: .35rem .85rem; }
+.eth-swap-identities { display: grid; gap: .18rem; margin: .6rem 0 0; }
+.eth-swap-identities dt { color: #c0adb0; font-size: .8rem; }
+.eth-swap-identities dd { margin: 0 0 .45rem; }
+.eth-swap-identities bdi { font-size: .85rem; }
+.eth-swap-review { border-block-start: 1px solid #594249; padding-top: .9rem; }
+.eth-swap-review h3, .eth-swap-review p { margin: 0; }
+.eth-swap-quote-details { display: grid; gap: .5rem; font-size: .875rem; }
+.eth-swap-desk :is(input, button, summary, select):focus-visible { outline: 2px solid #ffacb5; outline-offset: 2px; }

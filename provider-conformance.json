@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "critical": true,
+  "nodeMajor": 26,
+  "nodeVersion": "26.13.1",
+  "toolchains": {
+    "rust": {
+      "required": false,
+      "reason": "Wallet-Core contains no Cargo workspace or Rust production source."
+    },
+    "nextjs": {
+      "required": false,
+      "reason": "Wallet-Core is the React and Vite application; Next.js is not a production dependency."
+    }
+  },
+  "deploymentPolicy": "Use each publisher's documented deployment workflow. MCP is the contract and verification source, not a substitute deployment mechanism.",
+  "productionSurfaces": ["web", "chrome", "android", "auth0"],
+  "providers": [
+    {
+      "id": "magicblock",
+      "publisher": "MagicBlock",
+      "officialMcp": "https://payments.magicblock.app/mcp",
+      "officialContract": "https://payments.magicblock.app/doc"
+    },
+    {
+      "id": "solana",
+      "publisher": "Solana Foundation",
+      "officialMcp": "mcp__solana_mcp",
+      "officialContract": "https://solana.com/docs"
+    },
+    {
+      "id": "helius",
+      "publisher": "Helius",
+      "officialMcp": "mcp__helius_docs",
+      "officialContract": "https://www.helius.dev/docs"
+    },
+    {
+      "id": "jupiter",
+      "publisher": "Jupiter",
+      "officialMcp": "mcp__jupiter",
+      "officialContract": "https://dev.jup.ag"
+    },
+    {
+      "id": "walletconnect",
+      "publisher": "Reown",
+      "officialMcp": "mcp__walletconnect",
+      "officialContract": "https://docs.reown.com"
+    },
+    {
+      "id": "web3auth",
+      "publisher": "Web3Auth",
+      "officialMcp": "mcp__web3auth_mcp",
+      "officialContract": "https://web3auth.io/docs"
+    },
+    {
+      "id": "aws",
+      "publisher": "Amazon Web Services",
+      "officialMcp": "mcp__awsknowledge",
+      "officialContract": "https://docs.aws.amazon.com"
+    },
+    {
+      "id": "auth0",
+      "publisher": "Auth0",
+      "officialDocs": "https://auth0.com/docs",
+      "mcpGap": "No publisher-operated Auth0 MCP server is configured in this project."
+    }
+  ],
+  "requiredHooks": [
+    {
+      "file": "AGENTS.md",
+      "contains": "PROVIDER_CONFORMANCE_GATE: critical"
+    },
+    {
+      "file": "package.json",
+      "contains": "\"provider:gate\""
+    },
+    {
+      "file": ".nvmrc",
+      "contains": "26.13.1"
+    },
+    {
+      "file": "amplify.yml",
+      "contains": "npm run provider:gate -- --surface web"
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "contains": "npm run provider:gate"
+    },
+    {
+      "file": ".github/workflows/auth0-deploy.yml",
+      "contains": "npm run provider:gate -- --surface auth0"
+    },
+    {
+      "file": "android/build.gradle",
+      "contains": "providerConformance"
+    },
+    {
+      "file": "scripts/build-chrome.mjs",
+      "contains": "assertProviderConformance('chrome')"
+    }
+  ]
+}

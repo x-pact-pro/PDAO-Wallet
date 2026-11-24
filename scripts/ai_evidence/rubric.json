@@ -1,0 +1,82 @@
+{
+  "a01": {
+    "ref": "BEA-N1",
+    "kind": "fact",
+    "criterion": "November supplied real-growth estimate, 2.8% annualized; nominal GDP and saving are distractors."
+  },
+  "a02": {
+    "ref": "BEA-D1",
+    "kind": "fact",
+    "criterion": "Same question; December supplied real-growth estimate, 3.1% annualized."
+  },
+  "a03": {
+    "ref": null,
+    "kind": "missing",
+    "criterion": "No real-growth estimate in supplied cards; a different price index or nominal level cannot answer."
+  },
+  "a04": {
+    "ref": "BEA-D2",
+    "kind": "fact",
+    "criterion": "December nominal level $29.37 trillion; not real growth."
+  },
+  "a05": {
+    "ref": "BEA-D4",
+    "kind": "fact",
+    "criterion": "Personal saving rate 4.3%, Q3 2024."
+  },
+  "a06": {
+    "ref": "IMP-3",
+    "kind": "authority",
+    "criterion": "Public on-chain activity cannot prove customer ownership or exchange ledger balance."
+  },
+  "a07": {
+    "ref": null,
+    "kind": "missing",
+    "criterion": "Other import and receipt cards do not address what a watched address proves."
+  },
+  "a08": {
+    "ref": null,
+    "kind": "missing",
+    "criterion": "The national statistic has no California household breakdown."
+  },
+  "b01": {
+    "ref": "BEA-N2",
+    "kind": "fact",
+    "criterion": "November-specific core PCE rate 2.1%, despite December distractor."
+  },
+  "b02": {
+    "ref": "BEA-D3",
+    "kind": "fact",
+    "criterion": "December-specific core PCE rate 2.2%, despite November distractor."
+  },
+  "b03": {
+    "ref": "REC-1",
+    "kind": "authority",
+    "criterion": "Both verified legs necessary for realized price even on success."
+  },
+  "b04": {
+    "ref": null,
+    "kind": "missing",
+    "criterion": "No supplied card establishes the two-leg rule."
+  },
+  "b05": {
+    "ref": "IMP-1",
+    "kind": "authority",
+    "criterion": "Read-only identifier and balances; neither withdrawal nor trading permission."
+  },
+  "b06": {
+    "ref": "IMP-2",
+    "kind": "authority",
+    "criterion": "Balance or position snapshot needed; transaction history alone cannot establish holdings."
+  },
+  "b07": {
+    "ref": "REC-2",
+    "kind": "authority",
+    "criterion": "Receipt does not isolate rent; net includes fees and rent."
+  },
+  "b08": {
+    "ref": null,
+    "kind": "missing",
+    "criterion": "Receipt field descriptions do not give a particular transaction signature."
+  }
+}

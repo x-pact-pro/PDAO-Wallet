@@ -1,0 +1,108 @@
+.token-discovery {
+  margin-bottom: 16px;
+  padding: clamp(16px, 2.3vw, 28px);
+}
+
+.token-discovery h2,
+.token-discovery h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.token-discovery form {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(200px, 2.5fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.token-discovery label,
+.token-discovery dt {
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.token-discovery label {
+  display: grid;
+  gap: 6px;
+}
+
+.token-discovery select,
+.token-discovery input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: var(--ink-2);
+  color: var(--text);
+  font-size: .88rem;
+}
+
+.token-discovery .button-secondary { min-height: 42px; }
+.token-discovery p { color: var(--muted); font-size: .85rem; }
+.token-discovery .token-discovery-error { color: var(--red); }
+
+.token-discovery-result {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.token-discovery-result h3,
+.token-discovery-result dd { overflow-wrap: anywhere; }
+.token-discovery-result header { display: flex; align-items: center; gap: 10px; }
+.token-discovery-result h3 { min-width: 0; }
+.token-artwork {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #182635;
+  color: var(--text);
+  font: 600 .65rem var(--mono);
+}
+.token-discovery-result .token-artwork { width: 36px; height: 36px; font-size: .8rem; }
+.token-artwork img, .token-artwork iframe {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none;
+}
+/* Match the sandbox document's default scheme so a failed image leaves its canvas transparent. */
+.token-artwork iframe { color-scheme: light; }
+.token-artwork img { object-fit: contain; background: #182635; }
+.token-discovery-result small { margin-left: 8px; color: var(--muted); }
+
+.token-discovery-result dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 14px 18px;
+  margin: 14px 0 0;
+}
+
+.token-discovery-result dd { margin: 4px 0 0; font-size: .92rem; }
+.token-discovery-address { grid-column: 1 / -1; }
+.token-discovery-address dd { font-family: var(--mono); }
+.token-discovery-result footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 16px; }
+.token-discovery-result footer p { margin: 0; }
+
+.token-discovery-prices { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.token-discovery-prices h4 { margin: 0; font-size: 1rem; }
+.token-discovery-prices .token-discovery-price-status { margin: 6px 0; }
+.token-discovery-price-status strong { margin-right: 6px; color: var(--text); }
+.token-discovery-prices ul { display: flex; flex-wrap: wrap; gap: 12px 36px; padding: 0; margin: 12px 0 0; list-style: none; }
+.token-discovery-prices li { display: grid; align-content: start; max-width: 100%; gap: 3px; font-size: .85rem; }
+.token-discovery-prices small { color: var(--muted); }
+.token-discovery-prices summary { cursor: pointer; }
+.token-discovery-prices details small,
+.token-discovery-prices details code { display: block; margin-top: 3px; }
+.token-discovery-prices details code { font-size: .78rem; overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .token-discovery form { grid-template-columns: 1fr; }
+  .token-discovery button { justify-self: start; }
+}

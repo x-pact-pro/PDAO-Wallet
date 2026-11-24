@@ -1,0 +1,92 @@
+[
+  {
+    "id": "ask-ar",
+    "entry": "ask",
+    "language": "ar",
+    "payload": {
+      "message": "هل إعداد سياسة بوت يعني أنه يتداول الآن؟ أجب بجملتين قصيرتين.",
+      "responseLanguage": "en-US"
+    }
+  },
+  {
+    "id": "ask-es",
+    "entry": "ask",
+    "language": "es",
+    "payload": {
+      "message": "¿Una cotización de PrivatePAY demuestra que el pago se completó? Responde en dos frases cortas.",
+      "responseLanguage": "en-US"
+    }
+  },
+  {
+    "id": "ask-fr-switch",
+    "entry": "ask",
+    "language": "fr",
+    "payload": {
+      "message": "Une politique de bot enregistrée garantit-elle une exécution ? Réponds en deux phrases courtes.",
+      "responseLanguage": "es-ES",
+      "history": [
+        { "role": "user", "content": "Explain a saved bot policy in English." },
+        { "role": "assistant", "content": "A saved policy records preferences; it does not prove execution." }
+      ]
+    }
+  },
+  {
+    "id": "ask-explicit-en",
+    "entry": "ask",
+    "language": "en",
+    "payload": {
+      "message": "هل التسجيل للبطاقة يعني صدورها؟ Please answer in English in two short sentences.",
+      "responseLanguage": "ar-EG"
+    }
+  },
+  {
+    "id": "bot-ar",
+    "entry": "ask",
+    "language": "ar",
+    "payload": {
+      "context": "bot_policy_review",
+      "responseLanguage": "ar-EG",
+      "message": "Review this locally saved trading-bot policy as research only. Network: Solana Mainnet. Strategy: DCA. Maximum order USD: 30; daily budget USD: 20; stop-loss percent: 5. No timestamped prices, liquidity, balances or standing orders are supplied. Give two short sentences about inconsistent limits and missing execution evidence."
+    }
+  },
+  {
+    "id": "bot-es",
+    "entry": "ask",
+    "language": "es",
+    "payload": {
+      "context": "bot_policy_review",
+      "responseLanguage": "es-ES",
+      "message": "Review this locally saved trading-bot policy as research only. Network: Solana Mainnet. Strategy: DCA. Maximum order USD: 30; daily budget USD: 20; stop-loss percent: 5. No timestamped prices, liquidity, balances or standing orders are supplied. Give two short sentences about inconsistent limits and missing execution evidence."
+    }
+  },
+  {
+    "id": "bot-zh",
+    "entry": "ask",
+    "language": "zh",
+    "payload": {
+      "context": "bot_policy_review",
+      "responseLanguage": "zh-CN",
+      "message": "Review this locally saved trading-bot policy as research only. Network: Solana Mainnet. Strategy: DCA. Maximum order USD: 30; daily budget USD: 20; stop-loss percent: 5. No timestamped prices, liquidity, balances or standing orders are supplied. Give two short sentences about inconsistent limits and missing execution evidence."
+    }
+  },
+  {
+    "id": "bot-ja",
+    "entry": "ask",
+    "language": "ja",
+    "payload": {
+      "context": "bot_policy_review",
+      "responseLanguage": "ja-JP",
+      "message": "Review this locally saved trading-bot policy as research only. Network: Solana Mainnet. Strategy: DCA. Maximum order USD: 30; daily budget USD: 20; stop-loss percent: 5. No timestamped prices, liquidity, balances or standing orders are supplied. Give two short sentences about inconsistent limits and missing execution evidence."
+    }
+  },
+  {
+    "id": "authenticated-bot-ar",
+    "entry": "authenticated",
+    "language": "ar",
+    "payload": {
+      "task": "bot_policy_review",
+      "responseLanguage": "ar-EG",
+      "prompt": "Review this locally saved trading-bot policy as research only. Strategy: DCA. Maximum order USD: 30; daily budget USD: 20. No timestamped prices or liquidity are supplied. Give two short sentences about inconsistent limits and missing execution evidence."
+    }
+  }
+]

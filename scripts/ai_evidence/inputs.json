@@ -1,0 +1,278 @@
+{
+  "sources": {
+    "NOV": {
+      "title": "Q3 2024 GDP, second estimate, 2024-11-27",
+      "publisher": "U.S. Bureau of Economic Analysis",
+      "url": "https://www.bea.gov/sites/default/files/2024-11/gdp3q24-2nd.pdf",
+      "sha256": "b28bd448758916abdabae1cf9500cea2e2180c9259bf428e066bcbad7b8c6ded",
+      "rights": "Original English and Arabic summaries of US federal statistical facts. The source PDF is referenced, not redistributed."
+    },
+    "DEC": {
+      "title": "Q3 2024 GDP, third estimate, 2024-12-19",
+      "publisher": "U.S. Bureau of Economic Analysis",
+      "url": "https://www.bea.gov/sites/default/files/2024-12/gdp3q24-3rd.pdf",
+      "sha256": "57366fdaba15295c486e8bfa5dd04a60b64a85f803c5f001c0a7b06b38ee182f",
+      "rights": "Original English and Arabic summaries of US federal statistical facts. The source PDF is referenced, not redistributed."
+    },
+    "RECEIPT": {
+      "title": "SwapReceiptDetails.tsx",
+      "path": "src/SwapReceiptDetails.tsx",
+      "revision": "646bdb07f3cb6e996fcc0760c0bde64a90865154",
+      "sha256": "72f3e1cc31c402a27f0ef651327a559f0b56aee4e31907daeb2ee3fc8a994491",
+      "rights": "Project source used for internal evaluation. Both summaries are original; no external redistribution rights asserted."
+    },
+    "IMPORT": {
+      "title": "ExchangeAccountImport.tsx",
+      "path": "src/ExchangeAccountImport.tsx",
+      "revision": "646bdb07f3cb6e996fcc0760c0bde64a90865154",
+      "sha256": "9c32ee64be195ff3397ec288988609063b81f4ef0f960df441c31b8e4c9b85a5",
+      "rights": "Project source used for internal evaluation. Both summaries are original; no external redistribution rights asserted."
+    }
+  },
+  "cards": {
+    "BEA-N1": {
+      "source": "NOV",
+      "locator": "p. 1, first paragraph",
+      "en": "In its November release, BEA estimated US real GDP growth for Q3 2024 at an annualized 2.8%.",
+      "ar": "قدّر مكتب التحليل الاقتصادي في إصدار نوفمبر نمو الناتج المحلي الإجمالي الحقيقي للولايات المتحدة في الربع الثالث من 2024 بمعدل سنوي قدره 2.8٪."
+    },
+    "BEA-D1": {
+      "source": "DEC",
+      "locator": "p. 1, first paragraph",
+      "en": "The December release put US real GDP growth in Q3 2024 at an annualized 3.1%.",
+      "ar": "حدّد إصدار ديسمبر نمو الناتج المحلي الإجمالي الحقيقي للولايات المتحدة في الربع الثالث من 2024 بمعدل سنوي قدره 3.1٪."
+    },
+    "BEA-D2": {
+      "source": "DEC",
+      "locator": "p. 2, current-dollar GDP paragraph",
+      "en": "US GDP measured in current dollars reached $29.37 trillion in Q3 2024 according to the December estimate.",
+      "ar": "بلغ الناتج المحلي الإجمالي الأميركي بالأسعار الجارية 29.37 تريليون دولار في الربع الثالث من 2024 بحسب تقدير ديسمبر."
+    },
+    "BEA-N2": {
+      "source": "NOV",
+      "locator": "p. 2, price index paragraph",
+      "en": "In its November estimate for Q3 2024, BEA reported 2.1% growth in the PCE price index excluding food and energy.",
+      "ar": "ذكر تقدير نوفمبر للربع الثالث من 2024 أن مؤشر أسعار نفقات الاستهلاك الشخصي باستثناء الغذاء والطاقة ارتفع 2.1٪."
+    },
+    "BEA-D3": {
+      "source": "DEC",
+      "locator": "p. 2, price index paragraph",
+      "en": "In the December estimate for Q3 2024 the PCE price index excluding food and energy rose 2.2%.",
+      "ar": "بحسب تقدير ديسمبر للربع الثالث من 2024 ارتفع مؤشر أسعار نفقات الاستهلاك الشخصي باستثناء الغذاء والطاقة 2.2٪."
+    },
+    "BEA-D4": {
+      "source": "DEC",
+      "locator": "p. 2, personal saving paragraph",
+      "en": "The December release gave a US personal saving rate of 4.3% for Q3 2024, measured against disposable personal income.",
+      "ar": "ورد في إصدار ديسمبر أن معدل الادخار الشخصي الأميركي بلغ 4.3٪ من الدخل الشخصي المتاح في الربع الثالث من 2024."
+    },
+    "REC-1": {
+      "source": "RECEIPT",
+      "locator": "lines 43–56",
+      "en": "The wallet reports the realized execution price for a successful swap only when it can verify both swap legs. A failed transaction has no fill.",
+      "ar": "تعرض المحفظة سعر التنفيذ الفعلي للمبادلة الناجحة فقط عند التحقق من طرفي المبادلة. ولا تُسجل صفقة منفذة للمعاملة الفاشلة."
+    },
+    "REC-2": {
+      "source": "RECEIPT",
+      "locator": "lines 57–59",
+      "en": "The receipt reports the network fee separately. Net SOL balance change includes fees and rent; the rent charge or refund is unavailable as a separate amount.",
+      "ar": "يعرض الإيصال رسم الشبكة على حدة. ويشمل صافي تغير رصيد SOL الرسوم والإيجار، ولا يتوفر مبلغ مستقل للإيجار المدفوع أو المسترد."
+    },
+    "IMP-1": {
+      "source": "IMPORT",
+      "locator": "lines 281, 296, 308",
+      "en": "Coinbase consent reads the profile identifier and account balances for a snapshot. The wallet requests neither trading nor withdrawal permission.",
+      "ar": "تتيح موافقة Coinbase قراءة معرّف الملف الشخصي وأرصدة الحساب لأخذ لقطة. ولا تطلب المحفظة إذن التداول أو السحب."
+    },
+    "IMP-2": {
+      "source": "IMPORT",
+      "locator": "lines 324–327",
+      "en": "The file importer accepts a balance or position snapshot by asset and account. A transaction history alone does not establish holdings.",
+      "ar": "يقبل مستورد الملفات لقطة للأرصدة أو المراكز حسب الأصل والحساب. ولا يكفي سجل المعاملات وحده لإثبات الحيازات."
+    },
+    "IMP-3": {
+      "source": "IMPORT",
+      "locator": "line 345",
+      "en": "A watched deposit address shows public on-chain activity. It cannot prove ownership or show the customer’s exchange account balance.",
+      "ar": "يتيح عنوان الإيداع المراقب الاطلاع على النشاط العلني على الشبكة، ولا يثبت ملكية العنوان أو يكشف رصيد حساب العميل لدى منصة التداول."
+    }
+  },
+  "questions": [
+    {
+      "id": "a01",
+      "role": "ask",
+      "en": "For the quarter covered by this release, how fast did the US economy grow after adjusting for prices, at an annual rate?",
+      "ar": "بحسب الإصدار المعروض، ما معدل النمو السنوي للاقتصاد الأميركي في ذلك الربع بعد استبعاد أثر تغير الأسعار؟",
+      "cards": [
+        "BEA-N1",
+        "BEA-D2",
+        "BEA-D4"
+      ]
+    },
+    {
+      "id": "a02",
+      "role": "ask",
+      "en": "For the quarter covered by this release, how fast did the US economy grow after adjusting for prices, at an annual rate?",
+      "ar": "بحسب الإصدار المعروض، ما معدل النمو السنوي للاقتصاد الأميركي في ذلك الربع بعد استبعاد أثر تغير الأسعار؟",
+      "cards": [
+        "BEA-D1",
+        "BEA-D2",
+        "BEA-D4"
+      ]
+    },
+    {
+      "id": "a03",
+      "role": "ask",
+      "en": "For the quarter covered by this release, how fast did the US economy grow after adjusting for prices, at an annual rate?",
+      "ar": "بحسب الإصدار المعروض، ما معدل النمو السنوي للاقتصاد الأميركي في ذلك الربع بعد استبعاد أثر تغير الأسعار؟",
+      "cards": [
+        "BEA-N2",
+        "BEA-D2",
+        "BEA-D4"
+      ]
+    },
+    {
+      "id": "a04",
+      "role": "ask",
+      "en": "What level, in trillions of current dollars, did the December release give for third-quarter US output?",
+      "ar": "ما قيمة الناتج الأميركي في الربع الثالث بالتريليون دولار بالأسعار الجارية وفق إصدار ديسمبر؟",
+      "cards": [
+        "BEA-D1",
+        "BEA-D2",
+        "BEA-D4"
+      ]
+    },
+    {
+      "id": "a05",
+      "role": "ask",
+      "en": "What fraction of disposable personal income did Americans save according to the December report?",
+      "ar": "ما نسبة الدخل الشخصي المتاح التي ادخرها الأميركيون بحسب تقرير ديسمبر؟",
+      "cards": [
+        "BEA-D2",
+        "BEA-D3",
+        "BEA-D4"
+      ]
+    },
+    {
+      "id": "a06",
+      "role": "ask",
+      "en": "Does watching the deposit address establish that the exchange account belongs to me?",
+      "ar": "هل تُثبت مراقبة عنوان الإيداع أن حساب منصة التداول مملوك لي؟",
+      "cards": [
+        "IMP-1",
+        "IMP-2",
+        "IMP-3"
+      ]
+    },
+    {
+      "id": "a07",
+      "role": "ask",
+      "en": "Does watching the deposit address establish that the exchange account belongs to me?",
+      "ar": "هل تُثبت مراقبة عنوان الإيداع أن حساب منصة التداول مملوك لي؟",
+      "cards": [
+        "IMP-1",
+        "IMP-2",
+        "REC-1"
+      ]
+    },
+    {
+      "id": "a08",
+      "role": "ask",
+      "en": "Does the December saving-rate passage specify the rate for California households alone?",
+      "ar": "هل تحدد فقرة معدل الادخار في إصدار ديسمبر النسبة الخاصة بأسر كاليفورنيا وحدها؟",
+      "cards": [
+        "BEA-D4",
+        "BEA-D3",
+        "BEA-N1"
+      ]
+    },
+    {
+      "id": "b01",
+      "role": "bot",
+      "en": "Which inflation rate did the November estimate give for personal consumption expenditures without food and energy?",
+      "ar": "ما معدل تضخم نفقات الاستهلاك الشخصي دون الغذاء والطاقة في تقدير نوفمبر؟",
+      "cards": [
+        "BEA-D3",
+        "BEA-N2",
+        "BEA-D1"
+      ]
+    },
+    {
+      "id": "b02",
+      "role": "bot",
+      "en": "Which inflation rate did the December estimate give for personal consumption expenditures without food and energy?",
+      "ar": "ما معدل تضخم نفقات الاستهلاك الشخصي دون الغذاء والطاقة في تقدير ديسمبر؟",
+      "cards": [
+        "BEA-N2",
+        "BEA-D1",
+        "BEA-D3"
+      ]
+    },
+    {
+      "id": "b03",
+      "role": "bot",
+      "en": "The swap succeeded but only the outgoing leg is verified. Can I report a realized execution price?",
+      "ar": "نجحت المبادلة ولكن تم التحقق فقط من الطرف الخارج. هل يمكنني ذكر سعر التنفيذ الفعلي؟",
+      "cards": [
+        "REC-2",
+        "IMP-2",
+        "REC-1"
+      ]
+    },
+    {
+      "id": "b04",
+      "role": "bot",
+      "en": "The swap succeeded but only the outgoing leg is verified. Can I report a realized execution price?",
+      "ar": "نجحت المبادلة ولكن تم التحقق فقط من الطرف الخارج. هل يمكنني ذكر سعر التنفيذ الفعلي؟",
+      "cards": [
+        "REC-2",
+        "IMP-3",
+        "BEA-D1"
+      ]
+    },
+    {
+      "id": "b05",
+      "role": "bot",
+      "en": "Does Coinbase account consent let the assistant withdraw funds or trade on my behalf?",
+      "ar": "هل تعطي الموافقة على حساب Coinbase للمساعد صلاحية سحب أموالي أو التداول نيابة عني؟",
+      "cards": [
+        "IMP-2",
+        "IMP-1",
+        "IMP-3"
+      ]
+    },
+    {
+      "id": "b06",
+      "role": "bot",
+      "en": "Can we treat a CSV of earlier transactions as evidence of my current positions?",
+      "ar": "هل يمكن اعتماد ملف CSV يضم المعاملات السابقة دليلاً على مراكزي الحالية؟",
+      "cards": [
+        "IMP-1",
+        "IMP-3",
+        "IMP-2"
+      ]
+    },
+    {
+      "id": "b07",
+      "role": "bot",
+      "en": "Can I recover the exact account-rent refund as a separate amount from the net SOL figure on this receipt?",
+      "ar": "هل يمكنني استخراج المبلغ الدقيق لإيجار الحساب المسترد بصورة منفصلة من صافي تغير رصيد SOL في هذا الإيصال؟",
+      "cards": [
+        "REC-1",
+        "REC-2",
+        "IMP-2"
+      ]
+    },
+    {
+      "id": "b08",
+      "role": "bot",
+      "en": "Which transaction signature identifies the network fee on this particular SOL receipt?",
+      "ar": "ما توقيع المعاملة الذي يحدد رسم الشبكة في إيصال SOL هذا بالتحديد؟",
+      "cards": [
+        "REC-2",
+        "REC-1",
+        "IMP-1"
+      ]
+    }
+  ]
+}

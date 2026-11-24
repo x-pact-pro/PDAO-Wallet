@@ -27,3 +27,8 @@ allprojects {
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+tasks.register("providerConformance", Exec) {
+    workingDir rootDir.parentFile
+    commandLine "node", "scripts/provider-conformance-gate.mjs", "--surface", "android"
+}

@@ -31,7 +31,7 @@ The existing Stockholm Agent Exchange API owns its route contract. Public catalo
 
 ## Resource-server contract and rollout
 
-The CloudFormation source is `infra/agent-gateway/template.yaml`. The initial route set has no unauthenticated agent operation. API Gateway's native JWT authorizer checks the Descope issuer, signature, expiry, and audience; route-level `AuthorizationScopes` requires each route's permission. The identity route is a validation/introspection endpoint only; team-bot trade execution and paid job execution are not implemented by this route.
+The CloudFormation source is `infra/template.yaml`. The initial route set has no unauthenticated agent operation. API Gateway's native JWT authorizer checks the Descope issuer, signature, expiry, and audience; route-level `AuthorizationScopes` requires each route's permission. The identity route is a validation/introspection endpoint only; team-bot trade execution and paid job execution are not implemented by this route.
 
 To activate authorized agents:
 

@@ -1,0 +1,271 @@
+/* Navigation uses a filled selection and a visible edge in addition to color. */
+.app-shell .nav-link[aria-current="page"] {
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+}
+
+.app-shell .nav-link[aria-current="page"] .nav-glyph {
+  background: transparent;
+  color: var(--brand-focus);
+}
+
+.app-shell .mobile-tabs button[aria-current="page"] {
+  box-shadow: inset 0 -2px var(--brand-focus);
+}
+
+[dir="rtl"] :is(.wallet-entry-controls, .card-interest) .lucide-arrow-right {
+  scale: -1 1;
+}
+
+.app-shell .shortcut-trigger {
+  min-inline-size: 44px;
+}
+
+/* These controls reflect existing section state; they are not decorative tabs. */
+.app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button {
+  min-height: 44px;
+  height: auto;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.app-shell :is(.market-tabs button.tab-active, .category-scroll button.chosen, .bots-tabs button[aria-selected="true"]) {
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--brand-focus);
+}
+
+.app-shell .trade-venue-options button {
+  border-color: var(--brand-edge);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.app-shell .trade-venue-options button[aria-pressed="true"] {
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--brand-focus);
+}
+
+.app-shell :is(.wallet-exchange-entry-actions button, .shortcut-trigger, .ask-trigger)[aria-expanded="true"] {
+  border-color: #83535f;
+  background: var(--brand-selected);
+  color: var(--text);
+}
+
+.app-shell .market-table .watch-toggle:has(svg[fill="currentColor"]) {
+  border-color: #a99463;
+  color: #ead09a;
+}
+
+.app-shell .market-table :is(.table-head, .table-row) {
+  grid-template-columns: minmax(165px, 1.3fr) minmax(76px, .65fr) minmax(82px, .7fr) minmax(56px, .5fr) minmax(88px, .72fr) 44px;
+}
+
+.app-shell .market-table .watch-toggle {
+  inline-size: 44px;
+  block-size: 44px;
+  grid-column: -2;
+}
+
+@media (max-width: 620px) {
+  .app-shell .market-table :is(.table-head, .table-row) {
+    grid-template-columns: minmax(0, 1fr) minmax(76px, .62fr) 58px 44px;
+  }
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel {
+  padding: 1rem var(--disclosure-inset);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel + .bot-panel {
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > h2 {
+  margin: 0 0 .45rem;
+  color: var(--wallet-silver);
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > p:not([role], .form-error),
+.app-shell .routed-trade-help > p,
+.app-shell [aria-labelledby="agent-client-heading"] > p,
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure > p {
+  max-inline-size: 65ch;
+  margin-block: .5rem;
+  color: var(--wallet-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > div > .bot-panel > p:last-child {
+  margin-block-end: 0;
+}
+
+.app-shell .routed-trade-help[open] > p,
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure[open] > :is(p, pre) {
+  margin: .75rem;
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure + .wallet-disclosure {
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--wallet-blue);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.app-shell [aria-labelledby="agent-client-heading"] > .wallet-disclosure a:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.app-shell .payment-intro > .payment-disclosure {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: .75rem;
+  max-inline-size: 65ch;
+  margin-block-start: 1rem;
+  padding-block: .65rem;
+  color: var(--wallet-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.app-shell .payment-intro > .payment-disclosure + .payment-disclosure {
+  margin-block-start: 0;
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell .payment-intro > .payment-disclosure svg {
+  justify-self: center;
+  margin-block-start: .16rem;
+  color: var(--wallet-blue);
+}
+
+/* Focus stays inside horizontally scrolling tab strips. */
+.app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -3px;
+}
+
+.app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button,
+  .trade-venue-options button, .trade-shortcuts button, .portfolio-overview button,
+  .content-wrap .button-primary, .content-wrap .button-secondary,
+  .content-wrap .button-bright, .content-wrap .text-action,
+  .content-wrap .icon-button, .content-wrap .refresh-inline,
+  .watch-toggle, .wallet-provider-option, .bot-toggle,
+  .service-card-main, .service-card-link, .swap-direction):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button):hover {
+    background-color: var(--panel-2);
+    color: var(--text);
+  }
+
+  .app-shell :is(.market-tabs, .category-scroll, .bots-tabs) button:not(.tab-active, .chosen, [aria-selected="true"]):hover {
+    background-color: var(--panel-2);
+    color: var(--text);
+  }
+
+  .app-shell :is(.trade-venue-options button:not([aria-pressed="true"]), .trade-shortcuts button,
+    .content-wrap .button-secondary, .wallet-provider-option,
+    .content-wrap .icon-button, .content-wrap .refresh-inline):not(:disabled):hover {
+    border-color: #937d84;
+    background-color: var(--panel-2);
+    color: var(--text);
+    transform: none;
+  }
+
+  .app-shell :is(.content-wrap .button-primary, .content-wrap .button-bright):not(:disabled):hover {
+    background: var(--brand-action-hover);
+    filter: none;
+    transform: none;
+  }
+
+  .app-shell :is(.content-wrap .text-action, .portfolio-shortcuts button):not(:disabled):hover {
+    color: var(--brand-focus);
+  }
+}
+
+.app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button,
+  .market-tabs button, .category-scroll button, .bots-tabs button,
+  .trade-venue-options button, .trade-shortcuts button, .portfolio-overview button,
+  .content-wrap .button-primary, .content-wrap .button-secondary,
+  .content-wrap .button-bright, .content-wrap .text-action,
+  .content-wrap .icon-button, .content-wrap .refresh-inline,
+  .watch-toggle, .wallet-provider-option, .bot-toggle,
+  .service-card-main, .service-card-link):not(:disabled):active {
+  filter: brightness(.9);
+  box-shadow: inset 0 2px 5px #050c1680;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button,
+    .market-tabs button, .category-scroll button, .bots-tabs button,
+    .trade-venue-options button, .trade-shortcuts button, .portfolio-overview button,
+    .content-wrap .button-primary, .content-wrap .button-secondary,
+    .content-wrap .button-bright, .content-wrap .text-action,
+    .content-wrap .icon-button, .content-wrap .refresh-inline,
+    .watch-toggle, .wallet-provider-option, .bot-toggle,
+    .service-card-main, .service-card-link) {
+    transition: color 140ms ease, background-color 140ms ease,
+      border-color 140ms ease, box-shadow 140ms ease, filter 100ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button,
+    .market-tabs button, .category-scroll button, .bots-tabs button,
+    .trade-venue-options button, .trade-shortcuts button, .portfolio-overview button,
+    .content-wrap .button-primary, .content-wrap .button-secondary,
+    .content-wrap .button-bright, .content-wrap .text-action,
+    .content-wrap .icon-button, .content-wrap .refresh-inline,
+    .watch-toggle, .wallet-provider-option, .bot-toggle,
+    .service-card-main, .service-card-link) {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-shell :is(.nav-link[aria-current="page"], .mobile-tabs button[aria-current="page"],
+    .market-tabs button.tab-active, .category-scroll button.chosen,
+    .bots-tabs button[aria-selected="true"], .trade-venue-options button[aria-pressed="true"],
+    .wallet-exchange-entry-actions button[aria-expanded="true"],
+    .shortcut-trigger[aria-expanded="true"], .ask-trigger[aria-expanded="true"],
+    .portfolio-watch-toggle[aria-pressed="true"], .market-table .watch-toggle:has(svg[fill="currentColor"]),
+    .bot-toggle[aria-pressed="true"]) {
+    border: 2px solid Highlight;
+    color: Highlight;
+    box-shadow: none;
+  }
+
+  .app-shell :is(.nav-link, .mobile-tabs button, .floating-menu button,
+    .market-tabs button, .category-scroll button, .bots-tabs button,
+    .trade-venue-options button, .trade-shortcuts button, .portfolio-overview button,
+    .account-button, .mobile-menu, .sidebar-close, .shortcut-trigger, .ask-trigger,
+    .content-wrap button, .service-card-link):focus-visible,
+  .welcome-screen .wallet-entry-controls button:focus-visible {
+    outline: 2px dashed Highlight;
+  }
+}

@@ -1,0 +1,276 @@
+/* Shared wallet controls. Keep the closed field and disclosures in the shell palette. */
+.app-shell {
+  --choice-field: var(--ink-2);
+  --choice-border: #806d73;
+  --choice-focus: var(--brand-focus);
+  --choice-popup: var(--panel);
+  --choice-ink: var(--text);
+  --choice-divider: var(--brand-edge);
+  --choice-hover: var(--panel-2);
+  --choice-selected: var(--brand-selected);
+  --choice-indicator: var(--brand-focus);
+  --choice-disabled: var(--muted);
+}
+
+/* The shell stays dark. The top-layer picker follows the user’s preference. */
+@media (prefers-color-scheme: light) {
+  .app-shell {
+    --choice-popup: #f8fafc;
+    --choice-ink: #182b3b;
+    --choice-divider: #c4cfd9;
+    --choice-hover: #e8eef4;
+    --choice-selected: #dbe9f5;
+    --choice-indicator: #235880;
+    --choice-disabled: #596b79;
+  }
+}
+
+.app-shell select:not([multiple]):is(:not([size]), [size="1"]) {
+  appearance: auto;
+  color-scheme: dark;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  padding: .52rem .75rem;
+  border: 1px solid var(--choice-border);
+  border-radius: .65rem;
+  background: var(--choice-field);
+  color: var(--wallet-silver, #e9f2fc);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: .66;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--choice-focus);
+    outline-offset: 2px;
+  }
+}
+
+.app-shell :is(.trade-payer-select, .pump-trade-fields label, .trade-card label,
+  .cctp-fields label, .token-discovery form label) {
+  display: grid;
+  gap: .375rem;
+  min-inline-size: 0;
+  font-size: .875rem;
+}
+
+.app-shell .trade-card {
+  padding: clamp(1rem, 2.6vw, 1.75rem);
+}
+
+.app-shell .trade-card label {
+  margin-block-end: .75rem;
+}
+
+.app-shell :is(.pump-trade-accept, .swap-review-check) {
+  min-block-size: 44px;
+  align-items: center;
+  font-size: .875rem;
+}
+
+.app-shell :is(.pump-trade-desk, .cctp-desk, .token-discovery-prices) details {
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell details > summary {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: .65rem .75rem;
+  border-radius: .6rem;
+  align-content: center;
+  color: var(--wallet-silver, #e9f2fc);
+  font-size: .9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.app-shell details > summary::marker {
+  color: var(--choice-focus);
+}
+
+/* Leave room for the price and its source status inside a narrow table cell. */
+.app-shell .market-table .market-price-evidence > summary {
+  padding: .375rem .25rem;
+  font: .8125rem/1.4 var(--mono);
+}
+
+.app-shell details[open] > summary {
+  background-color: rgb(245 222 223 / 7%);
+  box-shadow: inset 0 -1px var(--line);
+}
+
+.app-shell details > summary:focus-visible {
+  outline: 2px solid var(--choice-focus);
+  outline-offset: 2px;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure {
+  --disclosure-inset: clamp(1rem, 2vw, 1.5rem);
+  padding: 0;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > summary {
+  min-block-size: 3.25rem;
+  gap: .65rem;
+  padding: .75rem var(--disclosure-inset);
+  border-radius: inherit;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure[open] > summary {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > :is(.wallet-exchange-entry-summary, #wallet-exchange-panel, .wallet-buttons, .wallet-records, p) {
+  margin-inline: var(--disclosure-inset);
+}
+
+.app-shell .wallets-layout > .wallet-disclosure > summary + :is(.wallet-exchange-entry-summary, p) {
+  margin-block: .875rem;
+}
+
+.app-shell .wallets-layout > :is(.wallet-exchange-entry, .wallet-local-tools)[open] {
+  padding-block-end: 1rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-shell select:enabled:hover {
+    border-color: var(--choice-focus);
+  }
+
+  .app-shell details > summary:hover {
+    background-color: rgb(245 222 223 / 10%);
+  }
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .app-shell select:not([multiple]):is(:not([size]), [size="1"]) {
+    column-gap: .65rem;
+
+    &, &::picker(select) {
+      appearance: base-select;
+    }
+
+    &::picker-icon {
+      flex: none;
+      align-self: center;
+      inline-size: .47rem;
+      block-size: .47rem;
+      margin-inline: auto .15rem;
+      border-right: 1.5px solid;
+      border-bottom: 1.5px solid;
+      color: var(--choice-focus);
+      content: "";
+      transform: translateY(-.12rem) rotate(45deg);
+      rotate: none;
+    }
+
+    &:open::picker-icon {
+      transform: translateY(.12rem) rotate(225deg);
+    }
+
+    &:open {
+      border-color: var(--choice-focus);
+    }
+
+    &::picker(select) {
+      color-scheme: light dark;
+      box-sizing: border-box;
+      max-inline-size: calc(100vi - 1rem);
+      max-block-size: min(22rem, 50dvb);
+      margin-block: .25rem;
+      padding: .25rem;
+      overflow: auto;
+      overscroll-behavior: contain;
+      border: 1px solid var(--choice-divider);
+      border-radius: .8rem;
+      background: var(--choice-popup);
+      color: var(--choice-ink);
+      box-shadow: 0 8px 24px rgb(4 13 23 / 24%);
+    }
+
+    & option {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      min-block-size: 44px;
+      padding: .6rem .75rem;
+      border-radius: .45rem;
+      background: var(--choice-popup);
+      color: var(--choice-ink);
+      font: 500 .9375rem/1.4 'DM Sans', system-ui, sans-serif;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & option:checked {
+      background: var(--choice-selected);
+      font-weight: 650;
+    }
+
+    & option::checkmark {
+      order: 1;
+      flex: none;
+      margin-inline-start: auto;
+      color: var(--choice-indicator);
+    }
+
+    & option:focus-visible {
+      outline: 2px solid var(--choice-indicator);
+      outline-offset: -2px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      & option:enabled:not(:checked):hover {
+        background: var(--choice-hover);
+      }
+    }
+
+    & option:disabled {
+      color: var(--choice-disabled);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell select::picker-icon,
+  .app-shell details > summary > svg {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-shell {
+    --choice-field: Canvas;
+    --choice-border: ButtonText;
+    --choice-focus: Highlight;
+    --choice-popup: Canvas;
+    --choice-ink: CanvasText;
+    --choice-divider: ButtonText;
+    --choice-hover: Canvas;
+    --choice-selected: Canvas;
+    --choice-indicator: Highlight;
+    --choice-disabled: GrayText;
+  }
+
+  .app-shell select:not([multiple]):is(:not([size]), [size="1"]):disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+}

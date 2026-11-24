@@ -1,0 +1,24 @@
+.payments-layout > .wc-pay {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  padding: 0;
+}
+.wc-pay-toggle {
+  display: flex; align-items: center; gap: .75rem; inline-size: 100%; min-block-size: 3.4rem;
+  padding: .8rem 1rem; border: 0; border-radius: inherit; background: transparent;
+  color: var(--text); font: inherit; font-weight: 600; text-align: start; cursor: pointer;
+}
+.wc-pay-toggle span:last-child { margin-inline-start: auto; font-size: 1.2rem; }
+.wc-pay-body { padding: 0 1rem 1rem; max-inline-size: 40rem; }
+.wc-pay-body p { margin: .5rem 0; font-size: .9rem; line-height: 1.5; }
+.wc-pay-body label { display: grid; min-inline-size: 0; gap: .4rem; margin: .75rem 0; font-size: .9rem; }
+.wc-pay-body input { inline-size: 100%; min-block-size: 44px; padding: .6rem .75rem; border: 1px solid var(--brand-edge); border-radius: .65rem; background: var(--ink-2); color: var(--text); }
+.wc-pay-body button, .wc-pay-body summary { min-block-size: 44px; }
+.wc-pay-body h3 { margin: 1rem 0 .35rem; overflow-wrap: anywhere; }
+.wc-pay-total { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.wc-pay-body dl { display: grid; grid-template-columns: minmax(5rem,.54fr) minmax(0,1fr); gap: .45rem 1rem; font-size: .88rem; }
+.wc-pay-body dt { color: var(--muted); }
+.wc-pay-body dd { margin: 0; }
+.wc-pay-body bdi, .wc-pay-flow button { overflow-wrap: anywhere; }
+.wc-pay-flow > button, .wc-pay-history { margin-block-start: .45rem; }
+.wc-pay-history > div { display: grid; justify-items: start; border-block-start: 1px solid var(--brand-edge); padding-block: .5rem; }

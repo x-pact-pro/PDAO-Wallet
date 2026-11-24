@@ -1,0 +1,17 @@
+.cctp-desk { padding: clamp(16px, 2.6vw, 30px); margin-top: 16px; }
+.cctp-desk h2 { margin: 0 0 8px; font-size: 1.35rem; }
+.cctp-desk h3 { font-size: 1rem; margin: 18px 0 8px; }
+.cctp-desk p { font-size: .88rem; line-height: 1.55; color: var(--muted); }
+.cctp-fields,
+.cctp-desk dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px 18px; }
+.cctp-fields label,
+.cctp-control { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: .84rem; }
+.cctp-desk select,
+.cctp-desk input { min-width: 0; width: 100%; padding: 9px 10px; border-radius: 8px; color: var(--text); border: 1px solid var(--line-bright); background: var(--ink-2); }
+.cctp-desk dl { padding: 14px 0; border-block: 1px solid var(--line); }
+.cctp-desk dt { color: var(--muted); font-size: .78rem; }
+.cctp-desk dd { margin: 3px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+.cctp-address { font: .8rem var(--mono); overflow-wrap: anywhere; }
+.cctp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 14px; }
+.cctp-control { max-width: 640px; margin-top: 12px; }
+.cctp-desk .cctp-error { color: var(--red); }

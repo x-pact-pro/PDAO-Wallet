@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { bundleWalletBackend as bundleBackend } from './lib/bundle-wallet-backend.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const [templateArg, outputArg] = process.argv.slice(2)
@@ -30,7 +31,9 @@ for (const [logicalId, resource] of Object.entries(template.Resources ?? {})) {
   if (sourceInsideRepo.startsWith('..') || isAbsolute(sourceInsideRepo)) {
     throw new Error(`${logicalId}: source path escapes the repository`)
   }
-  code.ZipFile = readFileSync(sourcePath, 'utf8').replace(/\r?\n$/, '')
+  code.ZipFile = ['backend/wallet/handler.cjs', 'backend/ai/handler.cjs'].includes(sourceRelative)
+    ? bundleBackend(sourcePath)
+    : readFileSync(sourcePath, 'utf8').replace(/\r?\n$/, '')
   injected += 1
 }
 

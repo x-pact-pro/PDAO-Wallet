@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'sha256-9SqZX1SjVRZZWNzH4EcOvZ3wMVnqbVIBo1O0V1wtk9k=' 'wasm-unsafe-eval'; worker-src blob:; child-src 'none'; base-uri 'none'; form-action 'none'"><script>// Runs in an opaque, script-only sandbox. No URL is accepted from the wallet.
+const expectedWorker = '7330968045e38938bcbe668783b838780d4e8148bbdb42e95f3685885e1f1a0d';
+addEventListener('message', async function bootstrap(event) {
+  if (event.source !== parent || event.origin !== (location.ancestorOrigins?.[0] || new URL(document.baseURI).origin) || event.ports.length !== 1) return;
+  removeEventListener('message', bootstrap);
+  const port = event.ports[0];
+  let worker, url;
+  const stop = () => { worker?.terminate(); if (url) URL.revokeObjectURL(url); port.close(); };
+  try {
+    const {action, source, wasm, key} = event.data;
+    if (action !== 'transfer' && action !== 'self-withdrawal') throw 0;
+    const pins = [expectedWorker, 'f976e9c113d9c3a7e07528279289ef5b4a2781ea3a9afb59c4b18bcfa475eb2b', 'c0b5c1a1081136911a6ad5496fb989ed26d85b09e983a4d5048cff96e0833d85'];
+    const hashes = await Promise.all([source,wasm,key].map(async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2,'0')).join('')));
+    if (!hashes.every((value,i)=>value===pins[i])) throw 0;
+    url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+    worker = new Worker(url);
+    worker.onerror = () => { port.postMessage({type:'failed',phase:'worker-start'}); stop(); };
+    worker.onmessage = ({data}) => port.postMessage(data);
+    port.onmessage = ({data}) => {
+      if (data.op === 'stop') { stop(); return; }
+      if (data.op === 'prove' && data.body instanceof ArrayBuffer) worker.postMessage(data,[data.body]);
+    };
+    worker.postMessage({op:'init',action,wasm,key},[wasm,key]);
+  } catch { port.postMessage({type:'failed',phase:'bridge-digest'}); stop(); }
+});
+</script>
