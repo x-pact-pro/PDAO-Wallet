@@ -45,7 +45,7 @@ function setup(options: { config?: object; fetchImpl?: typeof fetch } = {}) {
   })
   const event = (method: string, path: string, sub = owner, extra = {}) => ({
     rawPath: path.split('?')[0], rawQueryString: path.split('?')[1] ?? '', validatedSubject: sub,
-    headers: { origin: 'https://wallet.privatedao.org' }, body: '{"surface":"web"}',
+    headers: { origin: 'https://pdaowallet.com' }, body: '{"surface":"web"}',
     requestContext: { domainName: new URL(origin).hostname, http: { method } }, ...extra,
   })
   const call = (method: string, path: string, sub = owner, extra = {}) => router(event(method, path, sub, extra))
@@ -102,6 +102,15 @@ it('uses real start/launch/callback/status routing, S256 and server-only tokens;
   expect((await fixture.complete(flow, proof)).statusCode).toBe(200)
   expect(fixture.fetchImpl).toHaveBeenCalledTimes(3)
 })
+it('accepts both canonical PDAO Wallet web origins for the consent return', async () => {
+  for (const webOrigin of ['https://pdaowallet.com', 'https://www.pdaowallet.com']) {
+    const fixture = setup()
+    const response = await fixture.call('POST', ROOT + '/authorizations', owner, {
+      body: '{"surface":"web"}', headers: { origin: webOrigin },
+    })
+    expect(response.statusCode).toBe(201)
+  }
+})
 it('a copied launch link cannot give its owner another consenting browser account through polling', async () => {
   const fixture = setup(), flow = await fixture.start()
   const { proof } = await fixture.consent(flow)
@@ -117,7 +126,7 @@ it('a copied launch link cannot give its owner another consenting browser accoun
 })
 it.each([
   { body: '{"surface":"web"}', headers: { origin: 'https://evil.example' } },
-  { body: '{"surface":"android"}', headers: { origin: 'https://wallet.privatedao.org' } },
+  { body: '{"surface":"android"}', headers: { origin: 'https://pdaowallet.com' } },
   { body: '{"surface":"chrome"}', headers: { origin: 'chrome-extension://wrong' } },
   { body: '{"surface":"web","returnTo":"https://evil.example"}' },
   { body: '{invalid' }, { body: 'x'.repeat(4097) },

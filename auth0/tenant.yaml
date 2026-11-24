@@ -199,18 +199,24 @@ clients:
       samlp: {}
     allowed_clients: []
     allowed_logout_urls:
+      - https://pdaowallet.com
+      - https://www.pdaowallet.com
       - https://main.d1yr54h1b2l04l.amplifyapp.com
       - https://main.d2iwf2bo6lci0r.amplifyapp.com
       - https://wallet.privatedao.org
       - https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/
       - http://localhost:5173
     allowed_origins:
+      - https://pdaowallet.com
+      - https://www.pdaowallet.com
       - https://wallet.privatedao.org
       - https://main.d1yr54h1b2l04l.amplifyapp.com
       - https://main.d2iwf2bo6lci0r.amplifyapp.com
       - chrome-extension://abaojepdpaahppmjjiaclbpldkccpide
     app_type: spa
     callbacks:
+      - https://pdaowallet.com/auth/callback
+      - https://www.pdaowallet.com/auth/callback
       - https://wallet.privatedao.org/auth/callback
       - https://main.d1yr54h1b2l04l.amplifyapp.com/auth/callback
       - https://main.d2iwf2bo6lci0r.amplifyapp.com/auth/callback
@@ -336,6 +342,8 @@ clients:
     token_endpoint_auth_method: none
     updated_at: '2026-11-18T05:57:00.059Z'
     web_origins:
+      - https://pdaowallet.com
+      - https://www.pdaowallet.com
       - https://main.d1yr54h1b2l04l.amplifyapp.com
       - https://wallet.privatedao.org
   - name: PDAO-Deploy

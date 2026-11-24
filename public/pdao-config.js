@@ -2,7 +2,7 @@ window.PDAO_CONFIG = Object.freeze({
   auth0: Object.freeze({
     enabled: true,
     environment: 'production',
-    productionHostname: 'wallet.privatedao.org',
+    productionHostname: 'pdaowallet.com',
     domain: 'dev-xojmajo443e15z7n.us.auth0.com',
     clientId: 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh',
     nativeClientId: 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5',

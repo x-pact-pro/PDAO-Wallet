@@ -102,12 +102,13 @@ it('requires both the known API origin and actual opened popup for consent messa
     { origin: EXCHANGE_ACCOUNT_API, source: popup, data: { ...data, proof: 'wrong' } },
   ]) expect(parseCoinbaseConsentMessage(event, popup)).toBeNull()
 })
-it('web fallback accepts only the pinned origin fragment without mixing normal auth queries', () => {
-  const origin = 'https://wallet.privatedao.org'
+it.each(['https://pdaowallet.com', 'https://www.pdaowallet.com'])(
+  'web fallback accepts only the pinned %s origin fragment without mixing normal auth queries', origin => {
   const link = `${origin}/#pdao_cex_attempt=${id}&pdao_cex_proof=${'b'.repeat(43)}`
   expect(parseCoinbaseWebReturn(link, origin)).toEqual({ attemptId: id, proof: 'b'.repeat(43) })
   for (const url of [link.replace(origin, 'https://evil.example'), link.replace('/#', '/?code=oauth#'),
     link.replace('/#', '/path#'), link + '&state=oauth']) expect(parseCoinbaseWebReturn(url, origin)).toBeNull()
+  expect(parseCoinbaseWebReturn(link, 'https://wallet.privatedao.org')).toBeNull()
 })
 it('the real native Auth0 controller leaves Coinbase consent returns and its own pending SDK transaction separate', async () => {
   const callback = vi.fn(), reportError = vi.fn(), closeBrowser = vi.fn()

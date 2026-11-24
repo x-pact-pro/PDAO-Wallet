@@ -4,6 +4,9 @@ export const EXCHANGE_ACCOUNT_API = 'https://rhp4rjefsk.execute-api.us-east-1.am
 export const EXCHANGE_ACCOUNT_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const COINBASE_NATIVE_RETURN = 'org.privatedao.wallet://dev-xojmajo443e15z7n.us.auth0.com/capacitor/org.privatedao.wallet/callback'
 export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
+const COINBASE_WEB_RETURNS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
+  'https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
+  'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
 const root = '/v1/exchange/coinbase/authorizations'
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export type AccountImportAttempt = {
@@ -51,8 +54,7 @@ export function parseCoinbaseConsentMessage(event: Pick<MessageEvent, 'origin' |
 export function parseCoinbaseWebReturn(value: string, origin: string) {
   let url: URL
   try { url = new URL(value) } catch { return null }
-  if (!['https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
-    'https://main.d2iwf2bo6lci0r.amplifyapp.com'].includes(origin) || url.origin !== origin ||
+  if (!COINBASE_WEB_RETURNS.has(origin) || url.origin !== origin ||
     url.pathname !== '/' || url.search || !url.hash) return null
   return parseCoinbaseConsentReturn(`${origin}/?${url.hash.slice(1)}`, origin + '/')
 }
