@@ -1181,6 +1181,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const [amount, setAmount] = useState(draft?.amount ?? initialToken?.amount ?? '')
   const [paySol, setPaySol] = useState(draft?.paySol ?? (routeSide !== 'sell'))
   const [slippageBps, setSlippageBps] = useState<0 | 50 | 100>(draft?.slippageBps ?? initialToken?.slippageBps ?? 0)
+  const swapSettings = useRef<HTMLDetailsElement>(null)
+  const priceTolerance = useRef<HTMLSelectElement>(null)
   const counterMint = custom ? tokenInput : USDC_MINT
   const counterToken = tokenDisplay?.address === counterMint ? tokenDisplay : getCatalogTradeToken('solana', counterMint)
     ?? { chain: 'solana' as const, address: counterMint, symbol: 'Token', name: 'Solana token' }
@@ -1205,7 +1207,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const confirming = busy === 'reinspect' || busy === 'execute'
   const [error, setError] = useState<string | JupiterSimulationError>('')
   const simulationRejected = error instanceof JupiterSimulationError
-  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || simulationRejected))
+  const priceFloorRejected = simulationRejected && error.kind === 'price-floor'
+  const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
+  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || simulationRejected || awaitingToleranceReview))
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1306,11 +1310,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const marketAsset = priceState === 'live' && marketId ? prices.find(coin => coin.id === marketId) : undefined
   const marketEstimate = marketHoldingUsd(amount, marketAsset)
 
-  function clearQuote() {
+  function clearQuote(deferEstimate = false) {
     aiRequest.current?.abort()
     aiRequest.current = null
     setDiscussedQuote(null)
     setAlternateRequest(undefined)
+    setAwaitingToleranceReview(deferEstimate)
     setReviewedSwap(null); setPassphrase(''); setError('')
     setAiReview(''); setAiReviewError(''); setAiReviewBusy(false)
   }
@@ -1555,13 +1560,13 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {estimate.unavailable && <div className="swap-preview-retry"><small role="status">Price preview unavailable.</small>
       <button type="button" className="button-secondary" onClick={estimate.refresh}>Refresh price</button></div>}
     {custom && <p className="swap-mint" title={counterMint}>Selected mint <bdi dir="ltr">{counterMint}</bdi></p>}
-    <details className="swap-settings"><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
-    <label className="trade-payer-select">Price tolerance<select value={slippageBps} disabled={confirming} onChange={event => {
+    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
+    <label className="trade-payer-select">Price tolerance<select ref={priceTolerance} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
       if (value !== 0 && value !== 50 && value !== 100) return
       if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
       setSlippageBps(value)
-      clearQuote()
+      clearQuote(priceFloorRejected || awaitingToleranceReview)
     }}>
       <option value={0}>Quoted price or better (0%)</option>
       <option value={50}>Allow up to 0.5% worse</option>
@@ -1607,6 +1612,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       </details>
     </div>}
     {error && <div className="form-error" role="alert">{simulationRejected ? error.message : error}</div>}
+    {priceFloorRejected && <button type="button" className="button-secondary" onClick={() => {
+      if (swapSettings.current) swapSettings.current.open = true
+      priceTolerance.current?.focus()
+    }}>Change price tolerance</button>}
     {alternateRequest && !simulationRejected && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
       onClick={() => void getQuote(alternateRequest)}>Try another route</button>}
     {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}

@@ -72,11 +72,15 @@ def run(dist, output):
     slippage_error = {'InstructionError': [route_index, {'Custom': 6001}]}
     rejected = {'context': accepted['context'], 'value': {'err': slippage_error, 'accounts': None,
                 'logs': [f'Program {JUPITER} invoke [1]', f'Program {JUPITER} failed: custom program error: 0x1771']}}
+    venue = '11111111111111111111111111111111'
+    downstream = {'context': accepted['context'], 'value': {**rejected['value'], 'logs': [
+        f'Program {JUPITER} invoke [1]', f'Program {venue} invoke [2]',
+        f'Program {venue} failed: custom program error: 0x1771', f'Program {JUPITER} failed: custom program error: 0x1771']}}
     fee_error = {'context': accepted['context'], 'value': {'err': 'InsufficientFundsForFee', 'logs': []}}
     entry = re.search(r'src="(/assets/index-[^"]+\.js)"', (dist / 'index.html').read_text())[1]
     report = {'result': 'incomplete', 'entry': entry,
               'entrySha256': hashlib.sha256((dist / entry[1:]).read_bytes()).hexdigest(),
-              'checks': [], 'quotes': [], 'simulations': [], 'executionRequests': [], 'unexpectedRpc': [], 'pageErrors': []}
+              'checks': [], 'quotes': [], 'previewRequests': 0, 'simulations': [], 'executionRequests': [], 'unexpectedRpc': [], 'pageErrors': []}
     mode = 'slippage'
     held = []
     current = original
@@ -98,6 +102,7 @@ def run(dist, output):
         if url.hostname == 'api.jup.ag' and url.path == '/swap/v2/order' and request.method == 'GET':
             query = dict(parse_qsl(url.query))
             if 'taker' not in query:
+                report['previewRequests'] += 1
                 return route.fulfill(json={'inputMint': query['inputMint'], 'outputMint': query['outputMint'],
                                            'inAmount': query['amount'], 'outAmount': original['outAmount'], 'swapMode': 'ExactIn'}, headers=cors)
             report['quotes'].append(query)
@@ -114,7 +119,7 @@ def run(dist, output):
                 if mode == 'hold':
                     held.append((route, payload))
                     return
-                return fulfill_rpc(route, payload, accepted if mode == 'success' else rejected)
+                return fulfill_rpc(route, payload, {'success': accepted, 'slippage': rejected, 'downstream': downstream}[mode])
             if method in ('getAccountInfo', 'getMinimumBalanceForRentExemption'):
                 result = rpc[method].get(key, {'context': accepted['context'], 'value': None} if method == 'getAccountInfo' else 1500000)
             elif method in ('getBalance', 'getTokenAccountsByOwner'):
@@ -158,8 +163,9 @@ def run(dist, output):
             picker = page.get_by_role('dialog')
             picker.get_by_role('searchbox').fill(original['outputMint'])
             picker.locator('.trade-picker-select').filter(has_text=original['outputMint']).click()
-            desk.get_by_text('Swap settings', exact=True).click()
+            settings = desk.get_by_text('Swap settings', exact=True)
             tolerance = desk.get_by_role('combobox', name='Price tolerance')
+            change = desk.get_by_role('button', name='Change price tolerance', exact=True)
             amount = desk.get_by_role('textbox', name='Amount to trade')
             review = desk.get_by_role('button', name='Review swap', exact=True)
             fresh = desk.get_by_role('button', name='Get a fresh quote', exact=True)
@@ -175,27 +181,60 @@ def run(dist, output):
                 expect(desk.get_by_role('button', name='Choose token to pay, SOL')).to_be_visible()
                 expect(desk.get_by_title(original['outputMint'], exact=True)).to_contain_text(original['outputMint'])
 
+            def counts():
+                return (report['previewRequests'], len(report['quotes']), len(report['simulations']),
+                        page.evaluate('window.fixtureSignCalls'), len(report['executionRequests']))
+
+            def expect_idle(before):
+                # Observe past the ordinary draft's 450ms automatic price-preview debounce.
+                page.wait_for_timeout(800)
+                assert counts() == before, (before, counts())
+
             review.click()
             expect(alert).to_have_text('The simulated output fell below your minimum at 0% price tolerance (Jupiter 6001). '
                                        'Get a fresh quote. This swap was not submitted.')
             expect(fresh).to_be_enabled()
             expect(confirm).to_have_count(0)
+            expect(tolerance).to_be_hidden()
+            before = counts()
+            change.focus()
+            change.press('Enter')
+            expect(tolerance).to_be_focused()
             expect_draft('0')
-            report['checks'].append('Anchored 6001 at default 0%, unchanged form, explicit retry only')
+            expect_idle(before)
+            report['checks'].append('Confirmed 6001 shortcut opens settings and focuses strict 0%; no request or signature')
             fresh.click()
             expect(fresh).to_be_enabled()
             assert len(report['quotes']) == 2 and report['quotes'][0] == report['quotes'][1]
             amount.fill('0.006')
             expect(alert).to_have_count(0)
             expect(fresh).to_have_count(0)
+            expect(change).to_have_count(0)
             amount.fill('0.005')
+            mode = 'downstream'
+            review.click()
+            expect(alert).to_contain_text('program error 6001')
+            expect(change).to_have_count(0)
+            expect(fresh).to_be_enabled()
+            report['checks'].append('Propagated downstream 6001 preserves ordinary retry without tolerance shortcut')
+            mode = 'slippage'
+            fresh.click()
+            expect(change).to_be_visible()
+            before = counts()
+            change.click()
+            expect(tolerance).to_be_focused()
             tolerance.select_option('50')
+            expect(fresh).to_have_count(0)
+            expect(change).to_have_count(0)
+            expect(confirm).to_have_count(0)
+            expect_draft('50')
+            expect_idle(before)
             mode = 'success'
             review.click()
             expect(confirm).to_be_enabled()
             expect(heading).to_be_visible()
             expect_draft('50')
-            report['checks'].append('Fresh request preserves exact quote terms, edit clears error, new review succeeds')
+            report['checks'].append('Only explicit Review after choosing 0.5% requests a new executable quote')
 
             mode = 'hold'
             confirm.click()
@@ -210,10 +249,11 @@ def run(dist, output):
             fulfill_rpc(*wait_for_held(), fee_error)
             expect(alert).to_have_text('The payer has too little SOL for the network fee. This swap was not submitted.')
             expect(fresh).to_be_enabled()
+            expect(change).to_have_count(0)
             expect(heading).to_have_count(0)
             expect(confirm).to_have_count(0)
             expect_draft('50')
-            assert len(report['quotes']) == 3
+            assert len(report['quotes']) == 5
             report['checks'].append('Pre-sign reinspection rejected, stale review discarded, same payer and 0.5% retained')
 
             page.evaluate('window.fixtureDeliverAfterCancel = true')
@@ -221,6 +261,7 @@ def run(dist, output):
             delayed = wait_for_held()
             assert page.evaluate('window.fixtureDeliverAfterCancel') is False
             expect(alert).to_have_count(0)
+            expect(change).to_have_count(0)
             desk.get_by_role('button', name='Cancel quote').click()
             mode = 'success'
             review.click()
@@ -230,15 +271,33 @@ def run(dist, output):
             # Give the delivered late response a render opportunity before checking the newer review.
             page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
             expect(alert).to_have_count(0)
+            expect(change).to_have_count(0)
             expect(heading).to_be_visible()
             expect(confirm).to_be_enabled()
             expect_draft('50')
-            assert len(report['quotes']) == 5 and report['quotes'][2:] == [report['quotes'][2]] * 3
-            assert report['simulations'] == ['slippage', 'slippage', 'success', 'hold', 'hold', 'success']
+            assert len(report['quotes']) == 7 and report['quotes'][4:] == [report['quotes'][4]] * 3
+            assert [q['slippageBps'] for q in report['quotes']] == ['0'] * 4 + ['50'] * 3
+            assert report['simulations'] == ['slippage', 'slippage', 'downstream', 'slippage', 'success', 'hold', 'hold', 'success']
             for query in report['quotes']:
                 assert (query['taker'], query['amount'], query['inputMint'], query['outputMint']) == (
                     original['taker'], original['inAmount'], original['inputMint'], original['outputMint'])
             report['checks'].append('Delayed rejection from cancelled retry cannot replace newer review')
+            settings.click()
+            expect(tolerance).to_be_hidden()
+            mode = 'slippage'
+            confirm.click()
+            expect(change).to_be_enabled()
+            expect(confirm).to_have_count(0)
+            before = counts()
+            change.click()
+            expect(tolerance).to_be_focused()
+            expect_draft('50')
+            tolerance.select_option('0')
+            expect_draft('0')
+            expect(review).to_be_enabled()
+            expect(confirm).to_have_count(0)
+            expect_idle(before)
+            report['checks'].append('Pre-sign 6001 preserves explicit 0.5%; user can return to strict 0% without triggering any request')
             report['signCalls'] = page.evaluate('window.fixtureSignCalls')
             report['receiptStored'] = page.evaluate("localStorage.getItem('pdao-jupiter-swap-receipt-v1') !== null")
             assert report['signCalls'] == 0 and not report['receiptStored']

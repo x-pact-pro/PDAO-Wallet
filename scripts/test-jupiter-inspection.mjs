@@ -107,8 +107,8 @@ for (const fixture of fixtures) {
   const ambiguous = /program error 6001/
   const rejected = { InstructionError: [route, { Custom: 6001 }] }
   const failures = [
-    [rejected, [jupiterFailed], verified],
-    [{ InstructionError: [BigInt(route), { Custom: 6001n }] }, [jupiterFailed], verified],
+    [rejected, [jupiterFailed], verified, 'price-floor'],
+    [{ InstructionError: [BigInt(route), { Custom: 6001n }] }, [jupiterFailed], verified, 'price-floor'],
     [rejected, [venueFailed, jupiterFailed], ambiguous],
     [rejected, [venueFailed], ambiguous],
     [rejected, [`Program log: ${jupiterFailed}`], ambiguous],
@@ -123,10 +123,11 @@ for (const fixture of fixtures) {
   ]
   const originalAddresses = params.result.loadedAddresses
   params.result.loadedAddresses = null
-  for (const [err, logs, expected] of failures) {
+  for (const [err, logs, expected, kind = 'other'] of failures) {
     Object.assign(params.result, { err, logs })
     await assert.rejects(inspectJupiterSwap(params), reason => {
       assert(reason instanceof JupiterSimulationError)
+      assert.equal(reason.kind, kind)
       assert.match(reason.message, expected)
       assert.match(reason.message, /This swap was not submitted\./)
       assert(!reason.message.includes('raw node message'))
