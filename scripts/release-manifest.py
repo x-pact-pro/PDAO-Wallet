@@ -8,6 +8,8 @@ import subprocess
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from android_web_assets import check_android_assets
+
 
 def package_directory(source, destination):
     files = sorted(path for path in source.rglob("*") if path.is_file())
@@ -20,14 +22,6 @@ def package_directory(source, destination):
             entry.external_attr = 0o100644 << 16
             archive.writestr(entry, path.read_bytes(), ZIP_DEFLATED, compresslevel=9)
     return files
-
-
-def check_android_assets(artifact, prefix, web_files):
-    with ZipFile(artifact) as archive:
-        for path in web_files:
-            member = prefix + path.relative_to("dist").as_posix()
-            if archive.read(member) != path.read_bytes():
-                raise ValueError(f"{artifact.name} contains different web bytes: {member}")
 
 
 def check_chrome():
@@ -69,9 +63,11 @@ def main(output):
         "android-release-unsigned.apk": ("apk/release/app-release-unsigned.apk", "assets/public/"),
         "android-release-unsigned.aab": ("bundle/release/app-release.aab", "base/assets/public/"),
     }
+    expected = {path.relative_to("dist").as_posix(): path for path in web_files}
     for name, (relative, prefix) in android_files.items():
         artifact = Path("android/app/build/outputs") / relative
-        check_android_assets(artifact, prefix, web_files)
+        with ZipFile(artifact) as archive:
+            check_android_assets(archive, prefix, expected)
         shutil.copyfile(artifact, output / name)
 
     # Inventory committed paths only. Reviewer access to source is managed separately.
@@ -79,7 +75,8 @@ def main(output):
         "ls-tree", "-r", "--name-only", sha, "--",
         "src/", "public/", "platforms/chrome/", "android/", "backend/", "infra/",
         "scripts/", ".github/workflows/ci.yml", "docs/candidate-review-scope.md",
-        "LICENSE", "index.html", "capacitor.config.ts", "package.json", "package-lock.json",
+        "LICENSE", ".nvmrc", "amplify.yml", "customHttp.yml",
+        "index.html", "capacitor.config.ts", "package.json", "package-lock.json",
         "vite.config.ts", "vite.config.js", "vite.config.d.ts", "vitest.config.ts",
         "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json",
     )

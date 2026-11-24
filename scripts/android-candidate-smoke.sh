@@ -17,43 +17,7 @@ case "${1:-}" in
         exit 1
       fi
     done
-    python3 - "$apk" "$package" "${3:-dist}" <<'PY'
-import json
-import sys
-from pathlib import Path
-from zipfile import ZipFile
-
-apk, app_id, dist = sys.argv[1:]
-dist = Path(dist)
-prefix = "assets/public/"
-expected = {path.relative_to(dist).as_posix(): path for path in dist.rglob("*") if path.is_file()}
-required = {"index.html", "pdao-config.js", "assets/private-dao-card-concept.webp",
-            "assets/helius-privacy-icon.svg",
-            ".well-known/aws/securityagent-domain-verification.json"}
-if not required <= expected.keys():
-    raise SystemExit(f"Web build is missing candidate assets: {sorted(required - expected.keys())}")
-if expected["assets/helius-privacy-icon.svg"].read_bytes() != Path("public/assets/helius-privacy-icon.svg").read_bytes():
-    raise SystemExit("Bundled Helius Privacy icon differs from the reviewed asset")
-if len(list(dist.glob("assets/sprPrivateRead.worker-*.js"))) != 1:
-    raise SystemExit("Expected the private balance worker in the Android web build")
-with ZipFile(apk) as archive:
-    if json.loads(archive.read("assets/capacitor.config.json"))["appId"] != app_id:
-        raise SystemExit("APK has the wrong Capacitor app ID")
-    entries = [item.filename.removeprefix(prefix) for item in archive.infolist()
-               if item.filename.startswith(prefix) and not item.is_dir()]
-    # Capacitor writes two empty compatibility scripts when there are no Cordova plugins.
-    generated = {"cordova.js", "cordova_plugins.js"} - expected.keys()
-    extras = set(entries) - expected.keys()
-    if len(entries) != len(set(entries)) or expected.keys() - set(entries) or extras - generated:
-        raise SystemExit(f"APK asset inventory differs: missing={sorted(expected.keys() - set(entries))}, "
-                         f"extra={sorted(set(entries) - expected.keys())}, entries={len(entries)}")
-    if any(archive.read(prefix + name) != b"" for name in extras):
-        raise SystemExit("Expected empty Capacitor Cordova compatibility scripts")
-    for name, path in expected.items():
-        if archive.read(prefix + name) != path.read_bytes():
-            raise SystemExit(f"APK carries different candidate bytes for {name}")
-print(f"APK and Capacitor app ID {app_id}, {len(expected)} matching web assets")
-PY
+    python3 scripts/android_web_assets.py "$apk" "$package" "${3:-dist}"
     ;;
   run)
     # Refuse to launch the app anywhere that has an interface besides loopback.

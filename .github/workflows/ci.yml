@@ -39,6 +39,7 @@ jobs:
         run: |
           npm test
           node --test scripts/android-candidate-smoke.test.mjs
+          python3 scripts/test-android-web-assets.py
           node --test scripts/test-helius-spr-readiness.mjs
           node scripts/spr-prover/verify.mjs
       - name: Wallet client and backend test suites
