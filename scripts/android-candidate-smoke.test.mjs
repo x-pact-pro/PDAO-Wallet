@@ -178,7 +178,7 @@ test('a new focused wallet window must belong to the original PID on the primary
 test('focus diagnostics expose counts and original owner checks without revealing window titles', () => {
   const display = `  Display: mDisplayId=0\n  mCurrentFocus=${focus}\n`
   const current = windows.replace(`${focus}:\n`, `${focus}:\n    mDisplayId=0 taskId=12 mSession=Session{bf7d1 1659:u0a97}\n`)
-  const unknown = { foregroundPackage: null, foregroundComponent: null, systemOverlayTitle: null,
+  const unknown = { foregroundPackage: null, foregroundComponent: null, systemOverlayTitle: null, systemAffectedProcess: null,
     resumedActivity: null, keyguardShowing: null, wakefulness: 'unknown' }
   assert.deepEqual(nativeFocusDiagnostics(display, `${current}\n  mTopFocusedDisplayId=0\n`, '1659'), {
     ...unknown, foregroundComponent: 'org.privatedao.wallet/org.privatedao.wallet.MainActivity',
@@ -209,6 +209,12 @@ test('focus diagnostics expose counts and original owner checks without revealin
   assert.equal(shadeState.resumedActivity, 'org.privatedao.wallet/.MainActivity')
   assert.equal(shadeState.keyguardShowing, true)
   assert.equal(shadeState.wakefulness, 'Dozing')
+  const anr = 'Window{deadbeef u0 Application Not Responding: com.android.launcher3}'
+  const anrState = nativeFocusDiagnostics(display.replace(focus, anr),
+    `${current}\n${overlayWindow.replace(overlay, anr).replace('SYSTEM_DIALOG', 'SYSTEM_ALERT')}`, '1659', activities)
+  assert.equal(anrState.systemOverlayTitle, 'Application Not Responding')
+  assert.equal(anrState.systemAffectedProcess, 'com.android.launcher3')
+  assert.equal(anrState.foregroundType, 'SYSTEM_ALERT')
   assert.equal(nativeFocusDiagnostics(display, current, '1659', activities.replace('.MainActivity t12', 'data:value t12'))
     .resumedActivity, null)
 })

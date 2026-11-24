@@ -138,6 +138,7 @@ const androidPackage = '[A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)*'
 const androidClass = '\\.?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*'
 const componentToken = new RegExp(`^${androidPackage}/${androidClass}$`)
 const packageToken = new RegExp(`^${androidPackage}$`)
+const processToken = new RegExp(`^${androidPackage}(?::${androidPackage})?$`)
 
 function androidIdentifier(value, pattern) {
   return value?.length <= 160 && pattern.test(value) ? value : null
@@ -160,11 +161,14 @@ export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activity
   const knownSystemTitles = ['NotificationShade', 'StatusBar', 'Keyguard', 'KeyguardHostView',
     'NavigationBar', 'DreamOverlay', 'StartingWindow', 'SplashScreen', 'DeprecatedAbiDialog',
     'DeprecatedTargetSdkVersionDialog', 'PageSizeMismatchDialog', 'UnsupportedCompileSdkDialog',
-    'UnsupportedDisplaySizeDialog', 'ImmersiveModeConfirmation', 'Error Dialog']
+    'UnsupportedDisplaySizeDialog', 'ImmersiveModeConfirmation', 'Error Dialog', 'Factory Error',
+    'Safe Mode', 'System Alert', 'Boot Progress', 'App Compatibility']
   const systemWindow = activePackage === 'android' || activePackage === 'com.android.systemui'
+  const errorTitle = /^(Application Error|Application Not Responding|Strict Mode Violation|Waiting For Debugger): ([^ ]+)$/.exec(windowTitle ?? '')
+  const affectedProcess = androidIdentifier(errorTitle?.[2], processToken)
   const overlayTitle = systemWindow && (knownSystemTitles.find(title => title === windowTitle || `${title} ${appId}` === windowTitle)
-    ?? (windowTitle === `Application Error: ${appId}` ? 'Application Error'
-      : windowTitle === `Application Not Responding: ${appId}` ? 'Application Not Responding' : null))
+    ?? (affectedProcess ? errorTitle[1] : null))
+  const titleClass = systemWindow && windowTitle !== 'android' && androidIdentifier(windowTitle, packageToken)
   const resumed = [...activityDump.matchAll(/^[ \t]*topResumedActivity=ActivityRecord\{[\da-f]+ u\d+ ([^\s}]+)/gim)]
   const session = windowSession(focusedWindowRecord(windowDump, focusedWalletWindow(displayDump)))
   const topDisplay = /^[ \t]*mTopFocusedDisplayId=(\d+)[ \t]*\r?$/m.exec(windowDump)?.[1]
@@ -179,7 +183,8 @@ export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activity
       : activePackage ? 'other' : 'unknown',
     foregroundPackage: activePackage,
     foregroundComponent: focusedComponent,
-    systemOverlayTitle: overlayTitle || null,
+    systemOverlayTitle: overlayTitle || titleClass || null,
+    systemAffectedProcess: systemWindow && affectedProcess ? affectedProcess : null,
     foregroundType: ['BASE_APPLICATION', 'APPLICATION', 'APPLICATION_STARTING', 'APPLICATION_ATTACHED_DIALOG',
       'SYSTEM_DIALOG', 'SYSTEM_ERROR', 'STATUS_BAR', 'NOTIFICATION_SHADE', 'KEYGUARD_DIALOG', 'DREAM',
       'PHONE', 'SYSTEM_ALERT', 'APPLICATION_OVERLAY', 'APPLICATION_PANEL'].includes(activeType) ? activeType : 'unknown',
