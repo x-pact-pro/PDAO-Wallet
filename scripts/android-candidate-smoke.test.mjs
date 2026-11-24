@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
-  nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+  isSystemUiAnr, nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
@@ -215,6 +215,14 @@ test('focus diagnostics expose counts and original owner checks without revealin
   assert.equal(anrState.systemOverlayTitle, 'Application Not Responding')
   assert.equal(anrState.systemAffectedProcess, 'com.android.launcher3')
   assert.equal(anrState.foregroundType, 'SYSTEM_ALERT')
+  const recoveryState = { ...anrState, topDisplay: 'primary', systemAffectedProcess: 'com.android.systemui',
+    keyguardShowing: false, wakefulness: 'Awake' }
+  assert.equal(isSystemUiAnr(recoveryState), true)
+  for (const change of [{ systemAffectedProcess: 'com.android.launcher3' }, { systemAffectedProcess: 'org.privatedao.wallet' },
+    { systemOverlayTitle: 'Application Error' }, { keyguardShowing: true }, { topDisplay: 'other' },
+    { resumedActivity: 'com.android.launcher3/.Launcher' }, { focused: 2 }, { foregroundPackage: 'com.android.systemui' }]) {
+    assert.equal(isSystemUiAnr({ ...recoveryState, ...change }), false)
+  }
   assert.equal(nativeFocusDiagnostics(display, current, '1659', activities.replace('.MainActivity t12', 'data:value t12'))
     .resumedActivity, null)
 })

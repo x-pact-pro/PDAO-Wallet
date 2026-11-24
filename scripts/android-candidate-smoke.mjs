@@ -197,6 +197,33 @@ export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activity
   }
 }
 
+export function isSystemUiAnr(state) {
+  return state.displays === 1 && state.focused === 1 && state.walletFocus === 0 && state.topDisplay === 'primary'
+    && state.foregroundPackage === 'android' && state.foregroundType === 'SYSTEM_ALERT'
+    && state.systemOverlayTitle === 'Application Not Responding' && state.systemAffectedProcess === 'com.android.systemui'
+    && isWalletActivity(state.resumedActivity) && state.keyguardShowing === false && state.wakefulness === 'Awake'
+}
+
+function recoverSystemUiAnr(readAdb, appPid) {
+  const state = nativeFocusDiagnostics(
+    readAdb('shell', 'dumpsys', 'window', 'displays'), readAdb('shell', 'dumpsys', 'window', '-a', 'windows'),
+    appPid, readAdb('shell', 'dumpsys', 'activity', 'activities'), readAdb('shell', 'dumpsys', 'power'),
+  )
+  if (!isSystemUiAnr(state)) return null
+  const emulator = readAdb('shell', 'getprop', 'ro.kernel.qemu') === '1' || readAdb('shell', 'getprop', 'ro.boot.qemu') === '1'
+  const build = readAdb('shell', 'getprop', 'ro.build.type')
+  if (!emulator || !['userdebug', 'eng'].includes(build) || readAdb('shell', 'getprop', 'ro.build.version.sdk') !== '36') {
+    throw new Error('SystemUI recovery requires the disposable API 36 emulator')
+  }
+  requireOriginalPid(appPid, 'before SystemUI recovery', readAdb)
+  const systemUiPid = readAdb('shell', 'pidof', 'com.android.systemui')
+  if (!/^\d+$/.test(systemUiPid) || systemUiPid === appPid) throw new Error('SystemUI recovery could not verify the separate process')
+  readAdb('shell', 'su', '0', 'kill', '-TERM', systemUiPid)
+  requireOriginalPid(appPid, 'after SystemUI recovery', readAdb)
+  console.log(`Restarted ANR-blocked emulator SystemUI PID ${systemUiPid}; wallet PID ${appPid} preserved`)
+  return systemUiPid
+}
+
 export function walletWindowFrame(windowDump, focusedWindow, appPid) {
   const record = focusedWindowRecord(windowDump, focusedWindow)
   if (!record) return null
@@ -323,9 +350,21 @@ async function nativeGuestTap(appPid, readTarget) {
   const readAdb = (...args) => runAdb(args, budget(5_000))
   let probes = 0
   let lastStage
+  let restartedSystemUi
+  let systemUiReady = false
+  let nextRecoveryProbe = performance.now() + 4_000
+  const allowRecovery = process.env.PDAO_OFFLINE_EMULATOR_RECOVERY === '1' && process.env.ANDROID_SERIAL === 'emulator-5554'
 
   async function readPoint() {
     requireOriginalPid(appPid, 'native guest', readAdb)
+    if (restartedSystemUi && !systemUiReady) {
+      let pid
+      try { pid = readAdb('shell', 'pidof', 'com.android.systemui') }
+      catch (error) { if (error.status !== 1) throw error }
+      if (!/^\d+$/.test(pid ?? '') || pid === restartedSystemUi || pid === appPid) return { stage: 'system-ui-restarting' }
+      systemUiReady = true
+      console.log(`Emulator SystemUI restarted as PID ${pid}`)
+    }
     const focus = currentWalletWindow(readAdb)
     if (!focus) return { stage: 'wallet-not-focused' }
     const target = await readTarget(readAdb, budget(1500))
@@ -360,6 +399,11 @@ async function nativeGuestTap(appPid, readTarget) {
       probes++
       if (stage !== lastStage || probes % 5 === 0) console.log(`Native guest probe ${probes}: pid=${appPid} stage=${stage}`)
       lastStage = stage
+      if (allowRecovery && !restartedSystemUi && stage === 'wallet-not-focused' && performance.now() >= nextRecoveryProbe
+        && deadline - performance.now() > 12_000) {
+        nextRecoveryProbe = performance.now() + 5_000
+        restartedSystemUi = recoverSystemUiAnr(readAdb, appPid)
+      }
       if (point && performance.now() < deadline) {
         tap(point, readAdb)
         return target

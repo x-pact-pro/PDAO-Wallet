@@ -107,7 +107,7 @@ PY
     wallet_pid="$(adb shell pidof "$package" | tr -d '\r')"
     [[ "$wallet_pid" =~ ^[0-9]+$ ]]
     echo "Cold launch wallet PID $wallet_pid"
-    node scripts/android-candidate-smoke.mjs
+    PDAO_OFFLINE_EMULATOR_RECOVERY=1 node scripts/android-candidate-smoke.mjs
     test "$(adb shell pidof "$package" | tr -d '\r')" = "$wallet_pid"
     lifecycle="$(adb logcat -b events -d -s am_crash am_anr am_kill am_proc_died)"
     if grep -F ",$wallet_pid,$package," <<<"$lifecycle"; then
