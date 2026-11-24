@@ -2,6 +2,12 @@
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "PDAO Wallet beta passkey-encrypted vault backup and card early access API",
   "Parameters": {
+    "JupiterTradeRpcSecretArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao/wallet/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
+      "Description": "Existing wallet-owned Solana RPC provider credentials for Jupiter Trade reads."
+    },
     "HeliusSprSecretArn": {
       "Type": "String",
       "Default": "",
@@ -16,6 +22,7 @@
     }
   },
   "Conditions": {
+    "HasJupiterTradeRpc": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "JupiterTradeRpcSecretArn" }, ""] }] },
     "HasHeliusSpr": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "HeliusSprSecretArn" }, ""] }] },
     "HasCoinbaseOAuth": {
       "Fn::Not": [
@@ -137,6 +144,14 @@
             ]
           },
           {
+            "Fn::If": ["HasJupiterTradeRpc", {
+              "PolicyName": "PDAOJupiterTradeRpcRead",
+              "PolicyDocument": { "Version": "2012-10-17", "Statement": [{
+                "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": { "Ref": "JupiterTradeRpcSecretArn" }
+              }] }
+            }, { "Ref": "AWS::NoValue" }]
+          },
+          {
             "Fn::If": [
               "HasHeliusSpr",
               {
@@ -202,6 +217,7 @@
             "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
             "BILLING_HUMAN_CLIENT_IDS": "wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh,njohdXm9hwDoX6xh6HYtKS6eisF5plR5",
+            "JUPITER_TRADE_RPC_SECRET_ARN": { "Ref": "JupiterTradeRpcSecretArn" },
             "HELIUS_SPR_SECRET_ARN": { "Ref": "HeliusSprSecretArn" },
             "COINBASE_OAUTH_SECRET_ARN": {
               "Ref": "CoinbaseOAuthSecretArn"
@@ -342,6 +358,18 @@
       "Properties": {
         "ApiId": { "Ref": "WalletHttpApi" },
         "RouteKey": "GET /v1/billing/status",
+        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": "u6xyq5",
+        "AuthorizationScopes": []
+      }
+    },
+    "PostJupiterTradeRpcRoute": {
+      "Condition": "HasJupiterTradeRpc",
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "WalletHttpApi" },
+        "RouteKey": "POST /v1/trade/solana-rpc",
         "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",

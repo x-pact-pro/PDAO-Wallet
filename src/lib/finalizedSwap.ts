@@ -4,6 +4,7 @@ import type { VerifiedTradeFill } from './executionPrice'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, verifyFinalizedSwapReceipt, type JupiterReceipt } from './jupiterOrder'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute'
 import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, type TransitAccount } from './jupiterTransit'
+import type { JupiterTradeRpc } from './jupiterTradeRpc'
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 import { PUMP } from './pumpCurve'
 
@@ -292,7 +293,7 @@ async function pumpFill(trace: Trace) {
   return fill(buy, mint, token.decimals, spent, delivered)
 }
 
-async function finalizedFill(connection: Connection, response: VersionedTransactionResponse): Promise<VerifiedTradeFill | null> {
+async function finalizedFill(connection: Pick<Connection, 'getAddressLookupTable'>, response: VersionedTransactionResponse): Promise<VerifiedTradeFill | null> {
   try {
     const message = response.transaction.message, meta = response.meta
     requireEvidence(message.version === 0 && meta?.err === null && meta.innerInstructions)
@@ -323,8 +324,8 @@ async function finalizedFill(connection: Connection, response: VersionedTransact
   }
 }
 
-export async function readFinalizedSwap(receipt: JupiterReceipt, signal: AbortSignal) {
-  const connection = new Connection(solanaMainnetRpcUrl, {
+export async function readFinalizedSwap(receipt: JupiterReceipt, signal: AbortSignal, rpc?: JupiterTradeRpc) {
+  const connection = rpc?.connection(signal, 'finalized') ?? new Connection(solanaMainnetRpcUrl, {
     commitment: 'finalized', disableRetryOnRateLimit: true,
     fetch: (input, init) => fetch(input, { ...init, signal, redirect: 'error', credentials: 'omit' }),
   })

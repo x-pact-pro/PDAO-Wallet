@@ -2,7 +2,6 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffec
 import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
-import { Connection } from '@solana/web3.js'
 import { SolanaSignTransaction } from '@solana/wallet-standard-features'
 import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/features'
 import { SendNative } from './SendNative'
@@ -42,7 +41,7 @@ import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMes
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
 import { JupiterInstructionReviewError, JupiterSimulationError } from './lib/jupiterSimulationError'
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
-import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
+import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
@@ -1190,7 +1189,11 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   onMarketPair?: (pair: MarketPair) => void
   onSignInForVoice?: () => void
 }) {
-  const { user } = useAuth0()
+  const { user, isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const tradeRpc = useMemo(
+    () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined),
+    [isAuthenticated, getAccessTokenSilently],
+  )
   const draftScope = user?.sub ?? 'guest'
   const routeMint = initialToken?.mint ?? ''
   const routeSide = initialToken?.side ?? ''
@@ -1234,7 +1237,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const quoteRejected = error instanceof JupiterSimulationError || error instanceof JupiterInstructionReviewError
   const priceFloorRejected = error instanceof JupiterSimulationError && error.kind === 'price-floor'
   const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
-  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || quoteRejected || awaitingToleranceReview), slippageBps)
+  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1271,7 +1274,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const inputMint = paySol ? SOL_MINT : counterMint
   const inputBalance = useSwapBalance(payerAddress, inputMint, inspection && {
     payer: payerAddress, mint: inputMint, maxNetworkFee: inspection.maxNetworkFee, maxAccountRent: inspection.maxAccountRent,
-  }, balanceRefresh, counterMint)
+  }, balanceRefresh, counterMint, tradeRpc)
   useLayoutEffect(() => {
     function invalidatePayer() {
       payerRevision.current++
@@ -1302,7 +1305,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
             (chains && !chains.includes('solana:mainnet')) || (features && !features[SolanaSignTransaction]))) setPayerId('')
       }
     })
-  }, [payerId, payerAddress, selectedExternal?.wallet, selectedExternal?.account, selectedLocal, localWallets])
+  }, [payerId, payerAddress, selectedExternal?.wallet, selectedExternal?.account, selectedLocal, localWallets, tradeRpc])
   useLayoutEffect(() => {
     mounted.current = true
     return () => { mounted.current = false; operation.current?.abort(); aiRequest.current?.abort() }
@@ -1325,18 +1328,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }, [execution?.signature])
   useEffect(() => {
     if (!execution) return
-    const connection = new Connection(solanaMainnetRpcUrl, 'confirmed')
-    let active = true
+    const request = new AbortController()
+    const connection = tradeRpc.connection(request.signal)
     let timer: number | undefined
     const observe = async () => {
       const state = await readJupiterChainStatus(connection, execution)
-      if (!active) return
+      if (request.signal.aborted) return
       setChainState(state)
       if (!['finalized', 'failed', 'expired'].includes(state)) timer = window.setTimeout(() => void observe(), 4_000)
     }
     void observe()
-    return () => { active = false; window.clearTimeout(timer) }
-  }, [execution, receiptCheck])
+    return () => { request.abort(); window.clearTimeout(timer) }
+  }, [execution, receiptCheck, tradeRpc])
   const marketId = paySol ? 'solana' : counterMint === USDC_MINT ? 'usd-coin' : undefined
   const marketAsset = priceState === 'live' && marketId ? prices.find(coin => coin.id === marketId) : undefined
   const marketEstimate = marketHoldingUsd(amount, marketAsset)
@@ -1436,9 +1439,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (custom && !identity) throw new Error('Enter a Solana mint address or supported token share link.')
       if (!/^\d{1,20}(\.\d{0,18})?$/.test(amount.trim()) || !/[1-9]/.test(amount.trim())) throw new Error('Enter a valid positive amount.')
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)])
-      const connection = new Connection(solanaMainnetRpcUrl, {
-        commitment: 'confirmed', fetch: (input, init) => fetch(input, { ...init, signal }),
-      })
+      const connection = tradeRpc.connection(signal)
       const token = identity ? await readJupiterSwapMint(connection, identity.mint) : undefined
       assertCurrentSigner(revision, signal)
       const counter = token ?? swapAssets.USDC
@@ -1512,7 +1513,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         assertCurrentSigner(revision, request.signal)
         assertJupiterReviewCurrent(order, selection)
       }
-      const connection = new Connection(solanaMainnetRpcUrl, 'confirmed')
+      const connection = tradeRpc.connection(request.signal)
       const result = await executeJupiterSwap({
         order, inspection, connection, storage: localStorage, assertCurrent: current,
         acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
@@ -1653,7 +1654,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       {chainState === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === execution.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
-      {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} />}</div>}
+      {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} tradeRpc={tradeRpc} />}</div>}
     <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
     {!order && !pending && !selectedLocal && <LocalWalletSetup compact={localWallets.length > 0} onSaved={record => {
       operation.current?.abort()

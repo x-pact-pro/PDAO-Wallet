@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CLASSIC_TOKEN_PROGRAM, MAX_JUPITER_PRIORITY_LAMPORTS, SOL_MINT, USDC_MINT } from './lib/jupiterOrder'
 import { decodeSwapMint, TOKEN_2022_PROGRAM } from './lib/swapMint'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
+import type { JupiterTradeRpc } from './lib/jupiterTradeRpc'
 
 type SwapBalance = { balance: string | null; max: string | null; loading: boolean; reserve: string | null }
 type ReviewedCosts = Readonly<{ payer: string; mint: string; maxNetworkFee: bigint; maxAccountRent: bigint }>
@@ -15,7 +16,8 @@ const MAX_U64 = (1n << 64n) - 1n
 const TOKEN_PROGRAM = new PublicKey(CLASSIC_TOKEN_PROGRAM)
 const ASSOCIATED_TOKEN_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 const COMMITMENT = { commitment: 'confirmed' } as const
-const rpc = createSolanaRpc(solanaMainnetRpcUrl)
+type BalanceRpc = JupiterTradeRpc['balances']
+const publicBalanceRpc = createSolanaRpc(solanaMainnetRpcUrl)
 
 function select(payer: string, mint: string) {
   try { return { payer: address(payer), mint: address(mint) } } catch { return null }
@@ -39,7 +41,7 @@ function accountBytes(account: { executable: boolean; data: readonly [string, st
   return Uint8Array.from(atob(account.data[0]), byte => byte.charCodeAt(0))
 }
 
-async function readBalance({ payer, mint }: Selection, abortSignal: AbortSignal): Promise<Balance> {
+async function readBalance({ payer, mint }: Selection, abortSignal: AbortSignal, rpc: BalanceRpc): Promise<Balance> {
   if (mint === SOL_MINT) {
     const { value } = await rpc.getBalance(payer, COMMITMENT).send({ abortSignal })
     const sol = u64(value)
@@ -77,7 +79,7 @@ async function readBalance({ payer, mint }: Selection, abortSignal: AbortSignal)
   return { units: new DataView(data.buffer).getBigUint64(64, true), sol, decimals, spendable: state === 1 }
 }
 
-async function readReserve(mint: string, abortSignal: AbortSignal, jupiterCounterMint?: string): Promise<bigint> {
+async function readReserve(mint: string, abortSignal: AbortSignal, rpc: BalanceRpc, jupiterCounterMint?: string): Promise<bigint> {
   const rent = async (size: bigint) => u64(await rpc.getMinimumBalanceForRentExemption(size, COMMITMENT).send({ abortSignal }))
   const [classicAta, volume, curve, vault, token2022Ata] = await Promise.all([
     rent(165n), rent(137n), rent(166n), rent(0n), mint === SOL_MINT ? rent(170n) : 0n,
@@ -97,8 +99,9 @@ async function readReserve(mint: string, abortSignal: AbortSignal, jupiterCounte
 
 /** Balances and Max use input-token units. Reserve is always expressed in SOL.
  * Supply reviewed costs only while their exact wire is current. */
-export function useSwapBalance(payer: string, mint: string, reviewedCosts?: ReviewedCosts, refreshKey = 0, jupiterCounterMint?: string): SwapBalance {
-  const selection = useMemo(() => select(payer, mint), [payer, mint, refreshKey, jupiterCounterMint])
+export function useSwapBalance(payer: string, mint: string, reviewedCosts?: ReviewedCosts, refreshKey = 0, jupiterCounterMint?: string, tradeRpc?: JupiterTradeRpc): SwapBalance {
+  const rpc = tradeRpc?.balances ?? publicBalanceRpc
+  const selection = useMemo(() => select(payer, mint), [payer, mint, refreshKey, jupiterCounterMint, rpc])
   const [observation, setObservation] = useState<{ selection: Selection; balance: Balance | null }>()
   const [estimate, setEstimate] = useState<{ selection: Selection; reserve: bigint | null }>()
   const currentCosts = reviewedCosts?.payer === payer && reviewedCosts.mint === mint ? reviewedCosts : undefined
@@ -108,21 +111,21 @@ export function useSwapBalance(payer: string, mint: string, reviewedCosts?: Revi
     if (!selection) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
-    void readBalance(selection, signal).catch(() => null).then(balance => {
+    void readBalance(selection, signal, rpc).catch(() => null).then(balance => {
       if (!controller.signal.aborted) setObservation({ selection, balance })
     })
     return () => controller.abort()
-  }, [selection])
+  }, [selection, rpc])
 
   useEffect(() => {
     if (!selection || !needsEstimate) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
-    void readReserve(selection.mint, signal, jupiterCounterMint).catch(() => null).then(reserve => {
+    void readReserve(selection.mint, signal, rpc, jupiterCounterMint).catch(() => null).then(reserve => {
       if (!controller.signal.aborted) setEstimate({ selection, reserve })
     })
     return () => controller.abort()
-  }, [selection, needsEstimate, jupiterCounterMint])
+  }, [selection, needsEstimate, jupiterCounterMint, rpc])
 
   if (!selection) return EMPTY
   const balance = observation?.selection === selection ? observation.balance : null

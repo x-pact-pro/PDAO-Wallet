@@ -54,6 +54,10 @@ exports.handler = async event => {
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
+    if (method === 'POST' && path === '/v1/trade/solana-rpc') {
+      const { jupiterRead } = require('./jupiterRpc.cjs')
+      return await jupiterRead(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+    }
     if (method === 'POST' && path.startsWith('/v1/spr/')) {
       const { sprRead } = require('./sprGateway.cjs')
       return await sprRead(event, path.slice('/v1/spr/'.length), { db, table: TABLE,

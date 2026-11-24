@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import type { JupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { readFinalizedSwap, type FinalizedSwap } from './lib/finalizedSwap'
 import { parseTradePriceReview, tradePriceSummary, verifiedFillPrice } from './lib/executionPrice'
 import { USDC_MINT, SOL_MINT, type JupiterReceipt } from './lib/jupiterOrder'
 
-export function SwapReceiptDetails({ receipt }: { receipt: JupiterReceipt }) {
+export function SwapReceiptDetails({ receipt, tradeRpc }: { receipt: JupiterReceipt; tradeRpc?: JupiterTradeRpc }) {
   const [details, setDetails] = useState<FinalizedSwap>()
   const [state, setState] = useState<'idle' | 'loading' | 'unavailable'>('idle')
   const active = useRef<AbortController | null>(null)
@@ -15,7 +16,7 @@ export function SwapReceiptDetails({ receipt }: { receipt: JupiterReceipt }) {
     active.current = request
     setState('loading')
     try {
-      const observed = await readFinalizedSwap(receipt, AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]))
+      const observed = await readFinalizedSwap(receipt, AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]), tradeRpc)
       if (!request.signal.aborted) { setDetails(observed); setState('idle') }
     } catch {
       if (!request.signal.aborted) setState('unavailable')

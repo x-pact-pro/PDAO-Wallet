@@ -44,7 +44,7 @@ type BillingReaderOptions = {
   fetchImpl?: typeof fetch
 }
 
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(new DOMException('Account read cancelled', 'AbortError'))
     if (signal.aborted) { void promise.catch(() => {}); abort(); return }
