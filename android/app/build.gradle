@@ -8,8 +8,8 @@ android {
         // Wallet distribution targets Android 8.0+; keep the app floor explicit.
         minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "0.1.1"
+        versionCode 3
+        versionName "0.1.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             // Keep the public .well-known directory copied from the web build.
