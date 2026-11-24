@@ -9,6 +9,10 @@ import { PRIVATEPAY_STATUS_ENDPOINT, createPrivatePayClient, createPrivatePaySta
 import { openPrivatePayRecovery } from './lib/privatepayRecovery'
 import { createPrivatePaySession } from './lib/privatepaySession'
 import type { PaymentState } from './lib/privatepaySession'
+import { privatePayServiceId } from './lib/exchangeCatalog'
+import { isWalletConnectPayEntryLink, type PaymentEntryIntent } from './lib/paymentEntryIntent'
+
+export type { PaymentEntryIntent } from './lib/paymentEntryIntent'
 
 const WalletConnectPay = lazy(() => import('./WalletConnectPay'))
 
@@ -17,6 +21,7 @@ type Props = {
   onNavigate: (section: 'wallet') => void
   connectedWallets: ConnectedExternalWallet[]
   statusEndpoint?: string
+  initialIntent?: PaymentEntryIntent
 }
 const emptyState: PaymentState = { stage: 'idle', busy: false, error: '' }
 const emptySnapshot = () => emptyState
@@ -66,8 +71,12 @@ function StandaloneQuote({ merchant, owner, client, session, existing }: {
   return existing ? <details><summary>Quote another amount</summary>{form}</details> : form
 }
 
-export default function Payments({ onToast, onNavigate, connectedWallets, statusEndpoint = PRIVATEPAY_STATUS_ENDPOINT }: Props) {
+export default function Payments({ onToast, onNavigate, connectedWallets, statusEndpoint = PRIVATEPAY_STATUS_ENDPOINT, initialIntent }: Props) {
   const { user, isAuthenticated, isLoading } = useAuth0()
+  const privateEntry = initialIntent?.rail === 'privatepay' && initialIntent.service === privatePayServiceId
+  const entryLink = initialIntent?.rail === 'walletconnect' && isWalletConnectPayEntryLink(initialIntent.link) ? initialIntent.link : undefined
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (privateEntry) heading.current?.focus() }, [privateEntry])
   const [merchant, setMerchant] = useState('')
   const [wallets, setWallets] = useState<WalletRecord[]>([])
   const [payerId, setPayerId] = useState('')
@@ -201,12 +210,13 @@ export default function Payments({ onToast, onNavigate, connectedWallets, status
     catch { onToast('Clipboard access is unavailable.') }
   }
   return <div className="payments-layout">
-    <Suspense fallback={null}><WalletConnectPay key={accountScope} accountScope={accountScope} records={wallets}
+    <Suspense fallback={null}><WalletConnectPay key={JSON.stringify([accountScope, entryLink])} accountScope={accountScope} records={wallets} initialLink={entryLink}
       onSaved={record => setWallets(rows => [...rows.filter(row => row.id !== record.id), record])}
       connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} /></Suspense>
     <section className="payment-intro">
       <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
-      <h2>Private payments</h2>
+      <h2 ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
+      {privateEntry && <p>Selected service: <bdi>{privatePayServiceId}</bdi></p>}
       <p>PrivatePAY is the payment service. It uses x402, an HTTP protocol for payment requests. Review the exact USDC amount and merchant before signing and confirming settlement.</p>
       <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b role="status">{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small>
         {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&

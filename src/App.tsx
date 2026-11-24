@@ -73,6 +73,8 @@ import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermi
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { sectionFromHash, type Section } from './lib/sections'
+import { readWalletEntry } from './lib/walletEntry'
+import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, type SignInSection } from './lib/signInDestination'
 import { initializeMobileWalletAdapter, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
 import { nativeMobileWalletFailure } from './lib/nativeMobileWallet'
@@ -174,7 +176,10 @@ function App() {
   const extensionRuntime = isChromeExtensionRuntime()
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
-  const [section, setSection] = useState(() => sectionFromHash(window.location.hash))
+  const [routeHash, setRouteHash] = useState(() => window.location.hash)
+  const section = sectionFromHash(routeHash)
+  const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
+  const invalidEntry = entry?.kind === 'invalid'
   const [welcome, setWelcome] = useState(!sessionStorage.getItem('pdao-entered'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
@@ -195,7 +200,8 @@ function App() {
   const [serviceState, setServiceState] = useState<'loading' | 'live' | 'unavailable'>('loading')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All services')
-  const [tradeVenue, setTradeVenue] = useState<TradeVenue>('jupiter')
+  const [selectedTradeVenue, setTradeVenue] = useState<TradeVenue>('jupiter')
+  const tradeVenue = entry?.kind === 'jupiter' || entry?.kind === 'ethereum' ? entry.kind : selectedTradeVenue
   const [tradeMode, setTradeMode] = useState<'market' | 'limit'>('market')
   const [externalPair, setExternalPair] = useState<MarketPair | null>(null)
   const [externalLeg, setExternalLeg] = useState<MarketLeg | null>(null)
@@ -448,9 +454,20 @@ function App() {
       window.removeEventListener('focus', ageMarketPrices)
     }
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const followLocation = () => {
-      setSection(sectionFromHash(window.location.hash))
+      const hash = window.location.hash
+      setRouteHash(hash)
+      if (hash.startsWith('#trade?')) {
+        tradeWalletReturnDraft = undefined
+        setRoutedToken(undefined)
+        setEthereumDirection('ETH to USDC')
+        setTradeVenue('jupiter')
+        setTradeMode('market')
+        setExternalPair(null)
+        setExternalLeg(null)
+        setBuyEntry(false)
+      }
       setAskOpen(false)
       setMenuOpen(false)
       setMobileNav(false)
@@ -542,7 +559,7 @@ function App() {
 
   const changeSection = (id: Section) => {
     if (window.location.hash !== `#${id}`) window.location.hash = id
-    setSection(id)
+    setRouteHash(`#${id}`)
     setAskOpen(false)
     setMenuOpen(false)
     setMobileNav(false)
@@ -588,9 +605,9 @@ function App() {
       setExternalPair(pair)
     }
   }
-  const enter = (destination: Section = section) => {
+  const enter = (destination?: Section) => {
     sessionStorage.setItem('pdao-entered', '1')
-    changeSection(destination)
+    if (destination || !entry) changeSection(destination ?? section)
     setWelcome(false)
   }
   const startHumanSignIn = (connection?: string, destination: SignInSection = 'overview') => {
@@ -727,7 +744,13 @@ function App() {
           }
         }} refresh={refreshPrices} marketWatchlist={marketWatchlist} />}
         {section === 'markets' && <Markets prices={prices} state={priceState} refresh={refreshPrices} marketWatchlist={marketWatchlist} onOpenRoutedSwap={openRoutedSwap} />}
-        {section === 'trade' && <>
+        {invalidEntry && <section className="card-surface">
+          <p role="alert" className="form-error">{entry.reason}</p>
+          <button type="button" className="button-secondary" onClick={() => changeSection(section)}>
+            Open {section === 'trade' ? 'Trade' : section === 'wallet' ? 'Wallets' : 'Payments'}
+          </button>
+        </section>}
+        {section === 'trade' && !invalidEntry && <>
           <div className="swap-toolbar">
             <nav className="swap-modes" aria-label="Order type">
               <button type="button" aria-pressed={tradeMode === 'market'} onClick={() => setTradeMode('market')}>Market</button>
@@ -742,13 +765,14 @@ function App() {
               {externalLeg && <TradeTokenPicker title={`Select token to ${externalLeg}`} chains={['solana','ethereum']}
                 onClose={() => setExternalLeg(null)} onSelect={token => openMarketPair(selectMarketLeg(externalPair, externalLeg, token))} />}
             </> : <>
-            {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`} initialToken={routedToken} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
+            {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${entry ? routeHash : `${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`}`} initialToken={entry?.kind === 'jupiter' ? entry : routedToken} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
               prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection} onToast={setToast}
               onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
             {tradeVenue === 'pump' && <PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
                 onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} />}
-            {tradeVenue === 'ethereum' && <EthereumSwapDesk key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'}
-                initialDirection={ethereumDirection} onExternalPair={(pay, receive) => openMarketPair({ pay, receive })}
+            {tradeVenue === 'ethereum' && <EthereumSwapDesk key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} accountScope={user?.sub ?? 'guest'}
+                initialDirection={entry?.kind === 'ethereum' ? entry.direction : ethereumDirection}
+                initialAmount={entry?.kind === 'ethereum' ? entry.amount : undefined} onExternalPair={(pay, receive) => openMarketPair({ pay, receive })}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
             {tradeVenue === 'bridge-usdc' && <CrossChainDesk key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
@@ -761,7 +785,8 @@ function App() {
           connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} services={filteredServices} totals={catalogCounts(services)}
           state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory}
           refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
-        {section === 'wallet' && <Wallets
+        {section === 'wallet' && !invalidEntry && <Wallets
+          initialSendDraft={entry?.kind === 'send' ? entry.draft : undefined}
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime}
           accountScope={signingAccountScope} onRemoteSession={adoptRemoteSession}
@@ -772,7 +797,7 @@ function App() {
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
         />}
         {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} connectedWallets={connectedWallets} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
-        {section === 'payments' && <Payments key={user?.sub ?? 'guest'} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
+        {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
         {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
@@ -1697,7 +1722,8 @@ function ServiceCard({ service, onSelect }: { service: Service; onSelect: (servi
   return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
 }
 
-function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
+function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
+  initialSendDraft?: NativeSendDraft
   onToast: (message: string) => void
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
@@ -1792,7 +1818,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
         </div>
       </Suspense>}
     </details>
-    <SendNative records={records} connectedWallets={connectedWallets} />
+    <SendNative key={initialSendDraft ? `${initialSendDraft.network}:${initialSendDraft.to}:${initialSendDraft.amount}` : 'manual'} records={records} connectedWallets={connectedWallets} initialDraft={initialSendDraft} />
     <ReceiveAddresses records={records} connectedWallets={connectedWallets} onToast={onToast} />
     {action && <LocalWalletDialog action={action} onClose={() => setAction(null)} onSaved={record => {
       setRecords(existing => [...existing, record])

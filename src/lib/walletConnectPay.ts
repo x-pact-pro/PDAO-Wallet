@@ -3,11 +3,11 @@ import type { WalletConnectPay } from '@walletconnect/pay'
 import type { ConnectedExternalWallet } from './externalWallets'
 import { isWalletConnectSigner } from './walletConnectSigner'
 import { listWallets, unlockWallet, type WalletRecord } from './walletVault'
+import { walletConnectPayIdPattern as PAYMENT_ID } from './paymentEntryIntent'
 
 const API_ORIGIN = 'https://api.pay.walletconnect.com'
 const SDK_API_VERSION = '2026-02-19.preview'
 const PAYMENT_LINK_ORIGIN = 'https://pay.walletconnect.com'
-const PAYMENT_ID = /^pay_[a-z\d_-]{1,124}$/i
 const OPTION_ID = /^[\da-z._:/+-]{1,192}$/i
 const NONCE = /^0x[\da-f]{64}$/i
 const APP_ID = /^[\da-f]{32}$/i

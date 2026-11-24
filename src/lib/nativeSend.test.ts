@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
   checkNativeWallet, clearNativePending, createNativeRpc, nativeIntent, observeNativeTransfer, persistNativeObservation, prepareNativeReview,
-  nativeAmountLabel, readNativePending, recordWalletHandoff, reviewedEvmReference, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
+  nativeAmountLabel, parseNativeSendDraft, readNativePending, recordWalletHandoff, reviewedEvmReference, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
 } from './nativeSend'
 
 const solSender = '11111111111111111111111111111111'
@@ -61,6 +61,22 @@ function submission(rpc: ReturnType<typeof fixtures>['rpc'], review: NativeRevie
 }
 
 describe('native send review', () => {
+  it('accepts only a chain-bound recipient and a positive exact native amount in a Wallet fragment', () => {
+    const sol = `#wallet?network=solana&to=${solRecipient}&amount=`
+    const eth = `#wallet?network=ethereum&to=${evmRecipient}&amount=`
+    expect(parseNativeSendDraft(sol + '0.000000001')).toEqual({ network: 'solana', to: solRecipient, amount: '0.000000001' })
+    expect(parseNativeSendDraft(eth + '0.000000000000000001')).toEqual({ network: 'ethereum', to: evmRecipient, amount: '0.000000000000000001' })
+    for (const hash of [
+      '#wallet', '#wallet?', sol.replace('#wallet', '#trade') + '1',
+      ...['0', '-1', '01', '0.0000000001', '1e2', '1%0A', '+1', '18446744073.709551616'].map(amount => sol + amount),
+      eth + '0.0000000000000000001', eth + '9'.repeat(80), sol + '1'.repeat(512),
+      sol + '1&amount=2', sol + '1&network=solana', sol + '1&to=' + solRecipient, sol + '1&submit=true',
+      sol + '1&', sol.replace('&to=', '&&to=') + '1', '#wallet?network=ethereum&amount=1',
+      eth.replace(evmRecipient, solRecipient) + '1', sol.replace(solRecipient, evmRecipient) + '1', eth.replace('ethereum', 'base') + '1',
+    ]) {
+      expect(parseNativeSendDraft(hash)).toBeNull()
+    }
+  })
   it('decodes real Solana envelopes and serializes the reviewed lamports without rounding', async () => {
     const { rpc, calls } = fixtures()
     const review = await prepareNativeReview(rpc, solIntent())

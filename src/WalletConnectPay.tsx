@@ -61,8 +61,10 @@ function showTime(ms: number) {
   return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>
 }
 
-function Checkout({ wallet, owner, local }: { wallet: Parameters<typeof readWalletConnectPayOptions>[1]; owner: string; local: boolean }) {
-  const [link, setLink] = useState('')
+function Checkout({ wallet, owner, local, initialLink }: {
+  wallet: Parameters<typeof readWalletConnectPayOptions>[1]; owner: string; local: boolean; initialLink?: string
+}) {
+  const [link, setLink] = useState(initialLink ?? '')
   const [step, setStep] = useState<Step>({ kind: 'entry' })
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -219,11 +221,13 @@ function Checkout({ wallet, owner, local }: { wallet: Parameters<typeof readWall
   </div>
 }
 
-export default function WalletConnectPay({ connectedWallets, records, accountScope, onOpenWallets, onSaved }: {
+export default function WalletConnectPay({ connectedWallets, records, accountScope, onOpenWallets, onSaved, initialLink }: {
   connectedWallets: ConnectedExternalWallet[]; records: WalletRecord[]; accountScope: string
-  onOpenWallets: () => void; onSaved: (record: WalletRecord) => void
+  onOpenWallets: () => void; onSaved: (record: WalletRecord) => void; initialLink?: string
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(Boolean(initialLink))
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (initialLink) toggle.current?.focus() }, [initialLink])
   const [selected, setSelected] = useState<string>()
   const [chain, setChain] = useState<1 | 8453>(1)
   const panelId = useId()
@@ -242,7 +246,7 @@ export default function WalletConnectPay({ connectedWallets, records, accountSco
   const owner = address && JSON.stringify([accountScope, record ? chain : Number(external?.chainId), address.toLowerCase()])
   const saved = (row: WalletRecord) => { onSaved(row); setSelected(`local:${row.id}`) }
   return <section className="wc-pay card-surface" aria-label="WalletConnect Pay">
-    <button type="button" className="wc-pay-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>
+    <button ref={toggle} type="button" className="wc-pay-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>
       <CreditCard size={21} aria-hidden="true" /><span>WalletConnect Pay</span><span aria-hidden="true">{open ? '−' : '+'}</span>
     </button>
     <div hidden={!open} id={panelId}>{open && <div className="wc-pay-body">
@@ -257,7 +261,8 @@ export default function WalletConnectPay({ connectedWallets, records, accountSco
         {records.length > localWallets.length && <p>A saved wallet has no usable EVM account for this payment.</p>}
         {record && <label>Payment network<select value={chain} onChange={event => setChain(event.target.value === '8453' ? 8453 : 1)}>
           <option value={1}>Ethereum Mainnet</option><option value={8453}>Base Mainnet</option></select></label>}
-        {wallet && owner && <Checkout key={JSON.stringify([owner, choice, external && getWalletProviderId(external.provider)])} wallet={wallet} owner={owner} local={Boolean(record)} />}
+        {wallet && owner && <Checkout key={JSON.stringify([owner, choice, external && getWalletProviderId(external.provider)])}
+          wallet={wallet} owner={owner} local={Boolean(record)} initialLink={initialLink} />}
       </>}
     </div>}</div>
   </section>

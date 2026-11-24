@@ -20,6 +20,7 @@ export const NATIVE_ETH_ADDRESS = '0x0000000000000000000000000000000000000000'
 export const NATIVE_SOL_ADDRESS = 'So11111111111111111111111111111111111111112'
 export const ETH_USDC_ADDRESS = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
 export const SOL_USDC_ADDRESS = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+export const SOL_PDAO_ADDRESS = '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump'
 
 const imageBase = 'https://coin-images.coingecko.com/coins/images'
 const usdcImage = `${imageBase}/6319/small/usdc.png`
@@ -33,7 +34,7 @@ export const CURATED_TRADE_TOKENS: readonly TradeToken[] = [
   { chain: 'solana', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', symbol: 'USDT', name: 'Tether USD', image: `${imageBase}/325/small/Tether.png` },
   { chain: 'solana', address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', symbol: 'JUP', name: 'Jupiter', image: `${imageBase}/34188/small/jup.png` },
   { chain: 'solana', address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', symbol: 'BONK', name: 'Bonk', image: `${imageBase}/28600/small/bonk.jpg` },
-  { chain: 'solana', address: '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump', symbol: 'PDAO', name: 'PrivateDAO' },
+  { chain: 'solana', address: SOL_PDAO_ADDRESS, symbol: 'PDAO', name: 'PrivateDAO' },
 ]
 
 function canonicalAddress(chain: TradeChain, input: unknown): string | undefined {

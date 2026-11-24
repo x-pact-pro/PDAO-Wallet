@@ -12,5 +12,7 @@ const aliases = new Map<string, Section>([
 
 export function sectionFromHash(hash: string): Section {
   const name = hash.replace(/^#/, '')
+  const entry = /^(trade|wallet|payments)\?/.exec(name)
+  if (entry) return entry[1] as Section
   return sections.find(section => section === name) ?? aliases.get(name) ?? 'overview'
 }

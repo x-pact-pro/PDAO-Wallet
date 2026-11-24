@@ -1,4 +1,5 @@
-"""Compiled Wallets → PrivatePAY checkout. Pass a Vite dist; --signed-in uses its spr-wallet-entry fixture."""
+"""Compiled PrivatePAY checkout. --signed-in uses the fixture entry; --fragment exercises the service link."""
+import argparse
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -7,16 +8,21 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import sys
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 from nacl.signing import VerifyKey
 from playwright.sync_api import expect, sync_playwright
 
-dist = Path(sys.argv[1]).resolve()
-signed_in = '--signed-in' in sys.argv[2:]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('dist', type=Path)
+parser.add_argument('--signed-in', action='store_true')
+parser.add_argument('--fragment', action='store_true')
+args = parser.parse_args()
+dist = args.dist.resolve()
+signed_in = args.signed_in
 entry = '/scripts/fixtures/spr-wallet-entry.html' if signed_in else '/'
+service_link = '#payments?rail=privatepay&service=privatepay.x402'
 assert (dist / (entry.lstrip('/') or 'index.html')).is_file(), 'Build the requested browser entry first.'
 
 
@@ -147,8 +153,8 @@ def nav(page, name):
     page.locator('#wallet-navigation').get_by_role('button', name=name, exact=True).click()
 
 
-def enter(page):
-    page.goto(origin + entry, wait_until='commit', timeout=90000)
+def enter(page, fragment=''):
+    page.goto(origin + entry + fragment, wait_until='commit', timeout=90000)
     if signed_in:
         expect(page.locator('.account-button')).to_contain_text('Fixture account')
         return
@@ -161,6 +167,17 @@ def enter(page):
             button.click()
 
 
+def open_privatepay(page, *, fresh=False):
+    if args.fragment:
+        enter(page, service_link)
+        expect(page.get_by_text('Selected service: privatepay.x402', exact=True)).to_be_visible()
+        expect(page).to_have_url(origin + entry + service_link)
+    else:
+        if fresh:
+            enter(page)
+        nav(page, 'PrivatePAY')
+
+
 with sync_playwright() as play:
     browser = play.chromium.launch(executable_path=os.environ.get('PDAO_CHROMIUM'), args=['--disable-background-networking', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
     context = browser.new_context(viewport={'width': 390, 'height': 840}, service_workers='block')
@@ -168,8 +185,14 @@ with sync_playwright() as play:
     context.set_default_timeout(90000)
     expect.set_options(timeout=90000)
     page = context.new_page()
-    enter(page)
-    nav(page, 'Wallets')
+    if args.fragment:
+        open_privatepay(page, fresh=True)
+        expect(page.get_by_role('combobox', name='Paying wallet')).to_have_value('')
+        assert not any((quotes, checkouts, approvals, submissions, status_reads))
+        page.get_by_role('button', name='Open wallets', exact=True).click()
+    else:
+        enter(page)
+        nav(page, 'Wallets')
     tools = page.locator('.wallet-local-tools')
     tools.locator('summary').click()
     tools.get_by_role('button', name='Import recovery phrase').click()
@@ -178,8 +201,9 @@ with sync_playwright() as play:
     dialog.get_by_label('Unlock passphrase').fill(password)
     dialog.get_by_role('button', name='Restore & encrypt').click()
     expect(tools.get_by_text(payer, exact=True)).to_be_visible()
-    nav(page, 'PrivatePAY')
+    open_privatepay(page)
     expect(page.get_by_label('Requested amount (USDC)')).to_have_value('')
+    assert not any((quotes, checkouts, approvals, submissions, status_reads))
     page.get_by_role('button', name='Use this recipient').click()
     page.get_by_label('Requested amount (USDC)').fill('1.25')
     page.get_by_role('button', name='Request exact quote').click()
@@ -237,8 +261,7 @@ with sync_playwright() as play:
     page.close()
     rail_status, rail_operational = 503, False
     page = context.new_page()
-    enter(page)
-    nav(page, 'PrivatePAY')
+    open_privatepay(page, fresh=True)
     expect(page.get_by_text('Settlement is unresolved.', exact=False)).to_be_visible()
     assert not status_reads and len(checkouts) == len(approvals) == len(submissions) == 1
     page.get_by_text('Quote another amount', exact=True).click()
@@ -274,6 +297,15 @@ with sync_playwright() as play:
     assert len(quotes) == 3 and len(checkouts) == len(approvals) == len(submissions) == 1
     assert status_reads == submissions == [request_id] and not errors
     scope = 'signed-in fixture' if signed_in else 'guest'
+    if args.fragment:
+        rejected = context.new_page()
+        enter(rejected, '#payments?rail=privatepay&service=other.service')
+        expect(rejected.get_by_role('alert')).to_contain_text('PrivatePAY x402 service')
+        expect(rejected.get_by_role('button', name='Open Payments')).to_be_visible()
+        expect(rejected.get_by_role('button', name='Request exact quote')).to_have_count(0)
+        assert len(quotes) == 3 and checkouts == [(request_id, '1250000')]
+        assert len(approvals) == 1 and submissions == status_reads == [request_id] and not errors
+        scope += ' · service fragment on entry and recovery · unknown service rejected'
     print(f'PASS Chromium {browser.version} 390px · {scope} · 503 → inactive → ready · 4 explicit readiness GETs · original payer and reviewed checkout retained · 3 read-only quotes · 1 checkout · 1 payment signature · 1 settlement request · stale tab blocked · closed tab recovery · 1 payer-signed receipt read · fulfillment unconfirmed', flush=True)
     context.close()
     browser.close()

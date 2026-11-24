@@ -5,6 +5,7 @@ import { Transaction as EthereumTransaction, formatEther, formatUnits, getAddres
 import type { ConnectedExternalWallet } from './externalWallets'
 
 export type NativeChain = 'solana' | 'evm'
+export type NativeSendDraft = Readonly<{ network: 'solana' | 'ethereum'; to: string; amount: string }>
 type Decoder<T> = (result: unknown) => T
 export type NativeRpc = ReturnType<typeof createNativeRpc>
 const maxU64 = (1n << 64n) - 1n
@@ -187,14 +188,35 @@ export type NativeReview =
   | Readonly<{ chain: 'evm'; intent: NativeIntent; feeUnits: bigint; gas: bigint; gasPrice: bigint; nonce: number }>
 export type ExternalEvmRead = (method: string, params: unknown[]) => Promise<unknown>
 
-export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string): NativeIntent {
+function nativeUnits(chain: NativeChain, input: string): bigint {
   const decimals = chain === 'solana' ? 9 : 18
-  const [whole, fraction = ''] = input.trim().split('.')
+  const [whole, fraction = ''] = input.split('.')
   const max = chain === 'solana' ? maxU64 : maxWord
-  if (whole.length > max.toString().length || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input.trim())) throw new Error('Enter a valid positive amount.')
+  if (whole.length > max.toString().length || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input)) throw new Error('Enter a valid positive amount.')
   if (fraction.length > decimals) throw new Error(`Use no more than ${decimals} decimal places.`)
   const units = BigInt(whole + fraction.padEnd(decimals, '0'))
   if (units === 0n || units > max) throw new Error('Enter a positive amount within the network limit.')
+  return units
+}
+
+export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
+  if (!hash.startsWith('#wallet?') || hash.length > 512) return null
+  const query = hash.slice('#wallet?'.length)
+  if (query.split('&').length !== 3) return null
+  const fields = new URLSearchParams(query)
+  const network = fields.get('network')
+  const recipient = fields.get('to')
+  const amount = fields.get('amount')
+  if ((network !== 'solana' && network !== 'ethereum') || !recipient || !amount || amount !== amount.trim()) return null
+  const chain = network === 'solana' ? 'solana' : 'evm'
+  try {
+    nativeUnits(chain, amount)
+    return Object.freeze({ network, to: address(chain, recipient), amount })
+  } catch { return null }
+}
+
+export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string): NativeIntent {
+  const units = nativeUnits(chain, input.trim())
   return { accountId, chain, from: address(chain, from), to: address(chain, recipient.trim()), units }
 }
 

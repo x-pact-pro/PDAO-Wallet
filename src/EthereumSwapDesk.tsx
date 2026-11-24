@@ -33,6 +33,7 @@ type Props = {
   accountScope: string
   onOpenWallets: () => void
   initialDirection?: SwapDirection
+  initialAmount?: string
   onExternalPair?: (pay: TradeToken, receive: TradeToken) => void
 }
 type SwapDraft = { direction: SwapDirection; input: string; slippage: string }
@@ -136,8 +137,8 @@ function EthereumMarketForm({ draft, onChange, disabled = false, estimate, walle
   </div>
 }
 
-export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', onExternalPair }: Props) {
-  const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: '', slippage: '0' })
+export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', initialAmount = '', onExternalPair }: Props) {
+  const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: initialAmount, slippage: '0' })
   const [records, setRecords] = useState<WalletRecord[]>([]),
     [vaultError, setVaultError] = useState(''),
     [walletId, setWalletId] = useState('')
