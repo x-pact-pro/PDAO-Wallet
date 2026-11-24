@@ -342,6 +342,29 @@ test('same-purchase quote retry and reload preserve nonce; deliberate new purcha
   assert.notEqual(resumed.getSnapshot().attempt.requestId, await expectedRequestId(baseAttempt()))
 })
 
+test('reopening clears an expired unsigned checkout and starts a fresh payment', async () => {
+  const storage = memoryStorage()
+  const original = harness({ storage })
+  await original.session.requestQuote(intent)
+  const saved = JSON.parse([...storage.values.values()][0])
+  assert.equal(saved.attempt.submitted, false)
+  assert.ok(saved.attempt.reviewExpiresAt > clockStart)
+
+  const reopened = harness({ storage })
+  reopened.advance(saved.attempt.reviewExpiresAt - clockStart)
+  const fresh = createPrivatePaySession({
+    ...reopened.sessionOptions,
+    nonce: () => '00000000-0000-4000-8000-000000000002',
+  })
+  assert.equal(fresh.getSnapshot().stage, 'idle')
+  assert.equal(fresh.getSnapshot().attempt, undefined)
+  assert.equal(storage.values.size, 0)
+
+  await fresh.requestQuote(intent)
+  assert.equal(fresh.getSnapshot().stage, 'review')
+  assert.notEqual(fresh.getSnapshot().attempt.nonce, saved.attempt.nonce)
+})
+
 test('unsigned checkout 202 resumes by payment ID and original nonce', async () => {
   let first = true
   const f = harness({ transport: async call => {

@@ -35,6 +35,8 @@ export function createPrivatePaySession(options: SessionOptions) {
   let disposed = false
   let controller: AbortController | undefined
   let proof: PaymentProof | undefined // Never persisted or logged.
+  let recoveryCleanupError: Error | undefined
+  let recoveryReady: Promise<void> = Promise.resolve()
   let state: PaymentState = { stage: 'idle', busy: false, error: '' }
 
   function restore() {
@@ -57,6 +59,18 @@ export function createPrivatePaySession(options: SessionOptions) {
         attempt.origin = privatePayRecordOrigin(attempt.origin)
         address(attempt.owner.payer)
         attempt.owner = { ...owner }
+        // An expired checkout that never crossed the signing/submission
+        // boundary is not a payment recovery case. Remove it during startup so
+        // reopening or hard-refreshing Payments starts with a fresh checkout.
+        if (!attempt.submitted && attempt.reviewExpiresAt != null && now() >= attempt.reviewExpiresAt) {
+          const removed = storage.removeItem(storageKey)
+          if (removed instanceof Promise) {
+            recoveryReady = removed.catch(error => {
+              recoveryCleanupError = error instanceof Error ? error : new Error('The expired checkout could not be cleared.')
+            })
+          }
+          return
+        }
         // Persisted claims cannot establish payment success; always observe again.
         state = { stage: attempt.submitted ? 'pending' : 'challenge', attempt, busy: false, error: '' }
       }
@@ -87,6 +101,12 @@ export function createPrivatePaySession(options: SessionOptions) {
   }
   const run = async (work: (signal: AbortSignal) => Promise<void>) => {
     if (!current() || state.busy) return
+    await recoveryReady
+    if (!current()) return
+    if (recoveryCleanupError) {
+      publish({ ...state, error: recoveryCleanupError.message })
+      return
+    }
     controller = new AbortController()
     publish({ ...state, busy: true, error: '' })
     try { await work(controller.signal) }

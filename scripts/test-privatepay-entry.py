@@ -369,6 +369,53 @@ def exercise(context, url, args, fixture, signature_hashes):
     assert not signature_hashes or signature_hashes == fixture.status_messages, 'Unexpected transaction signature'
 
 
+def exercise_expired_unsigned(context, url, args, fixture, signature_hashes, browser_version):
+    evidence = args.expired_unsigned_evidence
+    evidence.mkdir(parents=True, exist_ok=True)
+    page = context.new_page()
+    open_picker(page, url, args)
+    button(page, 'Open wallets').click()
+    restore_wallet(page, buyer_phrase, payer)
+    nav(page, 'PrivatePAY')
+    paying_wallet = page.get_by_label('Paying wallet')
+    expect(paying_wallet).to_have_value(re.compile(r'^local:.+'))
+    wallet_id = paying_wallet.input_value()
+    scope = 'auth0:auth0|fixture-one' if args.signed_in else 'anonymous'
+    old_key, record = legacy_record(wallet_id, scope)
+    record['attempt']['submitted'] = False
+    record['attempt']['createdAt'] = int(time.time() * 1000) - 600_000
+    record['attempt']['reviewExpiresAt'] = record['attempt']['createdAt'] + 60_000
+    page.evaluate('([key, value]) => sessionStorage.setItem(key, JSON.stringify(value))', [old_key, record])
+
+    open_picker(page, url, args)
+    expect(page.get_by_text('Previous PrivatePAY checkout', exact=True)).to_have_count(0)
+    expect(button(page, 'View previous checkout')).to_have_count(0)
+    expect(page.get_by_label('Agent Exchange service')).to_have_value('')
+    expect(page.get_by_label('Agent Exchange service').locator('option:checked')).to_have_text('Choose a service')
+    assert page.evaluate('key => sessionStorage.getItem(key)', old_key) is None
+    for _ in range(50):
+        if recovered_record(page, scope) is None:
+            break
+        page.wait_for_timeout(100)
+    assert recovered_record(page, scope) is None, 'Expired unsigned checkout remained in durable recovery storage'
+
+    page.get_by_label('Agent Exchange service').select_option('verify.basic')
+    expect(button(page, 'Run free service')).to_be_visible()
+    assert not fixture.status_messages and not signature_hashes and not fixture.violations
+    screenshot = evidence / 'fresh-checkout.png'
+    page.screenshot(path=str(screenshot), full_page=True, animations='disabled')
+    report = {
+        'browser': browser_version,
+        'scope': 'signed-in fixture' if args.signed_in else 'guest',
+        'expiredUnsignedCheckoutCleared': True,
+        'newServiceSelectionAvailable': True,
+        'statusReads': 0,
+        'paymentSubmissions': 0,
+    }
+    (evidence / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(f'PASS expired unsigned checkout cleared on reopen · fresh payment available · {evidence}', flush=True)
+
+
 def exercise_balance(context, url, args, fixture, signature_hashes, browser_version):
     evidence = args.balance_evidence
     evidence.mkdir(parents=True, exist_ok=True)
@@ -562,6 +609,8 @@ def main():
                         help='Run the two-wallet protected balance case and save its screenshots and verified reads')
     balance.add_argument('--balance-recovery-evidence', type=Path, metavar='DIR',
                          help='Connect a synthetic browser wallet and check the unavailable-balance recovery link offline')
+    balance.add_argument('--expired-unsigned-evidence', type=Path, metavar='DIR',
+                         help='Restore an expired unsigned checkout and verify that reopening starts fresh')
     args = parser.parse_args()
     dist = args.dist.resolve(strict=True)
     entry = '/scripts/fixtures/spr-wallet-entry.html' if args.signed_in else '/'
@@ -592,6 +641,8 @@ def main():
                 exercise_balance_recovery(context, origin + entry, args, fixture, signature_hashes, browser.version)
             elif args.balance_evidence:
                 exercise_balance(context, origin + entry, args, fixture, signature_hashes, browser.version)
+            elif args.expired_unsigned_evidence:
+                exercise_expired_unsigned(context, origin + entry, args, fixture, signature_hashes, browser.version)
             else:
                 exercise(context, origin + entry, args, fixture, signature_hashes)
                 print(f'PASS Chromium {browser.version} · {"signed-in fixture" if args.signed_in else "guest"} · '
