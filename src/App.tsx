@@ -40,6 +40,7 @@ import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMessage, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
+import { JupiterSimulationError } from './lib/jupiterSimulationError'
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
 import { solanaMainnetRpcUrl } from './lib/solanaMainnet'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
@@ -1195,13 +1196,16 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const [reviewedSwap, setReviewedSwap] = useState<{
     order: JupiterIntent; inspection: InspectedSwap; quote: ReviewedVoiceQuote
     price: ReturnType<typeof tradePriceSummary>
+    alternate?: AlternateRouteRequest
   } | null>(null)
   const order = reviewedSwap?.order, inspection = reviewedSwap?.inspection
   const [voiceLanguage, setVoiceLanguage] = useState('en-US')
   const [discussedQuote, setDiscussedQuote] = useState<string | null>(null)
-  const [busy, setBusy] = useState<'quote' | 'execute' | null>(null)
-  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy))
-  const [error, setError] = useState('')
+  const [busy, setBusy] = useState<'quote' | 'reinspect' | 'execute' | null>(null)
+  const confirming = busy === 'reinspect' || busy === 'execute'
+  const [error, setError] = useState<string | JupiterSimulationError>('')
+  const simulationRejected = error instanceof JupiterSimulationError
+  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || simulationRejected))
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1337,7 +1341,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     clearQuote()
   }
   function selectTradeToken(token: TradeToken) {
-    if (!pickLeg || busy === 'execute') return
+    if (!pickLeg || confirming) return
     const next = selectMarketLeg({ pay: inputToken, receive: outputToken }, pickLeg, token)
     setPickLeg(null)
     if (localMarketRoute(next) !== 'jupiter') {
@@ -1385,8 +1389,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       }
     }
   }
-  const getQuote = async (alternate = false) => {
-    if (operation.current || pending || !payerAddress || !amount.trim() || (alternate && !alternateRequest)) return
+  const getQuote = async (alternate?: AlternateRouteRequest) => {
+    if (operation.current || pending || !payerAddress || !amount.trim()) return
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('quote'); clearQuote()
@@ -1412,21 +1416,21 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         priorityFeeLamports: String(MAX_JUPITER_PRIORITY_LAMPORTS), broadcastFeeType: 'maxCap',
       })
       if (alternate) {
-        if (alternateRequest?.params !== params.toString()) throw new Error('The swap changed. Review the new selection.')
+        if (alternate.params !== params.toString()) throw new Error('The swap changed. Review the new selection.')
         params.set('excludeDexes', PUMP_AMM_DEX_LABEL)
       }
       const requestedAt = Date.now()
       const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, {
-        headers: { accept: 'application/json' }, signal,
+        headers: { accept: 'application/json' }, cache: 'no-store', signal,
       })
       const body: unknown = await response.json()
       if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
       const quote = readJupiterIntent(body, selection, requestedAt)
       const usesPump = pumpAmmInRoutePlan(body)
       if (alternate && usesPump !== false) throw new Error('Jupiter did not return a route excluding Pump AMM.')
-      if (alternate && (!alternateRequest || quote.platformFeeBps !== alternateRequest.platformFeeBps ||
-          quote.feeMint !== alternateRequest.feeMint || quote.maxSignatureFee !== alternateRequest.maxSignatureFee ||
-          quote.maxPriorityFee !== alternateRequest.maxPriorityFee))
+      if (alternate && (quote.platformFeeBps !== alternate.platformFeeBps ||
+          quote.feeMint !== alternate.feeMint || quote.maxSignatureFee !== alternate.maxSignatureFee ||
+          quote.maxPriorityFee !== alternate.maxPriorityFee))
         throw new Error('The alternate route has different fee terms.')
       const intent = alternate ? Object.freeze({ ...quote, excludePumpAmm: true as const }) : quote
       const transaction = decodeJupiterTransaction(intent.transactionBase64)
@@ -1438,14 +1442,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       assertJupiterReviewCurrent(intent, selection)
       setReviewedSwap({
         inspection: checked, order: intent, quote: describeInspectedQuote(intent, checked),
-        price: tradePriceSummary(describeJupiterPriceReview(intent)),
+        price: tradePriceSummary(describeJupiterPriceReview(intent)), alternate,
       })
     } catch (reason) {
-      if (mounted.current && !request.signal.aborted) {
+      if (operation.current === request && mounted.current && !request.signal.aborted) {
         const detail = reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.'
-        setError(alternate ? `No supported alternate quote is ready. ${detail}` : detail)
-        if (reason instanceof UnsupportedJupiterRouteShape && originalPumpRequest)
-          setAlternateRequest(originalPumpRequest)
+        if (reason instanceof JupiterSimulationError) {
+          setError(reason)
+          setAlternateRequest(alternate)
+        } else {
+          setError(alternate ? `No supported alternate quote is ready. ${detail}` : detail)
+          if (reason instanceof UnsupportedJupiterRouteShape && originalPumpRequest) setAlternateRequest(originalPumpRequest)
+        }
       }
     } finally {
       if (operation.current === request) {
@@ -1459,7 +1467,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     if (!order || !inspection || !payerAddress || pending || operation.current) return
     const request = new AbortController()
     const revision = payerRevision.current
-    operation.current = request; setBusy('execute'); setError('')
+    operation.current = request; setBusy('reinspect'); setError('')
     try {
       const counterMint = order.token?.mint ?? USDC_MINT
       const selection = { payer: payerAddress, inputMint: paySol ? SOL_MINT : counterMint, outputMint: paySol ? counterMint : SOL_MINT,
@@ -1474,6 +1482,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
         reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
         async sign(prepared) {
+          setBusy('execute')
           if (selectedExternal) return signWithExternalSolanaWallet(selectedExternal, prepared)
           if (!selectedLocal) throw new Error('Select a connected or local Solana signer.')
           const { listWallets, signPreparedSolanaTransaction } = await import('./lib/walletVault')
@@ -1490,14 +1499,19 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       })
       if (mounted.current) setProviderResult(result)
     } catch (reason) {
-      if (mounted.current && !request.signal.aborted) {
+      if (operation.current === request && mounted.current && !request.signal.aborted) {
         if (!(reason instanceof Error && reason.message === 'The passphrase did not unlock this wallet.' && Date.now() < order.expiresAt)) clearQuote()
         setPassphrase('')
-        setError(reason instanceof Error ? reason.message : 'The Jupiter order could not be submitted.')
+        if (reason instanceof JupiterSimulationError) {
+          setError(reason)
+          setAlternateRequest(reviewedSwap?.alternate)
+        } else setError(reason instanceof Error ? reason.message : 'The Jupiter order could not be submitted.')
       }
     } finally {
-      operation.current = null
-      if (mounted.current) setBusy(null)
+      if (operation.current === request) {
+        operation.current = null
+        if (mounted.current) setBusy(null)
+      }
     }
   }
 
@@ -1507,7 +1521,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     unavailable: 'Solana receipt lookup unavailable',
   }
   function assetButton(leg: 'pay' | 'receive', token: TradeToken | undefined, symbol: string, address: string) {
-    return <button type="button" className="swap-asset-button" disabled={busy === 'execute'}
+    return <button type="button" className="swap-asset-button" disabled={confirming}
       aria-label={`Choose token to ${leg}, ${symbol}`} onClick={() => setPickLeg(leg)}>
       <TokenArtwork address={address} label={symbol} image={token?.image} />
       <span>{symbol}</span><ChevronDown size={16} aria-hidden="true" />
@@ -1542,7 +1556,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <button type="button" className="button-secondary" onClick={estimate.refresh}>Refresh price</button></div>}
     {custom && <p className="swap-mint" title={counterMint}>Selected mint <bdi dir="ltr">{counterMint}</bdi></p>}
     <details className="swap-settings"><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
-    <label className="trade-payer-select">Price tolerance<select value={slippageBps} disabled={busy === 'execute'} onChange={event => {
+    <label className="trade-payer-select">Price tolerance<select value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
       if (value !== 0 && value !== 50 && value !== 100) return
       if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
@@ -1553,7 +1567,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <option value={50}>Allow up to 0.5% worse</option>
       <option value={100}>Allow up to 1% worse</option>
     </select></label></details>
-    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={busy === 'execute'} value={payerAddress ? payerId : ''} onChange={event => {
+    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={confirming} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{connectedSolana.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
     {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit" open={inputBalance.balance === '0' || undefined}>
@@ -1585,16 +1599,16 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         onToggle={event => setDiscussedQuote(event.currentTarget.open ? reviewedSwap.quote.reference : null)}>
         <summary>Discuss this quote</summary>
         {discussedQuote === reviewedSwap.quote.reference && <AssistantVoice role="ask" quote={reviewedSwap.quote} scopeKey={`${draftScope}-${payerId}-${reviewedSwap.quote.reference}`}
-          language={voiceLanguage} onLanguageChange={setVoiceLanguage} researchActive={false} disabled={busy === 'execute'} onSignIn={onSignInForVoice} />}
+          language={voiceLanguage} onLanguageChange={setVoiceLanguage} researchActive={false} disabled={confirming} onSignIn={onSignInForVoice} />}
         <p>{inspection.programs.length} approved programs · Message hash <code>{inspection.messageHash}</code></p>
         <button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={Boolean(busy || aiReviewBusy)}><AgentAvatar size={16} thinking={aiReviewBusy} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>
         {aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}
         {aiReview && <p className="trade-ai-answer" dir="auto" aria-live="polite">{aiReview}</p>}
       </details>
     </div>}
-    {error && <div className="form-error" role="alert">{error}</div>}
-    {alternateRequest && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
-      onClick={() => void getQuote(true)}>Try another route</button>}
+    {error && <div className="form-error" role="alert">{simulationRejected ? error.message : error}</div>}
+    {alternateRequest && !simulationRejected && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
+      onClick={() => void getQuote(alternateRequest)}>Try another route</button>}
     {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
       {chainState === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === execution.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
@@ -1607,13 +1621,15 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       setLocalWallets(records => [...records, record])
       setPayerId(`local:${record.id}`)
     }} onConnect={connectAnotherWallet} />}
-    {!order && payerAddress && <button type="button" className="button-primary trade-submit" onClick={() => void getQuote()} disabled={Boolean(busy || pending || !amount.trim())}>{busy === 'quote' ? 'Getting quote…' : 'Review swap'}<ArrowRight size={16} /></button>}
+    {!order && payerAddress && <button type="button" className="button-primary trade-submit"
+      onClick={() => void getQuote(simulationRejected ? alternateRequest : undefined)} disabled={Boolean(busy || pending || !amount.trim())}>
+      {busy === 'quote' ? 'Getting quote…' : simulationRejected ? 'Get a fresh quote' : 'Review swap'}<ArrowRight size={16} /></button>}
     {busy === 'quote' && <button type="button" className="button-secondary trade-cancel" onClick={() => {
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()
     }}>Cancel quote</button>}
     {order && inspection && <div className="routed-trade-review-actions">
       {selectedLocal && <label className="trade-passphrase">PDAO wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !passphrase))}>{busy === 'execute' ? (selectedLocal ? 'Submitting swap…' : 'Waiting for wallet…') : selectedLocal ? 'Confirm swap in PDAO' : `Confirm with ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
+      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Submitting swap…' : 'Waiting for wallet…') : selectedLocal ? 'Confirm swap in PDAO' : `Confirm with ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>

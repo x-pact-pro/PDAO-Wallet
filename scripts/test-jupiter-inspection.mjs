@@ -9,6 +9,7 @@ import {
   readJupiterSwapMint, saveJupiterReceipt, SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
+import { JUPITER_SWAP_PROGRAM, JupiterSimulationError } from '../src/lib/jupiterSimulationError.ts'
 import { TOKEN_2022_PROGRAM } from '../src/lib/swapMint.ts'
 import { describeInspectedQuote, quoteReviewQuestion } from '../src/lib/reviewedVoiceQuote.ts'
 
@@ -91,6 +92,51 @@ for (const fixture of fixtures) {
   params.result.postBalances[0] += 1n
   params.result.innerInstructions = null
   await assert.rejects(inspectJupiterSwap(params), /inner-instruction evidence/)
+}
+
+// A rejected simulation may lack account evidence. Report its bounded error
+// before reading lookup or balance evidence, and never let it produce a review.
+{
+  const params = replay(fixtures[0])
+  const decoded = TransactionMessage.decompile(params.transaction.message, { addressLookupTableAccounts: params.tables })
+  const route = decoded.instructions.findIndex(instruction => instruction.programId.toBase58() === JUPITER_SWAP_PROGRAM)
+  assert(route >= 0)
+  const jupiterFailed = `Program ${JUPITER_SWAP_PROGRAM} failed: custom program error: 0x1771`
+  const venueFailed = `Program ${PublicKey.default.toBase58()} failed: custom program error: 0x1771`
+  const verified = new RegExp(`below your minimum at ${params.intent.slippageBps / 100}% price tolerance \\(Jupiter 6001\\)`)
+  const ambiguous = /program error 6001/
+  const rejected = { InstructionError: [route, { Custom: 6001 }] }
+  const failures = [
+    [rejected, [jupiterFailed], verified],
+    [{ InstructionError: [BigInt(route), { Custom: 6001n }] }, [jupiterFailed], verified],
+    [rejected, [venueFailed, jupiterFailed], ambiguous],
+    [rejected, [venueFailed], ambiguous],
+    [rejected, [`Program log: ${jupiterFailed}`], ambiguous],
+    [rejected, null, ambiguous],
+    [{ InstructionError: [route + 1, { Custom: 6001 }] }, [jupiterFailed], ambiguous],
+    [{ InstructionError: [route, { Custom: 6024 }] }, [jupiterFailed.replace('1771', '1788')], /insufficient funds.*6024/],
+    ['BlockhashNotFound', null, /blockhash/],
+    ['InsufficientFundsForFee', [], /too little SOL for the network fee/],
+    [{ InsufficientFundsForRent: { account_index: 1 } }, null, /required SOL rent balance/],
+    [{ InstructionError: [route, 'InsufficientFunds'] }, [], /insufficient funds/],
+    [{ InstructionError: [route, 'raw node message'] }, ['raw node message'], /Solana rejected swap instruction/],
+  ]
+  const originalAddresses = params.result.loadedAddresses
+  params.result.loadedAddresses = null
+  for (const [err, logs, expected] of failures) {
+    Object.assign(params.result, { err, logs })
+    await assert.rejects(inspectJupiterSwap(params), reason => {
+      assert(reason instanceof JupiterSimulationError)
+      assert.match(reason.message, expected)
+      assert.match(reason.message, /This swap was not submitted\./)
+      assert(!reason.message.includes('raw node message'))
+      return true
+    })
+  }
+  params.result.err = null
+  await assert.rejects(inspectJupiterSwap(params), /lookup table accounts differ/)
+  params.result.loadedAddresses = originalAddresses
+  assert.match((await inspectJupiterSwap(params)).messageHash, /^[0-9a-f]{64}$/)
 }
 
 const sharedV2 = JSON.parse(readFileSync(new URL('./fixtures/jupiter-shared-v2-order.json', import.meta.url)))

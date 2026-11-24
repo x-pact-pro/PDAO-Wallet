@@ -8,7 +8,7 @@ import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PU
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
 const COMPUTE = 'ComputeBudget111111111111111111111111111111'
-const JUPITER = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+import { JUPITER_SWAP_PROGRAM as JUPITER, JupiterSimulationError } from './jupiterSimulationError.ts'
 const EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf'
 const V0_ACCOUNT_LOCK_LIMIT = 64
 
@@ -87,7 +87,6 @@ function inspectSimulation(
   routeIndex: number, wrapped: bigint, maxNetworkFee: bigint, maxAccountRent: bigint,
   created: Set<string>, classicRent: bigint, volumeRent: bigint,
 ) {
-  if (sim.err !== null) throw new Error('Solana Mainnet simulation rejected the Jupiter order.')
   const { preBalances, postBalances, preTokenBalances, postTokenBalances, fee, innerInstructions } = sim
   if (!preBalances || !postBalances || preBalances.length !== keys.length || postBalances.length !== keys.length ||
       !preTokenBalances || !postTokenBalances || fee == null || !innerInstructions)
@@ -352,6 +351,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   ])
   const maxAccountRent = BigInt(classic) * classicRent + extendedRent + volumeRent
   const simulation = await connection.simulateTransaction(transaction, { commitment: 'confirmed', sigVerify: false, innerInstructions: true })
+  if (simulation.value.err !== null)
+    throw new JupiterSimulationError(simulation.value.err, simulation.value.logs, routeIndex, intent.slippageBps)
   const lookup = simulation.value.loadedAddresses
   for (const role of ['writable', 'readonly'] as const) {
     const expected = accountKeysFromLookups[role], simulated = lookup?.[role] ?? []
