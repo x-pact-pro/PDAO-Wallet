@@ -29,8 +29,11 @@ The previous hosted release on Amplify job **137** used commit `6f6768e527b7970e
 
 ## Checks for the candidate in this manifest
 
+The Chrome Web Store candidate declares `1.0.1`. Android declares `0.1.2` with version code `3`. Before store submission, check the actual published version and signing identity in each publisher account. Debug APK signing and developer-loaded Chrome tests have their own evidence.
+
 - Open a saved trade, native send or payment link in a fresh guest session. Check that its network, payer selection, amount, recipient or merchant request survive navigation into the matching desk. Try a malformed link and confirm the user sees which draft must be corrected. Exercise both zero-address recipients before native send approval.
 - Open a new market swap. Check the displayed tolerance of 0.5% and choose 0% explicitly for a strict order. Verify the exact floor and fees. A refused setup or cleanup instruction should identify the instruction before bank simulation. A price-floor failure should identify the price issue. A fresh quote requires an explicit action and retains the selected terms.
+- With `walletApi.jupiterTradeRpc` enabled on a review deployment, verify the signed-in Trade path uses the Wallet API in `us-east-1` for reads and unsigned simulation. Helius is primary. A transport failure or rate limit can send the same request to Alchemy once. A completed failed simulation must reach the review screen before any wallet approval. Check account switch and receipt polling cancellation. The release configuration defaults to the public RPC path until the authenticated route and its server-held credentials are verified.
 - Restore a test wallet into PDAO and connect an external wallet advertising the same address. Select the on-device account. Exercise a declined reinspection, a wrong passphrase, and then a valid confirmation. Only the accepted confirmation should sign the reviewed bytes locally. Reopen an interrupted submission and reconcile the original signature.
 - Recheck a temporarily unavailable PrivatePAY route from the same checkout. Verify the original payer, amount, request, proof and settlement reference across a reload. Test WalletConnect Pay with an original merchant request and an Ethereum or Base payer. Tag the evidence with the rail, package digest, signer and source of the receipt.
 

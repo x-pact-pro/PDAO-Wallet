@@ -25,3 +25,23 @@ This is the single PDAO Wallet working checkout, linked to
 Source consolidation ends when the selected source is synchronized, preserved
 work is accounted for, and checks and remaining gaps are handed off. Further
 feature development is a subsequent owner-directed task.
+
+## Official service integrations
+
+Consult the publisher’s official MCP server for work that depends on a service
+or framework. Verify the publisher before registering a server. When its tools
+do not cover a requirement, consult the publisher’s documentation and record
+the gap. For a missing credential, name the service, permissions and secure
+configuration location. Ask the owner to confirm configuration and keep the
+value outside chat and source control.
+
+## Solana development
+
+Prefer `solana-mcp`. Start non-trivial Solana questions with `list_sections`.
+Use `get_documentation` for canonical source and section documentation and
+`Solana_Documentation_Search` or `Solana_Expert__Ask_For_Help` for a specific
+error, API call or how-to question.
+
+When writing or changing Solana program Rust, call `program_autofixer` with
+the code, filename and known framework. Apply its fixes and rerun it until
+`require_another_tool_call_after_fixing` is `false` before returning the code.
