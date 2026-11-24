@@ -1,0 +1,67 @@
+name: Android 16 focus diagnostic
+
+on:
+  push:
+    branches: [codex/android36-focus-diagnostic]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NODE_VERSION: '26.13.1'
+  TZ: UTC
+  LC_ALL: C.UTF-8
+
+jobs:
+  exact-apk-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pdao-wallet-android-test-6f6768e527b7970e9316ca1d1ace0e5d95737ee1
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 45291424217
+          path: android/app/build/outputs/apk/debug/
+      - name: Verify exact APK
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' aeb28815115470da41cc593e7476786f2c6ec5fcd521e561dea52d74ece11a0b android/app/build/outputs/apk/debug/app-debug.apk | sha256sum -c -
+          node --test scripts/android-candidate-smoke.test.mjs
+      - name: Prepare official Android 16 emulator
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          image='system-images;android-36;default;x86_64'
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" 'platform-tools' 'emulator' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name pdao-candidate --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-candidate.avd"
+          avd_config="$ANDROID_AVD_HOME/pdao-candidate.avd/config.ini"
+          test -s "$avd_config"
+          sed -i -E '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_config"
+          printf '\ndisk.dataPartition.size=2G\n' >> "$avd_config"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pdao-candidate
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Run installed wallet smoke with loopback-only networking
+        run: |
+          set -euo pipefail
+          sudo ip netns add pdao-candidate
+          trap 'sudo ip netns delete pdao-candidate' EXIT
+          sudo ip -n pdao-candidate link set lo up
+          sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
+            env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
+            "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
+            bash scripts/android-candidate-smoke.sh run

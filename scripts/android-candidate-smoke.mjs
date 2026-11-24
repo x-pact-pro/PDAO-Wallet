@@ -158,9 +158,13 @@ export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activity
   const windowTitle = /^Window\{[\da-f]+ u\d+ (.+?)(?: EXITING)?\}$/i.exec(active ?? '')?.[1]
   const focusedComponent = androidIdentifier(windowTitle, componentToken)
   const knownSystemTitles = ['NotificationShade', 'StatusBar', 'Keyguard', 'KeyguardHostView',
-    'NavigationBar', 'DreamOverlay', 'StartingWindow', 'SplashScreen']
+    'NavigationBar', 'DreamOverlay', 'StartingWindow', 'SplashScreen', 'DeprecatedAbiDialog',
+    'DeprecatedTargetSdkVersionDialog', 'PageSizeMismatchDialog', 'UnsupportedCompileSdkDialog',
+    'UnsupportedDisplaySizeDialog', 'ImmersiveModeConfirmation', 'Error Dialog']
   const systemWindow = activePackage === 'android' || activePackage === 'com.android.systemui'
-  const overlayTitle = systemWindow && knownSystemTitles.find(title => title === windowTitle || `${title} ${appId}` === windowTitle)
+  const overlayTitle = systemWindow && (knownSystemTitles.find(title => title === windowTitle || `${title} ${appId}` === windowTitle)
+    ?? (windowTitle === `Application Error: ${appId}` ? 'Application Error'
+      : windowTitle === `Application Not Responding: ${appId}` ? 'Application Not Responding' : null))
   const resumed = [...activityDump.matchAll(/^[ \t]*topResumedActivity=ActivityRecord\{[\da-f]+ u\d+ ([^\s}]+)/gim)]
   const session = windowSession(focusedWindowRecord(windowDump, focusedWalletWindow(displayDump)))
   const topDisplay = /^[ \t]*mTopFocusedDisplayId=(\d+)[ \t]*\r?$/m.exec(windowDump)?.[1]
@@ -177,7 +181,8 @@ export function nativeFocusDiagnostics(displayDump, windowDump, appPid, activity
     foregroundComponent: focusedComponent,
     systemOverlayTitle: overlayTitle || null,
     foregroundType: ['BASE_APPLICATION', 'APPLICATION', 'APPLICATION_STARTING', 'APPLICATION_ATTACHED_DIALOG',
-      'SYSTEM_DIALOG', 'SYSTEM_ERROR', 'STATUS_BAR', 'NOTIFICATION_SHADE', 'KEYGUARD_DIALOG', 'DREAM'].includes(activeType) ? activeType : 'unknown',
+      'SYSTEM_DIALOG', 'SYSTEM_ERROR', 'STATUS_BAR', 'NOTIFICATION_SHADE', 'KEYGUARD_DIALOG', 'DREAM',
+      'PHONE', 'SYSTEM_ALERT', 'APPLICATION_OVERLAY', 'APPLICATION_PANEL'].includes(activeType) ? activeType : 'unknown',
     resumedActivity: resumed.length === 1 ? androidIdentifier(resumed[0][1], componentToken) : null,
     keyguardShowing: dumpBoolean(activityDump, 'mKeyguardShowing'),
     wakefulness: wakefulness ?? 'unknown',
