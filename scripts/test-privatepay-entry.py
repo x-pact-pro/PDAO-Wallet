@@ -1,4 +1,4 @@
-"""Compiled guest → Wallets → PrivatePAY checkout. Pass a Vite dist directory. All HTTP is intercepted."""
+"""Compiled Wallets → PrivatePAY checkout. Pass a Vite dist; --signed-in uses its spr-wallet-entry fixture."""
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -15,6 +15,11 @@ from nacl.signing import VerifyKey
 from playwright.sync_api import expect, sync_playwright
 
 dist = Path(sys.argv[1]).resolve()
+signed_in = '--signed-in' in sys.argv[2:]
+entry = '/scripts/fixtures/spr-wallet-entry.html' if signed_in else '/'
+assert (dist / (entry.lstrip('/') or 'index.html')).is_file(), 'Build the requested browser entry first.'
+
+
 class QuietAssets(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -36,6 +41,8 @@ payment_id = 'a' * 64
 unsigned = 'AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIF8DYnYkanW53jNJ7UKxXiMvZRj8IPX81PHWToH5vSWPdA0vJ8Rh8p6f66Gris05SWqcZbCuYqcT8B+UGpk79V7faGW3EZwezIgc4Bk1ojT+01be5/zz6KAWmwLHBLzKoABUpTWpkpIQZNJOhxYNo4fHw1td28kruB5B+oQEEFRI0G3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dAgQDAQIACQPQEhMAAAAAAAMASHBheW1lbnQ6YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQ=='
 password = 'fixture passphrase only'
 quotes, checkouts, approvals, submissions, status_reads = [], [], [], [], []
+rail_responses = []
+rail_status, rail_operational = 503, False
 errors = []
 
 
@@ -69,7 +76,10 @@ def serve(route):
         return route.fulfill(status=204, headers=cors)
     path = url.path.removeprefix('/api/privatepay/')
     if path == 'status':
-        return route.fulfill(json={'enabled': True, 'operational': True}, headers=cors)
+        assert req.method == 'GET' and not url.query and not req.post_data
+        assert 'authorization' not in req.headers and 'payment-signature' not in req.headers
+        rail_responses.append((rail_status, rail_operational))
+        return route.fulfill(status=rail_status, json={'enabled': True, 'operational': rail_operational}, headers=cors)
     if path == 'route-audit':
         return route.fulfill(json={'read_only': True, 'asset': mint, 'treasury': merchant,
                                    'privatepay_x402_pay_to': merchant, 'merchant_pay_to_matches_treasury': True}, headers=cors)
@@ -137,8 +147,11 @@ def nav(page, name):
     page.locator('#wallet-navigation').get_by_role('button', name=name, exact=True).click()
 
 
-def guest(page):
-    page.goto(origin, wait_until='commit', timeout=90000)
+def enter(page):
+    page.goto(origin + entry, wait_until='commit', timeout=90000)
+    if signed_in:
+        expect(page.locator('.account-button')).to_contain_text('Fixture account')
+        return
     button = page.get_by_role('button', name='Explore privately without sign-in')
     if button.is_visible():
         button.click()
@@ -155,7 +168,7 @@ with sync_playwright() as play:
     context.set_default_timeout(90000)
     expect.set_options(timeout=90000)
     page = context.new_page()
-    guest(page)
+    enter(page)
     nav(page, 'Wallets')
     tools = page.locator('.wallet-local-tools')
     tools.locator('summary').click()
@@ -173,14 +186,40 @@ with sync_playwright() as play:
     expect(page.get_by_role('region', name='Service quote')).to_contain_text('1.250000 USDC')
     assert len(quotes) == 1 and not checkouts and not approvals and not submissions
     stale_tab = context.new_page()
-    guest(stale_tab)
+    enter(stale_tab)
     nav(stale_tab, 'PrivatePAY')
     expect(stale_tab.get_by_label('Requested amount (USDC)')).to_have_value('')
     page.get_by_role('button', name='Prepare reviewed checkout').click()
     expect(page.get_by_role('button', name='Sign & verify payment')).to_be_visible()
     assert checkouts == quotes and not approvals and not submissions
     page.get_by_label('Unlock local wallet').fill(password)
-    page.get_by_role('button', name='Sign & verify payment').click()
+    sign = page.get_by_role('button', name='Sign & verify payment')
+    expect(sign).to_be_disabled()
+    expect(page.get_by_text('PrivatePAY status unavailable', exact=True)).to_be_visible()
+    paying_wallet = page.get_by_role('combobox', name='Paying wallet')
+    selected_payer = paying_wallet.input_value()
+    assert selected_payer.startswith('local:')
+    request_id = checkouts[0][0]  # Binds the original quote nonce, amount, resource and provider.
+    review = page.locator('.quote-result')
+    original_review = review.inner_text()
+    assert request_id in original_review and payment_id in original_review
+    previous_reads = len(rail_responses)
+    assert rail_responses == [(503, False)] * previous_reads and previous_reads > 0
+    retry = page.get_by_role('button', name='Retry PrivatePAY rail status')
+    rail_status = 200
+    with page.expect_response(lambda res: res.url == exchange + '/api/privatepay/status' and res.status == 200):
+        retry.click()
+    expect(retry).to_be_enabled()
+    expect(sign).to_be_disabled()
+    rail_operational = True
+    retry.click()
+    expect(sign).to_be_enabled()
+    expect(retry).to_have_count(0)
+    expect(paying_wallet).to_have_value(selected_payer)
+    assert rail_responses[previous_reads:] == [(200, False), (200, True)]
+    assert review.inner_text() == original_review
+    assert len(quotes) == len(checkouts) == 1 and not approvals and not submissions and not status_reads
+    sign.click()
     expect(page.get_by_role('button', name='Confirm payment & settle')).to_be_visible()
     assert len(approvals) == 1 and not submissions
     page.get_by_role('button', name='Confirm payment & settle').click()
@@ -196,8 +235,9 @@ with sync_playwright() as play:
     assert len(checkouts) == len(submissions) == 1
     stale_tab.close()
     page.close()
+    rail_status, rail_operational = 503, False
     page = context.new_page()
-    guest(page)
+    enter(page)
     nav(page, 'PrivatePAY')
     expect(page.get_by_text('Settlement is unresolved.', exact=False)).to_be_visible()
     assert not status_reads and len(checkouts) == len(approvals) == len(submissions) == 1
@@ -208,12 +248,32 @@ with sync_playwright() as play:
     expect(page.get_by_role('region', name='Service quote')).to_contain_text('2.500000 USDC')
     assert len(quotes) == len(set(q[0] for q in quotes)) == 3 and len(checkouts) == 1
     expect(page.get_by_role('button', name='Prepare reviewed checkout')).to_have_count(0)
+    retry = page.get_by_role('button', name='Retry PrivatePAY rail status')
+    previous_reads = len(rail_responses)
+    rail_status = 200
+    with page.expect_response(lambda res: res.url == exchange + '/api/privatepay/status' and res.status == 200):
+        retry.click()
+    expect(retry).to_be_enabled()
+    expect(page.get_by_text('Settlement is unresolved.', exact=False)).to_be_visible()
+    expect(page.get_by_text(request_id, exact=True)).to_be_visible()
+    expect(page.get_by_role('region', name='Service quote')).to_contain_text('2.500000 USDC')
+    assert not status_reads and len(checkouts) == len(approvals) == len(submissions) == 1
     page.get_by_label('Unlock local wallet').fill(password)
     page.get_by_role('button', name='Sign to check payment status').click()
     expect(page.get_by_text('Receipt verified with the original payer', exact=True)).to_be_visible()
     expect(page.get_by_text('Service fulfillment is unconfirmed.', exact=False)).to_be_visible()
     expect(page.get_by_role('button', name='Start a new payment')).to_be_enabled()
-    assert status_reads == submissions and len(submissions) == 1 and not errors
-    print(f'PASS Chromium {browser.version} 390px · public fixture vault · 3 read-only quotes · 1 checkout · 1 payment signature · 1 settlement request · stale tab blocked · closed tab recovery · 1 payer-signed receipt read · fulfillment unconfirmed', flush=True)
+    receipt = page.get_by_text('privatepay:' + 'b' * 32, exact=True)
+    expect(receipt).to_be_visible()
+    rail_operational = True
+    retry.click()
+    expect(page.get_by_text('PrivatePAY rail ready', exact=True)).to_be_visible()
+    expect(receipt).to_be_visible()
+    expect(page.get_by_role('combobox', name='Paying wallet')).to_have_value(selected_payer)
+    assert rail_responses[previous_reads:] == [(200, False), (200, True)]
+    assert len(quotes) == 3 and len(checkouts) == len(approvals) == len(submissions) == 1
+    assert status_reads == submissions == [request_id] and not errors
+    scope = 'signed-in fixture' if signed_in else 'guest'
+    print(f'PASS Chromium {browser.version} 390px · {scope} · 503 → inactive → ready · 4 explicit readiness GETs · original payer and reviewed checkout retained · 3 read-only quotes · 1 checkout · 1 payment signature · 1 settlement request · stale tab blocked · closed tab recovery · 1 payer-signed receipt read · fulfillment unconfirmed', flush=True)
     context.close()
     browser.close()

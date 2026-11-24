@@ -74,6 +74,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, status
   const [passphrase, setPassphrase] = useState('')
   const [localError, setLocalError] = useState('')
   const [railState, setRailState] = useState<'loading' | 'live' | 'unavailable'>('loading')
+  const [railCheck, setRailCheck] = useState(0)
   const [holder, setHolder] = useState<{ key: string; session: Session; client: PrivatePayClient }>()
   const localPayer = wallets.find(wallet => `local:${wallet.id}` === payerId)
   const externalPayer = connectedWallets.find((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> =>
@@ -145,7 +146,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, status
       if (!abort.signal.aborted) setRailState(ready ? 'live' : 'unavailable')
     }).catch(() => { if (!abort.signal.aborted) setRailState('unavailable') })
     return () => abort.abort()
-  }, [])
+  }, [railCheck])
 
   const signAndVerify = async () => {
     const signingOwner = ownerKey
@@ -207,7 +208,13 @@ export default function Payments({ onToast, onNavigate, connectedWallets, status
       <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
       <h2>Private payments</h2>
       <p>PrivatePAY is the payment service. It uses x402, an HTTP protocol for payment requests. Review the exact USDC amount and merchant before signing and confirming settlement.</p>
-      <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b>{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small></div><ShieldCheck size={19} /></div>
+      <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b role="status">{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small>
+        {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&
+          <button type="button" className="text-action" disabled={railState === 'loading'} onClick={() => {
+            setRailState('loading')
+            setRailCheck(previous => previous + 1)
+          }}>Retry PrivatePAY rail status</button>}
+      </div><ShieldCheck size={19} /></div>
       <div className="payment-disclosure"><ShieldCheck size={17} /><span>Your recovery phrase stays in the local vault. Wallet approval signs this payment; only your separate confirmation requests settlement.</span></div>
       <div className="payment-disclosure"><LockKeyhole size={16} /><span>This device saves the payer, checkout terms and private receipt reference for recovery. Starting a new payment clears that record.</span></div>
       <div className="payment-disclosure"><LockKeyhole size={16} /><span>The facilitator can see payment details. Private settlement is on the ephemeral rollup; deposits and withdrawals have a separate public-chain boundary.</span></div>
