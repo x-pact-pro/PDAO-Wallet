@@ -24,7 +24,7 @@ function connectionFailure(error: unknown) {
     }
   }
   // SDK and native errors can include the private pairing link.
-  return 'Could not connect. Choose a wallet that supports ETH transfers on Ethereum mainnet and try again.'
+  return 'Could not connect. Choose a wallet that supports Ethereum Mainnet transaction approval and try again.'
 }
 
 export default function WalletConnectSigning({ projectId, accountScope, onSession }: Props) {
@@ -144,7 +144,7 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
   return <div className="wallet-provider-group" role="group" aria-label="WalletConnect signing">
     <div className="wallet-provider-title"><b>WalletConnect signing</b></div>
     <div className="walletconnect-import wallet-provider-context">
-      <p>Connect one Ethereum mainnet account to send native ETH. Review each transfer in PDAO, then open your wallet to approve or decline it.</p>
+      <p>Connect one Ethereum Mainnet account. Review each transfer, swap or USDC bridge action in PDAO, then open your wallet to approve or decline that exact transaction.</p>
       {phase === 'idle' && <>
         {nativeAvailable && <button type="button" className="button-secondary" disabled={scanRequested} onClick={() => {
           setLocalWallets([])

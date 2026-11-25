@@ -2,6 +2,7 @@ import { Interface, Transaction, getAddress, getBytes, hexlify, keccak256, recov
 import { PublicKey } from '@solana/web3.js'
 import { assertCctpIntent, validateCctpAttestation, type CctpAttestation, type CctpIntent } from './cctpStatus'
 import type { Eip1193Provider } from './externalWallets'
+import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './walletConnectSigner'
 import type { NativeReview, NativeRpc } from './nativeSend'
 
 // Circle CCTP V2 mainnet contracts; domains are CCTP domains, not chain IDs.
@@ -639,10 +640,16 @@ export async function submitCctpEthereum(input: {
   await input.persist(pending)
   try {
     requireCurrentHandoff(input, pending)
+    const transaction = { from: review.payer, to: review.to, data: review.data, value: '0x0',
+      gas: toQuantity(BigInt(review.gas)), gasPrice: toQuantity(BigInt(review.gasPrice)),
+      nonce: toQuantity(review.nonce), chainId: '0x1' }
+    if (isWalletConnectSigner(signer.provider)) {
+      try { authorizeWalletConnectTransaction(signer.provider, transaction, review.expiresAt) }
+      catch (error) { throw new CctpHandoffNotInvokedError(pending, error) }
+    }
     let result: unknown
     try {
-      result = await signer.provider.request({ method: 'eth_sendTransaction', params: [{ from: review.payer, to: review.to, data: review.data,
-        value: '0x0', gas: toQuantity(BigInt(review.gas)), gasPrice: toQuantity(BigInt(review.gasPrice)), nonce: toQuantity(review.nonce), chainId: '0x1' }] })
+      result = await signer.provider.request({ method: 'eth_sendTransaction', params: [transaction] })
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 4001) throw new CctpUserRejectedError(pending, error)
       throw error

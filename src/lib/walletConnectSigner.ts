@@ -36,8 +36,19 @@ export type WalletConnectSignerHandle = Readonly<{
 }>
 
 const signerProviders = new WeakSet<Eip1193Provider>()
+const reviewedTransactionAuthorizers = new WeakMap<Eip1193Provider, (transaction: unknown, expiresAt: number) => void>()
 export function isWalletConnectSigner(provider: Eip1193Provider): boolean {
   return signerProviders.has(provider)
+}
+
+/**
+ * Permit one exact contract transaction built and reviewed by a wallet-owned flow.
+ * The WalletConnect session itself still receives only eth_sendTransaction.
+ */
+export function authorizeWalletConnectTransaction(provider: Eip1193Provider, transaction: unknown, expiresAt: number) {
+  const authorize = reviewedTransactionAuthorizers.get(provider)
+  if (!authorize) throw new Error('This wallet does not support reviewed WalletConnect transactions.')
+  authorize(transaction, expiresAt)
 }
 
 function rpcError(code: number, message: string) {
@@ -80,6 +91,28 @@ function nativePayment(params: unknown[], account: string) {
     throw rpcError(4200, 'WalletConnect supports only reviewed Ethereum Mainnet ETH transfers.')
   }
   return tx
+}
+
+function reviewedContractTransaction(value: unknown, account: string) {
+  const tx = object(value)
+  const keys = Object.keys(tx ?? {})
+  const allowed = ['from', 'to', 'value', 'data', 'gas', 'gasPrice', 'nonce', 'chainId', 'type']
+  const target = address(tx?.to)
+  if (!tx || Object.getPrototypeOf(value) !== Object.prototype || keys.some(key => !allowed.includes(key)) ||
+      keys.length < 8 || keys.length > allowed.length || address(tx.from) !== account || !target || /^0x0{40}$/i.test(target) ||
+      !boundQuantity(tx.value, 64) || !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n ||
+      !boundQuantity(tx.gasPrice, 64) || !boundQuantity(tx.nonce, 16) || tx.chainId !== '0x1' ||
+      typeof tx.data !== 'string' || tx.data.length > 65_538 || !/^0x(?:[0-9a-fA-F]{2})+$/.test(tx.data) ||
+      (tx.type !== undefined && tx.type !== '0x0')) {
+    throw rpcError(4200, 'WalletConnect requires one exact, reviewed Ethereum Mainnet contract transaction.')
+  }
+  return {
+    tx,
+    fingerprint: JSON.stringify([
+      address(tx.from)?.toLowerCase(), target.toLowerCase(), tx.value, tx.data.toLowerCase(),
+      tx.gas, tx.gasPrice, tx.nonce, tx.chainId, tx.type ?? null,
+    ]),
+  }
 }
 
 function nativeReadParams(method: WalletConnectEthereumReadMethod, params: unknown[], account: string): unknown[] | undefined {
@@ -133,7 +166,7 @@ async function createClient(projectId: string, origin: string) {
     projectId, relayUrl: 'wss://relay.walletconnect.org', storage, customStoragePrefix: `pdao-eth-sign-${crypto.randomUUID()}`,
     telemetryEnabled: false, logger: 'silent',
     metadata: {
-      name: 'PrivateDAO Wallet', url: origin, description: 'Review and approve Ethereum Mainnet ETH transfers.',
+      name: 'PrivateDAO Wallet', url: origin, description: 'Review and approve Ethereum Mainnet transactions.',
       icons: [`${origin}/icons/pdao-128.png`],
     },
   })
@@ -166,12 +199,14 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
   const listeners = new Map<string, Set<Listener>>()
   let active = true
   let pending = false
+  let reviewedTransaction: { fingerprint: string; expiresAt: number } | undefined
   let expiryTimer: ReturnType<typeof setTimeout>
   let closing: Promise<void> | undefined
 
   function close() {
     if (closing) return closing
     active = false
+    reviewedTransaction = undefined
     closing = Promise.resolve().then(() => closeClient(client))
     clearTimeout(expiryTimer)
     options.signal.removeEventListener('abort', invalidate)
@@ -218,8 +253,18 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
   }
 
   async function send(params: unknown[]) {
-    const tx = nativePayment(params, account)
     if (pending) throw rpcError(-32002, 'A WalletConnect wallet approval is already pending.')
+    const intent = reviewedTransaction
+    reviewedTransaction = undefined
+    const supplied = params.length === 1 ? object(params[0]) : undefined
+    const tx = typeof supplied?.data === 'string' && supplied.data !== '0x'
+      ? (() => {
+        const reviewed = reviewedContractTransaction(params[0], account)
+        if (!intent || Date.now() >= intent.expiresAt || reviewed.fingerprint !== intent.fingerprint)
+          throw rpcError(4200, 'This WalletConnect contract transaction was not authorized by its current wallet review.')
+        return { ...reviewed.tx }
+      })()
+      : nativePayment(params, account)
     pending = true
     const request = { method: sendMethod, params: [tx] }
     const sent = (notice: { topic: string; chainId: string; request: unknown }) => {
@@ -243,6 +288,15 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
       client.off('session_request_sent', sent)
       pending = false
     }
+  }
+
+  function authorizeTransaction(transaction: unknown, expiresAt: number) {
+    if (!isActive()) throw rpcError(4900, 'WalletConnect is disconnected.')
+    if (pending || reviewedTransaction) throw rpcError(-32002, 'Another WalletConnect transaction approval is already pending.')
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + requestSeconds * 1000)
+      throw rpcError(4200, 'The reviewed WalletConnect transaction has an invalid expiry.')
+    const reviewed = reviewedContractTransaction(transaction, account)
+    reviewedTransaction = { fingerprint: reviewed.fingerprint, expiresAt }
   }
 
   const provider: Eip1193Provider = {
@@ -274,6 +328,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     removeListener(event, listener) { listeners.get(event)?.delete(listener) },
   }
   signerProviders.add(provider)
+  reviewedTransactionAuthorizers.set(provider, authorizeTransaction)
   client.on('session_update', update)
   client.on('session_event', event)
   client.on('session_delete', deleteOrExpire)
@@ -331,7 +386,7 @@ export async function connectWalletConnectSigner(options: WalletConnectSignerOpt
     const account = approvedAccount(session.namespaces)
     if (session.pairingTopic !== topic || !/^[a-f0-9]{64}$/.test(session.topic) || topic === session.topic || !account ||
         session.acknowledged !== true || !Number.isSafeInteger(session.expiry) || session.expiry * 1000 <= Date.now()) {
-      throw new Error('WalletConnect did not approve the requested single-account Ethereum Mainnet transfer permissions.')
+      throw new Error('WalletConnect did not approve the requested single-account Ethereum Mainnet transaction permissions.')
     }
     handle = signerHandle(client, session, account, options)
     if (!handle.isActive()) throw rpcError(4900, 'WalletConnect permissions changed before connection finished.')

@@ -8,7 +8,7 @@ import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
 import { tradePriceSummary } from './lib/executionPrice'
 import './EthereumSwapDesk.css'
 import { checkNativeWallet } from './lib/nativeSend'
-import { isWalletConnectSigner } from './lib/walletConnectSigner'
+import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './lib/walletConnectSigner'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
 import {
@@ -169,7 +169,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
         local,
       })),
       ...connectedWallets.flatMap((external) =>
-        external.chain === 'evm' && /^0x0*1$/i.test(external.chainId) && !isWalletConnectSigner(external.provider)
+        external.chain === 'evm' && /^0x0*1$/i.test(external.chainId)
           ? [{ id: external.id, address: external.address, name: external.name, external }]
           : [],
       ),
@@ -363,11 +363,21 @@ function EthereumAccountDesk({
             retained(null)
             throw reason
           }
+          const transaction = swapTransaction(r)
+          if (isWalletConnectSigner(wallet.external.provider)) {
+            try {
+              authorizeWalletConnectTransaction(wallet.external.provider, transaction, r.quote.deadline * 1000)
+            } catch {
+              await db.change(held, null)
+              retained(null)
+              throw Error('The reviewed transaction could not be authorized in WalletConnect. Review it again before continuing.')
+            }
+          }
           let result: unknown
           try {
             result = await wallet.external.provider.request({
               method: 'eth_sendTransaction',
-              params: [swapTransaction(r)],
+              params: [transaction],
             })
           } catch (reason) {
             if (reason && typeof reason === 'object' && 'code' in reason && reason.code === 4001) {

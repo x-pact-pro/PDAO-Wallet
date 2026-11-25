@@ -5,7 +5,7 @@ import {
   createNativeRpc, nativeIntent, prepareNativeReview, readNativePending, recordWalletHandoff, submitNativeTransfer,
   type NativePendingStorage,
 } from './nativeSend'
-import { connectWalletConnectSigner, isWalletConnectSigner } from './walletConnectSigner'
+import { authorizeWalletConnectTransaction, connectWalletConnectSigner, isWalletConnectSigner } from './walletConnectSigner'
 
 const chainId = 'eip155:1'
 const account = `0x${'12'.repeat(20)}`
@@ -251,6 +251,61 @@ describe('WalletConnect Ethereum native signer', () => {
     }
     await expect(provider.request({ method: 'eth_sendTransaction', params: [Object.create(transfer)] })).rejects.toMatchObject({ code: 4200 })
     expect(f.options.readEthereum).toHaveBeenCalledTimes(3)
+    expect(f.client.request).not.toHaveBeenCalled()
+    await handle.close()
+  })
+
+  it('permits only one unexpired contract transaction matching the current wallet review', async () => {
+    const f = fixture()
+    const handle = await f.connect()
+    const { provider } = handle.option
+    const contractCall = {
+      from: account, to: recipient, value: '0x0', data: '0x12345678',
+      gas: '0x186a0', gasPrice: '0x2', nonce: '0x7', chainId: '0x1', type: '0x0',
+    }
+
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).rejects.toMatchObject({ code: 4200 })
+    expect(f.client.request).not.toHaveBeenCalled()
+
+    authorizeWalletConnectTransaction(provider, contractCall, Date.now() + 60_000)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [{ ...contractCall, value: '0x1' }] }))
+      .rejects.toMatchObject({ code: 4200 })
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).rejects.toMatchObject({ code: 4200 })
+    expect(f.client.request).not.toHaveBeenCalled()
+
+    authorizeWalletConnectTransaction(provider, contractCall, Date.now() + 60_000)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).resolves.toBe(hash)
+    expect(f.client.request).toHaveBeenCalledOnce()
+    expect(f.client.request.mock.calls[0][0].request).toEqual({ method: 'eth_sendTransaction', params: [contractCall] })
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).rejects.toMatchObject({ code: 4200 })
+    expect(f.client.request).toHaveBeenCalledOnce()
+    await handle.close()
+  })
+
+  it('rejects malformed or expired reviewed contract transactions before WalletConnect handoff', async () => {
+    const f = fixture()
+    const handle = await f.connect()
+    const { provider } = handle.option
+    const contractCall = {
+      from: account, to: recipient, value: '0x0', data: '0x12345678',
+      gas: '0x186a0', gasPrice: '0x2', nonce: '0x7', chainId: '0x1',
+    }
+    for (const invalid of [
+      { ...contractCall, chainId: '0x5' },
+      { ...contractCall, to: '0x0000000000000000000000000000000000000000' },
+      { ...contractCall, data: '0x123' },
+      { ...contractCall, type: '0x2' },
+      Object.create(contractCall),
+    ]) {
+      expect(() => authorizeWalletConnectTransaction(provider, invalid, Date.now() + 60_000)).toThrow()
+    }
+    expect(() => authorizeWalletConnectTransaction(provider, contractCall, Date.now())).toThrow()
+
+    vi.useFakeTimers()
+    const expiresAt = Date.now() + 500
+    authorizeWalletConnectTransaction(provider, contractCall, expiresAt)
+    await vi.advanceTimersByTimeAsync(501)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).rejects.toMatchObject({ code: 4200 })
     expect(f.client.request).not.toHaveBeenCalled()
     await handle.close()
   })
