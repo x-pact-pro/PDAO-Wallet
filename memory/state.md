@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — da346a1
+
+**Commit:** `da346a1` — Fix Amplify rollback baseline discovery
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 49ec946
 
 **Commit:** `49ec946` — Fix Amplify CI deployment role and pagination
