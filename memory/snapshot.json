@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-26T09:47:43Z",
+    "generated": "2026-11-26T10:07:14Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "8caf45b3d0dbacdbcb9f40248a5dd2322de0574a",
-    "short": "8caf45b",
-    "message": "Fix Auth0 default client grant definitions",
-    "date": "2026-11-26T11:47:32+02:00",
+    "sha": "1b9702c2e0ae03a23545ad3ceef61f80ad699a9d",
+    "short": "1b9702c",
+    "message": "Exclude Auth0-managed system API from tenant sync",
+    "date": "2026-11-26T12:07:03+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
     "files_changed": 1
