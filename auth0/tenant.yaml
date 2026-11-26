@@ -2666,7 +2666,6 @@ connectionProfiles:
     enabled_features:
       - scim
       - universal_logout
-      - directory_sync
     organization:
       show_as_button: none
       assign_membership_on_login: none
