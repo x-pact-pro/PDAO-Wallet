@@ -7,6 +7,13 @@ import {
 import { walletConnectProjectId } from './lib/walletConnectAccountImport'
 import { walletConnectMetadataOrigin } from './lib/walletConnectionModes'
 import { connectWalletConnectSigner, type WalletConnectSignerHandle } from './lib/walletConnectSigner'
+import type { EvmNetwork } from './lib/nativeSend'
+
+const signingNetworks: { id: EvmNetwork; label: string }[] = [
+  { id: 'ethereum', label: 'Ethereum Mainnet' },
+  { id: 'base', label: 'Base Mainnet' },
+  { id: 'arbitrum', label: 'Arbitrum One' },
+]
 
 type Props = {
   projectId?: string
@@ -24,7 +31,7 @@ function connectionFailure(error: unknown) {
     }
   }
   // SDK and native errors can include the private pairing link.
-  return 'Could not connect. Choose a wallet that supports Ethereum Mainnet transaction approval and try again.'
+  return 'Could not connect. Choose a wallet that supports the selected EVM network and try again.'
 }
 
 export default function WalletConnectSigning({ projectId, accountScope, onSession }: Props) {
@@ -41,6 +48,7 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
   const [localWallets, setLocalWallets] = useState<NativeWallet[]>([])
   const [nativeAvailable, setNativeAvailable] = useState(false)
   const [scanRequested, setScanRequested] = useState(false)
+  const [network, setNetwork] = useState<EvmNetwork>('ethereum')
 
   useLayoutEffect(() => () => {
     const attempt = current.current
@@ -84,17 +92,22 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
     const { signal } = attempt.controller
     setScanRequested(false)
     setPhase('pairing')
-    setNotice('Starting the Ethereum mainnet signing connection…')
+    const networkLabel = signingNetworks.find(item => item.id === network)!.label
+    setNotice(`Starting the ${networkLabel} signing connection…`)
     let expiry = Infinity
     let launchFailed = false
     let approved: WalletConnectSignerHandle | undefined
     try {
       const rpc = createNativeRpc({ solana: [], evm: [
         window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com',
-      ] })
+      ], evmByNetwork: {
+        ethereum: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+        base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
+        arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+      } })
       approved = await connectWalletConnectSigner({
-        projectId, appOrigin, signal,
-        readEthereum: (method, params) => rpc.read('evm', method, params, value => value),
+        projectId, appOrigin, network, signal,
+        readEthereum: (method, params) => rpc.read('evm', method, params, value => value, false, false, network),
         async showPairing(uri, expiresAt) {
           signal.throwIfAborted()
           expiry = expiresAt
@@ -144,8 +157,13 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
   return <div className="wallet-provider-group" role="group" aria-label="WalletConnect signing">
     <div className="wallet-provider-title"><b>WalletConnect signing</b></div>
     <div className="walletconnect-import wallet-provider-context">
-      <p>Connect one Ethereum Mainnet account. Review each transfer, swap or USDC bridge action in PDAO, then open your wallet to approve or decline that exact transaction.</p>
+      <p>Choose one EVM Mainnet. Review each transfer, swap or USDC bridge action in PDAO, then open your wallet to approve or decline that exact transaction.</p>
       {phase === 'idle' && <>
+        <label className="walletconnect-network">Signing network
+          <select value={network} onChange={event => setNetwork(event.target.value as EvmNetwork)}>
+            {signingNetworks.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
         {nativeAvailable && <button type="button" className="button-secondary" disabled={scanRequested} onClick={() => {
           setLocalWallets([])
           setNotice('Checking for installed wallets…')
@@ -157,7 +175,7 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
         <button type="button" className="button-secondary" onClick={() => void connect()}>Connect by QR from another device</button>
       </>}
       <p role="status">{notice}</p>
-      {qr && <div className="walletconnect-pairing"><img src={qr} alt="WalletConnect pairing code for Ethereum mainnet signing" /></div>}
+      {qr && <div className="walletconnect-pairing"><img src={qr} alt={`WalletConnect pairing code for ${signingNetworks.find(item => item.id === network)!.label} signing`} /></div>}
       {phase === 'pairing' && <button type="button" className="button-secondary" autoFocus onClick={cancel}>Cancel signing connection</button>}
     </div>
   </div>

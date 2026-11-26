@@ -366,7 +366,7 @@ function App() {
       const wallet = await connectEvmWallet(handle.option)
       if (owner !== remoteSessions.current || sessions !== walletSessions.current || !handle.isActive()) throw new Error('WalletConnect session expired.')
       sessions.add(wallet)
-      setToast('WalletConnect connected for reviewed Ethereum Mainnet transactions.')
+      setToast('WalletConnect connected for reviewed EVM Mainnet transactions.')
     } catch (error) {
       void handle.close().catch(() => {})
       throw error
