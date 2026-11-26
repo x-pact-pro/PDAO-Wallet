@@ -18,6 +18,12 @@ function fields(body, names) {
       names.some(name => typeof body[name] !== 'string' || !body[name] || body[name].length > 96)) fail('invalid_request')
 }
 
+function rejectRequest(req, code, statusCode) {
+  // Drain rejected request bodies before replying so Node 24 does not reset the connection.
+  req.resume()
+  fail(code, statusCode)
+}
+
 function createLoopbackBilling({ clock = Date.now, store = new MemoryBillingStore() } = {}) {
   if (process.env.NODE_ENV === 'production') throw Error('Billing simulation requires development mode')
   const key = randomBytes(32)
@@ -76,9 +82,11 @@ function createLoopbackBilling({ clock = Date.now, store = new MemoryBillingStor
     res.setHeader('Content-Type', 'application/json')
     try {
       if (req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== '127.0.0.1:5174' || req.headers.origin !== origin ||
-          (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) fail('loopback_origin_required', 403)
-      if (req.method !== 'POST') fail('method_not_allowed', 405)
-      if (req.headers['content-type'] !== 'application/json') fail('json_required', 415)
+          (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+        rejectRequest(req, 'loopback_origin_required', 403)
+      }
+      if (req.method !== 'POST') rejectRequest(req, 'method_not_allowed', 405)
+      if (req.headers['content-type'] !== 'application/json') rejectRequest(req, 'json_required', 415)
       let length = 0
       const chunks = []
       for await (const chunk of req) {
