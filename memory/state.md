@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — 8caf45b
+
+**Commit:** `8caf45b` — Fix Auth0 default client grant definitions
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 013bedd
 
 **Commit:** `013bedd` — Fix Auth0 connection profile deployment validation

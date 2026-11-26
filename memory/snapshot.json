@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T09:35:08Z",
+    "generated": "2026-11-26T09:47:43Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "013bedd7692ad09162d00f7064648d0170c59858",
-    "short": "013bedd",
-    "message": "Fix Auth0 connection profile deployment validation",
-    "date": "2026-11-26T11:34:58+02:00",
+    "sha": "8caf45b3d0dbacdbcb9f40248a5dd2322de0574a",
+    "short": "8caf45b",
+    "message": "Fix Auth0 default client grant definitions",
+    "date": "2026-11-26T11:47:32+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 2
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
