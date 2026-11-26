@@ -1,10 +1,12 @@
-import { getPublicKeyAsync } from '@noble/ed25519'
+import { getPublicKeyAsync, signAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { mnemonicToSeed } from '@scure/bip39'
 import { HDNodeWallet, type TransactionRequest } from 'ethers'
 import { derivePath } from 'ed25519-hd-key'
 import { Keypair, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { checkRecoveryPhrase } from './mnemonic'
+import { checkRecoveryPhrase } from './mnemonic.ts'
+import { privatePayJobResultMessage, privatePayStatusMessage, type PrivatePayJobResultProof, type PrivatePayStatusProof } from './privatepayClient.ts'
+import { privatePayBalanceMessage, type BalanceChallenge } from './privatePayBalance.ts'
 
 const databaseName = 'pdao-wallet-vault-v1'
 const storeName = 'wallets'
@@ -135,6 +137,58 @@ export async function unlockWallet(record: WalletRecord, passphrase: string): Pr
   return decryptWalletPhrase(record, passphrase)
 }
 
+async function deriveSolanaSigningSeed(record: WalletRecord, passphrase: string): Promise<Uint8Array> {
+  const phrase = await decryptWalletPhrase(record, passphrase)
+  const seed = await mnemonicToSeed(phrase)
+  try {
+    const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
+    return derivePath("m/44'/501'/0'/0'", seedHex).key
+  } finally { seed.fill(0) }
+}
+
+/** Used inside the private read worker. Keep the account seed inside its synchronous derivation. */
+export async function deriveLocalReadAuthority<T>(
+  record: WalletRecord, passphrase: string, signal: AbortSignal, derive: (seed: Uint8Array) => T,
+): Promise<T> {
+  signal.throwIfAborted()
+  const seed = await deriveSolanaSigningSeed(record, passphrase)
+  try {
+    if (bs58.encode(await getPublicKeyAsync(seed)) !== record.solanaAddress) throw new Error('Wallet address mismatch.')
+    signal.throwIfAborted()
+    return derive(seed)
+  } finally { seed.fill(0) }
+}
+
+export async function signPrivatePayStatus(record: WalletRecord, passphrase: string, proof: PrivatePayStatusProof, signal: AbortSignal): Promise<Uint8Array> {
+  return signPayerReadMessage(record, passphrase, proof.payer, privatePayStatusMessage(proof), signal)
+}
+
+export function signPrivatePayJobResult(record: WalletRecord, passphrase: string, proof: PrivatePayJobResultProof, signal: AbortSignal) {
+  return signPayerReadMessage(record, passphrase, proof.payer, privatePayJobResultMessage(proof), signal)
+}
+
+async function signPayerReadMessage(record: WalletRecord, passphrase: string, payer: string, message: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
+  if (record.solanaAddress !== payer) throw new Error('Select the original payer to read this purchase.')
+  signal.throwIfAborted()
+  const seed = await deriveSolanaSigningSeed(record, passphrase)
+  try {
+    if (bs58.encode(await getPublicKeyAsync(seed)) !== payer) throw new Error('The unlocked wallet does not match the original payer.')
+    signal.throwIfAborted()
+    return await signAsync(message, seed)
+  } finally { seed.fill(0) }
+}
+
+export async function signPrivatePayBalanceChallenge(record: WalletRecord, passphrase: string, proof: BalanceChallenge, signal: AbortSignal) {
+  signal.throwIfAborted()
+  privatePayBalanceMessage(proof, record.solanaAddress)
+  const seed = await deriveSolanaSigningSeed(record, passphrase)
+  try {
+    if (bs58.encode(await getPublicKeyAsync(seed)) !== proof.wallet) throw new Error('The unlocked wallet does not match the protected balance owner.')
+    signal.throwIfAborted()
+    return await signAsync(privatePayBalanceMessage(proof, record.solanaAddress), seed)
+  } finally { seed.fill(0) }
+}
+
 export async function signPreparedSolanaTransaction(
   record: WalletRecord,
   passphrase: string,
@@ -148,11 +202,7 @@ export async function signPreparedSolanaTransaction(
     throw new Error('The quoted wallet is not an authorized signer for this transaction.')
   }
 
-  const phrase = await decryptWalletPhrase(record, passphrase)
-  const mnemonicSeed = await mnemonicToSeed(phrase)
-  const seedHex = Array.from(mnemonicSeed, byte => byte.toString(16).padStart(2, '0')).join('')
-  const derivedSeed = derivePath("m/44'/501'/0'/0'", seedHex).key
-  mnemonicSeed.fill(0)
+  const derivedSeed = await deriveSolanaSigningSeed(record, passphrase)
 
   let signer: Keypair | undefined
   let signerSecret: Uint8Array | undefined

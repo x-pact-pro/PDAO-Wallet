@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "critical": true,
+  "nodeMajor": 24,
+  "nodeVersion": "24.10.0",
+  "toolchains": {
+    "rust": {
+      "required": false,
+      "reason": "Wallet-Core contains no Cargo workspace or Rust production source."
+    },
+    "nextjs": {
+      "required": false,
+      "reason": "Wallet-Core is the React and Vite application; Next.js is not a production dependency."
+    }
+  },
+  "deploymentPolicy": "Use each publisher's documented deployment workflow. MCP is the contract and verification source, not a substitute deployment mechanism.",
+  "productionSurfaces": ["web", "chrome", "android", "auth0"],
+  "providers": [
+    {
+      "id": "magicblock",
+      "publisher": "MagicBlock",
+      "officialMcp": "https://payments.magicblock.app/mcp",
+      "officialContract": "https://payments.magicblock.app/doc"
+    },
+    {
+      "id": "solana",
+      "publisher": "Solana Foundation",
+      "officialMcp": "mcp__solana_mcp",
+      "officialContract": "https://solana.com/docs"
+    },
+    {
+      "id": "base",
+      "publisher": "Base",
+      "officialDocs": "https://docs.base.org/chain/get-started/network-info",
+      "mcpGap": "No publisher-operated Base MCP server is configured. Native ETH sends use the documented Base Mainnet JSON-RPC endpoint, verify chain ID 8453, and remain limited to locally reviewed wallet-signed transfers."
+    },
+    {
+      "id": "arbitrum",
+      "publisher": "Arbitrum",
+      "officialDocs": "https://docs.arbitrum.io/for-devs/dev-tools-and-resources/chain-info",
+      "mcpGap": "No publisher-operated Arbitrum MCP server is configured. Native ETH sends use the documented Arbitrum One JSON-RPC endpoint, verify chain ID 42161, and remain limited to locally reviewed wallet-signed transfers."
+    },
+    {
+      "id": "helius",
+      "publisher": "Helius",
+      "officialMcp": "mcp__helius_docs",
+      "officialContract": "https://www.helius.dev/docs"
+    },
+    {
+      "id": "jupiter",
+      "publisher": "Jupiter",
+      "officialMcp": "mcp__jupiter",
+      "officialContract": "https://dev.jup.ag"
+    },
+    {
+      "id": "walletconnect",
+      "publisher": "Reown",
+      "officialMcp": "mcp__walletconnect",
+      "officialContract": "https://docs.reown.com"
+    },
+    {
+      "id": "lifi",
+      "publisher": "LI.FI",
+      "officialDocs": "https://docs.li.fi",
+      "mcpGap": "No publisher-operated LI.FI MCP server is configured. The wallet uses the official LI.FI SDK for EVM Mainnet quotes and status, while transaction simulation and user signing remain in the wallet."
+    },
+    {
+      "id": "web3auth",
+      "publisher": "Web3Auth",
+      "officialMcp": "mcp__web3auth_mcp",
+      "officialContract": "https://web3auth.io/docs"
+    },
+    {
+      "id": "aws",
+      "publisher": "Amazon Web Services",
+      "officialMcp": "mcp__awsknowledge",
+      "officialContract": "https://docs.aws.amazon.com"
+    },
+    {
+      "id": "auth0",
+      "publisher": "Auth0",
+      "officialDocs": "https://auth0.com/docs",
+      "mcpGap": "No publisher-operated Auth0 MCP server is configured in this project."
+    }
+  ],
+  "requiredHooks": [
+    {
+      "file": "AGENTS.md",
+      "contains": "PROVIDER_CONFORMANCE_GATE: critical"
+    },
+    {
+      "file": "package.json",
+      "contains": "\"provider:gate\""
+    },
+    {
+      "file": ".nvmrc",
+      "contains": "24.10.0"
+    },
+    {
+      "file": "amplify.yml",
+      "contains": "npm run provider:gate -- --surface web"
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "contains": "npm run provider:gate"
+    },
+    {
+      "file": ".github/workflows/auth0-deploy.yml",
+      "contains": "npm run provider:gate -- --surface auth0"
+    },
+    {
+      "file": "android/build.gradle",
+      "contains": "providerConformance"
+    },
+    {
+      "file": "scripts/build-chrome.mjs",
+      "contains": "assertProviderConformance('chrome')"
+    }
+  ]
+}

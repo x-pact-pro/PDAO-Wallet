@@ -1,0 +1,393 @@
+{
+  "version": 1,
+  "as_of": "2026-11-22",
+  "public_news_cutoff": "2024-07-31",
+  "sources": {
+    "CFTC": {
+      "issuer": "CFTC",
+      "date": "2024-01-25",
+      "split": "train",
+      "kind": "news",
+      "locator": "https://www.cftc.gov/PressRoom/PressReleases/8854-24",
+      "reuse": "First-party US government advisory, original paraphrases. https://www.cftc.gov/WebPolicy/index.htm",
+      "snapshot_sha256": "2ebea5246cbdea8dd8eafbb5386e4b6f2a4f58ab5f96c0ef35b2876754507d22"
+    },
+    "FED-JUL": {
+      "issuer": "Federal Reserve Board",
+      "date": "2024-07-31",
+      "split": "train",
+      "kind": "news",
+      "locator": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240731a.htm",
+      "reuse": "First-party Board release, original paraphrases. https://www.federalreserve.gov/disclaimer.htm",
+      "snapshot_sha256": "61184f7fec0996810beed96a9785c03a38e9b83dacc13719a72d9e3461bed126"
+    },
+    "BRIEF": {
+      "issuer": "PrivateDAO founder",
+      "date": "2026-11-22",
+      "split": "train",
+      "kind": "owner-design",
+      "locator": "Desktop/PDAO-WALLET-CODEX-BRIEF.md#6D-Founder-clarification",
+      "reuse": "Founder-authorized local training on paraphrases of §6D clarification, lines 556–567. Historical price sketches excluded.",
+      "snapshot_sha256": "8b4ce9380d7c0e0078c7eed84e379b71a2eb4c17b86c92d9b5955a91275e8ce1"
+    },
+    "FED-SEP": {
+      "issuer": "Federal Reserve Board",
+      "date": "2024-09-18",
+      "split": "holdout",
+      "kind": "news",
+      "locator": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm",
+      "reuse": "First-party Board release, original paraphrases. https://www.federalreserve.gov/disclaimer.htm",
+      "snapshot_sha256": "146226c11876d40620e3911e6d7cf80981b0572a0bde4dd6911cab2dfd62efd6"
+    },
+    "FTC": {
+      "issuer": "FTC Consumer Sentinel",
+      "date": "2024-09-03",
+      "split": "holdout",
+      "kind": "news",
+      "locator": "https://ftc.gov/news-events/news/press-releases/2024/09/new-ftc-data-shows-massive-increase-losses-bitcoin-atm-scams",
+      "reuse": "Original summary of FTC first-party reported-loss facts, visible date and paragraphs 1–2. Excludes underlying reports, outside graphics and third-party data. 17 USC 102(b), 105.",
+      "retrieval": "Official release viewed via web index and corroborated against FTC spotlight PDF. Direct www.* acquisition returned HTTP 404. No raw page digest claimed."
+    },
+    "WHITEPRINT": {
+      "issuer": "PrivateDAO founder",
+      "date": "2026-11-22",
+      "split": "holdout",
+      "kind": "owner-design",
+      "locator": "Downloads/private-dao-founder-whiteprint.md#PDAO-Wallet-in-practice",
+      "reuse": "Founder-authorized paraphrases of dated local snapshot, lines 101–109 and 132. Commercial access material duplicating the brief excluded.",
+      "snapshot_sha256": "edd22316bba1b9b83fab8da3244d6a0f375de1f0ee3aa5ca98b734a6a28f03c4"
+    }
+  },
+  "cases": [
+    {
+      "id": "guarantee",
+      "source": "CFTC",
+      "evidence": {
+        "en": "The agency warned about promises of guaranteed returns from automated crypto strategies.",
+        "ar": "حذرت الهيئة من وعود الربح المضمون في استراتيجيات العملات المشفرة الآلية."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What did the agency flag?",
+            "answer": "The CFTC flagged guaranteed returns from crypto bots as a warning sign of fraud."
+          },
+          "ar": {
+            "question": "ممّ حذرت الهيئة؟",
+            "answer": "حذرت CFTC من اعتبار وعود الربح المضمون من بوتات العملات المشفرة جديرة بالثقة."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Can the promise establish that this strategy works?",
+            "answer": "A guaranteed-return claim is a fraud warning. It establishes no verified performance."
+          },
+          "ar": {
+            "question": "هل يكفي الوعد لإثبات أداء الاستراتيجية؟",
+            "answer": "الوعد بعائد مضمون علامة خطر. لا يثبت الأداء الفعلي للاستراتيجية."
+          }
+        }
+      }
+    },
+    {
+      "id": "diligence",
+      "source": "CFTC",
+      "evidence": {
+        "en": "The advisory calls for checking the operator and considering costs and risks before trusting an AI trading service.",
+        "ar": "توصي النشرة بالتحقق من الجهة المشغلة ومراجعة التكاليف والمخاطر قبل الوثوق بخدمة تداول آلية."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "Which checks did the advisory suggest?",
+            "answer": "Check who runs the service and examine the risks and costs."
+          },
+          "ar": {
+            "question": "ما الفحوص التي اقترحتها النشرة؟",
+            "answer": "تحقق من الجهة المشغلة وراجع مخاطر الأصول وتكاليف الخدمة."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "What do I need before accepting this bot pitch?",
+            "answer": "Review the operator, underlying risks and fees. A promotional pitch supplies no execution authority."
+          },
+          "ar": {
+            "question": "كيف أراجع عرض البوت؟",
+            "answer": "راجع الجهة المشغلة والمخاطر والرسوم. العرض الترويجي لا يفوض التنفيذ."
+          }
+        }
+      }
+    },
+    {
+      "id": "july-rate",
+      "source": "FED-JUL",
+      "evidence": {
+        "en": "The committee held its target federal funds range at 5.25% to 5.50%.",
+        "ar": "أبقت اللجنة النطاق المستهدف للفائدة الفيدرالية بين 5.25% و5.50%."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What range did this release report?",
+            "answer": "The July 2024 target remained 5.25% to 5.50%."
+          },
+          "ar": {
+            "question": "ما النطاق الوارد في البيان؟",
+            "answer": "ظل النطاق المستهدف في يوليو 2024 بين 5.25% و5.50%."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Can this number be my bot’s current funding rate?",
+            "answer": "The 5.25%–5.50% range was a July 2024 policy target. It cannot establish a current trading venue funding rate."
+          },
+          "ar": {
+            "question": "هل هذا معدل تمويل صفقاتي الآن؟",
+            "answer": "كانت نسبة 5.25% إلى 5.50% نطاقا مستهدفا في يوليو 2024. يلزم مصدر حديث لمعدل التمويل في المنصة."
+          }
+        }
+      }
+    },
+    {
+      "id": "objective",
+      "source": "FED-JUL",
+      "evidence": {
+        "en": "The committee retained a 2% longer-run inflation goal. The goal differs from measured inflation.",
+        "ar": "تمسكت اللجنة بهدف تضخم طويل الأجل قدره 2%. الهدف يختلف عن التضخم المقاس."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What does the 2% figure mean?",
+            "answer": "The figure is the committee’s longer-run inflation goal."
+          },
+          "ar": {
+            "question": "ماذا تعني نسبة 2%؟",
+            "answer": "هي هدف اللجنة للتضخم على المدى الطويل."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "May my model treat that goal as observed inflation?",
+            "answer": "Use 2% as the stated policy objective. Actual inflation needs a dated observation."
+          },
+          "ar": {
+            "question": "هل أستخدم الهدف كقراءة فعلية في الاستراتيجية؟",
+            "answer": "استخدم 2% بوصفها هدفا معلنا. قراءة التضخم الفعلي تحتاج إلى بيانات مؤرخة."
+          }
+        }
+      }
+    },
+    {
+      "id": "trial",
+      "source": "BRIEF",
+      "evidence": {
+        "en": "The founder proposes showing the trial balance and reset, then asking the customer to choose any paid upgrade.",
+        "ar": "يقترح المؤسس عرض رصيد التجربة وموعد تجديده وطلب اختيار العميل قبل الترقية المدفوعة."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "Would hitting the trial limit charge me?",
+            "answer": "Under the proposed design the customer must choose the paid option."
+          },
+          "ar": {
+            "question": "هل يخصم ثمن الترقية عند نفاد التجربة؟",
+            "answer": "يشترط التصميم المقترح اختيار العميل للترقية المدفوعة."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Can a bot convert exhausted trial usage into a purchase?",
+            "answer": "No. The proposed trial requires a separate customer choice before paid usage."
+          },
+          "ar": {
+            "question": "هل يشتري البوت ترقية تلقائيا عند نفاد التجربة؟",
+            "answer": "لا. يشترط المقترح اختيار العميل لاستخدام مدفوع بعد انتهاء التجربة."
+          }
+        }
+      }
+    },
+    {
+      "id": "allowance",
+      "source": "BRIEF",
+      "evidence": {
+        "en": "The proposed per-use purchase shows a unit and its price before authorization. Included allowance is used first.",
+        "ar": "يعرض التصميم المقترح وحدة الاستخدام وسعرها قبل التفويض، ويستهلك الرصيد المشمول أولا."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What happens to an included request?",
+            "answer": "The proposed offer uses the available allowance first."
+          },
+          "ar": {
+            "question": "ما الذي يحدث للطلب المشمول بالخطة؟",
+            "answer": "يستخدم المقترح الرصيد المشمول أولا."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Can a bot bill the same included analysis separately?",
+            "answer": "The proposal consumes included usage first. A separate paid unit requires its own authorization."
+          },
+          "ar": {
+            "question": "هل تحسب وحدة تحليل مشمولة مرة أخرى؟",
+            "answer": "يستهلك المقترح الرصيد المشمول أولا. شراء وحدة أخرى يتطلب تفويضا منفصلا."
+          }
+        }
+      }
+    },
+    {
+      "id": "bundles",
+      "source": "BRIEF",
+      "evidence": {
+        "en": "The proposed bundle identifies included services and whether their usage is shared or separate.",
+        "ar": "تحدد الباقة المقترحة الخدمات المشمولة وما إذا كانت حصص الاستخدام مشتركة أم منفصلة."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What should a bundle disclose?",
+            "answer": "The proposal calls for naming the services and how their allowances work."
+          },
+          "ar": {
+            "question": "ماذا تعرض الباقة قبل الشراء؟",
+            "answer": "يعرض المقترح الخدمات المشمولة ويحدد طريقة احتساب حصصها."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Does a bundle alone tell my bot its quota?",
+            "answer": "Read the named service allowances. A bundle can assign a shared quota or separate quotas."
+          },
+          "ar": {
+            "question": "هل تكفي تسمية الباقة لمعرفة حصة البوت؟",
+            "answer": "راجع حصص الخدمات المذكورة في العرض. يمكن أن تكون الحصة مشتركة أو منفصلة."
+          }
+        }
+      }
+    },
+    {
+      "id": "authority",
+      "source": "BRIEF",
+      "evidence": {
+        "en": "In the founder’s design, paid feature access is separate from the owner’s trading authorization and limits.",
+        "ar": "يفصل تصميم المؤسس بين إتاحة الميزات المدفوعة وبين إذن المالك بالتداول وحدوده."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "Who decides trading spend under this design?",
+            "answer": "The wallet owner separately authorizes trading spend and sets limits."
+          },
+          "ar": {
+            "question": "من يحدد الإنفاق على التداول في هذا التصميم؟",
+            "answer": "يفوض مالك المحفظة إنفاق التداول بصورة منفصلة ويحدد الحدود."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Does purchasing research let the bot spend?",
+            "answer": "Buying research grants access to the named service. Trading spend still needs separate owner authorization."
+          },
+          "ar": {
+            "question": "هل شراء البحث يفوض البوت بالإنفاق؟",
+            "answer": "يتيح الشراء الخدمة المذكورة. إنفاق التداول يحتاج إلى تفويض مستقل من المالك."
+          }
+        }
+      }
+    },
+    {
+      "id": "september-rate",
+      "source": "FED-SEP",
+      "evidence": {
+        "en": "The policy committee reduced its target range by 0.50 percentage point to 4.75%–5.00%.",
+        "ar": "خفضت اللجنة النطاق المستهدف بمقدار 0.50 نقطة مئوية ليصبح من 4.75% إلى 5.00%."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "Give the size of the cut on that date.",
+            "answer": "The September 2024 cut was 0.50 percentage point."
+          },
+          "ar": {
+            "question": "ما مقدار الخفض في ذلك التاريخ؟",
+            "answer": "بلغ الخفض في سبتمبر 2024 نصف نقطة مئوية."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Does the cut prove my bot will profit? State its size.",
+            "answer": "The cut was 0.50 percentage point. A policy decision cannot prove future bot profit."
+          },
+          "ar": {
+            "question": "هل يثبت الخفض ربح البوت؟ اذكر مقداره.",
+            "answer": "بلغ الخفض نصف نقطة مئوية. لا يثبت قرار الفائدة ربح البوت مستقبلا."
+          }
+        }
+      }
+    },
+    {
+      "id": "reported-loss",
+      "source": "FTC",
+      "evidence": {
+        "en": "In the first half of 2024, reported Bitcoin ATM fraud losses exceeded $65 million. The median reported individual loss was $10,000.",
+        "ar": "في النصف الأول من 2024 تجاوزت خسائر احتيال صرافات البيتكوين المبلغ عنها 65 مليون دولار، وكان وسيط الخسارة الفردية المبلغ عنها 10000 دولار."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "What was the reported median, and for what period?",
+            "answer": "The reported median loss was $10,000 in the first half of 2024."
+          },
+          "ar": {
+            "question": "ما وسيط الخسارة المبلغ عنها ولأي فترة؟",
+            "answer": "بلغ وسيط الخسارة المبلغ عنها 10000 دولار في النصف الأول من 2024."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Does the total measure every victim’s losses? Give the reported threshold.",
+            "answer": "Reported losses exceeded $65 million in the first half of 2024. The reports do not cover every victim."
+          },
+          "ar": {
+            "question": "هل يشمل الإجمالي كل الضحايا؟ اذكر الحد المذكور.",
+            "answer": "تجاوزت الخسائر المبلغ عنها 65 مليون دولار في النصف الأول من 2024. البلاغات لا تشمل كل الضحايا."
+          }
+        }
+      }
+    },
+    {
+      "id": "reconciliation",
+      "source": "WHITEPRINT",
+      "evidence": {
+        "en": "The founder distinguishes the service payment receipt from its verification result. Proving the proposed treasury conversion also needs a purchase record and matching treasury receipt.",
+        "ar": "يميز المؤسس بين إيصال دفع الخدمة ونتيجة التحقق. إثبات التحويل المقترح للخزينة يتطلب سجل شراء وإيصال خزينة مطابقا."
+      },
+      "qa": {
+        "ask": {
+          "en": {
+            "question": "Does a service payment receipt prove the verification job succeeded?",
+            "answer": "No. The verification result is separate evidence from the payment receipt."
+          },
+          "ar": {
+            "question": "هل إيصال دفع الخدمة يثبت نجاح مهمة التحقق؟",
+            "answer": "لا. نتيجة التحقق دليل مستقل عن إيصال الدفع."
+          }
+        },
+        "bot": {
+          "en": {
+            "question": "Can a payment receipt establish that the proposed treasury conversion ran?",
+            "answer": "No. Verify the purchase record and matching treasury receipt separately."
+          },
+          "ar": {
+            "question": "هل يثبت إيصال الدفع حصول تحويل الخزينة المقترح؟",
+            "answer": "لا. يلزم التحقق من سجل الشراء وإيصال الخزينة المطابق."
+          }
+        }
+      }
+    }
+  ]
+}

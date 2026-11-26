@@ -1,0 +1,12 @@
+.voice-conversation { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); min-width: 0; }
+.voice-conversation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.voice-conversation button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 12px; font-size: 12px; }
+.voice-conversation p, .voice-conversation details { margin: 6px 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.voice-conversation summary { width: fit-content; cursor: pointer; padding: 4px 0; }
+.voice-conversation-status { color: var(--text); font-size: 12px; }
+.voice-conversation :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.voice-conversation button:disabled { opacity: .55; cursor: not-allowed; }
+@media(max-width: 420px) {
+  .voice-conversation-actions button { flex: 1 1 120px; white-space: normal; }
+  .voice-conversation-status { flex-basis: 100%; }
+}

@@ -1,0 +1,114 @@
+.trade-token-picker {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: min(42rem, 88dvh);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: #f6f7fb;
+  background: #101317;
+  border: 1px solid #454b55;
+  border-radius: 1.25rem;
+  color-scheme: dark;
+}
+.trade-token-picker::backdrop { background: rgb(3 6 10 / 78%); }
+.trade-picker-body {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+.trade-picker-body > header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: .35rem;
+}
+.trade-picker-body > header h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+.trade-token-picker button { font: inherit; cursor: pointer; }
+.trade-picker-back, .trade-picker-favorite, .trade-picker-filters button, .trade-picker-public {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #454b55;
+  border-radius: 999px;
+  color: inherit;
+  background: #22272e;
+}
+.trade-picker-search {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: 0 .85rem;
+  margin: .9rem 0;
+  flex: none;
+  color: #c2c8d3;
+  background: #20242a;
+  border: 1px solid #515760;
+  border-radius: 999px;
+}
+.trade-picker-search svg { flex: none; }
+.trade-picker-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.trade-picker-search input::placeholder { color: #b8bfca; }
+.trade-picker-search:focus-within, .trade-token-picker button:focus-visible {
+  outline: 2px solid #aac7ff;
+  outline-offset: -2px;
+}
+.trade-picker-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .7rem; }
+.trade-picker-filters button, .trade-picker-public { padding: .45rem .8rem; font-size: .875rem; }
+.trade-picker-filters button[aria-pressed="true"] { color: #131821; background: #f3f5fa; }
+.trade-picker-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.trade-picker-scroll ul { margin: 0; padding: 0; list-style: none; }
+.trade-picker-scroll li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: .2rem;
+  border-bottom: 1px solid #31363c;
+}
+.trade-picker-select {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  width: 100%;
+  padding: .85rem .25rem;
+  border: none;
+  border-radius: .45rem;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+}
+.trade-picker-select:hover, .trade-picker-select:focus-visible { background: #222a3a; }
+.trade-picker-select .token-artwork { flex: none; width: 2.6rem; height: 2.6rem; pointer-events: none; }
+.trade-picker-identity { min-width: 0; display: grid; gap: .12rem; overflow-wrap: anywhere; }
+.trade-picker-identity strong { font-size: 1rem; line-height: 1.25; }
+.trade-picker-identity > span { font-size: .85rem; color: #c4cbd4; }
+.trade-picker-identity small { font: .72rem/1.35 ui-monospace, monospace; color: #aeb9c8; }
+.trade-picker-favorite { background: transparent; border-color: transparent; color: #b8c3d3; }
+.trade-picker-favorite[aria-pressed="true"] { color: #ffe298; }
+.trade-picker-feedback { color: #c4cbd4; }
+.trade-picker-feedback:not(:empty), .trade-picker-public { margin: .8rem .2rem .2rem; }
+@media (max-width: 35rem) {
+  .trade-token-picker { inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
+  .trade-picker-body { height: 100%; padding: max(.75rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) max(.75rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left)); }
+}

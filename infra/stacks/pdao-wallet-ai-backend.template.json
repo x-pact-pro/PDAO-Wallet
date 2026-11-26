@@ -6,7 +6,7 @@
       "Type": "AWS::Lambda::Function",
       "Properties": {
         "FunctionName": "pdao-wallet-ai-analysis",
-        "Runtime": "nodejs26.x",
+        "Runtime": "nodejs24.x",
         "Handler": "index.handler",
         "Role": "arn:aws:iam::535182441609:role/pdao-wallet-ai-lambda-role",
         "Description": "Qwen3 32B research with JWT API; no wallet signing",

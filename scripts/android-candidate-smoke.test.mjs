@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
+  nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+import { runInNewContext } from 'node:vm'
+
+// WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
+const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
+const windows = `  Window #0 Window{afef u0 StatusBar}:
+    Frames: parent=[0,0][1080,2340] frame=[0,0][1080,70]
+  Window #1 ${focus}:
+    Frames: parent=[0,0][1080,2340] display=[0,0][1080,2340] frame=[0,0][1080,2340] last=[0,0][1080,2340] insetsChanged=false
+`
+const view = { attached: true, visible: true, empty: false, screenX: 8, screenY: 70, width: 1064, height: 2195 }
+const page = {
+  type: 'page', id: 'page-1', url: 'https://localhost/',
+  webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/page/page-1', description: JSON.stringify(view),
+}
+
+test('uses the visible native Chromium target rectangle inside the exact CI foreground window', () => {
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\r\n`), focus)
+  const bounds = nativeWebViewBounds(classifyTarget([page], page).page, windows, focus)
+  assert.deepEqual(bounds, { left: 8, top: 70, right: 1072, bottom: 2265 })
+  assert.equal(focusedWalletWindow('  mCurrentFocus=Window{afef u0 StatusBar}'), null)
+  assert.equal(nativeWebViewBounds(page, windows, focus.replace('b5f04af', 'ffff')), null)
+  assert.equal(nativeWebViewBounds(page, windows, null), null)
+})
+
+test('rejects detached, hidden, missing, nonintegral and out-of-window WebViews', () => {
+  for (const change of [{ attached: false }, { visible: false }, { empty: true }, { screenX: -1 },
+    { width: 1200 }, { height: 0 }, { screenY: 5.5 }, { screenY: null }]) {
+    assert.equal(nativeWebViewBounds({ ...page, description: JSON.stringify({ ...view, ...change }) }, windows, focus), null)
+  }
+  assert.equal(nativeWebViewBounds({ ...page, description: '' }, windows, focus), null)
+  assert.equal(nativeWebViewBounds(page, windows.replace(' frame=[0,0][1080,2340]', ''), focus), null)
+})
+
+test('selects the unique visible bundled entry with unrelated debugger pages in either order', () => {
+  const overview = { ...page, url: 'https://localhost/#overview' }
+  for (const secondary of [
+    { url: 'about:blank' }, { url: 'https://localhost.invalid/#overview' }, { url: 'https://localhost/helper.html' },
+    { description: JSON.stringify({ ...view, attached: false }) },
+    { description: JSON.stringify({ ...view, visible: false }) },
+    { description: JSON.stringify({ ...view, empty: true }) },
+  ]) {
+    const other = { ...overview, id: 'other', ...secondary }
+    for (const pages of [[overview, other], [other, overview]]) {
+      const result = classifyTarget(pages, overview)
+      assert.equal(result.stage, 'ready')
+      assert.equal(result.count, 2)
+      assert.equal(result.visible, 1)
+      assert.equal(result.page, overview)
+    }
+  }
+  assert.equal(classifyTarget([overview, { ...overview, type: 'service_worker' }]).count, 1)
+  assert.equal(classifyTarget([{ ...overview, url: 'https://localhost.invalid/' }]).page, undefined)
+  assert.equal(classifyTarget([{ ...overview, url: 'https://localhost/index.html#overview' }]).stage, 'ready')
+})
+
+test('two visible wallet entries fail and incomplete wallet metadata cannot resolve ambiguity', () => {
+  const other = { ...page, id: 'other', url: 'https://localhost/#overview' }
+  assert.deepEqual(classifyTarget([page, other], page),
+    { stage: 'ambiguous-pages', count: 2, bundled: 2, visible: 2, unresolved: 0 })
+  for (const change of [{ description: '' }, { description: '{}' }, { id: '' }, { webSocketDebuggerUrl: 'invalid' }]) {
+    assert.deepEqual(classifyTarget([page, { ...other, ...change }]),
+      { stage: 'bundled-page-pending', count: 2, bundled: 2, visible: 1, unresolved: 1 })
+  }
+})
+
+const label = 'Explore privately without sign-in'
+const button = `<node class="android.widget.Button" package="org.privatedao.wallet" enabled="true" clickable="true" text="${label}" content-desc="" bounds="[100,1350][980,1480]"/>`
+const xml = content => `<hierarchy><node class="android.webkit.WebView" package="org.privatedao.wallet" bounds="[0,70][1080,2230]">${content}</node></hierarchy>`
+const frame = walletWindowFrame(windows, focus)
+
+test('uses exact native text, accessible description or child label within the focused wallet window', () => {
+  const point = { x: 540, y: 1415, label: 'guest entry' }
+  assert.deepEqual(guestPoint(xml(button), frame), point)
+  assert.deepEqual(guestPoint(xml(button.replace(`text="${label}" content-desc=""`, `text="" content-desc="${label}"`)), frame), point)
+  assert.deepEqual(guestPoint(xml(button.replace(label, '').replace('/>', `><node text="${label}"/></node>`)), frame), point)
+  assert.deepEqual(guestPoint(xml(xml(button).replace(/<\/?hierarchy>/g, '')), frame), point)
+})
+
+test('rejects ambiguous, obscured, wrong-package, disabled and out-of-frame native targets', () => {
+  assert.throws(() => guestPoint(xml(button + button), frame), /Multiple visible/)
+  assert.equal(guestPoint(xml(button), null), null)
+  assert.equal(guestPoint(xml(button), { ...frame, bottom: 1460 }), null)
+  assert.equal(guestPoint(`<hierarchy>${button}</hierarchy>`, frame), null)
+  for (const bad of [button.replace(label, 'Explore privately'), button.replace('org.privatedao.wallet', 'other.app'),
+    button.replace('android.widget.Button', 'android.widget.TextView'), button.replace('enabled="true"', 'enabled="false"'),
+    button.replace('clickable="true"', 'clickable="false"'), button.replace('content-desc=""', 'content-desc="Different action"'),
+    button.replace('bounds=', 'visible-to-user="false" bounds='), button.replace('[980,1480]', '[980,2300]')]) {
+    assert.equal(guestPoint(xml(bad), frame), null)
+  }
+})
+
+test('distinguishes UI Automator temporary failures that can return exit code zero', () => {
+  const path = '/data/local/tmp/pdao-test.xml'
+  const result = { status: 0, stdout: '', stderr: '' }
+  assert.equal(guestDumpStage({ ...result, stdout: `UI hierchary dumped to: ${path}\r\n` }, path), 'written')
+  assert.equal(guestDumpStage({ ...result, stdout: `UI hierarchy dumped to: ${path}.old` }, path), 'no-hierarchy-file')
+  assert.equal(guestDumpStage({ ...result, stderr: 'ERROR: null root node returned by UiTestAutomationBridge.' }, path), 'null-accessibility-root')
+  assert.equal(guestDumpStage({ ...result, stdout: 'ERROR: could not get idle state.' }, path), 'accessibility-not-idle')
+  assert.equal(guestDumpStage({ ...result, status: null, error: { code: 'ETIMEDOUT' } }, path), 'dump-timeout')
+  assert.equal(guestDumpStage({ ...result, status: 1 }, path), 'dump-failed')
+})
+
+test('classifies blank and malformed hierarchies without including the hierarchy in logs', () => {
+  assert.deepEqual(guestHierarchy(xml(''), frame), { stage: 'guest-absent' })
+  assert.deepEqual(guestHierarchy('<private broken="contact@example.invalid">', frame, 15_000), { stage: 'invalid-hierarchy' })
+  assert.deepEqual(guestHierarchy(xml(button), null), { stage: 'webview-geometry-pending' })
+  assert.deepEqual(guestHierarchy(xml(button), { ...frame, bottom: 1400 }), { stage: 'guest-outside-webview' })
+})
+
+test('failure diagnostics distinguish an unmounted document and visible guest UI using only fixed labels', () => {
+  const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
+  const document = {
+    readyState: 'complete', visibilityState: 'visible',
+    querySelector: () => null, getElementById: () => ({ childElementCount: 0 }),
+  }
+  const globals = {
+    document, location: { origin: 'https://localhost', pathname: '/', hash: '#unrecognized-private-content' },
+    window: { Capacitor: { getPlatform: () => 'android' }, PDAO_CONFIG: { secret: 'private' }, getComputedStyle: () => ({ visibility: 'visible' }) },
+  }
+  const read = () => JSON.parse(JSON.stringify(runInNewContext(`(${guestViewState})()`, globals)))
+  assert.deepEqual(read(), {
+    bundled: true, route: 'other', state: 'complete', visible: true, android: true,
+    configLoaded: true, mounted: false, welcome: false, guestButton: false, guestButtonVisible: false,
+  })
+  document.querySelector = () => ({ querySelector: () => button })
+  document.getElementById = () => ({ childElementCount: 2 })
+  globals.location.hash = ''
+  assert.deepEqual(read(), {
+    bundled: true, route: 'initial', state: 'complete', visible: true, android: true,
+    configLoaded: true, mounted: true, welcome: true, guestButton: true, guestButtonVisible: true,
+  })
+})
+
+test('distinguishes an unlisted pinned wallet from an observed replacement or navigation away', () => {
+  assert.equal(classifyTarget(null, page).stage, 'discovery-unavailable')
+  assert.equal(classifyTarget([], page).stage, 'bundled-page-pending')
+  const blank = { ...page, url: 'about:blank', id: 'other' }
+  assert.deepEqual(classifyTarget([blank], page),
+    { stage: 'bundled-page-pending', count: 1, bundled: 0, visible: 0, unresolved: 0 })
+  assert.equal(classifyTarget([blank, { ...page, id: 'changed' }], page).stage, 'target-replaced')
+  assert.equal(classifyTarget([{ ...page, webSocketDebuggerUrl: `${page.webSocketDebuggerUrl}-new` }], page).stage, 'target-replaced')
+  assert.equal(classifyTarget([{ ...page, url: 'https://example.invalid/' }], page).stage, 'target-left-bundle')
+  assert.equal(classifyTarget([blank, page], page).page, page)
+})
+
+test('accepts a new unique target at startup and discards a measurement taken across replacement', () => {
+  const newPage = { ...page, id: 'recreated', webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/page/recreated' }
+  assert.equal(classifyTarget([newPage]).page, newPage)
+  assert.equal(guestMeasurementStage(page, newPage, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, null, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, { ...newPage, url: 'https://localhost/#overview' }, frame, frame), 'target-changed-during-guest-measurement')
+  assert.equal(guestMeasurementStage(newPage, newPage, frame, { ...frame, top: 120 }), 'webview-moved-before-tap')
+  assert.equal(guestMeasurementStage(newPage, newPage, frame, frame), 'ready')
+  assert.equal(classifyTarget([page], newPage).stage, 'target-replaced')
+})
+
+test('a second focused display makes native wallet coordinates ambiguous', () => {
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\n  mCurrentFocus=Window{aa12 u0 other.app/.MainActivity}\n`), null)
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\n  mCurrentFocus=Window{aa12 u0 Dialog with spaces}\n`), null)
+  assert.equal(focusedWalletWindow(`  mCurrentFocus=null\n  mCurrentFocus=${focus}\n`), focus)
+})
+
+test('a new focused wallet window must belong to the original PID on the primary display', () => {
+  for (const task of ['', ' rootTaskId=12', ' taskId=12']) {
+    const owner = `    mDisplayId=0${task} mSession=Session{bf7d1 1659:u0a97} mClient=android.os.BinderProxy@36f`
+    const current = windows.replace(`${focus}:\n`, `${focus}:\n${owner}\n`)
+    assert.deepEqual(nativeWebViewBounds(page, current, focus, '1659'), { left: 8, top: 70, right: 1072, bottom: 2265 })
+    assert.equal(nativeWebViewBounds(page, current, focus, '1660'), null)
+    assert.equal(nativeWebViewBounds(page, current.replace('mDisplayId=0', 'mDisplayId=2'), focus, '1659'), null)
+  }
+  assert.equal(nativeWebViewBounds(page, windows, focus, '1659'), null)
+})
+
+test('focus diagnostics expose counts and original owner checks without revealing window titles', () => {
+  const display = `  Display: mDisplayId=0\n  mCurrentFocus=${focus}\n`
+  const current = windows.replace(`${focus}:\n`, `${focus}:\n    mDisplayId=0 taskId=12 mSession=Session{bf7d1 1659:u0a97}\n`)
+  const unknown = { foregroundPackage: null, foregroundComponent: null, systemOverlayTitle: null,
+    resumedActivity: null, keyguardShowing: null, wakefulness: 'unknown' }
+  assert.deepEqual(nativeFocusDiagnostics(display, `${current}\n  mTopFocusedDisplayId=0\n`, '1659'), {
+    ...unknown, foregroundComponent: 'org.privatedao.wallet/org.privatedao.wallet.MainActivity',
+    displays: 1, focused: 1, walletFocus: 1, foregroundOwner: 'unknown', foregroundType: 'unknown', topDisplay: 'primary',
+    walletWindowPrimary: true, walletWindowOriginalOwner: true,
+  })
+  assert.deepEqual(nativeFocusDiagnostics(`${display}  Display: mDisplayId=2\n  mCurrentFocus=Window{ab123 u0 Private window title}\n`,
+    `${current}\n  mTopFocusedDisplayId=2\n`, '1659'), {
+    ...unknown,
+    displays: 2, focused: 2, walletFocus: 1, foregroundOwner: 'unknown', foregroundType: 'unknown', topDisplay: 'other',
+    walletWindowPrimary: null, walletWindowOriginalOwner: null,
+  })
+  const overlay = 'Window{deadbeef u0 Private system window title}'
+  const overlayWindow = `  Window #3 ${overlay}:\n    mOwnerUid=1000 showForAllUsers=true package=android appop=NONE\n    mAttrs={(0,0) ty=SYSTEM_DIALOG}\n`
+  assert.deepEqual(nativeFocusDiagnostics(display.replace(focus, overlay), `${current}\n${overlayWindow}\n  mTopFocusedDisplayId=0\n`, '1659'), {
+    ...unknown, foregroundPackage: 'android',
+    displays: 1, focused: 1, walletFocus: 0, foregroundOwner: 'android', foregroundType: 'SYSTEM_DIALOG', topDisplay: 'primary',
+    walletWindowPrimary: null, walletWindowOriginalOwner: null,
+  })
+  const shade = 'Window{deadbeef u0 NotificationShade}'
+  const activities = '    topResumedActivity=ActivityRecord{abc u0 org.privatedao.wallet/.MainActivity t12}\n' +
+    '    mKeyguardShowing=true\n    mOccluded=true\n'
+  const shadeState = nativeFocusDiagnostics(display.replace(focus, shade),
+    `${current}\n${overlayWindow.replace(overlay, shade).replace('package=android', 'package=com.android.systemui')}`,
+    '1659', activities, '  mWakefulness=Dozing\n')
+  assert.equal(shadeState.systemOverlayTitle, 'NotificationShade')
+  assert.equal(shadeState.foregroundPackage, 'com.android.systemui')
+  assert.equal(shadeState.resumedActivity, 'org.privatedao.wallet/.MainActivity')
+  assert.equal(shadeState.keyguardShowing, true)
+  assert.equal(shadeState.wakefulness, 'Dozing')
+  assert.equal(nativeFocusDiagnostics(display, current, '1659', activities.replace('.MainActivity t12', 'data:value t12'))
+    .resumedActivity, null)
+})
+
+function guestControl(selector, textContent, properties = {}) {
+  return {
+    selector, textContent, value: '', labels: [], disabled: false, visibility: 'visible',
+    getClientRects: () => [{}], closest: () => null,
+    getAttribute(name) { return name === 'aria-label' ? this.ariaLabel : null },
+    matches(query) { return query.split(', ').includes(this.selector) || (this.disabled && query.includes(':disabled')) },
+    ...properties,
+  }
+}
+
+function guestField(tag, label, properties) {
+  return guestControl(tag, '', { labels: [{ childNodes: [{ nodeType: 3, textContent: label }] }], ...properties })
+}
+
+function privatePayGuestFixture() {
+  const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }] })
+  const service = guestField('select', 'Agent Exchange service', { options: [{ value: '' }, { value: 'verify.basic' }] })
+  const openWallets = guestControl('button', 'Open wallets')
+  const notice = { textContent: 'Connect or select a Solana wallet to pay.' }
+  openWallets.closest = selector => selector === '.wallet-needed' ? { querySelector: () => notice } : null
+  const rail = { textContent: 'PrivatePAY status unavailable' }
+  const retry = guestControl('button', 'Retry PrivatePAY rail status')
+  const setup = guestControl('summary', 'Set up or add shielded USDC')
+  const challenge = guestControl('button', 'Request protected balance challenge', { disabled: true })
+  const originalFunding = guestField('input', 'Original funding signature')
+  const checkFunding = guestControl('button', 'Check original funding transaction', { disabled: true })
+  const balance = [challenge, setup, guestField('input', 'Amount to shield (USDC)'), originalFunding, checkFunding]
+  const link = guestField('input', 'Merchant payment link')
+  const reviewLink = guestControl('button', 'Review link', { disabled: true })
+  const merchant = [link, reviewLink]
+  const checkout = [service, payer, openWallets, guestControl('button', 'Refresh services')]
+  const controls = () => [...merchant, ...checkout, ...balance, retry]
+  const scope = nodes => ({ querySelectorAll: selector => nodes().filter(control => control.matches(selector)) })
+  const elements = {
+    'section[aria-label="PrivatePAY protected USDC"]': scope(() => balance),
+    'section[aria-label="External service payment"]': scope(() => merchant),
+    '.payment-rail [role="status"]': rail,
+  }
+  const panel = {
+    ...scope(controls),
+    querySelector: selector => elements[selector] ?? controls().find(control => control.matches(selector)),
+  }
+  const root = {
+    querySelector: selector => selector === '.payments-layout' ? panel : null,
+    defaultView: { getComputedStyle: control => ({ visibility: control.visibility }) },
+  }
+  return { root, payer, service, openWallets, notice, rail, retry, setup, challenge, originalFunding, checkFunding,
+    link, reviewLink, checkout, balance, merchant, elements }
+}
+
+test('offline guests can discover services and merchant links and open shielded funding setup without a signer', () => {
+  const view = privatePayGuestFixture()
+  assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  view.service.options = [{ value: '' }]
+  view.checkout.push(guestControl('a[href]', 'Browse services'))
+  assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  for (const mutate of [
+    v => { v.rail.textContent = 'Checking PrivatePAY rail…' },
+    v => { v.notice.textContent = '' },
+    v => { v.payer.value = 'external:fixture' },
+    v => { v.payer.options.push({ value: 'local:fixture' }) },
+    v => { v.service.labels = v.payer.labels },
+    v => { v.service.options = [] },
+    v => { v.openWallets.textContent = 'Sign payment' },
+    v => { v.openWallets.disabled = true },
+    v => { v.openWallets.getClientRects = () => [] },
+    v => { v.openWallets.visibility = 'hidden' },
+    v => { v.openWallets.closest = () => ({ inert: true }) },
+    v => { v.retry.disabled = true },
+    v => { v.checkout.push(v.merchant.shift()) }, // A link field outside the merchant section.
+    v => { v.link.value = 'previous offer' },
+    v => { v.link.readOnly = true },
+    v => { v.reviewLink.disabled = false },
+    v => { v.challenge.disabled = false },
+    v => { v.setup.getClientRects = () => [] },
+    v => { v.originalFunding.value = 'previous signature' },
+    v => { v.checkFunding.disabled = false },
+    v => { delete v.elements['section[aria-label="PrivatePAY protected USDC"]'] },
+  ]) {
+    const changed = privatePayGuestFixture()
+    mutate(changed)
+    assert.equal(offlinePrivatePayGuestGate(changed.root), false, String(mutate))
+  }
+})
+
+test('guest discovery rejects payer actions and checkout state even when controls are hidden or disabled', () => {
+  for (const [area, extra] of [
+    ['checkout', guestControl('button', 'Request exact quote', { disabled: true })],
+    ['checkout', guestControl('input[type="password"]', '')],
+    ['checkout', guestControl('button', 'Sign & verify payment')],
+    ['checkout', guestControl('button', 'Confirm payment & settle')],
+    ['checkout', guestControl('button', 'Sign to check payment status')],
+    ['checkout', guestControl('button', 'Start a new payment')],
+    ['checkout', guestControl('.quote-result', '')],
+    ['checkout', guestControl('[role="alert"]', '')],
+    ['balance', guestControl('button', 'Sign message and read balance')],
+    ['balance', guestControl('button', 'Sign message and read balance', { ariaLabel: 'Continue' })],
+    ['merchant', guestControl('button', 'Review merchant payment', { disabled: true })],
+    ['merchant', guestControl('[role="button"]', '', { ariaLabel: 'Sign reviewed payment', visibility: 'hidden' })],
+    ['merchant', guestControl('input[type="submit"]', '', { value: 'Confirm and submit merchant payment' })],
+    ['merchant', guestControl('button', 'Check original payment status')],
+    ['merchant', guestControl('.quote-reference', 'Original MagicBlock payment')],
+  ]) {
+    const view = privatePayGuestFixture()
+    view[area].push(extra)
+    assert.equal(offlinePrivatePayGuestGate(view.root), false, `${area}: ${extra.selector} ${extra.textContent}`)
+  }
+})

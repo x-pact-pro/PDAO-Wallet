@@ -1,0 +1,22 @@
+.live-voice-controls { margin-block: .7rem; min-inline-size: 0; color: var(--text); }
+.live-voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.live-voice-mark { display: inline-flex; align-items: center; justify-content: center; gap: .25rem; min-inline-size: 2.5rem; min-block-size: 2.5rem; color: var(--gold); border-radius: 50%; background: color-mix(in srgb, var(--gold) 9%, transparent); }
+.live-voice-controls button { min-block-size: 44px; display: inline-flex; align-items: center; gap: .4rem; }
+.live-voice-status { flex: 1 1 8rem; font-size: .8rem; overflow-wrap: anywhere; }
+.live-voice-controls p { margin: .4rem 0; color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.live-voice-options { margin-block-start: .4rem; font-size: .75rem; color: var(--muted); }
+.live-voice-options summary { min-block-size: 36px; display: list-item; align-content: center; cursor: pointer; width: fit-content; }
+.live-voice-options select { margin-inline: .6rem; padding: .4rem; min-block-size: 40px; max-inline-size: 100%; color: var(--text); background: var(--panel, #0b1420); border: 1px solid var(--line); border-radius: .5rem; font: inherit; }
+.live-voice-caption-option { display: flex; align-items: center; gap: .45rem; min-block-size: 40px; }
+.live-voice-captions { max-block-size: 12rem; overflow-y: auto; margin-block-start: .5rem; }
+.live-voice-controls :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.live-voice-bars { display: inline-flex; align-items: center; gap: 2px; block-size: 1rem; padding-inline-end: .3rem; }
+.live-voice-bars i { inline-size: 2px; block-size: .65rem; border-radius: 2px; background: currentColor; }
+.live-voice-controls[data-voice-state="listening"] .live-voice-bars i,
+.live-voice-controls[data-voice-state="speaking"] .live-voice-bars i { animation: voice-pulse 1.2s ease-in-out infinite alternate; }
+.live-voice-bars i:nth-child(2) { animation-delay: .25s !important; }
+.live-voice-bars i:nth-child(3) { animation-delay: .5s !important; }
+@keyframes voice-pulse { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .live-voice-bars i { animation: none !important; }
+}

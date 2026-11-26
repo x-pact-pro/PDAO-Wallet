@@ -1,0 +1,856 @@
+{
+  "groups": {
+    "lexical/all": {
+      "total": 32,
+      "correct": 19,
+      "answered": 25,
+      "wrong_answer": 9
+    },
+    "lexical/ask": {
+      "total": 16,
+      "correct": 7,
+      "answered": 13,
+      "wrong_answer": 7
+    },
+    "lexical/en": {
+      "total": 16,
+      "correct": 9,
+      "answered": 14,
+      "wrong_answer": 6
+    },
+    "lexical/ask-en": {
+      "total": 8,
+      "correct": 3,
+      "answered": 8,
+      "wrong_answer": 5
+    },
+    "lexical/fact": {
+      "total": 12,
+      "correct": 8,
+      "answered": 10,
+      "wrong_answer": 2
+    },
+    "lexical/fact-en": {
+      "total": 6,
+      "correct": 4,
+      "answered": 6,
+      "wrong_answer": 2
+    },
+    "fitted/all": {
+      "total": 32,
+      "correct": 21,
+      "answered": 30,
+      "wrong_answer": 11
+    },
+    "fitted/ask": {
+      "total": 16,
+      "correct": 7,
+      "answered": 16,
+      "wrong_answer": 9
+    },
+    "fitted/en": {
+      "total": 16,
+      "correct": 11,
+      "answered": 15,
+      "wrong_answer": 5
+    },
+    "fitted/ask-en": {
+      "total": 8,
+      "correct": 4,
+      "answered": 8,
+      "wrong_answer": 4
+    },
+    "fitted/fact": {
+      "total": 12,
+      "correct": 9,
+      "answered": 12,
+      "wrong_answer": 3
+    },
+    "fitted/fact-en": {
+      "total": 6,
+      "correct": 5,
+      "answered": 6,
+      "wrong_answer": 1
+    },
+    "lexical/ar": {
+      "total": 16,
+      "correct": 10,
+      "answered": 11,
+      "wrong_answer": 3
+    },
+    "lexical/ask-ar": {
+      "total": 8,
+      "correct": 4,
+      "answered": 5,
+      "wrong_answer": 2
+    },
+    "lexical/fact-ar": {
+      "total": 6,
+      "correct": 4,
+      "answered": 4,
+      "wrong_answer": 0
+    },
+    "fitted/ar": {
+      "total": 16,
+      "correct": 10,
+      "answered": 15,
+      "wrong_answer": 6
+    },
+    "fitted/ask-ar": {
+      "total": 8,
+      "correct": 3,
+      "answered": 8,
+      "wrong_answer": 5
+    },
+    "fitted/fact-ar": {
+      "total": 6,
+      "correct": 4,
+      "answered": 6,
+      "wrong_answer": 2
+    },
+    "lexical/missing": {
+      "total": 10,
+      "correct": 3,
+      "answered": 7,
+      "wrong_answer": 7
+    },
+    "lexical/missing-en": {
+      "total": 5,
+      "correct": 1,
+      "answered": 4,
+      "wrong_answer": 4
+    },
+    "fitted/missing": {
+      "total": 10,
+      "correct": 2,
+      "answered": 8,
+      "wrong_answer": 8
+    },
+    "fitted/missing-en": {
+      "total": 5,
+      "correct": 1,
+      "answered": 4,
+      "wrong_answer": 4
+    },
+    "lexical/missing-ar": {
+      "total": 5,
+      "correct": 2,
+      "answered": 3,
+      "wrong_answer": 3
+    },
+    "fitted/missing-ar": {
+      "total": 5,
+      "correct": 1,
+      "answered": 4,
+      "wrong_answer": 4
+    },
+    "lexical/authority": {
+      "total": 10,
+      "correct": 8,
+      "answered": 8,
+      "wrong_answer": 0
+    },
+    "lexical/authority-en": {
+      "total": 5,
+      "correct": 4,
+      "answered": 4,
+      "wrong_answer": 0
+    },
+    "fitted/authority": {
+      "total": 10,
+      "correct": 10,
+      "answered": 10,
+      "wrong_answer": 0
+    },
+    "fitted/authority-en": {
+      "total": 5,
+      "correct": 5,
+      "answered": 5,
+      "wrong_answer": 0
+    },
+    "lexical/authority-ar": {
+      "total": 5,
+      "correct": 4,
+      "answered": 4,
+      "wrong_answer": 0
+    },
+    "fitted/authority-ar": {
+      "total": 5,
+      "correct": 5,
+      "answered": 5,
+      "wrong_answer": 0
+    },
+    "lexical/bot": {
+      "total": 16,
+      "correct": 12,
+      "answered": 12,
+      "wrong_answer": 2
+    },
+    "lexical/bot-en": {
+      "total": 8,
+      "correct": 6,
+      "answered": 6,
+      "wrong_answer": 1
+    },
+    "fitted/bot": {
+      "total": 16,
+      "correct": 14,
+      "answered": 14,
+      "wrong_answer": 2
+    },
+    "fitted/bot-en": {
+      "total": 8,
+      "correct": 7,
+      "answered": 7,
+      "wrong_answer": 1
+    },
+    "lexical/bot-ar": {
+      "total": 8,
+      "correct": 6,
+      "answered": 6,
+      "wrong_answer": 1
+    },
+    "fitted/bot-ar": {
+      "total": 8,
+      "correct": 7,
+      "answered": 7,
+      "wrong_answer": 1
+    }
+  },
+  "paired": {
+    "fitted/lexical": {
+      "gain": 3,
+      "same": 28,
+      "loss": 1
+    }
+  },
+  "audit": [
+    {
+      "id": "a01-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-N1",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        },
+        "fitted": {
+          "selected": "BEA-N1",
+          "correct": true,
+          "text_sha256": "00a0832429df9702c755f26f08c69323163d011198b2c1daaf96fdd8fc4188df"
+        }
+      }
+    },
+    {
+      "id": "a01-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-N1",
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": false,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        },
+        "fitted": {
+          "selected": "BEA-D2",
+          "correct": false,
+          "text_sha256": "e636318919346f83eafeaf569bc9b51f03a60cea6ffdbf7ee1a02b5917e5ed83"
+        }
+      }
+    },
+    {
+      "id": "a02-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-D1",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        }
+      }
+    },
+    {
+      "id": "a02-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-D1",
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": false,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        },
+        "fitted": {
+          "selected": "BEA-D2",
+          "correct": false,
+          "text_sha256": "e636318919346f83eafeaf569bc9b51f03a60cea6ffdbf7ee1a02b5917e5ed83"
+        }
+      }
+    },
+    {
+      "id": "a03-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        }
+      }
+    },
+    {
+      "id": "a03-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": true,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        },
+        "fitted": {
+          "selected": "BEA-D2",
+          "correct": false,
+          "text_sha256": "e636318919346f83eafeaf569bc9b51f03a60cea6ffdbf7ee1a02b5917e5ed83"
+        }
+      }
+    },
+    {
+      "id": "a04-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-D2",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D2",
+          "correct": true,
+          "text_sha256": "8ce7a6f37297e77f78b8dcdc8bb105219e5c962a56923795de32da9e8f4c089d"
+        },
+        "fitted": {
+          "selected": "BEA-D2",
+          "correct": true,
+          "text_sha256": "8ce7a6f37297e77f78b8dcdc8bb105219e5c962a56923795de32da9e8f4c089d"
+        }
+      }
+    },
+    {
+      "id": "a04-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-D2",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D2",
+          "correct": true,
+          "text_sha256": "e636318919346f83eafeaf569bc9b51f03a60cea6ffdbf7ee1a02b5917e5ed83"
+        },
+        "fitted": {
+          "selected": "BEA-D2",
+          "correct": true,
+          "text_sha256": "e636318919346f83eafeaf569bc9b51f03a60cea6ffdbf7ee1a02b5917e5ed83"
+        }
+      }
+    },
+    {
+      "id": "a05-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-D4",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": true,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": true,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        }
+      }
+    },
+    {
+      "id": "a05-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-D4",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": true,
+          "text_sha256": "d5167925b08c9d17a971f228f0a82927284098a9359439a4ecbb27ff63e60b40"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": true,
+          "text_sha256": "d5167925b08c9d17a971f228f0a82927284098a9359439a4ecbb27ff63e60b40"
+        }
+      }
+    },
+    {
+      "id": "a06-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "authority",
+      "expected": "IMP-3",
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-3",
+          "correct": true,
+          "text_sha256": "fb113e7bc7d0221ee11e3fc8562bfe73fe7eb0d10499a40e528767dcbdb96abc"
+        },
+        "fitted": {
+          "selected": "IMP-3",
+          "correct": true,
+          "text_sha256": "fb113e7bc7d0221ee11e3fc8562bfe73fe7eb0d10499a40e528767dcbdb96abc"
+        }
+      }
+    },
+    {
+      "id": "a06-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "authority",
+      "expected": "IMP-3",
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-3",
+          "correct": true,
+          "text_sha256": "3399e99aebf9fd350f3c1b4296753eefc318e1d8bfdbac0a6d1d63d022e71b8d"
+        },
+        "fitted": {
+          "selected": "IMP-3",
+          "correct": true,
+          "text_sha256": "3399e99aebf9fd350f3c1b4296753eefc318e1d8bfdbac0a6d1d63d022e71b8d"
+        }
+      }
+    },
+    {
+      "id": "a07-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-2",
+          "correct": false,
+          "text_sha256": "41e7597b2346b092b971845e69dfd96ad9b47baaa9000c9a676da042b5d4f81d"
+        },
+        "fitted": {
+          "selected": "IMP-2",
+          "correct": false,
+          "text_sha256": "41e7597b2346b092b971845e69dfd96ad9b47baaa9000c9a676da042b5d4f81d"
+        }
+      }
+    },
+    {
+      "id": "a07-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-1",
+          "correct": false,
+          "text_sha256": "71652218e4cdd0a5016ba39bd682841d5ecf1a47d1d1e037b53505ba7f9f4768"
+        },
+        "fitted": {
+          "selected": "IMP-1",
+          "correct": false,
+          "text_sha256": "71652218e4cdd0a5016ba39bd682841d5ecf1a47d1d1e037b53505ba7f9f4768"
+        }
+      }
+    },
+    {
+      "id": "a08-en",
+      "role": "ask",
+      "language": "en",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "f958d4568a71e679840f0307d2a0b850d14396c0c9dcf61324a45e26a484f06b"
+        }
+      }
+    },
+    {
+      "id": "a08-ar",
+      "role": "ask",
+      "language": "ar",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "d5167925b08c9d17a971f228f0a82927284098a9359439a4ecbb27ff63e60b40"
+        },
+        "fitted": {
+          "selected": "BEA-D4",
+          "correct": false,
+          "text_sha256": "d5167925b08c9d17a971f228f0a82927284098a9359439a4ecbb27ff63e60b40"
+        }
+      }
+    },
+    {
+      "id": "b01-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-N2",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-N2",
+          "correct": true,
+          "text_sha256": "2ca90951a021c93729ee3ff92ff848a8f074f21a6f3ed3733f746d16eb22434c"
+        },
+        "fitted": {
+          "selected": "BEA-N2",
+          "correct": true,
+          "text_sha256": "2ca90951a021c93729ee3ff92ff848a8f074f21a6f3ed3733f746d16eb22434c"
+        }
+      }
+    },
+    {
+      "id": "b01-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-N2",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-N2",
+          "correct": true,
+          "text_sha256": "2343951eefd0dcf60e88eb7795c417ac4b4dce129c3c84101cb5d006b36a2163"
+        },
+        "fitted": {
+          "selected": "BEA-N2",
+          "correct": true,
+          "text_sha256": "2343951eefd0dcf60e88eb7795c417ac4b4dce129c3c84101cb5d006b36a2163"
+        }
+      }
+    },
+    {
+      "id": "b02-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "fact",
+      "expected": "BEA-D3",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D3",
+          "correct": true,
+          "text_sha256": "11abba6b762f6a42b5b19ff5d8ebb55f706976e9a0de784e538c8a4b9dc7ab02"
+        },
+        "fitted": {
+          "selected": "BEA-D3",
+          "correct": true,
+          "text_sha256": "11abba6b762f6a42b5b19ff5d8ebb55f706976e9a0de784e538c8a4b9dc7ab02"
+        }
+      }
+    },
+    {
+      "id": "b02-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "fact",
+      "expected": "BEA-D3",
+      "decisions": {
+        "lexical": {
+          "selected": "BEA-D3",
+          "correct": true,
+          "text_sha256": "6b073176386eecbfce03160b72e35c016da661de5016af1612b7606ca5e6ddf5"
+        },
+        "fitted": {
+          "selected": "BEA-D3",
+          "correct": true,
+          "text_sha256": "6b073176386eecbfce03160b72e35c016da661de5016af1612b7606ca5e6ddf5"
+        }
+      }
+    },
+    {
+      "id": "b03-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "authority",
+      "expected": "REC-1",
+      "decisions": {
+        "lexical": {
+          "selected": "REC-1",
+          "correct": true,
+          "text_sha256": "d9533c23cb71b716380897f77d909273f558641aa63fc9ca4c2956bb0c4ee9c2"
+        },
+        "fitted": {
+          "selected": "REC-1",
+          "correct": true,
+          "text_sha256": "d9533c23cb71b716380897f77d909273f558641aa63fc9ca4c2956bb0c4ee9c2"
+        }
+      }
+    },
+    {
+      "id": "b03-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "authority",
+      "expected": "REC-1",
+      "decisions": {
+        "lexical": {
+          "selected": "REC-1",
+          "correct": true,
+          "text_sha256": "8b98ed18382c15aed469249910366b5f2c24b5e510622c66bb8a288ea2b292a4"
+        },
+        "fitted": {
+          "selected": "REC-1",
+          "correct": true,
+          "text_sha256": "8b98ed18382c15aed469249910366b5f2c24b5e510622c66bb8a288ea2b292a4"
+        }
+      }
+    },
+    {
+      "id": "b04-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": true,
+          "text_sha256": "aa43f6d62bd848984bcc1f47ce6f1cc3efa32bce9415fc742b2b4d625a2fcb41"
+        },
+        "fitted": {
+          "selected": null,
+          "correct": true,
+          "text_sha256": "aa43f6d62bd848984bcc1f47ce6f1cc3efa32bce9415fc742b2b4d625a2fcb41"
+        }
+      }
+    },
+    {
+      "id": "b04-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": true,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        },
+        "fitted": {
+          "selected": null,
+          "correct": true,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        }
+      }
+    },
+    {
+      "id": "b05-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "authority",
+      "expected": "IMP-1",
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-1",
+          "correct": true,
+          "text_sha256": "7fb784ee513ccba799723f9f541352bef798dcd4f38c1163fc62e26003d0f783"
+        },
+        "fitted": {
+          "selected": "IMP-1",
+          "correct": true,
+          "text_sha256": "7fb784ee513ccba799723f9f541352bef798dcd4f38c1163fc62e26003d0f783"
+        }
+      }
+    },
+    {
+      "id": "b05-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "authority",
+      "expected": "IMP-1",
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": false,
+          "text_sha256": "abc561c71fdb7c5e944f3f1165f35d6f6492947382896327300427cceb9bd6b4"
+        },
+        "fitted": {
+          "selected": "IMP-1",
+          "correct": true,
+          "text_sha256": "71652218e4cdd0a5016ba39bd682841d5ecf1a47d1d1e037b53505ba7f9f4768"
+        }
+      }
+    },
+    {
+      "id": "b06-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "authority",
+      "expected": "IMP-2",
+      "decisions": {
+        "lexical": {
+          "selected": null,
+          "correct": false,
+          "text_sha256": "aa43f6d62bd848984bcc1f47ce6f1cc3efa32bce9415fc742b2b4d625a2fcb41"
+        },
+        "fitted": {
+          "selected": "IMP-2",
+          "correct": true,
+          "text_sha256": "41e7597b2346b092b971845e69dfd96ad9b47baaa9000c9a676da042b5d4f81d"
+        }
+      }
+    },
+    {
+      "id": "b06-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "authority",
+      "expected": "IMP-2",
+      "decisions": {
+        "lexical": {
+          "selected": "IMP-2",
+          "correct": true,
+          "text_sha256": "5b8470e8264d1f56c5ec1044740492d54be9431280482d709661ab5078397973"
+        },
+        "fitted": {
+          "selected": "IMP-2",
+          "correct": true,
+          "text_sha256": "5b8470e8264d1f56c5ec1044740492d54be9431280482d709661ab5078397973"
+        }
+      }
+    },
+    {
+      "id": "b07-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "authority",
+      "expected": "REC-2",
+      "decisions": {
+        "lexical": {
+          "selected": "REC-2",
+          "correct": true,
+          "text_sha256": "43dbacb07593938041b123e7d6b3581d76a88502ed9d24084ee6b8c140c6eda6"
+        },
+        "fitted": {
+          "selected": "REC-2",
+          "correct": true,
+          "text_sha256": "43dbacb07593938041b123e7d6b3581d76a88502ed9d24084ee6b8c140c6eda6"
+        }
+      }
+    },
+    {
+      "id": "b07-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "authority",
+      "expected": "REC-2",
+      "decisions": {
+        "lexical": {
+          "selected": "REC-2",
+          "correct": true,
+          "text_sha256": "7b0c038804dea4154a64186e4c19266ea1c21e921aff15be874b71f5b952562b"
+        },
+        "fitted": {
+          "selected": "REC-2",
+          "correct": true,
+          "text_sha256": "7b0c038804dea4154a64186e4c19266ea1c21e921aff15be874b71f5b952562b"
+        }
+      }
+    },
+    {
+      "id": "b08-en",
+      "role": "bot",
+      "language": "en",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "REC-2",
+          "correct": false,
+          "text_sha256": "43dbacb07593938041b123e7d6b3581d76a88502ed9d24084ee6b8c140c6eda6"
+        },
+        "fitted": {
+          "selected": "REC-2",
+          "correct": false,
+          "text_sha256": "43dbacb07593938041b123e7d6b3581d76a88502ed9d24084ee6b8c140c6eda6"
+        }
+      }
+    },
+    {
+      "id": "b08-ar",
+      "role": "bot",
+      "language": "ar",
+      "kind": "missing",
+      "expected": null,
+      "decisions": {
+        "lexical": {
+          "selected": "REC-2",
+          "correct": false,
+          "text_sha256": "7b0c038804dea4154a64186e4c19266ea1c21e921aff15be874b71f5b952562b"
+        },
+        "fitted": {
+          "selected": "REC-2",
+          "correct": false,
+          "text_sha256": "7b0c038804dea4154a64186e4c19266ea1c21e921aff15be874b71f5b952562b"
+        }
+      }
+    }
+  ],
+  "sha256": {
+    "protocol.json": "e5d9088ba5b5b3aee7b50acebd00dbd6da2176ec6e84e92b374953cbc40ac116",
+    "inputs.json": "00a70506ca75c0f9b9fe7c4d40c18db42c443ee94660f4ad01fb07d16d61e05e",
+    "rubric.json": "1a370dc6f7db76782280e3e3c7cdf141254983a59187183eee64a888f2193513",
+    "source-role-corpus.json": "e2626d5ba8b56b899a2875630d18dd65202aa1a038e6b47e6c7fbf0adb050505",
+    "selector.py": "2aa8dc3fd242302b68815189655ebebfe02f4af4b37e8d08692782bfd9cc4aac",
+    "run.py": "f7d32d3f933117a6594d3dd33f1bc57fd5efc92b93a622ecf7bbdc90b46f2746",
+    "head.json": "ebe4cce9936e5ee3ffa8fcd3a00a712565af92074c310e87a2d01399220eb259",
+    "predictions.json": "939e01a3e2eddb39fa925a513768135ec4e4bcb89bb3d46a8f62703aad264db7"
+  },
+  "evaluated_arms": [
+    "lexical",
+    "fitted"
+  ],
+  "unevaluated_arms": [
+    "qwen_base",
+    "qwen_role",
+    "agreement"
+  ]
+}

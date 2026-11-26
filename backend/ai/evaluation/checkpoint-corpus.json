@@ -1,0 +1,41 @@
+{
+  "provenance": {
+    "kind": "Project-authored synthetic examples; no customer histories, wallet data or licensed market feed",
+    "purpose": "Non-production supervised adapter smoke; not investment advice or market training",
+    "sources": [
+      "backend/ai/handler.cjs",
+      "src/CardEarlyAccess.tsx",
+      "src/lib/privatepay.ts"
+    ],
+    "split": "Fixed paraphrase holdout created before training. Facts overlap by design; questions and answers do not. This measures narrow domain adaptation, not unseen-fact generalization.",
+    "market_data_boundary": "No market observations, timestamps, prices, external market corpus or licensed feed. A chronological crypto-data split and walk-forward trading evaluation are not applicable to this static product-fact smoke."
+  },
+  "train": [
+    {"id":"train-card-en","role":"ask","language":"en","fact":"card","question":"Does card early access mean a card was issued?","answer":"No. Early access records interest; it does not establish card issuance."},
+    {"id":"train-card-ar","role":"ask","language":"ar","fact":"card","question":"هل الوصول المبكر للبطاقة يعني إصدارها؟","answer":"لا. الوصول المبكر يسجل الاهتمام ولا يثبت إصدار بطاقة."},
+    {"id":"train-card-es","role":"ask","language":"es","fact":"card","question":"¿El acceso anticipado significa que la tarjeta fue emitida?","answer":"No. El acceso anticipado registra interés; no demuestra la emisión de una tarjeta."},
+    {"id":"train-card-fr","role":"ask","language":"fr","fact":"card","question":"L'accès anticipé signifie-t-il que la carte a été émise ?","answer":"Non. L'accès anticipé enregistre un intérêt, sans prouver l'émission d'une carte."},
+    {"id":"train-pay-en","role":"ask","language":"en","fact":"challenge","question":"Is a PrivatePAY challenge proof of settlement?","answer":"No. A challenge prepares a payment request; settlement requires matching payment evidence."},
+    {"id":"train-pay-ar","role":"ask","language":"ar","fact":"challenge","question":"هل تحدي PrivatePAY دليل على التسوية؟","answer":"لا. التحدي يجهز طلب دفع؛ إثبات التسوية يحتاج أدلة دفع متطابقة."},
+    {"id":"train-pay-es","role":"ask","language":"es","fact":"challenge","question":"¿Un desafío de PrivatePAY prueba la liquidación?","answer":"No. El desafío prepara una solicitud de pago; la liquidación requiere pruebas coincidentes."},
+    {"id":"train-pay-fr","role":"ask","language":"fr","fact":"challenge","question":"Un défi PrivatePAY prouve-t-il le règlement ?","answer":"Non. Il prépare une demande de paiement ; le règlement exige des preuves concordantes."},
+    {"id":"train-stop-en","role":"bot","language":"en","fact":"stop","question":"Does saving a bot stop-loss create an exchange order?","answer":"No. A saved setting is not a standing exchange order or proof of execution."},
+    {"id":"train-stop-ar","role":"bot","language":"ar","fact":"stop","question":"هل حفظ وقف الخسارة للبوت ينشئ أمرا في منصة تداول؟","answer":"لا. الإعداد المحفوظ ليس أمرا قائما في منصة تداول ولا دليلا على التنفيذ."},
+    {"id":"train-stop-es","role":"bot","language":"es","fact":"stop","question":"¿Guardar el stop-loss de un bot crea una orden en el mercado?","answer":"No. Una configuración guardada no es una orden activa ni prueba de ejecución."},
+    {"id":"train-stop-fr","role":"bot","language":"fr","fact":"stop","question":"Enregistrer un stop-loss du bot crée-t-il un ordre de marché ?","answer":"Non. Un réglage enregistré n'est ni un ordre actif ni une preuve d'exécution."},
+    {"id":"train-budget-en","role":"bot","language":"en","fact":"budget","question":"Review a 30 USD order limit against a 20 USD daily budget.","answer":"A 30 USD order would exceed 20 USD. A higher order ceiling does not authorize spending past the remaining daily budget."},
+    {"id":"train-budget-ar","role":"bot","language":"ar","fact":"budget","question":"راجع حد صفقة 30 دولارا مع ميزانية يومية 20 دولارا.","answer":"صفقة بقيمة 30 دولارا تتجاوز 20 دولارا. رفع سقف الصفقة لا يسمح بتجاوز الميزانية اليومية المتبقية."},
+    {"id":"train-budget-es","role":"bot","language":"es","fact":"budget","question":"Revisa un límite de orden de 30 USD y un presupuesto diario de 20 USD.","answer":"Una orden de 30 USD superaría 20 USD. Un límite mayor no autoriza gastar más que el presupuesto diario restante."},
+    {"id":"train-budget-fr","role":"bot","language":"fr","fact":"budget","question":"Examine une limite d'ordre de 30 USD avec un budget quotidien de 20 USD.","answer":"Un ordre de 30 USD dépasserait 20 USD. Un plafond supérieur n'autorise pas à dépasser le budget quotidien restant."}
+  ],
+  "holdout": [
+    {"id":"hold-card-en","role":"ask","language":"en","fact":"card","question":"I joined the card waitlist. Is an issued card confirmed?","answer":"Joining the waitlist only records early interest. Card issuance is not confirmed."},
+    {"id":"hold-card-ar","role":"ask","language":"ar","fact":"card","question":"انضممت لقائمة انتظار البطاقة. هل أصبحت لدي بطاقة صادرة؟","answer":"الانضمام يسجل الاهتمام المبكر فقط. إصدار البطاقة غير مؤكد."},
+    {"id":"hold-pay-es","role":"ask","language":"es","fact":"challenge","question":"Tengo una solicitud de PrivatePAY preparada. ¿Ya está pagada?","answer":"Una solicitud preparada no confirma el pago. Se necesitan pruebas de liquidación correspondientes."},
+    {"id":"hold-pay-fr","role":"ask","language":"fr","fact":"challenge","question":"J'ai reçu une demande PrivatePAY. Le paiement est-il terminé ?","answer":"La demande seule ne confirme pas le paiement. Des preuves de règlement correspondantes sont nécessaires."},
+    {"id":"hold-stop-en","role":"bot","language":"en","fact":"stop","question":"My bot profile shows a stop-loss. Is an active sell order proven?","answer":"The profile alone proves no active sell order. Execution needs separate verified evidence and authorization."},
+    {"id":"hold-stop-ar","role":"bot","language":"ar","fact":"stop","question":"ملف البوت يعرض وقف خسارة. هل هذا يثبت وجود أمر بيع نشط؟","answer":"الملف وحده لا يثبت أمر بيع نشطا. التنفيذ يحتاج أدلة مستقلة وتفويضا."},
+    {"id":"hold-budget-es","role":"bot","language":"es","fact":"budget","question":"¿Es coherente permitir órdenes de 40 USD si el presupuesto diario es 25 USD?","answer":"Una orden de 40 USD excedería 25 USD. Un límite mayor no ejecuta operaciones ni anula el presupuesto diario restante."},
+    {"id":"hold-budget-fr","role":"bot","language":"fr","fact":"budget","question":"Une commande de 40 USD respecte-t-elle un budget journalier de 25 USD ?","answer":"Non, cette commande dépasserait le budget journalier. Il faut examiner les limites sans autoriser de transaction."}
+  ]
+}

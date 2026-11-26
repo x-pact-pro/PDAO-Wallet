@@ -1,152 +1,365 @@
-import {
-  AddressLookupTableAccount,
-  Connection,
-  PublicKey,
-  TransactionMessage,
-  VersionedTransaction,
-} from '@solana/web3.js'
+import { PACKET_DATA_SIZE, PublicKey, TransactionMessage } from '@solana/web3.js'
+import type { Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
+import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, readJupiterSwapMint, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
+import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
+import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
+import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
-const SPL_TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
-const ASSOCIATED_TOKEN = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
-const SYSTEM_PROGRAM = '11111111111111111111111111111111'
-const SOL_WRAPPED = new PublicKey('So11111111111111111111111111111111111111112')
-const JUPITER_V6 = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
-const ALLOWED_PROGRAMS = new Set([
-  '11111111111111111111111111111111',
-  'ComputeBudget111111111111111111111111111111',
-  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
-  'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL',
-  JUPITER_V6,
-])
-const TOKEN_PROGRAMS = new Set([
-  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
-])
+const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
+const SYSTEM = '11111111111111111111111111111111'
+const COMPUTE = 'ComputeBudget111111111111111111111111111111'
+import { JUPITER_SWAP_PROGRAM as JUPITER, JupiterInstructionReviewError, JupiterSimulationError } from './jupiterSimulationError.ts'
+const EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf'
+const V0_ACCOUNT_LOCK_LIMIT = 64
 
-export type InspectedSwap = {
+export type InspectedSwap = Readonly<{
   messageHash: string
   programs: string[]
   writableAccounts: string[]
+  maxNetworkFee: bigint
+  maxAccountRent: bigint
+}>
+
+type RouteAccounts = Readonly<{
+  payer: string; source: string; destination: string; wsol: string
+  tokenAccount: string; token: ReturnType<typeof jupiterSwapToken>
+  transit: Map<string, TransitAccount>; volume: string | null
+}>
+type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
+
+// Fixed-size Swap variants from the Jupiter aggregator v6 IDL. Variants with
+// variable-length fields need a separate decoder before enabling them here.
+const legacySwapArgs: Record<number, number> = {
+  7: 0, 17: 1, 19: 0, 26: 0, 28: 1, 38: 0, 40: 0, 46: 0, 61: 1, 67: 0, 77: 0,
 }
 
-function bytesToHex(bytes: Uint8Array) {
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+function key(instruction: TransactionInstruction, index: number) {
+  return instruction.keys[index]?.pubkey.toBase58()
 }
 
-async function messageHash(transaction: VersionedTransaction) {
-  const serialized = Uint8Array.from(transaction.message.serialize())
-  const digest = await crypto.subtle.digest('SHA-256', serialized.buffer)
-  return bytesToHex(new Uint8Array(digest))
-}
+// Jupiter deserializes and checks the venue-specific Borsh route plan on-chain.
+async function inspectRoute(instruction: TransactionInstruction, intent: JupiterIntent, accounts: RouteAccounts) {
+  const { data, keys } = instruction
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  const layout = jupiterExactInLayout(data)
+  if (!layout) throw new Error('Unsupported Jupiter ExactIn route instruction. Request a new quote.')
+  const { v2, shared, authority, source, destination, inputMint, outputMint, event } = layout
+  if (keys.length <= event + 2 || key(instruction, authority) !== accounts.payer || !keys[authority].isSigner ||
+      key(instruction, source) !== accounts.source || !keys[source].isWritable ||
+      key(instruction, destination) !== accounts.destination || !keys[destination].isWritable ||
+      (inputMint !== null && key(instruction, inputMint) !== intent.inputMint) || key(instruction, outputMint) !== intent.outputMint ||
+      key(instruction, event) !== EVENT_AUTHORITY || key(instruction, event + 1) !== JUPITER ||
+      !await matchesJupiterRouteAccounts(layout, data, i => key(instruction, i), i => keys[i].isWritable, JUPITER,
+        intent.inputMint === SOL_MINT ? SPL : accounts.token.program, intent.outputMint === SOL_MINT ? SPL : accounts.token.program))
+    throw new Error('Jupiter route accounts do not match the reviewed wallet, mints or destination.')
 
-async function lookupTables(connection: Connection, transaction: VersionedTransaction) {
-  const tables: AddressLookupTableAccount[] = []
-  const lookups = 'addressTableLookups' in transaction.message ? transaction.message.addressTableLookups : []
-  if (lookups.length > 4) throw new Error('Swap has too many untrusted address lookup tables')
-  for (const lookup of lookups) {
-    const response = await connection.getAddressLookupTable(lookup.accountKey)
-    if (!response.value) throw new Error('Swap uses an unavailable address lookup table')
-    tables.push(response.value)
+  const args = shared ? 9 : 8
+  const plan = v2 ? args + 22 : args
+  const economics = v2 ? args : data.length - 19
+  const end = v2 ? data.length : economics
+  if (plan + 4 > end) throw new Error('Jupiter route data is truncated.')
+  const steps = view.getUint32(plan, true)
+  if (steps === 0 || plan + 4 + steps * (v2 ? 5 : 4) > end) throw new Error('Jupiter route plan is malformed.')
+  if (!v2) {
+    let offset = plan + 4
+    for (let step = 0; step < steps; step++) {
+      const argBytes = legacySwapArgs[data[offset]]
+      if (argBytes === undefined || offset + 4 + argBytes > end || (argBytes === 1 && data[offset + 1] > 1))
+        throw new Error('Unsupported venue encoding in legacy Jupiter route.')
+      offset += 4 + argBytes
+    }
+    if (offset !== end) throw new Error('Legacy Jupiter route has unexpected trailing data.')
   }
-  return tables
+  const amount = view.getBigUint64(economics, true)
+  const quoted = view.getBigUint64(economics + 8, true)
+  const slippage = view.getUint16(economics + 16, true)
+  const fee = v2 ? view.getUint16(economics + 18, true) : view.getUint8(economics + 18)
+  if (amount !== intent.inputAmount || quoted !== intent.quotedOutput || slippage !== intent.slippageBps ||
+      quoted * BigInt(10_000 - slippage) / 10_000n < intent.minimumOutput || fee !== intent.platformFeeBps)
+    throw new Error('Jupiter instruction amount, minimum output, slippage or platform fee differs from the reviewed order.')
+  // RouteV2 has a further basis point field before the route plan. Wallet
+  // support is limited to the observed zero value.
+  if (v2 && view.getUint16(economics + 20, true) !== 0) throw new Error('Unsupported Jupiter RouteV2 surplus configuration.')
 }
 
-function readU64LE(data: Uint8Array, offset: number) {
-  if (data.length < offset + 8) throw new Error('Malformed System Program transfer')
-  return new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(offset, true)
-}
-
-export async function inspectJupiterSwap(options: {
-  connection: Connection
-  transaction: VersionedTransaction
-  payer: PublicKey
-  inputMint: string
-  outputMint: string
-  inputAmount: bigint
-}) : Promise<InspectedSwap> {
-  const { connection, transaction, payer } = options
-  const staticKeys = transaction.message.staticAccountKeys
-  if (!staticKeys[0]?.equals(payer)) throw new Error('Swap fee payer does not match the selected wallet')
-  if (transaction.message.header.numRequiredSignatures !== 1)
-    throw new Error('Swap requests an unexpected additional signer')
-
-  const tables = await lookupTables(connection, transaction)
-  const decompiled = TransactionMessage.decompile(transaction.message, { addressLookupTableAccounts: tables })
-  if (decompiled.instructions.length > 16) throw new Error('Swap contains too many top-level instructions')
-  const programs = new Set<string>()
-  const writable = new Set<string>()
-  let sawJupiter = false
-  let payerWrappedSolLamports = 0n
-  const [wrappedSolAccount] = await PublicKey.findProgramAddress(
-    [payer.toBytes(), SPL_TOKEN.toBytes(), SOL_WRAPPED.toBytes()], ASSOCIATED_TOKEN,
-  )
-  const expectedMints = new Set([options.inputMint, options.outputMint])
-  const createdTokenAccounts = new Set<string>()
-
-  for (const instruction of decompiled.instructions) {
-    const program = instruction.programId.toBase58()
-    programs.add(program)
-    if (!ALLOWED_PROGRAMS.has(program)) throw new Error(`Swap contains an unapproved program: ${program}`)
-    if (program === JUPITER_V6) sawJupiter = true
-    instruction.keys.filter((key) => key.isWritable).forEach((key) => writable.add(key.pubkey.toBase58()))
-
-    if (TOKEN_PROGRAMS.has(program)) {
-      const opcode = instruction.data[0]
-      // Token movement and authority changes belong inside Jupiter's CPI route.
-      // At top level, only closing the wallet's wrapped-SOL ATA and SyncNative are needed.
-      if (opcode !== 9 && opcode !== 17)
-        throw new Error('Swap contains an unapproved top-level token instruction')
-      if (opcode === 9) { // CloseAccount can unwrap only the selected wallet's WSOL ATA.
-        if (!instruction.keys[0]?.pubkey.equals(wrappedSolAccount) ||
-            !instruction.keys[1]?.pubkey.equals(payer) || !instruction.keys[2]?.pubkey.equals(payer))
-          throw new Error('Swap attempted to close or drain an unexpected token account')
+function inspectSimulation(
+  sim: SimulatedTransactionResponse, keys: string[], accounts: RouteAccounts, intent: JupiterIntent,
+  routeIndex: number, wrapped: bigint, maxNetworkFee: bigint, maxAccountRent: bigint,
+  created: Set<string>, classicRent: bigint, volumeRent: bigint,
+) {
+  const { preBalances, postBalances, preTokenBalances, postTokenBalances, fee, innerInstructions } = sim
+  if (!preBalances || !postBalances || preBalances.length !== keys.length || postBalances.length !== keys.length ||
+      !preTokenBalances || !postTokenBalances || fee == null || !innerInstructions)
+    throw new Error('Solana RPC did not return the account and inner-instruction evidence needed to inspect this order.')
+  if (fee < 0n || fee > maxNetworkFee) throw new Error('Simulated network fee exceeds the reviewed fee ceiling.')
+  const { tokenAccount, token, wsol, payer, transit, volume } = accounts
+  const walletAccounts = new Set([payer, wsol, tokenAccount])
+  function balances(rows: TokenBalance[]) {
+    const byAccount = new Map<string, bigint>()
+    for (const row of rows) {
+      const address = keys[row.accountIndex]
+      if (!address || !row.owner || !row.programId || !/^\d{1,20}$/.test(row.uiTokenAmount.amount))
+        throw new Error('Solana RPC returned incomplete token account evidence.')
+      if (address === tokenAccount || address === wsol) {
+        if (byAccount.has(address) || row.owner !== payer || row.programId !== (address === tokenAccount ? token.program : SPL) ||
+            row.mint !== (address === tokenAccount ? token.mint : SOL_MINT) ||
+            row.uiTokenAmount.decimals !== (address === tokenAccount ? token.decimals : 9))
+          throw new Error('Simulated swap token accounts do not match the reviewed wallet and mints.')
       }
-      if (opcode === 17 && !instruction.keys[0]?.pubkey.equals(wrappedSolAccount))
-        throw new Error('Swap tried to sync an unexpected wrapped-SOL account')
+      const intermediate = transit.get(address)
+      if (intermediate && (byAccount.has(address) || row.owner !== payer || row.programId !== SPL ||
+          row.mint !== intermediate.mint || row.uiTokenAmount.decimals !== intermediate.decimals))
+        throw new Error('Simulated intermediate token account differs from its canonical wallet ATA.')
+      if (row.owner === accounts.payer) {
+        walletAccounts.add(address)
+        byAccount.set(address, BigInt(row.uiTokenAmount.amount))
+      }
     }
+    return byAccount
+  }
+  const before = balances(preTokenBalances), after = balances(postTokenBalances)
+  if (!after.has(tokenAccount) || after.has(wsol)) throw new Error('Swap did not leave the reviewed token account and unwrapped SOL.')
+  const lamportDelta = (address: string) => {
+    const index = keys.indexOf(address)
+    if (index < 0 || typeof preBalances[index] !== 'bigint' || typeof postBalances[index] !== 'bigint')
+      throw new Error('Solana RPC omitted reviewed account balances.')
+    return postBalances[index] - preBalances[index]
+  }
+  for (const address of walletAccounts) {
+    if (address !== payer && address !== tokenAccount && address !== wsol && !transit.has(address) &&
+        (before.get(address) !== after.get(address) || lamportDelta(address) !== 0n))
+      throw new Error('Simulation changed an unrelated wallet token account.')
+  }
 
-    if (program === ASSOCIATED_TOKEN.toBase58()) {
-      const opcode = instruction.data[0] ?? 0
-      const [funding, associated, owner, mint] = instruction.keys
-      if ((opcode !== 0 && opcode !== 1) || !funding?.pubkey.equals(payer) ||
-          !funding.isSigner || !funding.isWritable || !owner?.pubkey.equals(payer) || !mint ||
-          !expectedMints.has(mint.pubkey.toBase58()) ||
-          !instruction.keys[4]?.pubkey.equals(new PublicKey(SYSTEM_PROGRAM)) ||
-          !TOKEN_PROGRAMS.has(instruction.keys[5]?.pubkey.toBase58() ?? ''))
-        throw new Error('Swap attempted to create an unexpected associated token account')
-      const [derived] = await PublicKey.findProgramAddress(
-        [payer.toBytes(), TOKEN_PROGRAMS.has(instruction.keys[5]?.pubkey.toBase58() ?? '')
-          ? instruction.keys[5]!.pubkey.toBytes() : SPL_TOKEN.toBytes(), mint.pubkey.toBytes()], ASSOCIATED_TOKEN,
-      )
-      if (!associated?.pubkey.equals(derived)) throw new Error('Swap associated token account does not belong to the selected wallet')
-      createdTokenAccounts.add(derived.toBase58())
-      if (createdTokenAccounts.size > 2) throw new Error('Swap attempted to create too many token accounts')
+  const route = innerInstructions.find(group => group.index === routeIndex)
+  if (!route || !route.instructions.length) throw new Error('Solana RPC omitted the Jupiter route instruction trace.')
+  let spent = 0n, grossReceived = 0n, outputFee = 0n, intermediateRent = 0n, paidVolumeRent = 0n
+  let parentProgram = '', volumeClosed = false
+  for (const inner of route.instructions) {
+    const program = inner.programId.toBase58()
+    if (inner.stackHeight === 2) parentProgram = program
+    if (program === PUMP_AMM && 'data' in inner && inner.data === CLOSE_PUMP_VOLUME) {
+      if (inner.stackHeight !== 2 || volumeClosed || !matchesPumpVolumeClose(inner.accounts.map(key => key.toBase58()), payer, volume))
+        throw new Error('Pump AMM tried to close an unreviewed volume account.')
+      if (!paidVolumeRent) {
+        const index = volume ? keys.indexOf(volume) : -1
+        if (preBalances[index] > 0n && postBalances[index] === 0n)
+          throw new UnsupportedJupiterRouteShape('This route closes an existing Pump AMM volume account.')
+        throw new Error('Pump AMM tried to close an unreviewed volume account.')
+      }
+      volumeClosed = true
     }
-
-    if (program === SYSTEM_PROGRAM) {
-      if (instruction.data.length < 12) throw new Error('Swap contains a malformed System Program instruction')
-      const opcode = new DataView(instruction.data.buffer, instruction.data.byteOffset, instruction.data.byteLength).getUint32(0, true)
-      const lamports = readU64LE(instruction.data, 4)
-      if (opcode !== 2 || !instruction.keys[0]?.pubkey.equals(payer) ||
-          options.inputMint !== SOL_WRAPPED.toBase58() ||
-          !instruction.keys[1]?.pubkey.equals(wrappedSolAccount) || lamports === 0n)
-        throw new Error('Swap attempted an unexpected System Program operation or SOL transfer')
-      payerWrappedSolLamports += lamports
-      if (payerWrappedSolLamports > options.inputAmount)
-        throw new Error('Swap attempted to wrap more SOL than the reviewed input amount')
+    if (program !== SPL && program !== TOKEN_2022 && program !== SYSTEM) continue
+    if (!('parsed' in inner)) throw new Error('Simulation returned an undecoded token or system operation inside Jupiter.')
+    const parsed = inner.parsed as { type?: string; info?: Record<string, unknown> }
+    const info = parsed.info
+    if (!info || !parsed.type) throw new Error('Simulation returned incomplete inner instruction evidence.')
+    if (!Object.values(info).some(value => typeof value === 'string' && walletAccounts.has(value))) continue
+    if (program === SYSTEM && parsed.type === 'createAccount' && parentProgram === PUMP_AMM && inner.stackHeight === 3 &&
+        volume && info.source === payer && info.newAccount === volume && info.owner === PUMP_AMM &&
+        (info.space === PUMP_VOLUME_SIZE || info.space === BigInt(PUMP_VOLUME_SIZE)) && volumeRent > 0n &&
+        (info.lamports === volumeRent || info.lamports === Number(volumeRent)) && paidVolumeRent === 0n &&
+        preBalances[keys.indexOf(volume)] === 0n) {
+      paidVolumeRent = volumeRent
+      continue
+    }
+    if ((program !== SPL && program !== token.program) || (parsed.type !== 'transfer' && parsed.type !== 'transferChecked'))
+      throw new Error('Jupiter route attempted an unexpected operation on a wallet account.')
+    const { source, destination, authority } = info
+    const tokenLeg = source === tokenAccount || destination === tokenAccount
+    const checkedDecimals = (info.tokenAmount as { decimals?: unknown } | undefined)?.decimals
+    if (program !== (tokenLeg ? token.program : SPL) || (program === TOKEN_2022 &&
+        (parsed.type !== 'transferChecked' || info.mint !== token.mint ||
+          (checkedDecimals !== token.decimals && checkedDecimals !== BigInt(token.decimals)))))
+      throw new Error('Simulated transfer program or mint differs from the reviewed swap.')
+    const rawAmount = parsed.type === 'transfer' ? info.amount : (info.tokenAmount as { amount?: unknown } | undefined)?.amount
+    if (typeof rawAmount !== 'string' || !/^\d{1,20}$/.test(rawAmount)) throw new Error('Simulation omitted a swap transfer amount.')
+    const amount = BigInt(rawAmount)
+    if (typeof source !== 'string' || typeof destination !== 'string' || typeof authority !== 'string')
+      throw new Error('Simulation omitted a transfer account.')
+    if (program === SPL && observeTransit(transit, walletAccounts, payer, {
+      source, destination, authority, amount, mint: parsed.type === 'transfer' ? null : String(info.mint),
+      decimals: typeof checkedDecimals === 'number' || typeof checkedDecimals === 'bigint' ? Number(checkedDecimals) : null,
+    })) continue
+    if (source === accounts.source && authority === accounts.payer && typeof destination === 'string' && !walletAccounts.has(destination)) {
+      spent += amount
+    } else if (destination === accounts.destination && typeof source === 'string' && !walletAccounts.has(source) && authority !== accounts.payer) {
+      grossReceived += amount
+    } else if (source === accounts.destination && authority === accounts.payer && intent.feeMint === intent.outputMint &&
+        inner.stackHeight === 2 && typeof destination === 'string' && !walletAccounts.has(destination)) {
+      outputFee += amount
+    } else {
+      throw new Error('Jupiter route changed a wallet account outside the reviewed input and output.')
     }
   }
-  if (!sawJupiter) throw new Error('Executable order does not contain the approved Jupiter swap program')
-
-  const simulation = await connection.simulateTransaction(transaction, {
-    commitment: 'confirmed', sigVerify: false, replaceRecentBlockhash: true,
-  })
-  if (simulation.value.err) throw new Error('Solana Mainnet simulation rejected the inspected swap')
-
-  return {
-    messageHash: await messageHash(transaction),
-    programs: [...programs],
-    writableAccounts: [...writable],
+  if (paidVolumeRent && volume && lamportDelta(volume) !== (volumeClosed ? 0n : paidVolumeRent))
+    throw new Error('The Pump AMM volume rent or refund differs from its account balance.')
+  for (const [address, account] of transit) {
+    if (!account.used && !created.has(address) && !before.has(address) && !after.has(address)) continue
+    const rent = lamportDelta(address)
+    if (!account.used || account.credit !== 0n || !after.has(address) ||
+        after.get(address) !== (before.get(address) ?? 0n) ||
+        (before.has(address) ? rent !== 0n : !created.has(address) || rent !== classicRent || preBalances[keys.indexOf(address)] !== 0n))
+      throw new Error('Jupiter changed a wallet intermediate balance or its account rent.')
+    intermediateRent += rent
   }
+  const feeBps = BigInt(intent.platformFeeBps)
+  if (outputFee > grossReceived * feeBps / 10_000n)
+    throw new Error('Simulation exceeded the reviewed platform fee.')
+  const received = grossReceived - outputFee
+  if (spent !== intent.inputAmount || received < intent.minimumOutput) throw new Error('Simulated route transfers do not match the reviewed input and minimum output.')
+
+  const tokenDelta = after.get(tokenAccount)! - (before.get(tokenAccount) ?? 0n)
+  const tokenRent = lamportDelta(tokenAccount)
+  const totalRent = tokenRent + intermediateRent + (volumeClosed ? 0n : paidVolumeRent)
+  const solDelta = lamportDelta(payer) + lamportDelta(wsol) + totalRent + fee
+  if (tokenRent < 0n || totalRent > maxAccountRent || (before.has(tokenAccount) && tokenRent !== 0n) ||
+      (intent.inputMint === SOL_MINT ? wrapped !== spent || solDelta !== -spent || tokenDelta !== received
+        : tokenDelta !== -spent || solDelta !== received))
+    throw new Error('Simulated wallet SOL, token amount or account rent differs from the reviewed swap.')
+}
+
+export async function inspectJupiterSwap({ connection, transaction, intent }: {
+  connection: SwapRpc
+  transaction: VersionedTransaction
+  intent: JupiterIntent & { excludePumpAmm?: true }
+}): Promise<InspectedSwap> {
+  const message = transaction.message
+  const payer = message.staticAccountKeys[0]
+  if (payer?.toBase58() !== intent.payer || message.header.numRequiredSignatures !== 1 ||
+      message.header.numReadonlySignedAccounts !== 0 || transaction.signatures.length !== 1 || transaction.signatures[0].some(byte => byte !== 0))
+    throw new Error('Swap requires one unsigned wallet fee payer matching the reviewed selection.')
+  if (message.version !== 0) throw new Error('Trade requires a Solana v0 transaction.')
+  if (transaction.serialize().length > PACKET_DATA_SIZE) throw new Error('Jupiter transaction exceeds Solana packet size.')
+  if (message.staticAccountKeys.length + message.numAccountKeysFromLookups > V0_ACCOUNT_LOCK_LIMIT)
+    throw new Error('Swap exceeds the Solana v0 limit of 64 account locks.')
+  if (message.addressTableLookups.some(lookup => !lookup.writableIndexes.length && !lookup.readonlyIndexes.length))
+    throw new Error('Swap contains an empty address table lookup.')
+  const tables = await Promise.all(message.addressTableLookups.map(async lookup => {
+    const { value } = await connection.getAddressLookupTable(lookup.accountKey, { commitment: 'confirmed' })
+    if (!value?.isActive() || !value.key.equals(lookup.accountKey)) throw new Error('Swap uses an unavailable address lookup table.')
+    return value
+  }))
+  const accountKeysFromLookups = message.resolveAddressTableLookups(tables)
+  const decompiled = TransactionMessage.decompile(message, { accountKeysFromLookups })
+  const { instructions } = decompiled
+  if (instructions.length > 16) throw new Error('Swap contains too many instructions.')
+  const derive = async (mint: string, program: string) => (await PublicKey.findProgramAddress(
+    [payer.toBytes(), new PublicKey(program).toBytes(), new PublicKey(mint).toBytes()], new PublicKey(ATA),
+  ))[0].toBase58()
+  const token = jupiterSwapToken(intent)
+  if (token.program === TOKEN_2022) {
+    const current = await readJupiterSwapMint(connection, token.mint)
+    if (current.program !== token.program || current.decimals !== token.decimals) throw new Error('The reviewed mint changed.')
+  }
+  const [wsol, tokenAccount] = await Promise.all([derive(SOL_MINT, SPL), derive(token.mint, token.program)])
+  const keyList = message.getAccountKeys({ accountKeysFromLookups })
+  const addresses = Array.from({ length: keyList.length }, (_, index) => keyList.get(index)!.toBase58())
+  if (intent.excludePumpAmm && addresses.some(address => address === PUMP_AMM))
+    throw new Error('The alternate transaction still includes Pump AMM.')
+  if (new Set(addresses).size !== addresses.length) throw new Error('Swap contains duplicate resolved account keys.')
+  const writableAccounts = addresses.filter((_, index) => message.isAccountWritable(index))
+  const route = instructions.find(ix => ix.programId.toBase58() === JUPITER)
+  const writableRouteKey = (address: string) => route?.keys.some(k => k.pubkey.toBase58() === address && k.isWritable)
+  const transit = new Map<string, TransitAccount>()
+  await Promise.all((intent.intermediateMints ?? []).map(async mint => {
+    const address = await derive(mint, SPL)
+    if (!writableRouteKey(address)) {
+      if (writableRouteKey(await derive(mint, TOKEN_2022)))
+        throw new UnsupportedJupiterRouteShape('This route uses a Token-2022 intermediate wallet account.')
+      return // Shared Jupiter custody does not touch a wallet ATA.
+    }
+    const current = await readJupiterSwapMint(connection, mint)
+    if (current.program !== SPL) throw new Error('Unsupported intermediate token program.')
+    transit.set(address, { mint, decimals: current.decimals, credit: 0n, used: false })
+  }))
+  const derivedVolume = token.program === TOKEN_2022 && route?.keys.some(k => k.pubkey.toBase58() === PUMP_AMM)
+    ? await pumpVolumeAccount(payer) : null
+  const volume = derivedVolume && writableRouteKey(derivedVolume) ? derivedVolume : null
+  const accounts = { payer: intent.payer, wsol, token, tokenAccount, transit, volume,
+    source: intent.inputMint === SOL_MINT ? wsol : tokenAccount, destination: intent.outputMint === SOL_MINT ? wsol : tokenAccount }
+  const programs = new Set<string>(), created = new Set<string>(), compute = new Map<number, bigint>()
+  let routeIndex = -1, wrapped = 0n, synced = false, closed = false
+  for (const [index, instruction] of instructions.entries()) {
+    const program = instruction.programId.toBase58()
+    const { data, keys } = instruction
+    const at = (i: number) => key(instruction, i)
+    const reject = (category: JupiterInstructionReviewError['category']) => { throw new JupiterInstructionReviewError(index, category) }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+    programs.add(program)
+    switch (program) {
+      case COMPUTE: {
+        const opcode = data[0]
+        if (keys.length || routeIndex >= 0 || opcode < 1 || opcode > 4 || compute.has(opcode) || data.length !== (opcode === 3 ? 9 : 5)) reject('compute-budget')
+        const amount = opcode === 3 ? view.getBigUint64(1, true) : BigInt(view.getUint32(1, true))
+        if ((opcode === 1 && (amount < 32_768n || amount > 262_144n || amount % 1024n !== 0n)) ||
+            (opcode === 2 && (amount === 0n || amount > 1_400_000n)) ||
+            (opcode === 4 && (amount === 0n || amount > 67_108_864n))) reject('compute-budget')
+        compute.set(opcode, amount)
+        break
+      }
+      case ATA: {
+        const address = at(3) === SOL_MINT ? wsol : at(3) === token.mint ? tokenAccount :
+          transit.get(at(1))?.mint === at(3) ? at(1) : undefined
+        if (routeIndex >= 0 || !address || created.has(address) || data.length > 1 || ![0, 1].includes(data[0] ?? 0) ||
+            (keys.length !== 6 && !(keys.length === 7 && at(6) === 'SysvarRent111111111111111111111111111111111')) ||
+            at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== intent.payer || at(4) !== SYSTEM ||
+            at(5) !== (address === tokenAccount ? token.program : SPL)) reject('token-account-setup')
+        created.add(address!)
+        break
+      }
+      case SYSTEM: {
+        if (routeIndex >= 0 || synced || intent.inputMint !== SOL_MINT || keys.length !== 2 || data.length !== 12 ||
+            view.getUint32(0, true) !== 2 || at(0) !== intent.payer || at(1) !== wsol) reject('sol-wrapping')
+        const amount = view.getBigUint64(4, true)
+        if (amount === 0n) reject('sol-wrapping')
+        wrapped += amount
+        if (wrapped > intent.inputAmount) throw new Error('Swap wraps more SOL than the reviewed input amount.')
+        break
+      }
+      case SPL:
+        if (data.length === 1 && data[0] === 17 && keys.length === 1 && at(0) === wsol &&
+            intent.inputMint === SOL_MINT && routeIndex < 0 && wrapped === intent.inputAmount && !synced) { synced = true; break }
+        if (data.length === 1 && data[0] === 9 && keys.length === 3 && at(0) === wsol &&
+            at(1) === intent.payer && at(2) === intent.payer && routeIndex >= 0 && !closed) { closed = true; break }
+        reject(data[0] === 17 ? 'token-sync' : data[0] === 9 ? 'token-cleanup' : 'token-operation')
+        break
+      case JUPITER:
+        if (routeIndex >= 0) throw new Error('Swap must contain exactly one Jupiter ExactIn route.')
+        await inspectRoute(instruction, intent, accounts)
+        routeIndex = index
+        break
+      default:
+        throw new Error(`Swap contains an unapproved top-level program: ${program}`)
+    }
+  }
+  if (routeIndex < 0 || !closed || (intent.inputMint === SOL_MINT && !synced))
+    throw new Error('Swap lacks the reviewed Jupiter route or expected SOL wrapping and cleanup.')
+  const price = compute.get(3) ?? 0n
+  const limit = compute.get(2)
+  if (price > 0n && limit === undefined) throw new Error('Swap has a compute price without an explicit compute limit.')
+  const priorityFee = ((limit ?? 0n) * price + 999_999n) / 1_000_000n
+  if (priorityFee > intent.maxPriorityFee) throw new Error('Swap compute fee exceeds the reviewed priority fee ceiling.')
+  const maxNetworkFee = intent.maxSignatureFee + priorityFee
+  // The associated account program adds ImmutableOwner to a Token-2022 ATA.
+  const extended = token.program === TOKEN_2022 && created.has(tokenAccount) ? 1 : 0
+  const classic = created.size - extended
+  const [classicRent, extendedRent, volumeRent] = await Promise.all([
+    classic ? connection.getMinimumBalanceForRentExemption(165, 'confirmed') : 0n,
+    extended ? connection.getMinimumBalanceForRentExemption(170, 'confirmed') : 0n,
+    volume ? connection.getMinimumBalanceForRentExemption(PUMP_VOLUME_SIZE, 'confirmed') : 0n,
+  ])
+  const maxAccountRent = BigInt(classic) * classicRent + extendedRent + volumeRent
+  const simulation = await connection.simulateTransaction(transaction, { commitment: 'confirmed', sigVerify: false, innerInstructions: true })
+  if (simulation.value.err !== null)
+    throw new JupiterSimulationError(simulation.value.err, simulation.value.logs, routeIndex, intent.slippageBps)
+  const lookup = simulation.value.loadedAddresses
+  for (const role of ['writable', 'readonly'] as const) {
+    const expected = accountKeysFromLookups[role], simulated = lookup?.[role] ?? []
+    if (expected.length !== simulated.length || expected.some((key, i) => !key.equals(simulated[i])))
+      throw new Error('Simulated address lookup table accounts differ from the inspected accounts.')
+  }
+  inspectSimulation(simulation.value, addresses, accounts, intent, routeIndex, wrapped, maxNetworkFee, maxAccountRent,
+    created, classicRent, volumeRent)
+  return { messageHash: await jupiterMessageHash(transaction), programs: [...programs], writableAccounts, maxNetworkFee, maxAccountRent }
 }

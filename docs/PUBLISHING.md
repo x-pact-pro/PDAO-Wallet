@@ -38,17 +38,16 @@ review result. A successful local package build is not publication approval.
 
 The canonical Android project is `android/`, with application ID
 `org.privatedao.wallet`, version `0.1.1` / version code `2`, min SDK `26`,
-target SDK `35`, and compile SDK `36`.
+target SDK `36`, and compile SDK `36`.
 
 ```sh
 npm ci
 npm run android:sync
 cd android
-./gradlew assembleRelease
+./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
-The current Gradle release build has no release signing configuration, so its
-APK is unsigned. Do not distribute it as a signed release. For F-Droid, the
+The Gradle release build produces an unsigned APK and AAB. For F-Droid, the
 repository builds and signs from source after accepting the app; prepare
 metadata and a reproducible `fdroiddata` recipe, make the source repository
 public, and pass `fdroid lint`, isolated `fdroid build`, and maintainer review.

@@ -4,18 +4,21 @@ frontend:
     preBuild:
       commands:
         - sudo yum install -y libatomic
-        - nvm install 26
-        - nvm use 26
+        - nvm install "$(cat .nvmrc)"
+        - nvm use "$(cat .nvmrc)"
         - node --version
         - npm --version
         - npm ci
+        - npm run provider:gate -- --surface web
     build:
       commands:
         - npm run build
+        - node scripts/android-assetlinks.mjs
   artifacts:
     baseDirectory: dist
     files:
       - '**/*'
+      - '.well-known/assetlinks.json'
   cache:
     paths:
       - node_modules/**/*

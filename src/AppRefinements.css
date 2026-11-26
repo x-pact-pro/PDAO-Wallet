@@ -189,6 +189,15 @@
     width: 100%;
     margin-left: 0;
   }
+
+  /* A trade review or receipt needs the full reading width as soon as the sidebar becomes a drawer. */
+  .app-shell .main-area:has(.swap-review, .swap-result, .pump-trade-summary) {
+    transition: none;
+  }
+}
+
+.trade-ai-review code {
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {

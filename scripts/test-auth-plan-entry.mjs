@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { runInNewContext } from 'node:vm'
+
+// Exercise the actual small App seam without mounting a browser or contacting
+// Auth0. A renamed/restructured seam deliberately requires updating this test.
+const source = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+const start = source.indexOf('  const startHumanSignIn =')
+const end = source.indexOf('  const startEmbeddedWallet =', start)
+assert(start > 0 && end > start, 'Expected existing App sign-in seam')
+const seam = stripTypeScriptTypes(source.slice(start, end))
+const audience = 'https://wallet.privatedao.org/api'
+function fixture(overrides = {}) {
+  const calls = [], toasts = []
+  const context = {
+    authRequestInFlight: { current: false }, authLoading: false,
+    isAuthenticated: false, authEnvironmentMismatch: false, authEnabled: true,
+    CARD_API_AUDIENCE: audience, nativeAuth: false, extensionRuntime: false,
+    setToast: message => toasts.push(message),
+    loginWithRedirect: async options => { calls.push(options) },
+    openNativeAuthUrl: () => { throw new Error('Native external UI forbidden in this fixture') },
+    ...overrides,
+  }
+  const invoke = runInNewContext(`${seam}\nstartHumanSignIn`, context)
+  return { calls, toasts, context, invoke }
+}
+
+for (const connection of ['google-oauth2', 'email']) {
+  const f = fixture()
+  f.invoke(connection)
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].appState.walletSection, 'overview')
+  assert.equal(f.calls[0].authorizationParams.connection, connection)
+  assert.equal(f.calls[0].authorizationParams.audience, undefined)
+}
+for (const destination of ['cards', 'ask', 'bots', 'trade', 'wallet']) {
+  const f = fixture({ isAuthenticated: true })
+  assert.equal(f.calls.length, 0, 'Rendering does not authorize')
+  f.invoke(undefined, destination)
+  f.invoke(undefined, destination)
+  assert.equal(f.calls.length, 1, 'Only one active SDK transaction')
+  assert.equal(f.calls[0].appState.walletSection, destination)
+  assert.equal(f.calls[0].authorizationParams.audience, audience)
+}
+for (const destination of ['overview', 'identity', 'markets']) {
+  const f = fixture({ isAuthenticated: true })
+  f.invoke(undefined, destination)
+  assert.equal(f.calls.length, 0, 'No unrelated account reauthorization')
+}
+for (const guard of [
+  { authLoading: true }, { authRequestInFlight: { current: true } },
+  { authEnvironmentMismatch: true }, { authEnabled: false },
+]) {
+  const f = fixture(guard)
+  f.invoke(undefined, 'ask')
+  assert.equal(f.calls.length, 0)
+}
+const failure = fixture({ loginWithRedirect: async () => { throw new Error('Synthetic cancellation') } })
+failure.invoke(undefined, 'bots')
+await Promise.resolve()
+assert.equal(failure.context.authRequestInFlight.current, false)
+assert.equal(failure.toasts.length, 1)
+console.log('Explicit Ask/Bots account authorization and ordinary sign-in seam checks passed.')

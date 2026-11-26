@@ -1,0 +1,83 @@
+.portfolio-home {
+  --home-art-size: 2.25rem;
+  max-inline-size: 56rem;
+  margin-inline: auto;
+}
+.content-wrap > .portfolio-home { inline-size: 100%; }
+.content-wrap:has(> .portfolio-home) .page-heading { max-inline-size: 56rem; margin-inline: auto; }
+.home-account-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.home-account-empty, .home-account-picker {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  color: var(--muted);
+}
+.home-account-empty { gap: .5rem; font-size: .88rem; }
+.home-account-picker { position: relative; }
+.home-account-picker > svg { position: absolute; inset-inline-start: .8rem; z-index: 1; pointer-events: none; }
+.app-shell .portfolio-home .home-account-picker select:not([multiple]) {
+  border-radius: 2rem;
+  border-color: var(--wallet-edge);
+  padding-inline-start: 2.35rem;
+  inline-size: fit-content;
+  max-inline-size: min(100%, 22rem);
+  field-sizing: content;
+  background-color: var(--panel);
+  text-overflow: ellipsis;
+}
+.portfolio-home .portfolio-refresh { flex: 0 0 44px; margin: 0; color: var(--muted); }
+.home-balance h2 { margin: 1.15rem 0 .25rem; color: var(--muted); font-family: inherit; font-size: .875rem; font-weight: 500; line-height: 1.4; }
+.home-balance h2 span { margin-inline-start: .35em; font-size: .77em; }
+.home-balance .portfolio-value { margin: 0; color: var(--text); letter-spacing: -.055em; font-size: clamp(2.7rem, 6.5vw, 4.7rem); font-weight: 600; }
+.home-balance .portfolio-status { margin: .35rem 0 1.15rem; color: var(--muted); }
+.home-action-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.32rem, 1.2vw, .85rem); }
+.portfolio-home .home-action-tiles button {
+  flex-direction: column;
+  gap: .45rem;
+  min-inline-size: 0;
+  min-block-size: 4.45rem;
+  padding: .55rem .14rem;
+  border-radius: .9rem;
+  border: 1px solid var(--wallet-edge);
+  background: var(--panel);
+  color: var(--text);
+  font-size: .9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.home-action-tiles svg { width: 1.2rem; height: 1.2rem; stroke-width: 1.7; color: var(--brand-focus); }
+@media (hover: hover) {
+  .portfolio-home .home-action-tiles button:hover { background: var(--brand-selected); border-color: var(--faint); }
+}
+.portfolio-home .portfolio-ledgers { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.portfolio-home .home-tokens { padding-block-start: 1.1rem; }
+.portfolio-home .portfolio-ledger-head h2 { font-family: inherit; font-size: 1.18rem; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
+.portfolio-home .portfolio-ledger-head { min-block-size: 3.15rem; }
+.home-read-only, .home-empty-tokens { color: var(--muted); font-size: .84rem; line-height: 1.45; margin: .65rem 0 0; }
+.home-empty-tokens { border-block-start: 1px solid var(--wallet-edge); padding-block-start: .9rem; margin: 0; }
+.portfolio-home .portfolio-asset { min-block-size: 3.9rem; gap: .65rem; }
+.portfolio-home .portfolio-asset > .portfolio-quantity { max-inline-size: 50%; overflow-wrap: anywhere; }
+.portfolio-home .portfolio-token-identity { min-inline-size: 0; gap: .65rem; }
+.portfolio-home .portfolio-token-identity > :last-child { min-inline-size: 0; }
+.portfolio-home .portfolio-token-identity .token-artwork, .home-snapshot-icon {
+  flex: 0 0 var(--home-art-size);
+  inline-size: var(--home-art-size);
+  block-size: var(--home-art-size);
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 600 .76rem/1 var(--mono);
+}
+.portfolio-home .portfolio-token-identity .token-artwork img { inline-size: 100%; block-size: 100%; }
+.portfolio-home .portfolio-token > summary { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) .85rem; min-block-size: 3.9rem; padding-inline: 0; }
+.portfolio-home .portfolio-token-group h3 { color: var(--muted); font-size: .8rem; }
+.portfolio-home .portfolio-wallet-actions { margin-block-start: .85rem; }
+.portfolio-home .portfolio-shortcuts { border-block-start: 1px solid var(--wallet-edge); border-block-end: 0; }
+@media (max-width: 420px) {
+  .portfolio-home { --home-art-size: 1.9rem; }
+  .portfolio-home .portfolio-token-identity { gap: .45rem; }
+  .content-wrap:has(> .portfolio-home) .page-heading { margin-block-end: .55rem; }
+}

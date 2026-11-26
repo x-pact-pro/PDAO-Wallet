@@ -1,0 +1,70 @@
+.assistant-plans {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  color: var(--text);
+  text-align: start;
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.assistant-plans > summary {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding: .68rem .9rem;
+  border-radius: inherit;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.assistant-plans > summary::marker {
+  color: var(--aqua);
+}
+
+.assistant-plans-content {
+  padding: 0 .9rem .8rem;
+}
+
+.assistant-plans-content > p,
+.assistant-plans-options dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.assistant-plans-options {
+  display: grid;
+  gap: .55rem;
+  margin: .55rem 0 0;
+}
+
+.assistant-plans-options dt {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.assistant-plans-status {
+  margin-block: .7rem .3rem;
+  color: var(--muted);
+}
+
+.assistant-plans-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .15rem .75rem;
+}
+
+.assistant-plans-actions button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--aqua);
+}
+
+.assistant-plans :is(summary, button):focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 2px;
+}

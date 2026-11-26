@@ -1,19 +1,30 @@
 {
   "manifest_version": 3,
   "name": "PrivateDAO Wallet",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Your self-custody wallet, markets and intelligence workspace.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnOjtqR7IV3S6CRbEfiEKG/vwOQs4tnSUasQZAYFqiznhfZxHy6wSEflu0dntjhNN+HNxyzxkqmdH8+QFYogQWZaF0ux8FMscvcbBhDv7BssXns0lqb8e+YD4UaGmKEQ2f+1hnoXF5uTQdPOlJQXSUjjSPU+Z1XyS1QTEO9uQYo0SEJx5oachq3PmWCsPxBV8KqBvZM0pq+oV4W+RnXIEwzetfDvRbrg2FpTkJ9WVUByMVWFeFoxa/p+mnOFI/BO14xWWsLO49ecQVZmUg2b8Z9p4kcAUn6Y0QiAWe4jkCyo5oR3eWjWZM8Yw5XKAn5zzBCn3TRjESvCFM5gQBDyKBwIDAQAB",
   "permissions": ["identity"],
+  "optional_permissions": ["scripting"],
+  "optional_host_permissions": ["https://main.d1yr54h1b2l04l.amplifyapp.com/*", "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*"],
   "icons": {
     "16": "icons/pdao-16.png",
     "32": "icons/pdao-32.png",
     "48": "icons/pdao-48.png",
     "128": "icons/pdao-128.png"
   },
-  "action": { "default_title": "Open PrivateDAO Wallet", "default_icon": "icons/pdao-32.png" },
+  "action": {
+    "default_title": "Open PrivateDAO Wallet",
+    "default_icon": {
+      "16": "icons/pdao-16.png",
+      "32": "icons/pdao-32.png",
+      "48": "icons/pdao-48.png"
+    }
+  },
   "background": { "service_worker": "open-wallet.js" },
+  "sandbox": { "pages": ["spr-prover/sandbox.html"] },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+    "sandbox": "sandbox allow-scripts; default-src 'none'; connect-src 'none'; script-src 'sha256-9SqZX1SjVRZZWNzH4EcOvZ3wMVnqbVIBo1O0V1wtk9k=' 'wasm-unsafe-eval'; worker-src blob:; child-src 'none'; base-uri 'none'; form-action 'none'",
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'"
   }
 }

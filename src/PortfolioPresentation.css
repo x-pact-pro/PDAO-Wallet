@@ -1,0 +1,164 @@
+.portfolio-welcome.welcome-screen {
+  background: radial-gradient(ellipse at 85% 48%, #260d14, transparent 62%), var(--ink);
+  padding-inline: max(clamp(20px, 6vw, 92px), env(safe-area-inset-left))
+    max(clamp(20px, 6vw, 92px), env(safe-area-inset-right));
+}
+.portfolio-welcome.welcome-screen::before { display: none; }
+.portfolio-welcome .welcome-top {
+  width: min(100%, 1280px);
+  margin-inline: auto;
+  min-height: 84px;
+  padding-block-start: env(safe-area-inset-top);
+  border-color: var(--line);
+}
+.wallet-entry {
+  flex: 1;
+  display: grid;
+  grid-template: 'intro art' auto 'choices art' auto / minmax(0, .9fr) minmax(0, 1.1fr);
+  align-content: center;
+  column-gap: clamp(28px, 4vw, 70px);
+  width: min(100%, 1200px);
+  margin-inline: auto;
+  padding-block: clamp(32px, 6vh, 78px);
+}
+.wallet-entry-heading { grid-area: intro; align-self: end; }
+.wallet-entry-heading h1 {
+  max-inline-size: 9ch;
+  margin: 0;
+  color: var(--text);
+  font: 400 clamp(3.25rem, 6.5vw, 6.5rem)/1.02 var(--serif);
+  letter-spacing: -.052em;
+  text-wrap: balance;
+}
+.wallet-entry-heading p {
+  max-inline-size: 36ch;
+  margin: 20px 0 26px;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.25vw, 1.125rem);
+  line-height: 1.55;
+}
+.wallet-entry-art {
+  grid-area: art;
+  place-self: center;
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 660px;
+  block-size: auto;
+  mask-image: radial-gradient(ellipse closest-side, black 70%, transparent 100%);
+}
+.wallet-entry-art img { display: block; inline-size: 100%; block-size: auto; }
+.wallet-entry-controls { grid-area: choices; align-self: start; width: min(100%, 450px); }
+.wallet-entry-controls button, .portfolio-overview button { font-family: inherit; line-height: 1.3; cursor: pointer; }
+.wallet-entry-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 9px 12px; border: 1px solid transparent; font-size: .9rem; font-weight: 600; }
+.wallet-entry-controls button > svg { flex: none; }
+.wallet-entry-connect { width: 100%; border-radius: 10px; color: var(--brand-on-action); background: var(--brand-action); }
+.wallet-entry-connect:hover { background: var(--brand-action-hover); }
+.wallet-entry-connect > svg:last-child { margin-inline-start: auto; }
+.wallet-entry-controls .wallet-entry-connect { justify-content: start; min-height: 52px; padding-inline: 16px; border-color: #d94359; }
+.wallet-entry-account, .wallet-entry-local { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.wallet-entry-local { margin-block: 8px 16px; }
+.wallet-entry-local button { color: var(--text); background: var(--panel); border-color: var(--brand-edge); border-radius: 9px; }
+.wallet-entry-local button:hover, .wallet-entry-account button:hover { background: var(--panel-2); }
+.wallet-entry-account { padding-block-start: 10px; border-block-start: 1px solid var(--line); }
+.wallet-entry-account button { background: transparent; border-radius: 7px; color: var(--text); }
+.wallet-google-initial { line-height: 1; font-size: 1.12rem; font-weight: 700; }
+.wallet-entry-controls .wallet-entry-guest { color: var(--brand-focus); background: transparent; padding-inline: 0; margin-block-start: 4px; font-weight: 500; }
+.wallet-entry-guest:hover, .portfolio-ledger button:hover, .portfolio-create:hover { text-decoration: underline; }
+.wallet-entry-controls button:focus-visible, .portfolio-overview button:focus-visible { outline: 2px solid var(--brand-focus); outline-offset: 2px; }
+.wallet-entry-controls button:active, .portfolio-overview button:active { filter: brightness(.9); }
+@media (prefers-reduced-motion: no-preference) {
+  .wallet-entry-connect > svg:last-child { transition: translate 160ms ease-out; }
+  .wallet-entry-connect:is(:focus-visible,:active) > svg:last-child { translate: 2px; }
+  .portfolio-watch-toggle[aria-pressed="true"] span { animation: portfolio-star-in 170ms ease-out; }
+  @keyframes portfolio-star-in { from { transform: scale(.72); } to { transform: scale(1); } }
+}
+
+/* The statement, shortcuts and market list share one reading order at every size. */
+.portfolio-overview { display: grid; gap: 0; min-width: 0; max-width: 1120px; }
+.content-wrap:has(> .portfolio-overview) .page-heading { margin-block-end: 18px; }
+.content-wrap:has(> .portfolio-overview) .page-heading h1 { font: 500 clamp(1.95rem, 3.4vw, 3.2rem)/1.08 var(--serif); letter-spacing: -.042em; }
+.portfolio-summary { isolation: isolate; position: relative; overflow: hidden; padding: clamp(19px, 2.7vw, 36px); border-radius: 18px; border: 1px solid var(--brand-edge); background: radial-gradient(ellipse at 88% 12%, #50222d, transparent 55%), linear-gradient(115deg, var(--panel), var(--brand-burgundy)); }
+.portfolio-summary-head, .portfolio-ledger-head, .portfolio-wallet-actions, .portfolio-shortcuts { display: flex; align-items: center; }
+.portfolio-summary-head, .portfolio-ledger-head { justify-content: space-between; gap: 12px; }
+.portfolio-summary-head h2 { margin: 0; color: var(--text); font-size: .96rem; font-weight: 550; }
+.portfolio-summary-head h2 span { padding-inline-start: 7px; color: var(--muted); font-size: .72rem; font-weight: 500; }
+.portfolio-watermark { position: absolute; z-index: -1; inset-inline-end: 8%; top: 50%; transform: translateY(-45%); opacity: .32; pointer-events: none; }
+.portfolio-watermark .brand-mark { width: clamp(100px,13vw,180px); height: auto; }
+.portfolio-overview button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; color: var(--text); border: 0; background: transparent; font-size: .85rem; font-weight: 550; }
+.portfolio-overview .portfolio-refresh { width: 44px; margin: -7px -7px -7px 0; border-radius: 50%; color: #d6e8f6; }
+.portfolio-overview .portfolio-refresh:hover, .portfolio-shortcuts button:hover { background: #94bee414; }
+.portfolio-value { margin-block: 5px 0; width: fit-content; max-width: 100%; font-size: clamp(2.65rem,6vw,5.1rem); font-weight: 500; line-height: 1.09; letter-spacing: -.064em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: #f0f6fb; }
+.portfolio-status { margin-block: 7px 17px; color: var(--muted); font-size: .88rem; line-height: 1.4; }
+.portfolio-wallet-actions { flex-wrap: wrap; gap: 6px 13px; }
+.portfolio-wallet-actions button:first-child { padding-inline: 14px; border-radius: 9px; border: 1px solid #d94359; background: var(--brand-action); color: var(--brand-on-action); }
+.portfolio-wallet-actions button:first-child:hover { background: var(--brand-action-hover); }
+.portfolio-shortcuts { flex-wrap: wrap; gap: 0 14px; padding: 5px 1px 8px; border-block-end: 1px solid var(--wallet-edge); }
+.portfolio-shortcuts button { padding-inline: 8px; border-radius: 7px; }
+.portfolio-ledgers { display: grid; grid-template-columns: minmax(0,1fr); gap: clamp(20px,2.5vw,36px); }
+.portfolio-ledgers:has(> :nth-child(2)) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.portfolio-ledger { padding-block: 10px 0; min-width: 0; }
+.portfolio-ledger-head { min-height: 54px; }
+.portfolio-ledger-head h2 { margin: 0; font: 500 clamp(1.35rem,2vw,1.65rem)/1.18 var(--serif); letter-spacing: -.025em; }
+.portfolio-ledger-head small, .portfolio-asset small, .portfolio-coin small, .portfolio-read-note, .portfolio-feed-status { color: #a2b3c4; font-size: .78rem; line-height: 1.4; }
+.portfolio-asset, .portfolio-feed-status { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding-block: 12px; border-top: 1px solid var(--wallet-edge); }
+.portfolio-asset > div { min-width: 0; }
+.portfolio-asset b, .portfolio-asset small, .portfolio-coin b, .portfolio-coin small { display: block; overflow-wrap: anywhere; }
+.portfolio-asset b, .portfolio-coin b { font-size: .92rem; font-weight: 600; }
+.portfolio-quantity { text-align: end; font-variant-numeric: tabular-nums; }
+.portfolio-feed-status { justify-content: start; min-height: 50px; }
+.portfolio-read-note { margin-block: 8px; }
+.portfolio-quotes { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.portfolio-quotes thead th { border-block-end: 1px solid var(--wallet-edge); padding-block: 3px 7px; color: #9fb2c5; font-size: .76rem; font-weight: 500; }
+.portfolio-quotes :is(th,td) { text-align: end; padding-inline: 6px 0; }
+.portfolio-quotes th:first-child { text-align: start; padding-inline: 0 6px; }
+.portfolio-quotes tbody tr + tr { border-block-start: 1px solid var(--wallet-edge); }
+.portfolio-quotes td { font-size: .9rem; }
+.portfolio-coin { display: flex; gap: 10px; align-items: center; padding-block: 10px; }
+.portfolio-coin img { width: 26px; height: 26px; object-fit: contain; border-radius: 50%; }
+.portfolio-quotes .portfolio-watch-cell { width: 44px; padding-inline: 0; }
+.portfolio-overview .portfolio-watch-toggle { width: 44px; height: 44px; border-radius: 50%; color: #9daebb; }
+.portfolio-watch-toggle:hover, .portfolio-watch-toggle:focus-visible { background: #a9c6dd16; }
+.portfolio-overview .portfolio-watch-toggle[aria-pressed="true"] { color: #eac880; background: radial-gradient(circle, #e4bf7130, transparent 68%); }
+.portfolio-watch-toggle span { display: inline-flex; font-size: 17px; line-height: 1; }
+.portfolio-alpha-link { margin-block-start: 4px; padding-inline: 0; }
+@media (max-width: 900px) {
+  .portfolio-ledgers:has(> :nth-child(2)) { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 700px) {
+  .portfolio-welcome .welcome-top { min-height: 65px; }
+  .wallet-entry { max-width: 490px; grid-template: 'title art' auto 'detail detail' auto 'choices choices' auto / minmax(0,1.25fr) minmax(0,1fr); column-gap: 12px; padding-block: 20px max(24px,env(safe-area-inset-bottom)); }
+  .wallet-entry-heading { display: contents; }
+  .wallet-entry-heading h1 { grid-area: title; align-self: center; font-size: clamp(2.6rem, 11vw, 4.1rem); }
+  .wallet-entry-heading p { grid-area: detail; margin-block: 8px 24px; font-size: 1rem; }
+  .wallet-entry-art { justify-self: start; inline-size: 106%; max-inline-size: 220px; }
+  .portfolio-summary { border-radius: 14px; }
+  .portfolio-shortcuts { justify-content: space-between; gap: 0; }
+  .portfolio-shortcuts button { gap: 5px; padding-inline: 4px; font-size: .78rem; }
+}
+@media (max-width: 400px) {
+  .wallet-entry-account button { padding-inline: 4px; font-size: .81rem; gap: 5px; }
+  .portfolio-coin { gap: 6px; }
+  .portfolio-quotes td { font-size: .82rem; }
+}
+
+.portfolio-token-group h3 { margin: 16px 0 4px; font-size: .9rem; font-weight: 600; }
+.portfolio-token { border-top: 1px solid var(--wallet-edge); }
+.portfolio-token summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; min-height: 48px; padding-block: 8px; cursor: pointer; list-style: none; }
+.portfolio-token summary::-webkit-details-marker { display: none; }
+.portfolio-token summary:focus-visible { outline: 2px solid #f3cb89; outline-offset: 2px; }
+.portfolio-token[open] summary > svg { transform: rotate(180deg); }
+.portfolio-token-identity { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.portfolio-token-identity img { width: 25px; height: 25px; border-radius: 50%; }
+.portfolio-token summary b, .portfolio-token summary small { display: block; overflow-wrap: anywhere; }
+.portfolio-token summary b { font-size: .89rem; }
+.portfolio-token summary small, .portfolio-token dt { font-size: .76rem; color: #a2b3c4; }
+.portfolio-token dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 12px; margin: 0 0 12px; font-size: .78rem; }
+.portfolio-token dd { margin: 0; overflow-wrap: anywhere; }
+
+.market-price-status, .market-price-evidence small { display: block; font: .68rem var(--mono); color: var(--muted); }
+.market-price-evidence { min-width: 0; }
+.market-price-evidence summary { cursor: pointer; font: .86rem var(--mono); }
+.market-price-evidence[open] { grid-column: 3 / -1; }
+.market-price-evidence[open] > div { white-space: normal; overflow-wrap: anywhere; font-size: .8rem; }
+.market-price-evidence p { margin-block: .55rem; }
+@media (max-width: 620px) { .market-price-evidence[open] { grid-column: 2 / -1; } }

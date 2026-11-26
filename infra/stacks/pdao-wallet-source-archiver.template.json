@@ -6,7 +6,7 @@
       "Type": "AWS::Lambda::Function",
       "Properties": {
         "FunctionName": "pdao-wallet-source-archiver",
-        "Runtime": "nodejs26.x",
+        "Runtime": "nodejs24.x",
         "Handler": "index.handler",
         "Role": "arn:aws:iam::535182441609:role/PDAOWallet-SourceArchive-LambdaRole",
         "Code": {

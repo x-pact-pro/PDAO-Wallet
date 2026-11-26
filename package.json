@@ -1,20 +1,26 @@
 {
   "name": "pdao-wallet",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
-    "node": ">=26"
+    "node": "24.x"
   },
   "type": "module",
   "scripts": {
+    "provider:gate": "node scripts/provider-conformance-gate.mjs",
     "dev": "vite",
     "typecheck": "tsc -b --pretty false",
-    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs",
+    "pretest": "npm run provider:gate",
+    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:web && npm run test:backend",
+    "test:web": "vitest run src/lib/lifiEvm.test.ts",
+    "test:backend": "vitest run backend/ai backend/wallet",
+    "prebuild": "npm run provider:gate -- --surface web && node scripts/spr-prover/verify.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint src scripts",
     "preview": "vite preview",
-    "android:sync": "npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
+    "android:sync": "npm run provider:gate -- --surface android && npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
     "android:open": "cap open android",
+    "prebuild:chrome": "npm run provider:gate -- --surface chrome && node scripts/spr-prover/verify.mjs",
     "build:chrome": "node scripts/build-chrome.mjs"
   },
   "dependencies": {
@@ -27,31 +33,46 @@
     "@fontsource/dm-mono": "^5.3.0",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/playfair-display": "^5.3.0",
+    "@heliuslabs/spr": "0.9.0-alpha",
+    "@lifi/sdk": "4.13.0",
     "@noble/ed25519": "^3.2.0",
     "@scure/bip39": "^2.4.0",
     "@solana-mobile/wallet-standard-mobile": "^0.7.1",
+    "@solana/kit": "8.3.0",
+    "@solana/rpc-spec-types": "8.6.0",
     "@solana/wallet-standard-features": "^1.5.0",
     "@solana/web3.js": "^3.2.1",
     "@wallet-standard/app": "^1.1.1",
     "@wallet-standard/base": "^1.1.1",
     "@wallet-standard/features": "^1.1.1",
+    "@walletconnect/pay": "1.1.1",
+    "@walletconnect/sign-client": "2.26.0",
     "@web3auth/modal": "11.4.3",
     "bs58": "^6.0.0",
+    "buffer": "6.0.3",
     "ed25519-hd-key": "^2.0.0",
     "ethers": "^6.17.0",
     "lucide-react": "^1.75.0",
     "persona-react": "^6.8.0",
+    "qrcode-generator": "1.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
+  "overrides": {
+    "@metamask/utils": {
+      "uuid": "11.1.1"
+    }
+  },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
+    "@types/chrome": "^0.3.7",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "oxlint": "^1.90.0",
     "typescript": "~7.0.2",
-    "vite": "^8.3.6"
+    "vite": "^8.3.6",
+    "vitest": "4.1.12"
   }
 }

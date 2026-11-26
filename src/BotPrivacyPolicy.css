@@ -1,0 +1,183 @@
+.bot-privacy {
+  min-inline-size: 0;
+  margin: 1rem 0;
+  padding: .5rem clamp(.625rem, 2vw, 1rem) .875rem;
+  border: 1px solid var(--line-bright);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.bots-workspace > [role="tabpanel"],
+.bot-limit-field {
+  min-inline-size: 0;
+}
+
+.bot-limit-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.bot-limit-field .form-error {
+  margin: 0;
+}
+
+.bots-workspace .team-bot-card footer button,
+.bots-workspace .team-bot-card .bot-toggle {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+.bots-workspace .team-bot-card .bot-toggle {
+  position: relative;
+  display: grid;
+  align-items: center;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+}
+
+.team-bot-card .bot-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 12px 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: 1rem;
+  background: var(--panel-2);
+}
+
+.team-bot-card .bot-toggle.on::before {
+  border-color: var(--green);
+}
+
+.team-bot-card .bot-toggle i {
+  position: relative;
+}
+
+.team-bot-card footer button:focus-visible,
+.bots-workspace > [role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.bot-privacy legend {
+  max-inline-size: 100%;
+  padding-inline: .375rem;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.bot-privacy-brand {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: #b9c7d4;
+  font-size: .8125rem;
+  line-height: 1.4;
+}
+
+.bot-privacy-brand img {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.bot-privacy-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin-block: .75rem;
+  padding: 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: 12px;
+  background: var(--ink);
+}
+
+.bot-privacy-modes label {
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+
+.bot-privacy-modes input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.bot-privacy-modes span {
+  display: grid;
+  place-items: center;
+  padding: .375rem .125rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #c1cfda;
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.bot-privacy-modes input:checked + span {
+  border-color: var(--aqua);
+  background: #b5e5da;
+  color: #122d29;
+  font-weight: 700;
+}
+
+.bot-privacy-modes input:checked + span::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 5px;
+  justify-self: center;
+  inline-size: 14px;
+  block-size: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.bot-privacy-modes input:focus-visible + span {
+  outline: 2px solid var(--gold-soft);
+  outline-offset: 1px;
+}
+
+.bot-panel .bot-privacy p {
+  max-inline-size: 62ch;
+  margin: 0;
+  color: #c1cfda;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bot-privacy-modes label:hover input:not(:checked) + span {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-privacy-modes span {
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+}
+
+@media (forced-colors: active) {
+  .bot-privacy-modes input:checked + span {
+    border: 2px solid Highlight;
+    color: Highlight;
+  }
+
+  .bot-privacy-modes input:focus-visible + span {
+    outline-color: CanvasText;
+  }
+}

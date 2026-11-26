@@ -1,9 +1,11 @@
 # PDAO Wallet source of truth
 
-Reconciled on 2026-11-21. The working checkout is
-`/home/x-pact/PDAO-Wallet-Unified`. Read
-[the reconciliation evidence](RECONCILIATION-2026-11-21.md) for the actual
-source/deployment map, provider mismatches and remaining development work.
+As of 2026-11-24 the development checkout is `~/PDAO-Live/Wallet-Core`.
+It shares the Git database of `~/PDAO-Wallet-Unified`. `~/PDAO-Live/Wallet`
+is the production reference checked against the hosted web files. Use the
+[Core repair and build guide](wallet-core-repairs.md) for current work.
+The [November 21 reconciliation](RECONCILIATION-2026-11-21.md) records the
+earlier source and deployment map.
 
 ## Canonical ownership
 
@@ -57,7 +59,7 @@ and the actual public runtime configuration is `public/pdao-config.js`.
 
 ## Reconciliation record
 
-The selected GitHub baseline is
+The November 21 GitHub baseline was
 `c8c2b660a20b868ce6fa4401af7a08b7bb0115d9`, including the merged Experience
 integration and Android-origin correction. Four existing uncommitted Trade
 lines were recovered from an older checkout. The reconciliation report and

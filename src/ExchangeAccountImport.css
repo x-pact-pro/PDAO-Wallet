@@ -1,0 +1,25 @@
+.exchange-account-import { padding: 22px; margin-top: 20px; min-width: 0; }
+.exchange-import-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.exchange-account-import h2, .exchange-account-import h3, .exchange-account-import h4 { margin: 8px 0 12px; }
+.exchange-account-import p { color: var(--muted); line-height: 1.65; font-size: 12px; overflow-wrap: anywhere; }
+.exchange-import-modes, .exchange-import-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.exchange-import-modes button { padding: 10px 12px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.exchange-import-modes button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(201,183,135,.08); }
+.exchange-import-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 14px; margin: 18px 0; }
+.exchange-import-fields label { display: grid; gap: 8px; color: var(--muted); font-size: 12px; min-width: 0; }
+.exchange-import-fields input, .exchange-import-fields select { box-sizing: border-box; width: 100%; min-width: 0; padding: 12px; background: #0b1420; border: 1px solid var(--line); border-radius: 8px; color: var(--text,#f2f1eb); font: inherit; }
+.exchange-account-import button, .exchange-account-import summary { min-height: 42px; }
+.exchange-account-import summary { cursor: pointer; align-content: center; }
+.exchange-account-import pre { white-space: pre-wrap; font-size: 12px; }
+.exchange-account-import code { overflow-wrap: anywhere; }
+.exchange-import-preview, .exchange-import-record { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 22px; }
+.exchange-import-preview { padding: 18px; border: 1px solid var(--gold); border-radius: 10px; }
+.exchange-import-table { max-height: 320px; overflow: auto; margin: 14px 0; }
+.exchange-import-table table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+.exchange-import-table th, .exchange-import-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.exchange-account-import :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+@media(max-width: 600px) {
+  .exchange-account-import { padding: 16px; }
+  .exchange-import-header { flex-direction: column; }
+  .exchange-import-actions > button { width: 100%; }
+}

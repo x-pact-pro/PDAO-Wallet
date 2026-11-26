@@ -1,6 +1,3 @@
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
-export default defineConfig({
-    plugins: [react()],
-    build: { sourcemap: false, target: 'es2022' },
-});
+// Vite discovers this tracked JavaScript entry before vite.config.ts.
+// Keep one owning configuration for CLI, Chrome and programmatic builds.
+export { default } from './vite.config.ts'

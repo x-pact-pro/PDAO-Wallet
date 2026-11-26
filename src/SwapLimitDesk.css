@@ -1,0 +1,24 @@
+.swap-limit-desk {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(16px, 3vw, 28px);
+}
+
+.swap-limit-desk h2 {
+  margin: 0;
+  font: 400 clamp(24px, 3vw, 32px)/1.2 var(--serif);
+}
+
+.swap-limit-desk p {
+  max-width: 54ch;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.swap-limit-desk a {
+  min-height: 44px;
+  text-decoration: none;
+}

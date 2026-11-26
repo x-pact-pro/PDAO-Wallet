@@ -1,0 +1,20 @@
+.card-enrollment {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+  align-items: center;
+  gap: clamp(1.3rem, 3vw, 3rem);
+  padding: clamp(1rem, 2vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: #101925;
+}
+.card-enrollment figure { margin: 0; }
+.card-enrollment img { display: block; width: 100%; height: auto; border-radius: .8rem; }
+.card-enrollment figcaption { margin: .7rem .1rem 0; font-size: .77rem; color: #a9b8c8; }
+.card-interest h2 { margin: 0; font-family: var(--serif, Georgia, serif); font-size: clamp(1.65rem, 2.6vw, 2.4rem); font-weight: 500; }
+.card-interest p { max-width: 37ch; line-height: 1.6; color: #c1cdda; margin: .8rem 0 1.35rem; }
+.card-interest .card-joined { display: flex; align-items: center; gap: .5rem; color: var(--aqua); }
+@media (max-width: 750px) {
+  .card-enrollment { grid-template-columns: minmax(0, 1fr); }
+  .card-interest p { max-width: 55ch; }
+}
