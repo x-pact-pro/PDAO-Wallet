@@ -2013,14 +2013,9 @@ clientGrants:
     scope:
       - read:connections
     subject_type: client
-  - audience: urn:auth0-authz-api
-    allow_all_scopes: true
-    default_for: third_party_clients
-    subject_type: user
-  - audience: urn:auth0-authz-api
-    allow_all_scopes: true
-    default_for: third_party_clients
-    subject_type: client
+  # Auth0 provisions these Authorization Extension defaults itself. Importing
+  # them again returns 409; AUTH0_ALLOW_DELETE remains false so the live
+  # provider-managed defaults are preserved when omitted here.
 guardianFactors:
   - name: duo
     enabled: false
