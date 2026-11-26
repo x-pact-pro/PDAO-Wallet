@@ -1,0 +1,62 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Branch-scoped GitHub OIDC role for CI-gated PDAO Wallet Amplify deployments.
+
+Parameters:
+  Repository:
+    Type: String
+    Default: x-pact-pro/PDAO-Wallet
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+
+Resources:
+  WalletAmplifyReleaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: PDAOWalletAmplifyRelease
+      Path: /github-actions/
+      Description: Deploys verified PDAO Wallet main commits to the two Virginia Amplify apps.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: arn:aws:iam::535182441609:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${Repository}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: DeployOnlyWalletMainBranches
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReleaseConnectedWalletApp
+                Effect: Allow
+                Action:
+                  - amplify:StartJob
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
+              - Sid: ReadConnectedWalletReleaseJobs
+                Effect: Allow
+                Action:
+                  - amplify:GetJob
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
+              - Sid: ListConnectedWalletReleaseHistory
+                Effect: Allow
+                Action:
+                  - amplify:ListJobs
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main
+              - Sid: MirrorVerifiedBuildToWalletDomainApp
+                Effect: Allow
+                Action:
+                  - amplify:StartDeployment
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+              - Sid: ReadWalletDomainDeploymentJobs
+                Effect: Allow
+                Action:
+                  - amplify:GetJob
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/jobs/*
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt WalletAmplifyReleaseRole.Arn
