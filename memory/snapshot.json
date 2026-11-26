@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T09:09:52Z",
+    "generated": "2026-11-26T09:35:08Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "0df14f53dcb25c462088f8cfcf850807a0697e04",
-    "short": "0df14f5",
-    "message": "Scope Amplify mirror permission to deployment start",
-    "date": "2026-11-26T11:09:41+02:00",
+    "sha": "013bedd7692ad09162d00f7064648d0170c59858",
+    "short": "013bedd",
+    "message": "Fix Auth0 connection profile deployment validation",
+    "date": "2026-11-26T11:34:58+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 1
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

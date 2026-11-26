@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — 013bedd
+
+**Commit:** `013bedd` — Fix Auth0 connection profile deployment validation
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 0df14f5
 
 **Commit:** `0df14f5` — Scope Amplify mirror permission to deployment start
