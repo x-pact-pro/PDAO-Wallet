@@ -321,6 +321,7 @@ async function nativeGuestTap(appPid, readTarget) {
     if (!focus) {
       if (!focusRecoveryAttempted) {
         focusRecoveryAttempted = true
+        readAdb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
         const resumed = readAdb('shell', 'am', 'start', '-W', '-n', `${appId}/.MainActivity`)
         requireOriginalPid(appPid, 'after wallet focus recovery', readAdb)
         return { stage: resumed.includes('Status: ok') ? 'wallet-focus-recovery-requested' : 'wallet-focus-recovery-failed' }
