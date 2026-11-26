@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T10:35:14Z",
+    "generated": "2026-11-26T11:13:44Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "e2a9eda4262afeac02ae1f634195d28df0dd7a03",
-    "short": "e2a9eda",
-    "message": "Fix Auth0 user grant deployment configuration",
-    "date": "2026-11-26T12:35:04+02:00",
+    "sha": "286a00f7e25b74b116834cf35bb217aacaafa71c",
+    "short": "286a00f",
+    "message": "Enable reviewed WalletConnect signing on EVM Mainnets (#21)",
+    "date": "2026-11-26T13:13:36+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 1
+    "files_changed": 9
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "116fc2e6b68d38c8c6f669b4a475bf1360718953f90166fd8732d16aeaad5d39",
+    "src/App.tsx": "625b1b9dcbaac4addee8585cca692f7a35d76b77697ea345e2296c7d1a901728",
     "src/auth.ts": "missing",
     "AGENTS.md": "baea73e4215ec010a01f40537ae63b3138ca3f9c9e678d9287762835e2ad1974",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
