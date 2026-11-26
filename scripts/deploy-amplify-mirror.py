@@ -41,7 +41,7 @@ def list_previous_release() -> dict:
     token = None
     jobs = []
     while True:
-        request = {"appId": SOURCE_APP, "branchName": BRANCH, "maxResults": 100}
+        request = {"appId": SOURCE_APP, "branchName": BRANCH, "maxResults": 50}
         if token:
             request["nextToken"] = token
         page = amplify.list_jobs(**request)
