@@ -30,7 +30,7 @@ window.PDAO_CONFIG = Object.freeze({
   }),
   walletApi: Object.freeze({
     jupiterTradeRpc: true,
-    jupiterApi: false,
+    jupiterApi: true,
     origin: 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com',
   }),
   alchemy: Object.freeze({
