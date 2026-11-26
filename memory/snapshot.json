@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-21T12:37:23Z",
+    "generated": "2026-11-26T07:23:54Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "d19f229228aeb6a7292f822c590837e91ae0bc71",
-    "short": "d19f229",
-    "message": "Merge pull request #8 from x-pact-pro/codex/descope-company-inventory-20261121",
-    "date": "2026-11-21T14:37:15+02:00",
+    "sha": "a7172b706389bff7deb25c907563c88c76494928",
+    "short": "a7172b7",
+    "message": "Restore wallet trading routes and production recovery",
+    "date": "2026-11-26T09:23:43+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 0
+    "files_changed": 503
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,10 +37,10 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "c9d6bfef4904c51e9b0a9357e60caf41a224b7d9b006ae87496803e65378e4e4",
+    "src/App.tsx": "116fc2e6b68d38c8c6f669b4a475bf1360718953f90166fd8732d16aeaad5d39",
     "src/auth.ts": "missing",
-    "AGENTS.md": "484f3e3e130421445e074d9a9514ec1f2fd410fca732f0b6cce49f00f5b7e1bf",
+    "AGENTS.md": "baea73e4215ec010a01f40537ae63b3138ca3f9c9e678d9287762835e2ad1974",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
   },
-  "package_version": "0.1.1"
+  "package_version": "0.1.2"
 }
