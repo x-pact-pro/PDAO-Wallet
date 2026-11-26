@@ -1410,6 +1410,18 @@
   display: block;
 }
 
+.walletconnect-import label.walletconnect-network {
+  flex: 1 0 100%;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  color: var(--wallet-silver);
+}
+
+.walletconnect-network select {
+  inline-size: min(100%, 360px);
+  min-block-size: 44px;
+}
+
 .native-wallet-import {
   margin-block-start: 12px;
 }

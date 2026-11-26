@@ -3,20 +3,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectEvmWallet } from './externalWallets'
 import {
   createNativeRpc, nativeIntent, prepareNativeReview, readNativePending, recordWalletHandoff, submitNativeTransfer,
-  type NativePendingStorage,
+  type EvmNetwork, type NativePendingStorage,
 } from './nativeSend'
 import { authorizeWalletConnectTransaction, connectWalletConnectSigner, isWalletConnectSigner } from './walletConnectSigner'
 
-const chainId = 'eip155:1'
 const account = `0x${'12'.repeat(20)}`
 const recipient = `0x${'34'.repeat(20)}`
 const pairingTopic = 'a'.repeat(64)
 const sessionTopic = 'b'.repeat(64)
 const hash = `0x${'cd'.repeat(32)}`
+const chainId = 'eip155:1'
 const scope = {
   accounts: [`${chainId}:${account}`], chains: [chainId], methods: ['eth_sendTransaction'], events: ['accountsChanged', 'chainChanged'],
 }
 const transfer = { from: account, to: recipient, value: '0x1', gas: '0x6270', gasPrice: '0x2', nonce: '0x7', chainId: '0x1' }
+const chainByNetwork: Record<EvmNetwork, { reference: string; hex: string }> = {
+  ethereum: { reference: 'eip155:1', hex: '0x1' },
+  base: { reference: 'eip155:8453', hex: '0x2105' },
+  arbitrum: { reference: 'eip155:42161', hex: '0xa4b1' },
+}
 const reads = { eth_estimateGas: '0x5208', eth_gasPrice: '0x2', eth_getBalance: '0x1000000000000000', eth_getTransactionCount: '0x7' }
 
 type Session = { topic: string; pairingTopic: string; namespaces: unknown; acknowledged: boolean; expiry: number }
@@ -30,7 +35,12 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function fixture() {
+function fixture(network: EvmNetwork = 'ethereum') {
+  const { reference: chainId, hex } = chainByNetwork[network]
+  const scope = {
+    accounts: [`${chainId}:${account}`], chains: [chainId], methods: ['eth_sendTransaction'], events: ['accountsChanged', 'chainChanged'],
+  }
+  const transfer = { from: account, to: recipient, value: '0x1', gas: '0x6270', gasPrice: '0x2', nonce: '0x7', chainId: hex }
   const event = new EventEmitter()
   const approval = deferred<Session>()
   const sessions = new Map<string, Session>()
@@ -52,7 +62,7 @@ function fixture() {
   const controller = new AbortController()
   const initialize = vi.fn<Initialize>(async () => client as unknown as Awaited<ReturnType<Initialize>>)
   const options = {
-    appOrigin: 'https://wallet.example', projectId: 'abc1'.repeat(8), signal: controller.signal,
+    appOrigin: 'https://wallet.example', projectId: 'abc1'.repeat(8), network, signal: controller.signal,
     showPairing: vi.fn<(uri: string, expiresAt: number) => void>(), hidePairing: vi.fn(),
     openWalletForRequest: vi.fn(),
     readEthereum: vi.fn(async (method: keyof typeof reads, _params: unknown[]) => reads[method]),
@@ -67,12 +77,12 @@ function fixture() {
   }
   const begin = () => connectWalletConnectSigner(options, initialize)
   const connect = async (overrides?: Partial<Session>) => { const started = begin(); settle(overrides); return started }
-  return { begin, connect, client, controller, event, expiresAt, initialize, options, settle, sessions, uri }
+  return { begin, connect, client, controller, event, expiresAt, initialize, options, settle, sessions, uri, chainId, scope, transfer, hex, network }
 }
 
 afterEach(() => { vi.useRealTimers() })
 
-describe('WalletConnect Ethereum native signer', () => {
+describe('WalletConnect EVM Mainnet signer', () => {
   it('requests a single transaction permission on explicit connect and presents one valid pairing', async () => {
     const f = fixture()
     expect(f.initialize).not.toHaveBeenCalled()
@@ -94,9 +104,28 @@ describe('WalletConnect Ethereum native signer', () => {
     await handle.close()
   })
 
+  it.each(['base', 'arbitrum'] as const)('supports reviewed transactions on the explicitly selected %s Mainnet', async network => {
+    const f = fixture(network)
+    const handle = await f.connect()
+    const { provider } = handle.option
+    expect(f.client.connect).toHaveBeenCalledExactlyOnceWith({
+      optionalNamespaces: { eip155: { chains: [f.chainId], methods: ['eth_sendTransaction'], events: f.scope.events } },
+    })
+    await expect(provider.request({ method: 'eth_chainId' })).resolves.toBe(f.hex)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [f.transfer] })).resolves.toBe(hash)
+    expect(f.client.request).toHaveBeenCalledExactlyOnceWith({
+      topic: sessionTopic, chainId: f.chainId, request: { method: 'eth_sendTransaction', params: [f.transfer] }, expiry: 300,
+    })
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [{ ...f.transfer, chainId: '0x1' }] }))
+      .rejects.toMatchObject({ code: 4200 })
+    await handle.close()
+  })
+
   it('fails closed before initialization for missing configuration, wrong origin or abandoned scope', async () => {
     const f = fixture()
     await expect(connectWalletConnectSigner({ ...f.options, projectId: '' }, f.initialize)).rejects.toThrow('unavailable')
+    await expect(connectWalletConnectSigner({ ...f.options, network: 'polygon' as EvmNetwork }, f.initialize))
+      .rejects.toThrow('supported EVM Mainnet')
     for (const appOrigin of ['http://wallet.example', 'https://wallet.example/other', 'https://a@wallet.example']) {
       await expect(connectWalletConnectSigner({ ...f.options, appOrigin }, f.initialize)).rejects.toThrow('HTTPS identity')
     }
@@ -106,15 +135,15 @@ describe('WalletConnect Ethereum native signer', () => {
   })
 
   it.each([
-    { eip155: { ...scope, methods: [] } },
-    { eip155: { ...scope, methods: ['eth_sendTransaction', 'personal_sign'] } },
-    { eip155: { ...scope, chains: [chainId, 'eip155:8453'] } },
-    { eip155: { ...scope, accounts: [`eip155:8453:${account}`] } },
-    { eip155: { ...scope, accounts: [`${chainId}:${account}`, `${chainId}:${recipient}`] } },
-    { eip155: { ...scope, events: [...scope.events, 'message'] } },
-    { eip155: { ...scope, events: ['chainChanged', 'chainChanged'] } },
-    { eip155: { ...scope, permissions: [] } },
-    { eip155: scope, solana: scope },
+    { eip155: { ...fixture().scope, methods: [] } },
+    { eip155: { ...fixture().scope, methods: ['eth_sendTransaction', 'personal_sign'] } },
+    { eip155: { ...fixture().scope, chains: ['eip155:1', 'eip155:8453'] } },
+    { eip155: { ...fixture().scope, accounts: ['eip155:8453:' + account] } },
+    { eip155: { ...fixture().scope, accounts: [`eip155:1:${account}`, `eip155:1:${recipient}`] } },
+    { eip155: { ...fixture().scope, events: [...fixture().scope.events, 'message'] } },
+    { eip155: { ...fixture().scope, events: ['chainChanged', 'chainChanged'] } },
+    { eip155: { ...fixture().scope, permissions: [] } },
+    { eip155: fixture().scope, solana: fixture().scope },
   ])('closes an overbroad grant %o without exposing a provider', async namespaces => {
     const f = fixture()
     await expect(f.connect({ namespaces })).rejects.toThrow('single-account')

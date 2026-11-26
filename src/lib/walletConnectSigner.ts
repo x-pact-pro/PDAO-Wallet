@@ -1,9 +1,14 @@
 import { getAddress } from 'ethers/address'
 import type { SignClient } from '@walletconnect/sign-client'
 import type { Eip1193Provider, EvmProviderOption } from './externalWallets'
+import type { EvmNetwork } from './nativeSend'
 import { pairingLifetimeMs, walletConnectProjectId } from './walletConnectAccountImport'
 
-const mainnet = 'eip155:1'
+const chainByNetwork: Record<EvmNetwork, { reference: string; hex: string; label: string }> = {
+  ethereum: { reference: 'eip155:1', hex: '0x1', label: 'Ethereum Mainnet' },
+  base: { reference: 'eip155:8453', hex: '0x2105', label: 'Base Mainnet' },
+  arbitrum: { reference: 'eip155:42161', hex: '0xa4b1', label: 'Arbitrum One' },
+}
 const sendMethod = 'eth_sendTransaction'
 const permissionEvents = ['accountsChanged', 'chainChanged']
 const disconnected = { code: 6000, message: 'User disconnected.' }
@@ -21,6 +26,7 @@ export type WalletConnectEthereumReadMethod = typeof readMethods[number]
 export type WalletConnectSignerOptions = {
   projectId: string
   appOrigin: string
+  network: EvmNetwork
   signal: AbortSignal
   showPairing: (uri: string, expiresAt: number) => void | Promise<void>
   hidePairing?: () => void
@@ -64,36 +70,39 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-function approvedAccount(value: unknown) {
+function approvedAccount(value: unknown, network: EvmNetwork) {
+  const chain = chainByNetwork[network]
   const namespaces = object(value)
   const keys = Object.keys(namespaces ?? {})
-  if (keys.length !== 1 || (keys[0] !== 'eip155' && keys[0] !== mainnet)) return
+  if (keys.length !== 1 || (keys[0] !== 'eip155' && keys[0] !== chain.reference)) return
   const scope = object(namespaces?.[keys[0]])
   if (!scope || Object.keys(scope).some(key => !['accounts', 'chains', 'methods', 'events'].includes(key))) return
   const { chains, accounts, methods, events } = scope
-  if (chains !== undefined && (!Array.isArray(chains) || chains.length !== 1 || chains[0] !== mainnet)) return
+  if (chains !== undefined && (!Array.isArray(chains) || chains.length !== 1 || chains[0] !== chain.reference)) return
   if (!Array.isArray(methods) || methods.length !== 1 || methods[0] !== sendMethod) return
   if (!Array.isArray(events) || events.some(event => !permissionEvents.includes(event)) || new Set(events).size !== events.length) return
-  if (!Array.isArray(accounts) || accounts.length !== 1 || typeof accounts[0] !== 'string' || !accounts[0].startsWith(`${mainnet}:`)) return
-  return address(accounts[0].slice(mainnet.length + 1))
+  if (!Array.isArray(accounts) || accounts.length !== 1 || typeof accounts[0] !== 'string' || !accounts[0].startsWith(`${chain.reference}:`)) return
+  return address(accounts[0].slice(chain.reference.length + 1))
 }
 
 function boundQuantity(value: unknown, width: number): value is string {
   return typeof value === 'string' && value.length <= width + 2 && /^0x(?:0|[1-9a-f][0-9a-f]*)$/.test(value)
 }
 
-function nativePayment(params: unknown[], account: string) {
+function nativePayment(params: unknown[], account: string, network: EvmNetwork) {
+  const chain = chainByNetwork[network]
   const tx = { ...object(params[0]) }
   if (params.length !== 1 || Object.keys(tx).some(key => !['from', 'to', 'value', 'gas', 'gasPrice', 'nonce', 'chainId', 'data'].includes(key)) ||
       address(tx.from) !== account || !address(tx.to) || !boundQuantity(tx.value, 64) || BigInt(tx.value) === 0n ||
       !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n || !boundQuantity(tx.gasPrice, 64) ||
-      !boundQuantity(tx.nonce, 16) || tx.chainId !== '0x1' || (tx.data !== undefined && tx.data !== '0x')) {
-    throw rpcError(4200, 'WalletConnect supports only reviewed Ethereum Mainnet ETH transfers.')
+      !boundQuantity(tx.nonce, 16) || tx.chainId !== chain.hex || (tx.data !== undefined && tx.data !== '0x')) {
+    throw rpcError(4200, `WalletConnect supports only reviewed ${chain.label} native transfers.`)
   }
   return tx
 }
 
-function reviewedContractTransaction(value: unknown, account: string) {
+function reviewedContractTransaction(value: unknown, account: string, network: EvmNetwork) {
+  const chain = chainByNetwork[network]
   const tx = object(value)
   const keys = Object.keys(tx ?? {})
   const allowed = ['from', 'to', 'value', 'data', 'gas', 'gasPrice', 'nonce', 'chainId', 'type']
@@ -101,10 +110,10 @@ function reviewedContractTransaction(value: unknown, account: string) {
   if (!tx || Object.getPrototypeOf(value) !== Object.prototype || keys.some(key => !allowed.includes(key)) ||
       keys.length < 8 || keys.length > allowed.length || address(tx.from) !== account || !target || /^0x0{40}$/i.test(target) ||
       !boundQuantity(tx.value, 64) || !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n ||
-      !boundQuantity(tx.gasPrice, 64) || !boundQuantity(tx.nonce, 16) || tx.chainId !== '0x1' ||
+      !boundQuantity(tx.gasPrice, 64) || !boundQuantity(tx.nonce, 16) || tx.chainId !== chain.hex ||
       typeof tx.data !== 'string' || tx.data.length > 65_538 || !/^0x(?:[0-9a-fA-F]{2})+$/.test(tx.data) ||
       (tx.type !== undefined && tx.type !== '0x0')) {
-    throw rpcError(4200, 'WalletConnect requires one exact, reviewed Ethereum Mainnet contract transaction.')
+    throw rpcError(4200, `WalletConnect requires one exact, reviewed ${chain.label} contract transaction.`)
   }
   return {
     tx,
@@ -166,7 +175,7 @@ async function createClient(projectId: string, origin: string) {
     projectId, relayUrl: 'wss://relay.walletconnect.org', storage, customStoragePrefix: `pdao-eth-sign-${crypto.randomUUID()}`,
     telemetryEnabled: false, logger: 'silent',
     metadata: {
-      name: 'PrivateDAO Wallet', url: origin, description: 'Review and approve Ethereum Mainnet transactions.',
+      name: 'PrivateDAO Wallet', url: origin, description: 'Review and approve transactions on a selected supported EVM Mainnet.',
       icons: [`${origin}/icons/pdao-128.png`],
     },
   })
@@ -194,6 +203,7 @@ async function closeClient(client: SignerClient) {
 
 function signerHandle(client: SignerClient, session: SigningSession, account: string, options: WalletConnectSignerOptions): WalletConnectSignerHandle {
   const { topic } = session
+  const chain = chainByNetwork[options.network]
   const initialExpiry = session.expiry * 1000
   const callbacks = new Set<() => void>()
   const listeners = new Map<string, Set<Listener>>()
@@ -233,22 +243,22 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
   }
 
   function update(event: { topic: string; params: { namespaces: unknown } }) {
-    if (event.topic === topic && approvedAccount(event.params?.namespaces) !== account) invalidate()
+    if (event.topic === topic && approvedAccount(event.params?.namespaces, options.network) !== account) invalidate()
   }
 
   function event({ topic: eventTopic, params }: { topic: string; params: { chainId: string; event: { name: string; data: unknown } } }) {
     if (eventTopic !== topic) return
     const { name, data } = params?.event ?? {}
-    if (!name || params.chainId !== mainnet ||
+    if (!name || params.chainId !== chain.reference ||
        (name === 'accountsChanged' && (!Array.isArray(data) || data.length !== 1 || address(data[0]) !== account)) ||
-       (name === 'chainChanged' && ![1, '1', '0x1', mainnet].includes(data as string | number))) invalidate()
+       (name === 'chainChanged' && ![Number(BigInt(chain.hex)), String(Number(BigInt(chain.hex))), chain.hex, chain.reference].includes(data as string | number))) invalidate()
   }
 
   function isActive() {
     if (!active) return false
     const stored = client.session.getAll().find(item => item.topic === topic)
     if (options.signal.aborted || Date.now() >= initialExpiry || !stored || stored.acknowledged !== true || stored.pairingTopic !== session.pairingTopic ||
-        !(stored.expiry * 1000 > Date.now()) || approvedAccount(stored.namespaces) !== account) invalidate()
+        !(stored.expiry * 1000 > Date.now()) || approvedAccount(stored.namespaces, options.network) !== account) invalidate()
     return active
   }
 
@@ -259,16 +269,16 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     const supplied = params.length === 1 ? object(params[0]) : undefined
     const tx = typeof supplied?.data === 'string' && supplied.data !== '0x'
       ? (() => {
-        const reviewed = reviewedContractTransaction(params[0], account)
+        const reviewed = reviewedContractTransaction(params[0], account, options.network)
         if (!intent || Date.now() >= intent.expiresAt || reviewed.fingerprint !== intent.fingerprint)
           throw rpcError(4200, 'This WalletConnect contract transaction was not authorized by its current wallet review.')
         return { ...reviewed.tx }
       })()
-      : nativePayment(params, account)
+      : nativePayment(params, account, options.network)
     pending = true
     const request = { method: sendMethod, params: [tx] }
     const sent = (notice: { topic: string; chainId: string; request: unknown }) => {
-      if (notice.topic !== topic || notice.chainId !== mainnet || notice.request !== request) return
+      if (notice.topic !== topic || notice.chainId !== chain.reference || notice.request !== request) return
       client.off('session_request_sent', sent)
       if (pending && options.openWalletForRequest && isActive()) {
         void Promise.resolve().then(() => { if (pending && isActive()) return options.openWalletForRequest?.() }).catch(() => {})
@@ -276,7 +286,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     }
     try {
       client.on('session_request_sent', sent)
-      const result = await deadline(client.request<unknown>({ topic, chainId: mainnet, request, expiry: requestSeconds }),
+      const result = await deadline(client.request<unknown>({ topic, chainId: chain.reference, request, expiry: requestSeconds }),
         requestSeconds * 1000, rpcError(-32000, outcomeUnknown))
       if (typeof result !== 'string' || !/^0x[0-9a-f]{64}$/i.test(result) || /^0x0{64}$/i.test(result)) throw rpcError(-32000, outcomeUnknown)
       return result
@@ -295,7 +305,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     if (pending || reviewedTransaction) throw rpcError(-32002, 'Another WalletConnect transaction approval is already pending.')
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + requestSeconds * 1000)
       throw rpcError(4200, 'The reviewed WalletConnect transaction has an invalid expiry.')
-    const reviewed = reviewedContractTransaction(transaction, account)
+    const reviewed = reviewedContractTransaction(transaction, account, options.network)
     reviewedTransaction = { fingerprint: reviewed.fingerprint, expiresAt }
   }
 
@@ -306,7 +316,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
       if (!connected) throw rpcError(4900, 'WalletConnect is disconnected.')
       if (!Array.isArray(params)) throw rpcError(4200, 'Invalid WalletConnect request parameters.')
       if (method === 'eth_requestAccounts' && !params.length) return [account]
-      if (method === 'eth_chainId' && !params.length) return '0x1'
+      if (method === 'eth_chainId' && !params.length) return chain.hex
       if (method === sendMethod) return send(params)
       const read = readMethods.find(allowed => allowed === method)
       if (read) {
@@ -317,7 +327,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
           return result
         }
       }
-      throw rpcError(4200, 'This method is outside the reviewed ETH transfer connection.')
+      throw rpcError(4200, 'This method is outside the reviewed EVM transaction connection.')
     },
     on(event, listener) {
       if (!active) return
@@ -352,6 +362,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
 
 export async function connectWalletConnectSigner(options: WalletConnectSignerOptions, initialize: (projectId: string, origin: string) => Promise<SignerClient> = createClient): Promise<WalletConnectSignerHandle> {
   if (!walletConnectProjectId(options.projectId)) throw new Error('WalletConnect signing is unavailable in this deployment.')
+  if (!Object.hasOwn(chainByNetwork, options.network)) throw new Error('Choose a supported EVM Mainnet.')
   const url = new URL(options.appOrigin)
   if (url.protocol !== 'https:' || url.origin !== options.appOrigin) throw new Error('WalletConnect signing requires the configured HTTPS identity origin.')
   options.signal.throwIfAborted()
@@ -367,7 +378,8 @@ export async function connectWalletConnectSigner(options: WalletConnectSignerOpt
 
   const attempt = Promise.resolve().then(() => {
     startup.throwIfAborted()
-    return client.connect({ optionalNamespaces: { eip155: { chains: [mainnet], methods: [sendMethod], events: [...permissionEvents] } } })
+    const chain = chainByNetwork[options.network]
+    return client.connect({ optionalNamespaces: { eip155: { chains: [chain.reference], methods: [sendMethod], events: [...permissionEvents] } } })
   })
   const settlement = attempt.then(({ approval }) => approval())
   void settlement.catch(() => {})
@@ -383,10 +395,10 @@ export async function connectWalletConnectSigner(options: WalletConnectSignerOpt
     const session = await until(settlement, expiry)
     expiry.throwIfAborted()
     if (Date.now() >= expiresAt) throw new Error('The WalletConnect pairing has expired.')
-    const account = approvedAccount(session.namespaces)
+    const account = approvedAccount(session.namespaces, options.network)
     if (session.pairingTopic !== topic || !/^[a-f0-9]{64}$/.test(session.topic) || topic === session.topic || !account ||
         session.acknowledged !== true || !Number.isSafeInteger(session.expiry) || session.expiry * 1000 <= Date.now()) {
-      throw new Error('WalletConnect did not approve the requested single-account Ethereum Mainnet transaction permissions.')
+      throw new Error(`WalletConnect did not approve the requested single-account ${chainByNetwork[options.network].label} transaction permissions.`)
     }
     handle = signerHandle(client, session, account, options)
     if (!handle.isActive()) throw rpcError(4900, 'WalletConnect permissions changed before connection finished.')

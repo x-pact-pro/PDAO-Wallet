@@ -366,7 +366,6 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       if (selected.external) {
         const tx = { from: localTx.from, to: localTx.to, data, value: '0x0', gas, gasPrice, nonce, chainId: `0x${fromChain.id.toString(16)}` }
         if (isWalletConnectSigner(selected.external.provider)) {
-          if (fromChain.id !== 1) throw new Error('This WalletConnect session is authorized for Ethereum Mainnet only. Connect a wallet session for the selected network.')
           authorizeWalletConnectTransaction(selected.external.provider, tx, Date.now() + 300_000)
         }
         setApprovalHash('unknown')
@@ -474,7 +473,6 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       await assertWalletNetwork(selected, fromChain)
       if (selected.external) {
         if (isWalletConnectSigner(selected.external.provider)) {
-          if (fromChain.id !== 1) throw new Error('This WalletConnect session is authorized for Ethereum Mainnet only. Connect a wallet session for the selected network.')
           authorizeWalletConnectTransaction(selected.external.provider, txForWallet, Date.now() + 300_000)
         }
         savePendingAttempt('')
