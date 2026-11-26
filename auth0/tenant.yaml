@@ -1020,10 +1020,9 @@ clientGrants:
       - delete:current_user_device_credentials
       - update:current_user_identities
     subject_type: user
+  # Organization flags are invalid for subject_type:user client grants.
   - client_id: PDAO Wallet
     audience: https://dev-xojmajo443e15z7n.us.auth0.com/my-org/
-    allow_any_organization: false
-    organization_usage: require
     scope:
       - read:my_org:configuration
       - read:my_org:details
