@@ -18,9 +18,10 @@ function fields(body, names) {
       names.some(name => typeof body[name] !== 'string' || !body[name] || body[name].length > 96)) fail('invalid_request')
 }
 
-function rejectRequest(req, code, statusCode) {
-  // Drain rejected request bodies before replying so Node 24 does not reset the connection.
+function rejectRequest(req, res, code, statusCode) {
+  // Do not reuse the socket after discarding a rejected request body.
   req.resume()
+  res.setHeader('Connection', 'close')
   fail(code, statusCode)
 }
 
@@ -83,10 +84,10 @@ function createLoopbackBilling({ clock = Date.now, store = new MemoryBillingStor
     try {
       if (req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== '127.0.0.1:5174' || req.headers.origin !== origin ||
           (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
-        rejectRequest(req, 'loopback_origin_required', 403)
+        rejectRequest(req, res, 'loopback_origin_required', 403)
       }
-      if (req.method !== 'POST') rejectRequest(req, 'method_not_allowed', 405)
-      if (req.headers['content-type'] !== 'application/json') rejectRequest(req, 'json_required', 415)
+      if (req.method !== 'POST') rejectRequest(req, res, 'method_not_allowed', 405)
+      if (req.headers['content-type'] !== 'application/json') rejectRequest(req, res, 'json_required', 415)
       let length = 0
       const chunks = []
       for await (const chunk of req) {
