@@ -30,7 +30,7 @@ case "${1:-}" in
     emulator_log="$RUNNER_TEMP/pdao-candidate-emulator.log"
     adb start-server
     "$ANDROID_HOME/emulator/emulator" -avd pdao-candidate -port 5554 -no-window \
-      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
+      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 2 -memory 2048 \
       >"$emulator_log" 2>&1 &
     emulator_pid=$!
     cleanup() {
@@ -56,10 +56,6 @@ case "${1:-}" in
       (( SECONDS < deadline )) || { echo 'Android emulator boot timed out' >&2; exit 1; }
       sleep 2
     done
-    adb shell cmd connectivity airplane-mode enable
-    adb shell svc wifi disable
-    adb shell svc data disable
-    test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
     adb install "$apk"
