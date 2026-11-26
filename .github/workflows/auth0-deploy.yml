@@ -36,7 +36,7 @@ jobs:
         run: npm run provider:gate -- --surface auth0
       - name: Install Auth0 Deploy CLI
         if: inputs.scope != 'wallet-web-origins'
-        run: npm install -g auth0-deploy-cli
+        run: npm install -g auth0-deploy-cli@9.4.0
       - name: Deploy Auth0 configuration
         if: inputs.scope != 'wallet-web-origins'
         env:
