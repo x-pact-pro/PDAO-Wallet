@@ -2008,13 +2008,11 @@ clientGrants:
     scope:
       - read:connections
     subject_type: client
-  - client_id: undefined_clientId
-    audience: urn:auth0-authz-api
+  - audience: urn:auth0-authz-api
     allow_all_scopes: true
     default_for: third_party_clients
     subject_type: user
-  - client_id: undefined_clientId
-    audience: urn:auth0-authz-api
+  - audience: urn:auth0-authz-api
     allow_all_scopes: true
     default_for: third_party_clients
     subject_type: client
