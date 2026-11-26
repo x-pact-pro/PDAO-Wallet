@@ -51,9 +51,10 @@ def list_previous_release() -> dict:
             break
     for job in jobs:
         commit = job.get("commitId", "")
+        # Amplify ListJobs summaries omit jobType. Successful jobs pinned to a
+        # full commit are valid reproducible rollback sources; HEAD jobs are not.
         if (
             job.get("status") == "SUCCEED"
-            and job.get("jobType") == "RELEASE"
             and len(commit) == 40
             and all(char in "0123456789abcdefABCDEF" for char in commit)
         ):
