@@ -124,6 +124,8 @@ describe('WalletConnect EVM Mainnet signer', () => {
   it('fails closed before initialization for missing configuration, wrong origin or abandoned scope', async () => {
     const f = fixture()
     await expect(connectWalletConnectSigner({ ...f.options, projectId: '' }, f.initialize)).rejects.toThrow('unavailable')
+    await expect(connectWalletConnectSigner({ ...f.options, network: 'polygon' as EvmNetwork }, f.initialize))
+      .rejects.toThrow('supported EVM Mainnet')
     for (const appOrigin of ['http://wallet.example', 'https://wallet.example/other', 'https://a@wallet.example']) {
       await expect(connectWalletConnectSigner({ ...f.options, appOrigin }, f.initialize)).rejects.toThrow('HTTPS identity')
     }

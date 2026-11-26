@@ -362,6 +362,7 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
 
 export async function connectWalletConnectSigner(options: WalletConnectSignerOptions, initialize: (projectId: string, origin: string) => Promise<SignerClient> = createClient): Promise<WalletConnectSignerHandle> {
   if (!walletConnectProjectId(options.projectId)) throw new Error('WalletConnect signing is unavailable in this deployment.')
+  if (!Object.hasOwn(chainByNetwork, options.network)) throw new Error('Choose a supported EVM Mainnet.')
   const url = new URL(options.appOrigin)
   if (url.protocol !== 'https:' || url.origin !== options.appOrigin) throw new Error('WalletConnect signing requires the configured HTTPS identity origin.')
   options.signal.throwIfAborted()
