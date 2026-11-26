@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
   checkNativeWallet, clearNativePending, createNativeRpc, nativeIntent, observeNativeTransfer, persistNativeObservation, prepareNativeReview,
-  nativeAmountLabel, parseNativeSendDraft, readNativePending, recordWalletHandoff, reviewedEvmReference, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
+  nativeAmountLabel, parseNativeSendDraft, readNativePending, recordWalletHandoff, reviewedEvmReference, reviewedEvmTransfer, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
 } from './nativeSend'
 
 const testSeed = new Uint8Array(32).fill(7)
@@ -34,7 +34,7 @@ function storage(): NativePendingStorage {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value) }, removeItem: key => { values.delete(key) } }
 }
 
-function fixtures(results: Record<string, unknown> = {}) {
+function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | 'base' | 'arbitrum' = 'ethereum') {
   const entries = {
     getGenesisHash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
     getLatestBlockhash: context({ blockhash, lastValidBlockHeight: 150 }), getFeeForMessage: context(5000),
@@ -54,9 +54,13 @@ function fixtures(results: Record<string, unknown> = {}) {
     const json = JSON.stringify({ jsonrpc: '2.0', id: 1, result }, (_, value) => typeof value === 'bigint' ? `u64:${value}` : value)
     return new Response(json.replace(/"u64:(\d+)"/g, '$1'))
   })
-  const rpc = createNativeRpc({ solana: ['https://sol.invalid', 'https://backup-sol.invalid'], evm: ['https://eth.invalid', 'https://backup-eth.invalid'] }, request)
+  const rpc = createNativeRpc({
+    solana: ['https://sol.invalid', 'https://backup-sol.invalid'],
+    evm: network === 'ethereum' ? ['https://eth.invalid', 'https://backup-eth.invalid'] : [],
+    evmByNetwork: network === 'ethereum' ? undefined : { [network]: [`https://${network}.invalid`] },
+  }, request)
   function calls(method: string) {
-    return request.mock.calls.map(([, init]) => JSON.parse(String(init?.body))).filter(call => call.method === method)
+    return request.mock.calls.map(([endpoint, init]) => ({ endpoint: String(endpoint), ...JSON.parse(String(init?.body)) })).filter(call => call.method === method)
   }
   return { entries, rpc, calls }
 }
@@ -74,15 +78,18 @@ describe('native send review', () => {
   it('accepts only a chain-bound recipient and a positive exact native amount in a Wallet fragment', () => {
     const sol = `#wallet?network=solana&to=${solRecipient}&amount=`
     const eth = `#wallet?network=ethereum&to=${evmRecipient}&amount=`
+    const base = `#wallet?network=base&to=${evmRecipient}&amount=`
     expect(parseNativeSendDraft(sol + '0.000000001')).toEqual({ network: 'solana', to: solRecipient, amount: '0.000000001' })
     expect(parseNativeSendDraft(eth + '0.000000000000000001')).toEqual({ network: 'ethereum', to: evmRecipient, amount: '0.000000000000000001' })
+    expect(parseNativeSendDraft(base + '0.000000000000000001')).toEqual({ network: 'base', to: evmRecipient, amount: '0.000000000000000001' })
+    expect(parseNativeSendDraft(eth.replace('ethereum', 'arbitrum') + '1')).toEqual({ network: 'arbitrum', to: evmRecipient, amount: '1' })
     for (const hash of [
       '#wallet', '#wallet?', sol.replace('#wallet', '#trade') + '1',
       ...['0', '-1', '01', '0.0000000001', '1e2', '1%0A', '+1', '18446744073.709551616'].map(amount => sol + amount),
       eth + '0.0000000000000000001', eth + '9'.repeat(80), sol + '1'.repeat(512),
       sol + '1&amount=2', sol + '1&network=solana', sol + '1&to=' + solRecipient, sol + '1&submit=true',
       sol + '1&', sol.replace('&to=', '&&to=') + '1', '#wallet?network=ethereum&amount=1',
-      eth.replace(evmRecipient, solRecipient) + '1', sol.replace(solRecipient, evmRecipient) + '1', eth.replace('ethereum', 'base') + '1',
+      eth.replace(evmRecipient, solRecipient) + '1', sol.replace(solRecipient, evmRecipient) + '1', eth.replace('ethereum', 'optimism') + '1',
     ]) {
       expect(parseNativeSendDraft(hash)).toBeNull()
     }
@@ -140,6 +147,39 @@ describe('native send review', () => {
     }
   })
 
+  it.each([
+    ['base', '0x2105', 8453],
+    ['arbitrum', '0xa4b1', 42161],
+  ] as const)('reviews, signs and recovers an ETH transfer on %s with its own chain identity', async (network, chainId, chainNumber) => {
+    const { rpc, calls } = fixtures({ eth_chainId: chainId }, network)
+    const wallet = Wallet.createRandom()
+    const intent = nativeIntent(`local-${network}`, 'evm', wallet.address, evmRecipient, '0.1', network)
+    const review = await prepareNativeReview(rpc, intent)
+    if (review.chain !== 'evm') throw new Error('expected EVM review')
+    expect(review.intent.network).toBe(network)
+    expect(reviewedEvmTransfer(review).chainId).toBe(chainId)
+    const signed = await wallet.signTransaction({
+      chainId: chainNumber, type: 0, to: intent.to, nonce: review.nonce, value: intent.units,
+      gasPrice: review.gasPrice, gasLimit: review.gas,
+    })
+    expect(() => reviewedEvmReference(review, signed)).not.toThrow()
+    expect(calls('eth_chainId').every(call => call.params.length === 0)).toBe(true)
+  })
+
+  it.each([
+    ['base', '0x2105'],
+    ['arbitrum', '0xa4b1'],
+  ] as const)('submits a locally signed %s transfer only through its matching RPC', async (network, chainId) => {
+    const { rpc, calls } = fixtures({ eth_chainId: chainId }, network)
+    const intent = nativeIntent(`local-${network}`, 'evm', evmSender, evmRecipient, '0.1', network)
+    const review = await prepareNativeReview(rpc, intent)
+    const options = submission(rpc, review)
+    const pending = await submitNativeTransfer(options)
+    expect(pending.network).toBe(network)
+    expect(calls('eth_sendRawTransaction')).toHaveLength(1)
+    expect(calls('eth_sendRawTransaction')[0].endpoint).toBe(`https://${network}.invalid`)
+  })
+
   it('compares normalized intent including account ID, chain, amount and recipient', () => {
     const reviewed = evmIntent()
     expect(sameNativeIntent(reviewed, evmIntent('0.100'))).toBe(true)
@@ -151,6 +191,12 @@ describe('native send review', () => {
   it('rejects non-mainnet Ethereum endpoints and unsafe nonces before review', async () => {
     await expect(prepareNativeReview(fixtures({ eth_chainId: '0x5' }).rpc, evmIntent())).rejects.toThrow('Mainnet')
     await expect(prepareNativeReview(fixtures({ eth_getTransactionCount: '0x20000000000000' }).rpc, evmIntent())).rejects.toThrow('out of range')
+  })
+
+  it('refuses an EVM RPC that reports the wrong selected chain', async () => {
+    const { rpc } = fixtures({ eth_chainId: '0x1' }, 'base')
+    const intent = nativeIntent('base', 'evm', evmSender, evmRecipient, '0.1', 'base')
+    await expect(prepareNativeReview(rpc, intent)).rejects.toThrow('Base Mainnet')
   })
 
   it('detects injected Ethereum account and chain changes even when the connected record is stale', async () => {

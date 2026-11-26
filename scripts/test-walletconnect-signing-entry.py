@@ -1,4 +1,4 @@
-"""Offline Wallets chooser regression. Requires Node 26, Python Playwright and extension-capable Chromium."""
+"""Offline Wallets chooser regression. Requires Node 24, Python Playwright and extension-capable Chromium."""
 import json
 import mimetypes
 import os

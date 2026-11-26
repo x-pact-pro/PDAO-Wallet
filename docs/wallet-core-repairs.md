@@ -26,7 +26,7 @@
 
 | المسار | الإصلاح واختبار القبول |
 |---|---|
-| Jupiter، Helius وAlchemy | يختار المستخدم التوليرانس من Swap settings. فرّق بين خطأ Jupiter ‏`6001` ورفض تعليمة بنيوية قبل المحاكاة. يعيد الطلب الصريح الحصول على عرض جديد بنفس الشروط. فعّل `walletApi.jupiterTradeRpc` للمستخدم المسجل بعد تركيب مسار Wallet API وربط `JUPITER_TRADE_RPC_SECRET_ARN` بمفتاحي المزودين في الخادم. اختبر نفس المعاملة غير الموقعة على المزودين وفقد اتصال الأول؛ رفض المحاكاة نفسه يعود للمستخدم. [محوّل الكور](../src/lib/jupiterTradeRpc.ts) · [معالج الخادم](../backend/wallet/jupiterRpc.cjs). |
+| Jupiter وRPC Solana | يستخدم Jupiter V2 المفتاح `x-api-key` خلف مسار Wallet API اختياري للمستخدم المسجل؛ يظل مسار keyless الرسمي متاحًا للضيف. لا يحتاج `/order` و`/execute` إلى RPC. يرسل `/execute` المعاملة التي وقّعها المستخدم محليًا مع `requestId` فقط. يستخدم فحص المعاملة ومحاكاتها RPC Virginia من سر Agent Exchange المشترك (QuickNode ثم Alchemy)، أو من سر Wallet مستقل يحتوي `ALCHEMY_API_KEY` فقط. يبقى RPC للقراءة والمحاكاة غير الموقعة فقط. فعّل `walletApi.jupiterTradeRpc` بعد إضافة مسار JWT ونشره. لا تفعّل `walletApi.jupiterApi` قبل تدوير مفتاح Jupiter وتخزينه في Secrets Manager باسم `JUP_API`. [محوّل الكور](../src/lib/jupiterTradeRpc.ts) · [ممر Jupiter](../src/lib/jupiterApi.ts) · [معالجا الخادم](../backend/wallet/jupiterRpc.cjs) و[وكيل Jupiter](../backend/wallet/jupiterApi.cjs). |
 | Helius Privacy Rings | عند `404` لقراءة SPR، وصّل مسارات `POST /v1/spr/{method}` المسموح بها في Wallet API بمعالج `backend/wallet/sprGateway.cjs` في فرجينيا. اربط `HELIUS_SPR_SECRET_ARN` بسر المشروع الذي يحتوي على `HELIUS_API_KEY`. اختبر سجلًا معروفًا على Helius ثم أعد القراءة من خلال جلسة Wallet المخوّلة. نجاح RPC العام يثبت اتصالًا مختلفًا. [اختبار جاهزية المزود](../scripts/helius-spr-readiness.mjs). |
 | Auth0، Web3Auth وWalletConnect | طابق الـorigin والـcallback المنشورين لكل واجهة مع تسجيل التطبيق المعني. اختبر تسجيل الدخول والعودة للحساب نفسه في الويب وChrome وAndroid. اختبر إنشاء/استعادة أو ربط المحفظة بخطوة المستخدم، ثم استئناف الطلب. [دليل Auth0](AUTH0_MAINNET_RUNBOOK.md). |
 | Descope | اربط عميل الوكيل بسياسة المورد في الـgateway، واستخدم `audience` و`agent.identity.read` الصحيحين. اختبر `GET /v1/agent/identity` بتوكن مخوّل وتوكن ناقص الصلاحية. [مورد الهوية وصلاحياته](identity-and-agent-auth.md). |
@@ -54,7 +54,7 @@
 
 ## إنتاج النسخ من نفس التعديل
 
-ابدأ من الـcommit المختبر في الكور ومن `package-lock.json` المثبت معه. تستخدم الواجهات الثلاث React وVite على Node 26، ويستخدم Android غلاف Capacitor مع JDK 21 وAndroid SDK 36. يعمل Flutter وNext.js في المشاريع التي تحتوي على manifest خاص بهما. يبيّن [سير CI](../.github/workflows/ci.yml) تهيئة الأدوات وخطوات التغليف.
+ابدأ من الـcommit المختبر في الكور ومن `package-lock.json` المثبت معه. تستخدم الواجهات الثلاث React وVite على Node 24، ويستخدم Android غلاف Capacitor مع JDK 21 وAndroid SDK 36. يعمل Flutter وNext.js في المشاريع التي تحتوي على manifest خاص بهما. يبيّن [سير CI](../.github/workflows/ci.yml) تهيئة الأدوات وخطوات التغليف.
 
 ```sh
 git rev-parse HEAD

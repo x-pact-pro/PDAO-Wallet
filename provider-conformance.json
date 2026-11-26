@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "critical": true,
-  "nodeMajor": 26,
-  "nodeVersion": "26.13.1",
+  "nodeMajor": 24,
+  "nodeVersion": "24.10.0",
   "toolchains": {
     "rust": {
       "required": false,
@@ -29,6 +29,18 @@
       "officialContract": "https://solana.com/docs"
     },
     {
+      "id": "base",
+      "publisher": "Base",
+      "officialDocs": "https://docs.base.org/chain/get-started/network-info",
+      "mcpGap": "No publisher-operated Base MCP server is configured. Native ETH sends use the documented Base Mainnet JSON-RPC endpoint, verify chain ID 8453, and remain limited to locally reviewed wallet-signed transfers."
+    },
+    {
+      "id": "arbitrum",
+      "publisher": "Arbitrum",
+      "officialDocs": "https://docs.arbitrum.io/for-devs/dev-tools-and-resources/chain-info",
+      "mcpGap": "No publisher-operated Arbitrum MCP server is configured. Native ETH sends use the documented Arbitrum One JSON-RPC endpoint, verify chain ID 42161, and remain limited to locally reviewed wallet-signed transfers."
+    },
+    {
       "id": "helius",
       "publisher": "Helius",
       "officialMcp": "mcp__helius_docs",
@@ -45,6 +57,12 @@
       "publisher": "Reown",
       "officialMcp": "mcp__walletconnect",
       "officialContract": "https://docs.reown.com"
+    },
+    {
+      "id": "lifi",
+      "publisher": "LI.FI",
+      "officialDocs": "https://docs.li.fi",
+      "mcpGap": "No publisher-operated LI.FI MCP server is configured. The wallet uses the official LI.FI SDK for EVM Mainnet quotes and status, while transaction simulation and user signing remain in the wallet."
     },
     {
       "id": "web3auth",
@@ -76,7 +94,7 @@
     },
     {
       "file": ".nvmrc",
-      "contains": "26.13.1"
+      "contains": "24.10.0"
     },
     {
       "file": "amplify.yml",

@@ -34,7 +34,7 @@ async function submitOnce(request: typeof fetch, signedTransaction: string, orde
   try {
     const response = await request(executeUrl, {
       method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ signedTransaction, requestId: order.requestId, lastValidBlockHeight: order.lastValidBlockHeight }),
+      body: JSON.stringify({ signedTransaction, requestId: order.requestId }),
       signal: AbortSignal.timeout(20_000), redirect: 'error', credentials: 'omit', cache: 'no-store',
     })
     if (response.status === 401 || response.status === 403)

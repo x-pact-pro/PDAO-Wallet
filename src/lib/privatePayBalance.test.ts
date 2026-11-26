@@ -18,13 +18,13 @@ const signal = new AbortController().signal
 const login = (payer: string, time = Date.now()) =>
   `Login to Query Filtering Service\nTimestamp: ${Math.floor(time / 1000)}\nUser: ${payer}`
 const challenge = (payer: string, message = login(payer)) => ({
-  wallet: payer, cluster: 'mainnet', challenge: message, message, expires_at: null,
+  wallet: payer, cluster: 'mainnet-private', challenge: message, message, expires_at: null,
   authorization_purpose: 'read_shielded_balance', requires_wallet_message_signature: true,
   payment_requires_separate_transaction_signature: true,
 })
-const proofFor = (payer: string) => ({ wallet: payer, cluster: 'mainnet' as const, message: login(payer), expiresAt: Date.now() + 60_000 })
+const proofFor = (payer: string) => ({ wallet: payer, cluster: 'mainnet-private' as const, message: login(payer), expiresAt: Date.now() + 60_000 })
 const balance = (payer: string, units = '1234567') => ({
-  wallet: payer, cluster: 'mainnet', mint: PRIVATEPAY_USDC, location: 'ephemeral',
+  wallet: payer, cluster: 'mainnet-private', mint: PRIVATEPAY_USDC, location: 'ephemeral',
   amount_base_units: units, amount_usdc: formatUsdc(units), authenticated: true,
   payment_requires_separate_transaction_signature: true, source: 'magicblock_wallet_authorized_private_balance',
 })
@@ -104,7 +104,7 @@ describe('PrivatePAY buyer balance', () => {
     if (reason === 'expired') original = login(wallet, Date.now() - 301_000)
     if (reason === 'future time') original = login(wallet, Date.now() + 32_000)
     const overrides: Record<string, Record<string, unknown>> = {
-      wallet: { wallet: history.owner }, cluster: { cluster: 'devnet' }, 'detached challenge': { challenge: 'nonce' },
+      wallet: { wallet: history.owner }, cluster: { cluster: 'mainnet' }, 'detached challenge': { challenge: 'nonce' },
       'wrong purpose': { authorization_purpose: 'pay' }, unsigned: { requires_wallet_message_signature: false },
       'transaction flag': { payment_requires_separate_transaction_signature: false },
       'invalid expiry': { expires_at: 'bad' }, 'provider expiry': { expires_at: new Date(Date.now() - 1000).toISOString() },

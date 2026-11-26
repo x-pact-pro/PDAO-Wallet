@@ -7,7 +7,7 @@ No helper in this directory runs adb.
 
 ## Build and inspect
 
-Use the installed Node.js 26, JDK 21 and Android SDK. The build helper snapshots
+Use the installed Node.js 24.10.0, JDK 21 and Android SDK. The build helper snapshots
 the current source into a private `/tmp/pdao-voice-usb-qa-*` directory and uses
 the installed lockfile dependencies and offline Gradle cache. It never edits
 shared `dist`, Android assets, Gradle files, MainActivity or runtime config.

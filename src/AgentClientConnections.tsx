@@ -98,7 +98,7 @@ export default function AgentClientConnections() {
   }
   return <section className="bot-panel card-surface" aria-labelledby="agent-client-heading">
     <div className="bot-panel-heading"><h3 id="agent-client-heading">Connect an AI client</h3></div>
-    <p>Browse the public Agent Exchange catalog from your AI client. Choose a setup guide.</p>
+    <p>Browse the public marketplace catalog from your AI client. Choose a setup guide.</p>
     <label className="send-field">Public MCP endpoint
       <input ref={input} value={endpoint} readOnly dir="ltr" spellCheck={false} />
     </label>

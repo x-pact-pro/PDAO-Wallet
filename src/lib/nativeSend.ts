@@ -5,13 +5,22 @@ import bs58 from 'bs58'
 import { Transaction as EthereumTransaction, formatEther, formatUnits, getAddress } from 'ethers'
 import type { ConnectedExternalWallet } from './externalWallets'
 
+export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum'
 export type NativeChain = 'solana' | 'evm'
-export type NativeSendDraft = Readonly<{ network: 'solana' | 'ethereum'; to: string; amount: string }>
+export type NativeNetwork = 'solana' | EvmNetwork
+export type NativeSendDraft = Readonly<{ network: NativeNetwork; to: string; amount: string }>
 type Decoder<T> = (result: unknown) => T
 export type NativeRpc = ReturnType<typeof createNativeRpc>
 const maxU64 = (1n << 64n) - 1n
 const maxWord = (1n << 256n) - 1n
 const confirmed = { commitment: 'confirmed' }
+const evmChainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1' }
+const evmNetworkLabels: Record<EvmNetwork, string> = { ethereum: 'Ethereum Mainnet', base: 'Base Mainnet', arbitrum: 'Arbitrum One' }
+
+function evmNetwork(value: unknown): EvmNetwork {
+  if (value === 'ethereum' || value === 'base' || value === 'arbitrum') return value
+  throw new Error('Choose a supported EVM network.')
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Unexpected network response.')
@@ -75,17 +84,19 @@ function nativeReference(chain: NativeChain, value: unknown): string {
   return chain === 'solana' ? value : value.toLowerCase()
 }
 
-function requireEthereumMainnet(value: unknown): void {
-  if (quantity(value) !== 1n) throw new Error('Switch the connected wallet to Ethereum Mainnet before sending ETH.')
+function requireEvmNetwork(value: unknown, network: EvmNetwork): void {
+  if (quantity(value) !== BigInt(evmChainIds[network])) {
+    throw new Error(`Switch the connected wallet to ${evmNetworkLabels[network]} before sending ETH.`)
+  }
 }
 
-export async function checkNativeWallet(wallet: ConnectedExternalWallet | undefined, expectedAddress: string) {
+export async function checkNativeWallet(wallet: ConnectedExternalWallet | undefined, expectedAddress: string, network: EvmNetwork = 'ethereum') {
   if (wallet?.chain === 'evm') {
-    requireEthereumMainnet(wallet.chainId)
+    requireEvmNetwork(wallet.chainId, network)
     const [accounts, chain] = await Promise.all([
       wallet.provider.request({ method: 'eth_accounts' }), wallet.provider.request({ method: 'eth_chainId' }),
     ])
-    requireEthereumMainnet(chain)
+    requireEvmNetwork(chain, network)
     if (!Array.isArray(accounts) || typeof accounts[0] !== 'string' || accounts[0].toLowerCase() !== expectedAddress.toLowerCase()) {
       throw new Error('The connected Ethereum account changed. Select the wallet and review again.')
     }
@@ -113,7 +124,14 @@ function decodeBlockhashValidity(result: unknown) {
 
 class SolanaPreflightRejected extends Error {}
 
-export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]>, request: typeof fetch = fetch) {
+export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]> & {
+  evmByNetwork?: Partial<Record<EvmNetwork, readonly string[]>>
+}, request: typeof fetch = fetch) {
+  function endpointList(chain: NativeChain, network: EvmNetwork = 'ethereum') {
+    if (chain === 'solana') return endpoints.solana
+    return endpoints.evmByNetwork?.[network] ?? (network === 'ethereum' ? endpoints.evm : [])
+  }
+
   async function call(endpoint: string, method: string, params: unknown[]): Promise<unknown> {
     const response = await request(endpoint, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -143,12 +161,12 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     }
   }
 
-  async function read<T>(chain: NativeChain, method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false, checkSolana = false): Promise<T> {
+  async function read<T>(chain: NativeChain, method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false, checkSolana = false, network: EvmNetwork = 'ethereum'): Promise<T> {
     let failure: unknown = new Error('Network RPC unavailable.')
     let missing: { result: T } | undefined
-    for (const endpoint of endpoints[chain]) {
+    for (const endpoint of endpointList(chain, network)) {
       try {
-        if (chain === 'evm') requireEthereumMainnet(await call(endpoint, 'eth_chainId', []))
+        if (chain === 'evm') requireEvmNetwork(await call(endpoint, 'eth_chainId', []), network)
         else if (checkSolana) await requireSolanaMainnet(endpoint)
         const result = decode(await call(endpoint, method, params))
         if (!tryOtherNodesOnNull || result !== null) return result
@@ -162,9 +180,10 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
   // Fail over when choosing an endpoint, before submitting anything.
   // The returned closure makes exactly one submission attempt.
   async function broadcaster(review: NativeReview) {
-    for (const endpoint of endpoints[review.chain]) {
+    const network: EvmNetwork = review.chain === 'evm' ? evmNetwork(intentNetwork(review.intent)) : 'ethereum'
+    for (const endpoint of endpointList(review.chain, network)) {
       try {
-        if (review.chain === 'evm') requireEthereumMainnet(await call(endpoint, 'eth_chainId', []))
+        if (review.chain === 'evm') requireEvmNetwork(await call(endpoint, 'eth_chainId', []), network)
         else {
           await requireSolanaMainnet(endpoint)
           if (!decodeBlockhashValidity(await call(endpoint, 'isBlockhashValid', [review.blockhash, confirmed]))) continue
@@ -183,11 +202,15 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
   return { read, readSolanaTransfer, broadcaster }
 }
 
-export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; from: string; to: string; units: bigint }>
+export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint }>
 export type NativeReview =
   | Readonly<{ chain: 'solana'; intent: NativeIntent; feeUnits: bigint; blockhash: string; lastValidBlockHeight: number; preparedBase64: string }>
   | Readonly<{ chain: 'evm'; intent: NativeIntent; feeUnits: bigint; gas: bigint; gasPrice: bigint; nonce: number }>
 export type ExternalEvmRead = (method: string, params: unknown[]) => Promise<unknown>
+
+function intentNetwork(intent: NativeIntent): NativeNetwork {
+  return intent.network ?? (intent.chain === 'solana' ? 'solana' : 'ethereum')
+}
 
 function nativeUnits(chain: NativeChain, input: string): bigint {
   const decimals = chain === 'solana' ? 9 : 18
@@ -208,7 +231,7 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
   const network = fields.get('network')
   const recipient = fields.get('to')
   const amount = fields.get('amount')
-  if ((network !== 'solana' && network !== 'ethereum') || !recipient || !amount || amount !== amount.trim()) return null
+  if ((network !== 'solana' && network !== 'ethereum' && network !== 'base' && network !== 'arbitrum') || !recipient || !amount || amount !== amount.trim()) return null
   const chain = network === 'solana' ? 'solana' : 'evm'
   try {
     nativeUnits(chain, amount)
@@ -216,13 +239,16 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
   } catch { return null }
 }
 
-export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string): NativeIntent {
+export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string, network?: EvmNetwork): NativeIntent {
   const units = nativeUnits(chain, input.trim())
-  return { accountId, chain, from: address(chain, from), to: address(chain, recipient.trim()), units }
+  if (chain === 'solana' && network !== undefined) throw new Error('Choose a Solana network for this transfer.')
+  const selectedNetwork: NativeNetwork = chain === 'solana' ? 'solana' : evmNetwork(network ?? 'ethereum')
+  return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units }
 }
 
 export function sameNativeIntent(a: NativeIntent, b: NativeIntent): boolean {
-  return a.accountId === b.accountId && a.chain === b.chain && a.from === b.from && a.to === b.to && a.units === b.units
+  return a.accountId === b.accountId && a.chain === b.chain && intentNetwork(a) === intentNetwork(b)
+    && a.from === b.from && a.to === b.to && a.units === b.units
 }
 
 export function nativeAmountLabel(chain: NativeChain, units: bigint): string {
@@ -239,19 +265,20 @@ function evmTransfer(intent: NativeIntent) {
 }
 
 export function reviewedEvmTransfer(review: Extract<NativeReview, { chain: 'evm' }>) {
-  return { ...evmTransfer(review.intent), gas: hex(review.gas), gasPrice: hex(review.gasPrice), nonce: hex(review.nonce), chainId: '0x1' }
+  const network = evmNetwork(intentNetwork(review.intent))
+  return { ...evmTransfer(review.intent), gas: hex(review.gas), gasPrice: hex(review.gasPrice), nonce: hex(review.nonce), chainId: evmChainIds[network] }
 }
 
 export function reviewedEvmReference(review: Extract<NativeReview, { chain: 'evm' }>, wire: string): string {
   const signed = EthereumTransaction.from(wire)
   if (!signed.hash || signed.from !== review.intent.from || signed.to !== review.intent.to || signed.value !== review.intent.units
-    || signed.chainId !== 1n || signed.type !== 0 || signed.nonce !== review.nonce || signed.gasPrice !== review.gasPrice
-    || signed.gasLimit !== review.gas || signed.data !== '0x') throw new Error('The Ethereum signature does not match the reviewed transfer.')
+    || signed.chainId !== BigInt(evmChainIds[evmNetwork(intentNetwork(review.intent))]) || signed.type !== 0 || signed.nonce !== review.nonce || signed.gasPrice !== review.gasPrice
+    || signed.gasLimit !== review.gas || signed.data !== '0x') throw new Error(`The ${evmNetworkLabels[evmNetwork(intentNetwork(review.intent))]} signature does not match the reviewed transfer.`)
   return signed.hash
 }
 
-function readEvm<T>(rpc: NativeRpc, external: ExternalEvmRead | undefined, method: string, params: unknown[], decode: Decoder<T>) {
-  return external ? external(method, params).then(decode) : rpc.read('evm', method, params, decode)
+function readEvm<T>(rpc: NativeRpc, external: ExternalEvmRead | undefined, network: EvmNetwork, method: string, params: unknown[], decode: Decoder<T>) {
+  return external ? external(method, params).then(decode) : rpc.read('evm', method, params, decode, false, false, network)
 }
 
 function solanaTransferTransaction(from: string, to: string, units: bigint, blockhash: string) {
@@ -281,14 +308,15 @@ export async function prepareNativeReview(rpc: NativeRpc, intent: NativeIntent, 
     const wire = await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })
     return { chain: 'solana', intent, feeUnits: fee, ...latest, preparedBase64: bytesToNativeBase64(wire) }
   }
+  const network = evmNetwork(intentNetwork(intent))
   const [gasEstimate, gasPrice, balance, nonce] = await Promise.all([
-    readEvm(rpc, external, 'eth_estimateGas', [evmTransfer(intent)], value => quantity(value, maxU64)),
-    readEvm(rpc, external, 'eth_gasPrice', [], quantity),
-    readEvm(rpc, external, 'eth_getBalance', [intent.from, 'pending'], quantity),
-    readEvm(rpc, external, 'eth_getTransactionCount', [intent.from, 'pending'], value => quantity(value, BigInt(Number.MAX_SAFE_INTEGER))),
+    readEvm(rpc, external, network, 'eth_estimateGas', [evmTransfer(intent)], value => quantity(value, maxU64)),
+    readEvm(rpc, external, network, 'eth_gasPrice', [], quantity),
+    readEvm(rpc, external, network, 'eth_getBalance', [intent.from, 'pending'], quantity),
+    readEvm(rpc, external, network, 'eth_getTransactionCount', [intent.from, 'pending'], value => quantity(value, BigInt(Number.MAX_SAFE_INTEGER))),
   ])
   const gas = (gasEstimate * 12n + 9n) / 10n
-  if (gas === 0n || gas > maxU64) throw new Error('Invalid Ethereum gas estimate.')
+  if (gas === 0n || gas > maxU64) throw new Error(`Invalid ${evmNetworkLabels[network]} gas estimate.`)
   const fee = gas * gasPrice
   if (balance < intent.units + fee) throw new Error('The wallet balance does not cover the amount and estimated network fee.')
   return { chain: 'evm', intent, feeUnits: fee, gas, gasPrice, nonce: Number(nonce) }
@@ -299,13 +327,14 @@ async function checkNativeReview(rpc: NativeRpc, review: NativeReview, external?
     const valid = await rpc.readSolanaTransfer('isBlockhashValid', [review.blockhash, confirmed], decodeBlockhashValidity)
     if (!valid) throw new Error('The Solana blockhash is no longer valid. Review the transfer again.')
   } else {
-    const nonce = await readEvm(rpc, external, 'eth_getTransactionCount', [review.intent.from, 'pending'], quantity)
-    if (nonce !== BigInt(review.nonce)) throw new Error('The Ethereum account nonce changed. Review the transfer again.')
+    const network = evmNetwork(intentNetwork(review.intent))
+    const nonce = await readEvm(rpc, external, network, 'eth_getTransactionCount', [review.intent.from, 'pending'], quantity)
+    if (nonce !== BigInt(review.nonce)) throw new Error(`The ${evmNetworkLabels[network]} account nonce changed. Review the transfer again.`)
   }
 }
 
 export type NativePending = Readonly<{
-  id: string; chain: NativeChain; from: string; to: string; units: string
+  id: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: string
   nonce: number | null; lastValidBlockHeight: number | null
   reference: string | null; acknowledged: boolean; externalEvm: boolean
   feeUnits?: string; originalReference?: string; blockhash?: string
@@ -323,6 +352,9 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
     throw new Error('Native transfer recovery data could not be read.')
   }
   if (row.chain === 'solana' ? row.nonce !== null : row.lastValidBlockHeight !== null) throw new Error('Native transfer recovery data has inconsistent chain details.')
+  const network: NativeNetwork = row.chain === 'solana' ? 'solana' : evmNetwork(row.network ?? 'ethereum')
+  if (row.network !== undefined && row.network !== network) throw new Error('Native transfer recovery data has inconsistent network details.')
+  if ((row.chain === 'solana') !== (network === 'solana')) throw new Error('Native transfer recovery data has inconsistent network details.')
   const reference = row.reference === null ? null : nativeReference(row.chain, row.reference)
   if ((!reference && (!row.externalEvm || row.acknowledged)) || (row.chain === 'solana' && row.externalEvm)) {
     throw new Error('Native transfer recovery data has inconsistent references.')
@@ -332,7 +364,7 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
   const originalReference = row.originalReference === undefined ? undefined : nativeReference(row.chain, row.originalReference)
   if (row.blockhash !== undefined && (row.chain !== 'solana' || typeof row.blockhash !== 'string')) throw new Error('Invalid stored Solana blockhash.')
   return {
-    id: row.id, chain: row.chain, from: address(row.chain, row.from), to: address(row.chain, row.to), units: row.units,
+    id: row.id, chain: row.chain, network, from: address(row.chain, row.from), to: address(row.chain, row.to), units: row.units,
     nonce: row.chain === 'evm' ? height(row.nonce) : null, lastValidBlockHeight: row.chain === 'solana' ? height(row.lastValidBlockHeight) : null,
     reference, acknowledged: row.acknowledged, externalEvm: row.externalEvm,
     ...(row.feeUnits !== undefined && { feeUnits: row.feeUnits }), ...(originalReference && { originalReference }),
@@ -380,7 +412,7 @@ export async function submitNativeTransfer({ rpc, review, storage, assertCurrent
   }
   if (readNativePending(storage)) throw new Error('Check the outstanding transfer before sending again.')
   const pending: NativePending = {
-    id: crypto.randomUUID(), chain: review.chain, from: review.intent.from, to: review.intent.to,
+    id: crypto.randomUUID(), chain: review.chain, network: intentNetwork(review.intent), from: review.intent.from, to: review.intent.to,
     units: review.intent.units.toString(), feeUnits: review.feeUnits.toString(), nonce: review.chain === 'evm' ? review.nonce : null,
     lastValidBlockHeight: review.chain === 'solana' ? review.lastValidBlockHeight : null,
     ...(review.chain === 'solana' && { blockhash: review.blockhash }),
@@ -496,17 +528,18 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
 
   // An injected wallet can lose its response or return a hash before the node sees it.
   // Recover a hash only after binding the indexed transaction to the reviewed intent.
+  const network = evmNetwork(pending.network ?? 'ethereum')
   const seen = await rpc.read('evm', 'eth_getTransactionByHash', [reference], result => {
     if (result === null) return null
     const tx = object(result)
     if (nativeReference('evm', tx.hash) !== reference || typeof tx.from !== 'string' || typeof tx.to !== 'string'
       || address('evm', tx.from) !== pending.from || address('evm', tx.to) !== pending.to
       || quantity(tx.nonce) !== BigInt(pending.nonce!) || quantity(tx.value) !== BigInt(pending.units) || tx.input !== '0x') {
-      throw new Error('That transaction does not match the reviewed Ethereum transfer.')
+      throw new Error(`That transaction does not match the reviewed ${evmNetworkLabels[network]} transfer.`)
     }
-    if (tx.chainId !== undefined && tx.chainId !== null) requireEthereumMainnet(tx.chainId)
+    if (tx.chainId !== undefined && tx.chainId !== null) requireEvmNetwork(tx.chainId, network)
     return true
-  }, true)
+  }, true, false, network)
   if (!seen) return { pending, status: 'pending' }
   const receipt = await rpc.read('evm', 'eth_getTransactionReceipt', [reference], result => {
     if (result === null) return null
@@ -519,13 +552,13 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
     const index = Number(quantity(receipt.transactionIndex, BigInt(Number.MAX_SAFE_INTEGER)))
     return { blockNumber, index, blockHash: String(receipt.blockHash).toLowerCase(), status: receipt.status === '0x1' ? 'confirmed' as const : 'failed' as const,
       fee: quantity(receipt.gasUsed, maxU64) * quantity(receipt.effectiveGasPrice) }
-  }, true)
+  }, true, false, network)
   const included = receipt && await rpc.read('evm', 'eth_getBlockByNumber', [receipt.blockNumber, false], result => {
     if (!result) return false
     const block = object(result)
     return typeof block.hash === 'string' && block.hash.toLowerCase() === receipt.blockHash && hex(quantity(block.number)) === receipt.blockNumber
       && Array.isArray(block.transactions) && block.transactions[receipt.index]?.toLowerCase?.() === reference
-  })
+  }, false, false, network)
   const replacement = pending.reference && reference !== pending.reference
   if (replacement && !included) return { pending, status: 'pending' }
   const found = { ...pending, reference, acknowledged: true,

@@ -12,7 +12,7 @@ async function inspect(change, excludePumpAmm = false) {
   const { order, rpc } = structuredClone(fixture)
   const bank = rpc.simulateTransaction.original.value
   const instructions = bank.innerInstructions.at(-1).instructions
-  change?.({ bank, instructions, rent: rpc.getMinimumBalanceForRentExemption })
+  change?.({ bank, instructions, rent: rpc.getMinimumBalanceForRentExemption, rpc })
   const connection = new Connection('http://127.0.0.1', {
     commitment: 'confirmed',
     fetch: async (_url, init) => {
@@ -45,6 +45,9 @@ assert.equal(inspected.maxAccountRent, 2_860_040n)
 // Preserve the original signed message bytes while withholding or changing one
 // piece of bank evidence. All reads run through the installed SDK's RPC parser.
 const walletUsdc = bank => bank.postTokenBalances.find(row => row.owner === fixture.order.taker && row.mint === USDC_MINT)
+await assert.rejects(inspect(({ rpc }) => {
+  rpc.getAccountInfo[fixture.order.outputMint].value.executable = true
+}), /not a classic SPL token mint/)
 await assert.rejects(inspect(({ bank }) => { walletUsdc(bank).uiTokenAmount.amount = '769' }), /intermediate balance/)
 await assert.rejects(inspect(({ bank }) => { walletUsdc(bank).programId = TOKEN_2022_PROGRAM }), /intermediate token account/)
 await assert.rejects(inspect(({ instructions }) => {

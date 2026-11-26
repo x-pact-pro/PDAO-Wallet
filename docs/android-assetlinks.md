@@ -106,7 +106,7 @@ directory exclusively; this is not a concurrent artifact editor.
 
 ## Verification and remaining release work
 
-Run the focused tests with the repository's Node 26:
+Run the focused tests with the repository's Node 24:
 
 ```bash
 node --test scripts/test-android-assetlinks.mjs

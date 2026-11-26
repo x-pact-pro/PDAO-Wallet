@@ -40,7 +40,7 @@ authenticated entry. No runtime setting or deployed service was changed.
 
 ## Repeatable language evaluation
 
-Run the fixture request-contract tests with Node 26:
+Run the fixture request-contract tests with Node 24:
 
 ```bash
 node node_modules/vitest/vitest.mjs run backend/ai

@@ -12,7 +12,7 @@ const exchangeRoot = process.env.PRIVATEPAY_EXCHANGE_SOURCE
   : fileURLToPath(new URL('../../PrivateDAO-Agent-Exchange', import.meta.url))
 
 function launchIsolated() {
-  assert.ok(Number(process.versions.node.split('.')[0]) >= 26, 'Run with Node.js 26 or newer')
+  assert.equal(Number(process.versions.node.split('.')[0]), 24, 'Run with Node.js 24')
   for (const root of [walletRoot, exchangeRoot]) {
     assert.ok(realpathSync(join(root, 'node_modules')), `${root} needs its locked dependencies installed`)
   }

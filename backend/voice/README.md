@@ -3,7 +3,7 @@
 One authenticated WebSocket streams microphone PCM to Amazon Nova 2 Sonic and streams spoken PCM back to the client. Nova can interrupt an answer in progress. Ask and Bot use the same audio transport and server-owned project context. The service offers no trade, signing, payment or external research tools.
 
 ```sh
-# From the wallet repository, with Node.js 26+ and installed locked dependencies:
+# From the wallet repository, with Node.js 24.10.0 and installed locked dependencies:
 npm --prefix backend/voice ci
 npm --prefix backend/voice test
 node scripts/dev-voice.mjs
@@ -25,7 +25,7 @@ Once the owned service is available, `PDAO_VOICE_RELEASE_ORIGIN=https://voice.pr
 
 Before opting in, verify the owned hostname's DNS and valid TLS; POST/upgrade routing to the same process; the real issuer/audience and exact web/native/extension origins; human JWT enforcement; shared DynamoDB quota behavior; and bounded ticket, audio and interruption acceptance. The emitter does not establish any of those properties. Enabling an artifact is not a deployment or proof of a functioning hosted service.
 
-Local startup needs Node.js 26, AWS credentials through the SDK default provider chain and an Auth0 API access token from the allowed local client. For a hosted service, omit `VOICE_LOCAL_DEV`, set `VOICE_QUOTA_TABLE` (DynamoDB string partition key `pk`, TTL on `expiresAt`), and configure exact allowed application origins. The process listens only on `127.0.0.1:8787` by default. An owned TLS reverse proxy must keep POST and WebSocket upgrades for each ticket on the same voice process. Exclude bearer and WebSocket subprotocol headers from proxy logs. The role needs `bedrock:InvokeModel` on the regional Nova 2 Sonic foundation model and `dynamodb:UpdateItem` on the quota table for conditional writes in the transaction. Deployment and Auth0 callback registration are independent release tasks.
+Local startup needs Node.js 24.10.0, AWS credentials through the SDK default provider chain and an Auth0 API access token from the allowed local client. For a hosted service, omit `VOICE_LOCAL_DEV`, set `VOICE_QUOTA_TABLE` (DynamoDB string partition key `pk`, TTL on `expiresAt`), and configure exact allowed application origins. The process listens only on `127.0.0.1:8787` by default. An owned TLS reverse proxy must keep POST and WebSocket upgrades for each ticket on the same voice process. Exclude bearer and WebSocket subprotocol headers from proxy logs. The role needs `bedrock:InvokeModel` on the regional Nova 2 Sonic foundation model and `dynamodb:UpdateItem` on the quota table for conditional writes in the transaction. Deployment and Auth0 callback registration are independent release tasks.
 
 The service verifies the JWT signature and its issuer, audience, subject and expiration before it reserves a quota or issues a ticket. In production, the same DynamoDB transaction enforces minute and daily limits per identity and across instances. Quota fails closed. Local development uses in-process counters with the same limits and still requires Auth0. Each process allows eight concurrent calls and one per identity. Calls end after 120 seconds, JWT expiration, or 15 seconds without valid input.
 

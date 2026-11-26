@@ -160,6 +160,16 @@
 .swap-settings .trade-payer-select { margin: .25rem 0 .5rem; }
 .swap-mint { margin: .7rem 0 0; color: var(--swap-muted); font-size: .8rem; }
 .swap-mint bdi { overflow-wrap: anywhere; }
+.swap-wallet-required {
+  display: grid;
+  gap: .55rem;
+  margin-block: .6rem;
+  padding: .85rem;
+  border: 1px solid var(--line-bright);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--swap-well, #221f23) 72%, transparent);
+}
+.swap-wallet-required p { margin: 0; color: var(--swap-muted); font-size: .86rem; line-height: 1.5; }
 .swap-workspace .trade-submit { min-height: 48px; font-size: 1rem; border-radius: 14px; }
 .external-market-pair { display: flex; flex-direction: column; }
 .external-market-pair .swap-leg-row > strong { overflow-wrap: anywhere; min-width: 0; }

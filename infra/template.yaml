@@ -62,7 +62,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: pdao-wallet-agent-identity
-      Runtime: nodejs26.x
+      Runtime: nodejs24.x
       Handler: index.handler
       Role: !GetAtt AgentHandlerRole.Arn
       Timeout: 5

@@ -62,7 +62,7 @@ describe('routed Trade wallet entry', () => {
     expect(html).toContain('Create a PDAO wallet')
     expect(html).toContain('Restore a PDAO wallet')
     expect(html).not.toContain('<summary>Use a PDAO wallet</summary>')
-    expect(html).toContain('Connect another wallet')
+    expect(html).toContain('Choose a wallet')
     for (const { signer } of accounts) expect(signer).not.toHaveBeenCalled()
   })
 })

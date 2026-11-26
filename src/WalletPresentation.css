@@ -1178,6 +1178,29 @@
   margin-block: 12px 4px;
 }
 
+.app-shell .wallet-portfolio-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-block: 14px 4px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--wallet-edge);
+}
+
+.app-shell .wallet-portfolio-link p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.5;
+}
+
+.app-shell .wallet-portfolio-link .button-secondary {
+  gap: 8px;
+  white-space: nowrap;
+}
+
 .wallet-record-address {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

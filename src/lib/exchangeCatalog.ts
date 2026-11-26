@@ -73,9 +73,27 @@ export function catalogCounts(services: CatalogTerms[]) {
 }
 
 export function serviceInputTemplate(service: ExchangeCatalogService): string {
-  const schema = service.input_schema as { properties?: Record<string, unknown> } | undefined
-  const first = schema?.properties && Object.keys(schema.properties)[0]
-  return JSON.stringify(first ? { [first]: first === 'network' ? catalogTargetNetworks(service)?.[0] ?? '' : '' } : { record: {} }, null, 2)
+  const schema = service.input_schema as {
+    properties?: Record<string, { enum?: unknown[]; type?: unknown }>
+    required?: unknown
+    anyOf?: Array<{ required?: unknown }>
+  } | undefined
+  const properties = schema?.properties ?? {}
+  const required = Array.isArray(schema?.required) ? schema.required.filter((name): name is string => typeof name === 'string') : []
+  const alternative = schema?.anyOf?.find(item => Array.isArray(item.required))?.required
+  const alternativeName = Array.isArray(alternative) ? alternative.find((name): name is string => typeof name === 'string') : undefined
+  const names = [...new Set([...required, ...(alternativeName ? [alternativeName] : [])])]
+  if (!names.length && properties.record) names.push('record')
+  const input: Record<string, unknown> = {}
+  for (const name of names) {
+    const property = properties[name]
+    const option = property?.enum?.find(value => typeof value === 'string')
+    if (option !== undefined) input[name] = option
+    else if (property?.type === 'object') input[name] = {}
+    else if (property?.type === 'array') input[name] = []
+    else input[name] = ''
+  }
+  return JSON.stringify(input, null, 2)
 }
 
 export function firstPartyPaymentService(service: ExchangeCatalogService) {

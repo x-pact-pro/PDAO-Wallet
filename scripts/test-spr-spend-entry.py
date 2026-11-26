@@ -1,4 +1,4 @@
-"""Run with Node 26 on PATH and Python Playwright installed. PDAO_CHROMIUM can select a local browser."""
+"""Run with Node 24 on PATH and Python Playwright installed. PDAO_CHROMIUM can select a local browser."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os

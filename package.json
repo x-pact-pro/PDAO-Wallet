@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.2",
   "engines": {
-    "node": ">=26"
+    "node": "24.x"
   },
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "dev": "vite",
     "typecheck": "tsc -b --pretty false",
     "pretest": "npm run provider:gate",
-    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:backend",
+    "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:web && npm run test:backend",
+    "test:web": "vitest run src/lib/lifiEvm.test.ts",
     "test:backend": "vitest run backend/ai backend/wallet",
     "prebuild": "npm run provider:gate -- --surface web && node scripts/spr-prover/verify.mjs",
     "build": "tsc -b && vite build",
@@ -33,6 +34,7 @@
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/playfair-display": "^5.3.0",
     "@heliuslabs/spr": "0.9.0-alpha",
+    "@lifi/sdk": "4.13.0",
     "@noble/ed25519": "^3.2.0",
     "@scure/bip39": "^2.4.0",
     "@solana-mobile/wallet-standard-mobile": "^0.7.1",

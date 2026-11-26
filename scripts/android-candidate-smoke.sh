@@ -65,9 +65,21 @@ case "${1:-}" in
     adb install "$apk"
     adb shell pm path "$package" | grep -q '^package:'
     adb logcat -b crash -c
-    launch="$(adb shell am start -W -n "$package/.MainActivity")"
+    adb shell am force-stop "$package"
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    launch="$(adb shell am start -W -S -n "$package/.MainActivity")"
     printf '%s\n' "$launch"
     grep -q 'Status: ok' <<<"$launch"
+    focus_deadline=$((SECONDS + 20))
+    until timeout 5 adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' | grep -Fq "$package"; do
+      (( SECONDS < focus_deadline )) || {
+        echo 'Wallet activity did not obtain the Android focused window after launch' >&2
+        timeout 5 adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' >&2 || true
+        exit 1
+      }
+      sleep 1
+    done
     wallet_pid="$(adb shell pidof "$package" | tr -d '\r')"
     [[ "$wallet_pid" =~ ^[0-9]+$ ]]
     echo "Cold launch wallet PID $wallet_pid"

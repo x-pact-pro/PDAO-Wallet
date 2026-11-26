@@ -8,7 +8,7 @@ export const privatePayFundingUrl = `${PRIVATEPAY_RESOURCE}#privatepay-shield`
 
 export type BalanceChallenge = Readonly<{
   wallet: string
-  cluster: 'mainnet' | 'mainnet-private'
+  cluster: 'mainnet-private'
   message: string
   expiresAt: number
 }>
@@ -29,7 +29,7 @@ function issuedAt(message: string, wallet: string): number {
 }
 
 export function privatePayBalanceMessage(proof: BalanceChallenge, wallet: string, now = Date.now()): Uint8Array {
-  if (proof.wallet !== wallet || !['mainnet', 'mainnet-private'].includes(proof.cluster)) {
+  if (proof.wallet !== wallet || proof.cluster !== 'mainnet-private') {
     throw new Error('The protected balance challenge belongs to another wallet or network.')
   }
   const issued = issuedAt(proof.message, wallet)
@@ -103,7 +103,7 @@ export function createPrivatePayBalanceClient(fetchImpl: typeof fetch = fetch, t
   return {
     async challenge(wallet: string, signal: AbortSignal): Promise<BalanceChallenge> {
       const data = await request(`private-auth-challenge?wallet=${encodeURIComponent(address(wallet))}`, signal)
-      if (data.wallet !== wallet || (data.cluster !== 'mainnet' && data.cluster !== 'mainnet-private') ||
+      if (data.wallet !== wallet || data.cluster !== 'mainnet-private' ||
         data.authorization_purpose !== 'read_shielded_balance' || data.requires_wallet_message_signature !== true ||
         data.payment_requires_separate_transaction_signature !== true || typeof data.message !== 'string' ||
         data.challenge !== data.message || (data.expires_at !== null && typeof data.expires_at !== 'string')) {

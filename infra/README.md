@@ -51,7 +51,7 @@ returns a bearer token.
 The `GET /health` route is public and contains no account or configuration
 details. All agent routes must use JWT authorization and route-specific scopes.
 Do not add a permissive default route. The CloudFormation handler runtime is
-Node.js 26; keep it aligned with the deployed Lambda runtime policy.
+Node.js 24; keep it aligned with the deployed Lambda runtime policy.
 
 The Descope API Resource for this gateway has already been created. Its URI
 must match the stack output `AgentApiUrl`, and it must include

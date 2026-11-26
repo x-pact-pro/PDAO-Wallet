@@ -8,9 +8,8 @@ import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/fea
 import { SendNative } from './SendNative'
 import { PrivateBalanceDisclosure } from './PrivateBalanceDisclosure'
 import { BotPrivacyPolicy, privacyChoices } from './BotPrivacyPolicy'
-import { LocalMandateReview } from './LocalMandateReview'
-import { DelegatedTrading } from './DelegatedTrading'
 import { botLimitErrors, botLimitFields, botPolicyKey, parseBotLimit, readBotPolicyState, saveBotPolicy, type BotPolicy } from './lib/botPolicy'
+import { readTeamBots, saveTeamBots, type TeamBot } from './lib/teamBots'
 import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import type { WalletConnectSignerHandle } from './lib/walletConnectSigner'
 import { LocalWalletDialog, LocalWalletSetup, type VaultAction } from './LocalWalletSetup'
@@ -42,6 +41,7 @@ import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMes
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
 import { JupiterInstructionReviewError, JupiterSimulationError } from './lib/jupiterSimulationError'
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
+import { createJupiterApi } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
@@ -100,6 +100,7 @@ const WalletConnectAccountImport = lazy(() => import('./WalletConnectAccountImpo
 const WalletConnectSigning = lazy(() => import('./WalletConnectSigning'))
 const PumpTradeDesk = lazy(() => import('./PumpTradeDesk'))
 const EthereumSwapDesk = lazy(() => import('./EthereumSwapDesk'))
+const LifiEvmDesk = lazy(() => import('./LifiEvmDesk'))
 const CrossChainDesk = lazy(() => import('./CrossChainDesk'))
 const CrossChainSwap = lazy(() => import('./CrossChainSwap').then(module => ({ default: module.CrossChainSwap })))
 const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
@@ -119,7 +120,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'markets', label: 'Markets', icon: Activity },
   { id: 'trade', label: 'Trade', icon: ArrowLeftRight },
   { id: 'alpha', label: 'Alpha', icon: Radar, group: 'Discover' },
-  { id: 'exchange', label: 'Agent exchange', icon: Compass },
+  { id: 'exchange', label: 'Marketplaces', icon: Compass },
   { id: 'bots', label: 'Bots', icon: Bot, group: 'Automate' },
   { id: 'wallet', label: 'Wallets', icon: Wallet, group: 'Manage' },
   { id: 'payments', label: 'PrivatePAY', icon: LockKeyhole },
@@ -132,7 +133,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   markets: { eyebrow: 'MARKET INTELLIGENCE', title: 'The market, in focus.', subtitle: 'Live prices and movement, with the signal in view.' },
   trade: { eyebrow: '', title: 'Swap', subtitle: '' },
   alpha: { eyebrow: 'DISCOVERY', title: 'Find the signal.', subtitle: 'Explore momentum, liquidity and emerging on-chain activity.' },
-  exchange: { eyebrow: 'PDAO AGENT EXCHANGE', title: 'Intelligence at your service.', subtitle: 'Discover live capabilities and their published prices.' },
+  exchange: { eyebrow: 'PDAO MARKETPLACES', title: 'Explore services and tools.', subtitle: 'Browse inspection, research and information services. AI trading bots are in Bots; human trading and swaps are in Trade.' },
   bots: { eyebrow: '', title: 'Bot workspace', subtitle: 'Manage trading policies and review execution status.' },
   wallet: { eyebrow: '', title: 'Your wallets', subtitle: 'Connect a wallet, receive funds, or import a public address.' },
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
@@ -215,6 +216,7 @@ function App() {
   const ecosystemResources = useRef<HTMLDetailsElement>(null)
   const [toast, setToast] = useState('')
   const [embeddedWalletBusy, setEmbeddedWalletBusy] = useState(false)
+  const [portfolioRefreshNonce, setPortfolioRefreshNonce] = useState(0)
   const authRequestInFlight = useRef(false)
   useEffect(() => {
     if (isAuthenticated) authRequestInFlight.current = false
@@ -364,7 +366,7 @@ function App() {
       const wallet = await connectEvmWallet(handle.option)
       if (owner !== remoteSessions.current || sessions !== walletSessions.current || !handle.isActive()) throw new Error('WalletConnect session expired.')
       sessions.add(wallet)
-      setToast('WalletConnect connected for ETH transfers on Ethereum Mainnet.')
+      setToast('WalletConnect connected for reviewed Ethereum Mainnet transactions.')
     } catch (error) {
       void handle.close().catch(() => {})
       throw error
@@ -741,7 +743,7 @@ function App() {
             openTradeDesk('jupiter')
             setBuyEntry(true)
           }
-        }} refresh={refreshPrices} marketWatchlist={marketWatchlist} />}
+        }} refresh={refreshPrices} marketWatchlist={marketWatchlist} refreshNonce={portfolioRefreshNonce} />}
         {section === 'markets' && <Markets prices={prices} state={priceState} refresh={refreshPrices} marketWatchlist={marketWatchlist} onOpenRoutedSwap={openRoutedSwap} />}
         {invalidEntry && <section className="card-surface">
           <p role="alert" className="form-error">{entry.reason}</p>
@@ -773,6 +775,9 @@ function App() {
                 initialDirection={entry?.kind === 'ethereum' ? entry.direction : ethereumDirection}
                 initialAmount={entry?.kind === 'ethereum' ? entry.amount : undefined} onExternalPair={(pay, receive) => openMarketPair({ pay, receive })}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
+            {tradeVenue === 'evm-multichain' && <LifiEvmDesk key={`${user?.sub ?? 'guest'}-${tradeVenue}`}
+                connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')}
+                onRefreshBalances={() => setPortfolioRefreshNonce(value => value + 1)} />}
             {tradeVenue === 'bridge-usdc' && <CrossChainDesk key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
             {tradeVenue === 'cross-swap' && <CrossChainSwap key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} />}
@@ -787,6 +792,7 @@ function App() {
         {section === 'wallet' && !invalidEntry && <Wallets
           initialSendDraft={entry?.kind === 'send' ? entry.draft : undefined}
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
+          onViewBalances={() => changeSection('overview')}
           connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime}
           accountScope={signingAccountScope} onRemoteSession={adoptRemoteSession}
           openOnDeviceTools={openOnDeviceTools}
@@ -795,7 +801,7 @@ function App() {
           onConnectSolana={connectStandard} onConnectEvm={connectEvm} onConnectEmbedded={() => void startEmbeddedWallet()}
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
         />}
-        {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} connectedWallets={connectedWallets} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
+        {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
         {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
         {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
@@ -922,7 +928,7 @@ function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: str
     </div>)}<button className="ticker-refresh" onClick={refresh}><RefreshCw size={14} /> Refresh</button></div>
 }
 
-function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, onBuy, refresh, marketWatchlist }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; onBuy?: (network?: 'solana' | 'ethereum') => void; refresh: () => void; marketWatchlist: MarketWatchlist }) {
+function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, onBuy, refresh, marketWatchlist, refreshNonce }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; onBuy?: (network?: 'solana' | 'ethereum') => void; refresh: () => void; marketWatchlist: MarketWatchlist; refreshNonce: number }) {
   const view = usePortfolioAccounts(connectedWallets)
   const { solana: solanaAddresses, ethereum: ethereumAddresses } = view
   const snapshot = view.selected?.snapshot
@@ -936,6 +942,9 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
   const addressKey = [...solanaAddresses.map(address => `sol:${address}`), ...ethereumAddresses.map(address => `eth:${address}`)].sort().join('|')
   const balanceRead = useRef(0)
   const priceRead = useRef<AbortController | null>(null)
+  const portfolioRefreshBusy = useRef(false)
+  const portfolioRefreshStartedAt = useRef(0)
+  const refreshPortfolioRef = useRef<() => void>(() => {})
   const [, updatePortfolioClock] = useState(0)
   useEffect(() => {
     if (!addressKey) return
@@ -949,10 +958,17 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     const controller = new AbortController()
     priceRead.current = controller
     setLoadingMore(false); setPageError(false)
-    if (!addressKey) { setBalances([]); setTokenSnapshot(null); setBalanceState('empty'); setLoadingTokens(false); setObserved(''); return }
+    if (!addressKey) {
+      portfolioRefreshBusy.current = false
+      setBalances([]); setTokenSnapshot(null); setBalanceState('empty'); setLoadingTokens(false); setObserved('')
+      return
+    }
+    portfolioRefreshStartedAt.current = Date.now()
+    portfolioRefreshBusy.current = true
     setBalanceState('loading')
     setLoadingTokens(true)
-    await Promise.all([
+    try {
+      await Promise.all([
       readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }).then(result => {
         if (request !== balanceRead.current) return
         setObservedOwner(addressKey)
@@ -968,9 +984,31 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
       }).catch(() => {
         if (request === balanceRead.current) setTokenSnapshot({ owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'] })
       }).finally(() => { if (request === balanceRead.current) setLoadingTokens(false) }),
-    ])
+      ])
+    } finally {
+      if (request === balanceRead.current) portfolioRefreshBusy.current = false
+    }
   }
-  useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current; priceRead.current?.abort() } }, [addressKey])
+  refreshPortfolioRef.current = () => { void refreshBalances() }
+  useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current; priceRead.current?.abort() } }, [addressKey, refreshNonce])
+  useEffect(() => {
+    if (!addressKey) return
+    const refreshIfDue = () => {
+      if (document.visibilityState !== 'visible' || portfolioRefreshBusy.current ||
+          Date.now() - portfolioRefreshStartedAt.current < 60_000) return
+      refreshPortfolioRef.current()
+    }
+    const timer = window.setInterval(refreshIfDue, 60_000)
+    window.addEventListener('focus', refreshIfDue)
+    window.addEventListener('online', refreshIfDue)
+    document.addEventListener('visibilitychange', refreshIfDue)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshIfDue)
+      window.removeEventListener('online', refreshIfDue)
+      document.removeEventListener('visibilitychange', refreshIfDue)
+    }
+  }, [addressKey])
   const currentTokens = tokenSnapshot?.owner === addressKey ? tokenSnapshot : null
   const loadMoreTokens = async () => {
     if (!currentTokens?.loadMore || loadingMore || loadingTokens) return
@@ -1036,24 +1074,26 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           <div className="portfolio-token-identity"><TokenArtwork image={asset.quote?.image || getCatalogTradeToken(asset.symbol === 'SOL' ? 'solana' : 'ethereum', asset.symbol === 'SOL' ? SOL_MINT : NATIVE_ETH_ADDRESS)?.image} label={asset.symbol} address={asset.network} /><div><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>Mainnet · {asset.checked}/{asset.addresses} read</small></div></div>
           <div className="portfolio-quantity"><b dir="ltr">{asset.usd !== null ? formatUsdPrice(asset.usd) : asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.amount === null ? 'Balance unavailable' : !asset.fresh ? 'Balance is stale' : asset.usd !== null ? `${asset.amount} ${asset.symbol}` : marketStatusLabel(asset.quote?.status ?? 'unavailable')}</small></div>
         </article>)}
-        {[true, false].map(priced => {
-          const group = tokens.filter(token => (token.usd !== null) === priced)
+        {tokens.some(token => token.streamflow) && <p className="portfolio-read-note">Streamflow amounts are included in the estimate when priced. They remain in their streams and are not spendable until withdrawn; an amount may already be claimable.</p>}
+        {[false, true].flatMap(streamed => [true, false].map(priced => {
+          const group = tokens.filter(token => Boolean(token.streamflow) === streamed && (token.usd !== null) === priced)
           if (!group.length) return null
-          return <section key={String(priced)} className="portfolio-token-group" aria-label={priced ? 'Priced tokens' : 'Unpriced tokens'}>
-            <h3>{priced ? 'Priced tokens' : 'Unpriced tokens'}</h3>
-            {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}`}>
+          return <section key={`${streamed}:${priced}`} className="portfolio-token-group" aria-label={streamed ? 'Streamflow balances' : priced ? 'Priced wallet tokens' : 'Unpriced wallet tokens'}>
+            <h3>{streamed ? (priced ? 'Streamflow balances' : 'Unpriced Streamflow balances') : (priced ? 'Priced tokens' : 'Unpriced tokens')}</h3>
+            {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
               <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} fallback={token.fallbackImage} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'ethereum-mainnet' ? 'Ethereum · ERC-20' : `Solana · ${token.source}`}</small></span></span>
                 <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.quote?.status === 'divergent' ? 'Prices disagree' : token.quote?.status === 'stale' ? 'Price is stale' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
               <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'ethereum-mainnet' ? 'Contract' : 'Mint'}</dt><dd dir="ltr">{token.contract}</dd>
+                {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
-                <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
+                <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
                 {token.quote && <><dt>USD per token</dt><dd>{token.quote.status === 'verified' ? 'Cross-checked' : token.quote.status === 'single-source' ? 'One provider' : token.quote.status === 'divergent' ? 'Providers differ by more than 10%' : token.quote.status === 'stale' ? 'Stale' : 'Unavailable'}{token.quote.priceUsd !== null && ` · ${formatUsdPrice(token.quote.priceUsd)}`}</dd>
                   {token.quote.sources.map(source => <Fragment key={source.provider}><dt>{source.provider}</dt><dd>{source.priceUsd === null ? 'No qualifying price' : <>{formatUsdPrice(source.priceUsd)}{source.venue && ` · ${source.venue}`}{source.observedAt !== null && <> · {source.status === 'stale' ? 'Stale · ' : ''}Read <time dateTime={new Date(source.observedAt).toISOString()}>{new Date(source.observedAt).toLocaleString()}</time></>}{source.poolAddress && <><br />Pool <bdi>{source.poolAddress}</bdi></>}</>}</dd></Fragment>)}
                 </>}
               </dl>
             </details>)}
           </section>
-        })}
+        }))}
         {addressKey && loadingTokens && <p className="portfolio-read-note">Reading token balances…</p>}
         {currentTokens?.notes.map(note => <p key={note} className="portfolio-read-note">{note}</p>)}
         {currentTokens?.loadMore && <button type="button" className="button-secondary" disabled={loadingTokens || loadingMore}
@@ -1194,6 +1234,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined),
     [isAuthenticated, getAccessTokenSilently],
   )
+  const tradeApi = useMemo(
+    () => createJupiterApi(isAuthenticated ? options => getAccessTokenSilently(options) : undefined),
+    [isAuthenticated, getAccessTokenSilently],
+  )
   const draftScope = user?.sub ?? 'guest'
   const routeMint = initialToken?.mint ?? ''
   const routeSide = initialToken?.side ?? ''
@@ -1237,7 +1281,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const quoteRejected = error instanceof JupiterSimulationError || error instanceof JupiterInstructionReviewError
   const priceFloorRejected = error instanceof JupiterSimulationError && error.kind === 'price-floor'
   const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
-  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(), Boolean(order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc)
+  const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(),
+    Boolean(order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc, tradeApi)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1457,9 +1502,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         params.set('excludeDexes', PUMP_AMM_DEX_LABEL)
       }
       const requestedAt = Date.now()
-      const response = await fetch(`https://api.jup.ag/swap/v2/order?${params}`, {
-        headers: { accept: 'application/json' }, cache: 'no-store', signal,
-      })
+      const response = await tradeApi.order(params, signal)
       const body: unknown = await response.json()
       if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
       const quote = readJupiterIntent(body, selection, requestedAt)
@@ -1516,6 +1559,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const connection = tradeRpc.connection(request.signal)
       const result = await executeJupiterSwap({
         order, inspection, connection, storage: localStorage, assertCurrent: current,
+        request: tradeApi.request,
         acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
         reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
         async sign(prepared) {
@@ -1656,12 +1700,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} tradeRpc={tradeRpc} />}</div>}
     <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
+    {!order && !pending && !payerAddress && <div className="swap-wallet-required">
+      <p>Choose a Solana wallet you control to review and sign this swap.</p>
+      <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
+        {connectedSolana.length || localWallets.length ? 'Choose a wallet' : 'Connect a wallet'}<Wallet size={16} />
+      </button>
+    </div>}
     {!order && !pending && !selectedLocal && <LocalWalletSetup compact={localWallets.length > 0} onSaved={record => {
       operation.current?.abort()
       clearQuote()
       setLocalWallets(records => [...records.filter(row => row.id !== record.id), record])
       setPayerId(`local:${record.id}`)
-    }} onConnect={connectAnotherWallet} />}
+    }} />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit"
       onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(busy || pending || !amount.trim())}>
       {busy === 'quote' ? 'Getting quote…' : quoteRejected ? 'Get a fresh quote' : 'Review swap'}<ArrowRight size={16} /></button>}
@@ -1709,15 +1759,15 @@ function Exchange({ services, totals, state, query, setQuery, category, setCateg
   }
 
   return <div className="exchange-page"><section className="exchange-hero"><div className="exchange-hero-copy">
-    <span className="exchange-status"><i className={state === 'live' ? 'is-live' : ''} />{state === 'live' ? 'CONNECTED TO AGENT EXCHANGE' : state === 'loading' ? 'CONNECTING TO AGENT EXCHANGE' : 'AGENT EXCHANGE UNAVAILABLE'}</span>
-    <h2>Agent services</h2>
-    <p>Choose a service, review its quote, and track payment and delivery. Sellers can list their own agent tools on Agent Exchange.</p>
+    <span className="exchange-status"><i className={state === 'live' ? 'is-live' : ''} />{state === 'live' ? 'MARKETPLACES CONNECTED' : state === 'loading' ? 'CONNECTING TO MARKETPLACES' : 'MARKETPLACES UNAVAILABLE'}</span>
+    <h2>Marketplace services</h2>
+    <p>Choose a service, review its quote, and track payment and delivery. Providers can publish inspection, research, and information tools here.</p>
     <a className="button-secondary exchange-seller-link" href={`${PRIVATEPAY_ORIGIN}/sellers`} target="_blank" rel="noopener noreferrer">Open seller workspace <ExternalLink size={15} aria-hidden="true" /></a>
-  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">Agent Exchange receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
+  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">The selected marketplace service receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
     <ExchangePurchases key={accountScope} accountScope={accountScope} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} inputText={inputText}
       service={selected?.id && canRun ? { id: selected.id, title: selected.title ?? selected.name ?? selected.id, kind: paid ? 'paid' : 'free',
         ...(supportedSeller ? { seller: true as const, catalogPrice: terms?.label } : {}) } : undefined} />
-    {state === 'live' ? <div className="service-grid">{services.map((service, index) => <ServiceCard key={service.id ?? index} service={service} onSelect={selectService} />)}{!services.length && <div className="table-empty">No catalog entries match this filter.</div>}</div> : <div className="service-empty card-surface"><Compass size={25} /><b>{state === 'loading' ? 'Loading live service catalog' : 'Could not reach the live catalog'}</b><p>Catalog details and prices are provided by Agent Exchange.</p><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Try again</button></div>}</div>
+    {state === 'live' ? <div className="service-grid">{services.map((service, index) => <ServiceCard key={service.id ?? index} service={service} onSelect={selectService} />)}{!services.length && <div className="table-empty">No catalog entries match this filter.</div>}</div> : <div className="service-empty card-surface"><Compass size={25} /><b>{state === 'loading' ? 'Loading live service catalog' : 'Could not reach the live catalog'}</b><p>Catalog details and prices come from the marketplace provider.</p><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Try again</button></div>}</div>
 }
 function ServiceCard({ service, onSelect }: { service: Service; onSelect: (service: Service) => void }) {
   const paymentService = service.id === privatePayServiceId
@@ -1725,15 +1775,16 @@ function ServiceCard({ service, onSelect }: { service: Service; onSelect: (servi
   const terms = catalogPrice(service)
   const networks = catalogNetworks(service)
   const href = paymentService ? undefined : catalogPublicLink(service.public_url)
-  return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live capability from the PDAO Agent Exchange.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
+  return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live marketplace service.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
 }
 
-function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
+function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
   initialSendDraft?: NativeSendDraft
   onToast: (message: string) => void
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
   connectedWallets: ConnectedExternalWallet[]
+  onViewBalances: () => void
   connectionAttempts: WalletConnectionAttempts
   mobileWalletSetup: MobileWalletAdapterSetup | null
   mobileWalletSetupError: string
@@ -1771,7 +1822,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, con
 
   return <div className="wallets-layout">
     {storageError && <p className="form-error" role="alert">{storageError}</p>}
-    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
+    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-exchange-entry-summary">
@@ -1860,15 +1911,17 @@ function ReceiveAddresses({ records, connectedWallets, onToast }: { records: Wal
   const addresses = [
     ...records.flatMap(record => [
       { id: `local-sol-${record.id}`, name: 'PrivateDAO wallet', network: 'Solana', address: record.solanaAddress },
-      { id: `local-evm-${record.id}`, name: 'PrivateDAO wallet', network: 'EVM networks', address: record.evmAddress },
+      ...(['Ethereum Mainnet', 'Base Mainnet', 'Arbitrum One'] as const).map(network => ({
+        id: `local-evm-${network}-${record.id}`, name: 'PrivateDAO wallet', network, address: record.evmAddress,
+      })),
     ]),
     ...connectedWallets.map(wallet => ({ id: wallet.id, name: wallet.name, network: externalWalletNetwork(wallet), address: wallet.address })),
   ]
-  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE ASSETS</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Public deposit addresses</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Use the address for its matching network only. These are public addresses; never share a recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
+  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE ASSETS</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Public deposit addresses</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Use the address for its matching network only. A PrivateDAO EVM address is shared across Ethereum, Base, and Arbitrum; confirm the sender selects the exact network. Never share a recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
 }
 
 function externalWalletNetwork(wallet: ConnectedExternalWallet) {
-  if (wallet.chain === 'evm') return `EVM · ${wallet.chainId}`
+  if (wallet.chain === 'evm') return ({ '0x1': 'Ethereum Mainnet', '0x2105': 'Base Mainnet', '0xa4b1': 'Arbitrum One' } as Record<string, string>)[wallet.chainId.toLowerCase()] ?? `EVM · ${wallet.chainId}`
   const network = wallet.solanaChain?.split(':')[1] ?? 'mainnet'
   return network === 'mainnet' ? 'Solana' : `Solana · ${network}`
 }
@@ -1988,11 +2041,12 @@ function WalletProviderButton({ id, name, icon, connected, mobileChooser = false
   </div>
 }
 
-function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
+function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
   accountScope: string
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
   connectedWallets: ConnectedExternalWallet[]
+  onViewBalances: () => void
   connectionAttempts: WalletConnectionAttempts
   mobileWalletSetup: MobileWalletAdapterSetup | null
   mobileWalletSetupError: string
@@ -2032,6 +2086,10 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
       <PublicWalletAddress address={item.address} label={`${item.name} ${externalWalletNetwork(item)}`} onToast={onToast} />
       <button className="wallet-disconnect" onClick={() => onDisconnect(item.id)}>Disconnect from this app</button>
     </article>)}</div>}
+    {connectedWallets.length > 0 && <div className="wallet-portfolio-link">
+      <p>View on-chain balances for connected Mainnet accounts in your portfolio.</p>
+      <button type="button" className="button-secondary" onClick={onViewBalances}>View Mainnet balances <ArrowRight size={15} aria-hidden="true" /></button>
+    </div>}
     <details className="wallet-disclosure wallet-connection-options" ref={methods}>
       <summary><Link2 size={17} aria-hidden="true" /> Connection options <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-hub-actions"><button type="button" className="refresh-inline" onClick={() => { onRescan(); if (nativeAndroid) setScanVersion(current => current + 1) }} aria-label="Scan for wallets again"><RefreshCw size={13} /> Scan again</button></div>
@@ -2094,14 +2152,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
 
 const botTabs = ['Policy', 'Vault', 'Team Bots', 'Trading desks'] as const
 type BotTab = typeof botTabs[number]
-type TeamBot = { id: string; name: string; role: string; strategy: string; scope: string; enabled: boolean; routeId?: string }
-
-const teamBotsKey = 'pdao-team-bots-v1'
-const defaultTeamBots: TeamBot[] = [
-  { id: 'scout', name: 'Market Scout', role: 'Research', strategy: 'Momentum watch', scope: 'Public market signals', enabled: false },
-  { id: 'risk', name: 'Risk Analyst', role: 'Risk review', strategy: 'Liquidity & holder review', scope: 'Read-only evidence', enabled: false },
-]
-function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToast, onNavigate, onOpenTradeDesk, onOpenPrivateBalance, onAuthorizePlans }: { accountScope: string; connectedWallets: readonly ConnectedExternalWallet[]; prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void; onOpenTradeDesk: (venue: TradeVenue) => void; onOpenPrivateBalance: () => void; onAuthorizePlans?: () => void }) {
+function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onOpenTradeDesk, onOpenPrivateBalance, onAuthorizePlans }: { accountScope: string; prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void; onOpenTradeDesk: (venue: TradeVenue) => void; onOpenPrivateBalance: () => void; onAuthorizePlans?: () => void }) {
   const [tab, setTab] = useState<BotTab>('Policy')
   const [savedPolicy, setSavedPolicy] = useState(() => readBotPolicyState(accountScope))
   const [draft, setDraft] = useState<Partial<BotPolicy>>({})
@@ -2121,14 +2172,10 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
     window.addEventListener('storage', syncPolicy)
     return () => window.removeEventListener('storage', syncPolicy)
   }, [accountScope])
-  const [team, setTeam] = useState<TeamBot[]>(() => {
-    try {
-      const saved = localStorage.getItem(teamBotsKey)
-      const parsed = saved ? JSON.parse(saved) as TeamBot[] : defaultTeamBots
-      // Restoring a local preference never grants trading or payment authority.
-      return parsed.map(bot => ({ ...bot, enabled: bot.enabled === true && Boolean(bot.routeId) }))
-    }
-    catch { return defaultTeamBots }
+  const [team, setTeam] = useState<TeamBot[]>(() => readTeamBots(accountScope))
+  const [selectedBotId, setSelectedBotId] = useState(() => {
+    try { return localStorage.getItem(`pdao-selected-bot-v1:${encodeURIComponent(accountScope)}`) ?? 'lead' }
+    catch { return 'lead' }
   })
   const [secrets, setSecrets] = useState<import('./lib/walletVault').BotSecretRecord[]>([])
   const [secretLabel, setSecretLabel] = useState('')
@@ -2196,8 +2243,7 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
     } catch { setError('Could not save the bot name in this browser.') }
   }
   const saveTeam = (next: TeamBot[]) => {
-    setTeam(next)
-    try { localStorage.setItem(teamBotsKey, JSON.stringify(next)) }
+    try { saveTeamBots(accountScope, next); setTeam(next); setError('') }
     catch { setError('Could not save team bots in this browser.') }
   }
   const addSecret = async () => {
@@ -2226,12 +2272,25 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
   const routeTitle = (route: BotCatalogService) => route.title || route.name || route.id
   const routeSummary = routes.state === 'ready'
     ? `${agentRoutes.length} catalog routes for this network`
-    : routes.state === 'loading' ? 'Checking Agent Exchange…' : botStatusFailureLabel(routes)
+    : routes.state === 'loading' ? 'Checking marketplace services…' : botStatusFailureLabel(routes)
   const trading = projectBotTradingStatus(policy.network)
+  const activeTeamBot = team.find(bot => bot.id === selectedBotId && bot.enabled)
+  const activeBot = activeTeamBot ?? {
+    id: 'lead', name: policy.name || 'Lead bot', role: 'Lead trader', strategy: policy.strategy,
+    scope: 'Policy review and public evidence',
+  }
   const countLabel = (count: BotStatusRead<number>) => count.state === 'ready'
     ? String(count.value)
     : count.state === 'loading' ? 'Checking…' : botStatusFailureLabel(count)
   const updateTeamBot = (id: string, update: Partial<TeamBot>) => saveTeam(team.map(item => item.id === id ? { ...item, ...update } : item))
+  useEffect(() => {
+    if (selectedBotId !== 'lead' && !team.some(bot => bot.id === selectedBotId && bot.enabled)) {
+      setSelectedBotId('lead')
+      return
+    }
+    try { localStorage.setItem(`pdao-selected-bot-v1:${encodeURIComponent(accountScope)}`, selectedBotId) }
+    catch { /* The lead assistant remains available if local preference storage is unavailable. */ }
+  }, [accountScope, selectedBotId, team])
   const removeTeamBot = (bot: TeamBot) => {
     const index = team.indexOf(bot)
     const neighbour = team[index + 1] ?? team[index - 1]
@@ -2270,7 +2329,7 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
   const describeFields = (entries: [string, string][]) => entries.map(([label, value]) => `${label}: ${value}`).join('; ')
   const previous = savedPolicy.saved && !policySaved
     ? Object.entries(planningFields(savedPolicy.value)).filter(([key, value]) => fields[key] !== value) : []
-  const policyContext = `${policySaved ? 'Saved policy' : 'Unsaved draft'} (planning only). ${describeFields(Object.entries(fields))}`
+  const policyContext = `Selected assistant: ${activeBot.name}; role: ${activeBot.role}; strategy: ${activeBot.strategy}; scope: ${activeBot.scope}. This assistant provides suggestions only. It cannot place trades or sign, submit, or settle transactions. ${policySaved ? 'Saved policy' : 'Unsaved draft'} (planning only). ${describeFields(Object.entries(fields))}`
     + (previous.length ? `\nPreviously saved values for changed fields: ${describeFields(previous)}` : '')
   const questionPrefix = `${policyContext}\nUser question: `
   const questionLimit = Math.min(960, 1200 - questionPrefix.length)
@@ -2347,7 +2406,11 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
       <div className="bot-policy-main">
         <section className="bot-research bot-panel card-surface" aria-labelledby="bot-assistant-title">
           <h2 id="bot-assistant-title">Trading assistant</h2>
-          <p id="bot-question-policy">{policySaved ? 'Using your saved policy.' : 'Using your unsaved draft.'} Ask about a strategy, a limit or a trade you’re considering.</p>
+          <label className="send-field">Assistant profile<select value={activeTeamBot?.id ?? 'lead'} onChange={event => setSelectedBotId(event.target.value)}>
+            <option value="lead">{policy.name || 'Lead bot'} · lead</option>
+            {team.filter(bot => bot.enabled).map(bot => <option key={bot.id} value={bot.id}>{bot.name} · {bot.role}</option>)}
+          </select></label>
+          <p id="bot-question-policy">{policySaved ? 'Using your saved policy.' : 'Using your unsaved draft.'} {activeBot.name} can suggest a strategy, review a limit, or assess a trade you’re considering.</p>
           {botHistory.length > 0 && <div className="bot-ai-answer" role="log" aria-label="Trading conversation" aria-live="polite">
             {botHistory.map((turn, i) => <div key={i}><b>{turn.role === 'user' ? 'You' : 'Trading assistant'}</b>
               <p dir="auto">{turn.content}</p>{turn.sources && <SourceLinks sources={turn.sources} />}</div>)}
@@ -2365,11 +2428,19 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
           {(botAiBusy || botNotice) && <p role="status">{botAiBusy ? 'Waiting for the trading assistant…' : botNotice}</p>}
           {(lengthError || botAiError) && <p id="bot-question-error" className="form-error" role="alert">{lengthError || botAiError}</p>}
           <div className="assistant-tools">
-            <AssistantVoice role="bot" researchActive={researchTopic !== null} policy={buildBotVoicePolicy(policy, policySaved)}
+            <AssistantVoice role="bot" researchActive={researchTopic !== null} policy={buildBotVoicePolicy({ ...policy, strategy: activeBot.strategy }, policySaved)}
               scopeKey={JSON.stringify([accountScope, policyContext])} language={botLanguage} onLanguageChange={setBotLanguage}
               disabled={botAiBusy} onActiveChange={setTalking} onSignIn={onAuthorizePlans} />
             <ResearchControls topic={researchTopic} onChange={setResearchTopic} disabled={botAiBusy || talking} />
           </div>
+          <div className="primary-key-note" role="note"><ShieldCheck size={16} /><span>Suggestions are not orders. Review a fresh quote in the trading desk and approve each transaction in your wallet.</span></div>
+          {policy.network === 'Solana Mainnet' && publicDesksAllowed && <div className="trade-venue-options" aria-label="Review a suggested Solana trade">
+            <button type="button" onClick={() => onOpenTradeDesk('jupiter')}>Review a SOL or USDC trade</button>
+            <button type="button" onClick={() => onOpenTradeDesk('pump')}>Review a Pump.fun trade</button>
+          </div>}
+          {(policy.network === 'Ethereum' || policy.network === 'Base') && <div className="trade-venue-options" aria-label="Review a suggested EVM trade">
+            <button type="button" onClick={() => onOpenTradeDesk('evm-multichain')}>Review an EVM swap or bridge</button>
+          </div>}
           <AssistantPlans onAuthorize={onAuthorizePlans} />
         </section>
         <section className="bot-panel card-surface"><div className="bot-panel-heading"><div><span className="small-label">STRATEGY & SPENDING POLICY</span><h3>Set your bot’s playbook.</h3></div><span className="manual-badge"><ShieldCheck size={13} /> Manual approval</span></div>
@@ -2390,15 +2461,8 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
           {error && <p className="form-error" role="alert">{error}</p>}
         </section>
         <section className="bot-panel bot-delegation card-surface" aria-labelledby="bot-delegation-title">
-          <h3 id="bot-delegation-title">Delegated trading</h3>
-          <p>Execution requires a customer-signed mandate installed with an executor. {solanaPolicy ? 'Review a Solana mandate below.' : 'Mandate review is available for Solana Mainnet.'}</p>
-          <details className="assistant-plans">
-            <summary>Public trading mandates</summary>
-            <div className="assistant-plans-content">
-              <DelegatedTrading accountScope={accountScope} connectedWallets={connectedWallets} strategy={savedPolicy.value.strategy}
-                activationAllowed={policySaved && publicDesksAllowed} />
-            </div>
-          </details>
+          <h3 id="bot-delegation-title">Trade approval</h3>
+          <p>The bot returns suggestions only. Every order needs a current quote, your review, and an individual wallet signature.</p>
           <div className="bots-intro card-surface">
             <div className="bots-intro-icon" aria-hidden="true"><Bot size={22} /></div>
             <div className="bots-landing-summary">
@@ -2414,14 +2478,14 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
             <summary>Private balance &amp; bot permissions</summary>
             <div className="assistant-plans-content">
               <button type="button" className="text-action" onClick={onOpenPrivateBalance}>View my private balance <ArrowRight size={14} /></button>
-              <LocalMandateReview key={accountScope} connectedWallets={connectedWallets} privacyMode={policy.privacyMode} approvalEnabled={policy.privacyMode === savedPrivacyMode} />
+              <p>Bot permissions do not include a standing trade mandate. Each trade must be reviewed and signed from the trading desk.</p>
             </div>
           </details>}
         </section>
       </div>
-      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only Agent Exchange status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
+      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only service status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
         <section className="bot-panel card-surface">
-          <div className="bot-panel-heading"><div><span className="small-label">AGENT EXCHANGE</span><h3>Research capabilities</h3></div></div>
+          <div className="bot-panel-heading"><div><span className="small-label">MARKETPLACES</span><h3>Inspection &amp; research services</h3></div></div>
           <p role="status">{routeSummary}</p>
           {relatedServices.length > 0 && <div className="bot-service-list">{relatedServices.map(service => <div key={service.id}><span><Bot size={15} /></span><div><b>{routeTitle(service)}</b><small>{service.status}</small></div><button aria-label="Explore this service" onClick={() => onNavigate('exchange')}><ArrowUpRight size={15} /></button></div>)}</div>}
           <button className="text-action" onClick={() => onNavigate('exchange')}>View service catalog <ArrowRight size={14} /></button>
@@ -2430,10 +2494,15 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
       </aside>
     </div>}
     {tab === 'Vault' && <section className="bot-panel card-surface bot-vault-panel"><div className="bot-panel-heading"><div><span className="small-label">ENCRYPTED BOT VAULT</span><h3>Secrets remain on this device.</h3></div><span className="vault-seal"><LockKeyhole size={17} /> AES-GCM</span></div><p className="bot-vault-copy">Values are encrypted locally with a passphrase before they are stored in IndexedDB. Only labels and encrypted values persist; plaintext is held in memory only while you enter or reveal it.</p><div className="vault-add-grid"><label>Secret label<input value={secretLabel} onChange={event => setSecretLabel(event.target.value)} placeholder="COPY_SOURCE, API token…" /></label><label>Secret value<input type="password" autoComplete="off" value={secretValue} onChange={event => setSecretValue(event.target.value)} placeholder="Enter a secret" /></label><label>Vault passphrase<input type="password" autoComplete="new-password" value={vaultPassphrase} onChange={event => setVaultPassphrase(event.target.value)} placeholder="At least 12 characters" /></label><button className="button-primary" onClick={() => void addSecret()} disabled={busy || !secretLabel.trim() || !secretValue.trim() || vaultPassphrase.length < 12}>{busy ? 'Encrypting…' : <><Plus size={15} /> Encrypt & save</>}</button></div><div className="vault-unlock-row"><label>Passphrase to reveal a stored value<input type="password" autoComplete="current-password" value={unlockPassphrase} aria-invalid={unlockError ? true : undefined} aria-describedby={unlockError ? 'bot-unlock-error' : undefined} onChange={event => { setUnlockPassphrase(event.target.value); setUnlockError('') }} placeholder="Entered only when you choose Reveal" /></label><span>{secrets.length} encrypted {secrets.length === 1 ? 'item' : 'items'}</span></div>{unlockError && <div id="bot-unlock-error" className="form-error" role="alert">{unlockError}</div>}{error && <div className="form-error" role="alert">{error}</div>}<div className="secret-list">{secrets.length ? secrets.map(record => <article key={record.id}><span className="secret-lock"><LockKeyhole size={15} /></span><div><b>{record.label}</b><small>Encrypted on this device · {new Date(record.createdAt).toLocaleDateString()}</small>{revealed?.id === record.id && <code>{revealed.value}</code>}</div><button className="icon-button" aria-label={revealed?.id === record.id ? 'Hide secret' : 'Reveal secret'} onClick={() => revealed?.id === record.id ? setRevealed(null) : void revealSecret(record)}>{revealed?.id === record.id ? <EyeOff size={16} /> : <Eye size={16} />}</button><button className="icon-button danger-icon" aria-label="Delete secret" onClick={() => { void import('./lib/walletVault').then(({ removeBotSecret }) => removeBotSecret(record.id)).then(() => { setSecrets(items => items.filter(item => item.id !== record.id)); if (revealed?.id === record.id) setRevealed(null) }).catch(() => setError('Could not delete this encrypted secret.')) }}><Trash2 size={15} /></button></article>) : <div className="vault-empty"><LockKeyhole size={20} /><span>No bot secrets saved yet.</span></div>}</div><div className="primary-key-note"><ShieldCheck size={16} /><span>Your primary wallet recovery phrase is kept in the Wallet vault and is never shared with bots or Agent Exchange.</span></div></section>}
-    {tab === 'Team Bots' && <section className="bot-panel card-surface team-panel"><div className="bot-panel-heading"><div><span className="small-label">TEAM BOT ROSTER</span><h3>One lead. Focused specialists.</h3></div><button id="team-add-bot" className="button-secondary" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={15} /> Add team bot</button></div><div className="agent-route-discovery"><div><span className="small-label">CATALOG ROUTES</span><h4>{routeSummary}</h4><p>Link a catalog route to a local profile. Quotes, signing and receipts remain separate, user-approved steps.</p></div></div><label className="lead-bot-field">Lead bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} onBlur={saveLeadName} /></label><div className="team-bot-grid">{team.map(bot => { const assignedRoute = agentRoutes.find(service => service.id === bot.routeId); return <article className="team-bot-card" key={bot.id}><div className="team-bot-top"><span className="team-bot-icon"><Bot size={18} /></span><button id={`team-toggle-${bot.id}`} className={`bot-toggle ${bot.enabled ? 'on' : ''}`} aria-label={`${bot.enabled ? 'Pause' : 'Enable'} ${bot.name}`} aria-pressed={bot.enabled} onClick={() => toggleTeamBot(bot)}><i /></button></div><label>Bot name<input value={bot.name} onChange={event => updateTeamBot(bot.id, { name: event.target.value })} /></label><div className="team-bot-fields"><label>Role<input value={bot.role} onChange={event => updateTeamBot(bot.id, { role: event.target.value })} /></label><label>Strategy<input value={bot.strategy} onChange={event => updateTeamBot(bot.id, { strategy: event.target.value })} /></label><label>Scope<input value={bot.scope} onChange={event => updateTeamBot(bot.id, { scope: event.target.value })} /></label></div><label className="team-route-field">Agent Exchange route<select value={bot.routeId ?? ''} onChange={event => updateTeamBot(bot.id, { routeId: event.target.value || undefined, enabled: event.target.value ? bot.enabled : false })}><option value="">Choose a catalog route</option>{bot.routeId && !assignedRoute && <option value={bot.routeId} disabled>{bot.routeId} · unavailable</option>}{agentRoutes.map(route => <option value={route.id} key={route.id}>{routeTitle(route)} · {route.status}</option>)}</select></label><div className="team-route-status"><span><i className={assignedRoute ? 'enabled-dot' : ''} />{assignedRoute ? `Catalog status · ${assignedRoute.status}` : bot.routeId ? 'Saved route unavailable for this policy' : 'No provider route assigned'}</span>{assignedRoute && <button onClick={() => onNavigate('exchange')}>Review route <ArrowUpRight size={13} /></button>}</div><footer><span><i className={bot.enabled ? 'enabled-dot' : ''} />{bot.enabled ? 'Local preference enabled' : 'Local preference paused'}</span><button aria-label={`Remove ${bot.name || 'specialist'}`} onClick={() => removeTeamBot(bot)}><Trash2 size={14} /> Remove</button></footer></article>})}<button className="team-add-card" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={20} /><b>Add a specialist</b><span>Configure its role and assign a catalog route</span></button></div><div className="primary-key-note"><ShieldCheck size={16} /><span>Routes are catalog references only. A profile never receives wallet keys, signs, settles, or launches an autonomous trade without a separate provider quote and your explicit wallet approval.</span></div></section>}
+    {tab === 'Team Bots' && <section className="bot-panel card-surface team-panel"><div className="bot-panel-heading"><div><span className="small-label">TEAM BOT ROSTER</span><h3>One lead. Focused specialists.</h3></div><button id="team-add-bot" className="button-secondary" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={15} /> Add team bot</button></div><div className="agent-route-discovery"><div><span className="small-label">CATALOG ROUTES</span><h4>{routeSummary}</h4><p>Link inspection and research services to a local profile. Use Trade for swaps; each trade is reviewed and signed in your wallet.</p></div></div><label className="lead-bot-field">Lead bot name<input value={policy.name} onChange={event => updatePolicy('name', event.target.value)} onBlur={saveLeadName} /></label><div className="team-bot-grid">{team.map(bot => { const assignedRoute = agentRoutes.find(service => service.id === bot.routeId); return <article className="team-bot-card" key={bot.id}><div className="team-bot-top"><span className="team-bot-icon"><Bot size={18} /></span><button id={`team-toggle-${bot.id}`} className={`bot-toggle ${bot.enabled ? 'on' : ''}`} aria-label={`${bot.enabled ? 'Pause' : 'Enable'} ${bot.name}`} aria-pressed={bot.enabled} onClick={() => toggleTeamBot(bot)}><i /></button></div><label>Bot name<input value={bot.name} onChange={event => updateTeamBot(bot.id, { name: event.target.value })} /></label><div className="team-bot-fields"><label>Role<input value={bot.role} onChange={event => updateTeamBot(bot.id, { role: event.target.value })} /></label><label>Strategy<input value={bot.strategy} onChange={event => updateTeamBot(bot.id, { strategy: event.target.value })} /></label><label>Scope<input value={bot.scope} onChange={event => updateTeamBot(bot.id, { scope: event.target.value })} /></label></div><label className="team-route-field">Marketplace service<select value={bot.routeId ?? ''} onChange={event => updateTeamBot(bot.id, { routeId: event.target.value || undefined, enabled: event.target.value ? bot.enabled : false })}><option value="">Choose a catalog route</option>{bot.routeId && !assignedRoute && <option value={bot.routeId} disabled>{bot.routeId} · unavailable</option>}{agentRoutes.map(route => <option value={route.id} key={route.id}>{routeTitle(route)} · {route.status}</option>)}</select></label><div className="team-route-status"><span><i className={assignedRoute ? 'enabled-dot' : ''} />{assignedRoute ? `Catalog status · ${assignedRoute.status}` : bot.routeId ? 'Saved route unavailable for this policy' : 'No provider route assigned'}</span>{assignedRoute && <button onClick={() => onNavigate('exchange')}>Review route <ArrowUpRight size={13} /></button>}</div><footer><span><i className={bot.enabled ? 'enabled-dot' : ''} />{bot.enabled ? 'Local preference enabled' : 'Local preference paused'}</span><button aria-label={`Remove ${bot.name || 'specialist'}`} onClick={() => removeTeamBot(bot)}><Trash2 size={14} /> Remove</button></footer></article>})}<button className="team-add-card" onClick={() => saveTeam([...team, { id: crypto.randomUUID(), name: `Research Bot ${team.length + 1}`, role: 'Research', strategy: 'Market research', scope: 'Read-only signals', enabled: false }])}><Plus size={20} /><b>Add a specialist</b><span>Configure its role and assign a catalog route</span></button></div><div className="primary-key-note"><ShieldCheck size={16} /><span>Catalog routes only provide service access. A profile never receives wallet keys or submits trades; use the trading desk and approve each transaction in your wallet.</span></div></section>}
     {tab === 'Trading desks' && <section className="bot-panel card-surface" aria-label="Trading desks">
       <h3>Prepare a trade</h3>
-      {publicDesksAllowed ? <>
+      {(policy.network === 'Ethereum' || policy.network === 'Base') ? <>
+        <p>Use the multi-chain EVM desk for supported Mainnets. Review the route and fees, then approve the source transaction in your wallet.</p>
+        <div className="trade-venue-options">
+          <button type="button" onClick={() => onOpenTradeDesk('evm-multichain')}>Review EVM swap or bridge</button>
+        </div>
+      </> : publicDesksAllowed ? <>
         <p>Choose your assets and review the public quote with your assistant.</p>
         <div className="trade-venue-options">
           <button type="button" onClick={() => onOpenTradeDesk('jupiter')}>Swap SOL or USDC</button>

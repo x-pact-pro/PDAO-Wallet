@@ -178,7 +178,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
     <section className="payment-intro">
       <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
       <h2 ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
-      <p>Choose an Agent Exchange service or open a merchant payment link. Review the service, merchant and total before paying.</p>
+      <p>Choose a marketplace service or open a merchant payment link. Review the service, merchant and total before paying.</p>
       <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b role="status">{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small>
         {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&
           <button type="button" className="text-action" disabled={railState === 'loading'} onClick={() => {
@@ -200,7 +200,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       </select>{payer && <small className="payer-address">{payer}</small>}</label>
       {!payer && <div className="wallet-needed"><span>Connect or select a Solana wallet to pay.</span><button className="text-action" onClick={() => onNavigate('wallet')}>Open wallets <ArrowUpRight size={14} /></button></div>}
       <PrivatePayBalance owner={owner} localPayer={localPayer} externalPayer={externalPayer} />
-      <label>Agent Exchange service<select value={serviceId} disabled={state.busy} onChange={event => {
+      <label>Marketplace service<select value={serviceId} disabled={state.busy} onChange={event => {
         const next = paymentServices.find(service => service.id === event.target.value)
         setPassphrase('')
         setServiceId(next?.id ?? '')
@@ -210,7 +210,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         {paymentServices.map(service => <option key={service.id} value={service.id}>{service.title ?? service.name ?? service.id} · {catalogPrice(service).label}</option>)}
         {serviceId && !selectedService && <option value={serviceId}>{serviceId} · unavailable</option>}
       </select></label>
-      {catalogState === 'unavailable' && <div className="wallet-needed"><span>Could not refresh Agent Exchange services.</span><button type="button" className="text-action" onClick={onRefreshCatalog}>Refresh services</button></div>}
+      {catalogState === 'unavailable' && <div className="wallet-needed"><span>Could not refresh marketplace services.</span><button type="button" className="text-action" onClick={onRefreshCatalog}>Refresh services</button></div>}
       {selectedService?.id && servicePrice && (servicePrice.kind === 'paid' || servicePrice.kind === 'free') && <>
         {servicePrice.kind === 'paid' && <label>Pay with<select value={paymentMethod} disabled={state.busy} onChange={event =>
           setPaymentMethod(event.target.value === 'direct' ? 'direct' : 'privatepay')}>
@@ -224,7 +224,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
       </>}
       {serviceId && attempt && <button type="button" className="text-action" onClick={() => { setServiceId(''); setServiceInput('') }}>View previous checkout</button>}
-      {merchantError && <div className="wallet-needed"><span>Could not verify the Agent Exchange merchant.</span><button type="button" className="text-action" onClick={() => setMerchantCheck(previous => previous + 1)}>Retry merchant lookup</button></div>}
+      {merchantError && <div className="wallet-needed"><span>Could not verify the marketplace merchant.</span><button type="button" className="text-action" onClick={() => setMerchantCheck(previous => previous + 1)}>Retry merchant lookup</button></div>}
       {(localError || (!serviceId && state.error)) && <div className="form-error" role="alert">{localError || state.error}</div>}
       {!serviceId && attempt && <div className="quote-result" aria-live="polite">
         <div className="quote-result-heading">Previous PrivatePAY checkout</div>

@@ -58,6 +58,10 @@ exports.handler = async event => {
       const { jupiterRead } = require('./jupiterRpc.cjs')
       return await jupiterRead(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
     }
+    if (method === 'POST' && path === '/v1/trade/jupiter') {
+      const { proxy } = require('./jupiterApi.cjs')
+      return await proxy(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+    }
     if (method === 'POST' && path.startsWith('/v1/spr/')) {
       const { sprRead } = require('./sprGateway.cjs')
       return await sprRead(event, path.slice('/v1/spr/'.length), { db, table: TABLE,

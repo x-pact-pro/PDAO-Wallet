@@ -1,5 +1,5 @@
 /**
- * PDAO Wallet AI analysis service — AWS Lambda Node.js 26
+ * PDAO Wallet AI analysis service — AWS Lambda Node.js 24
  * Public Ask uses gateway identity/origin/quota controls; other research requires JWT.
  * Deploy through the configured API Gateway routes, not a public Function URL.
  * The model never signs, broadcasts or authorizes blockchain transactions.

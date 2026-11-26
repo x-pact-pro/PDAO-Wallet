@@ -5,8 +5,14 @@
     "JupiterTradeRpcSecretArn": {
       "Type": "String",
       "Default": "",
+      "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(privatedao/wallet/[A-Za-z0-9/_+=.@-]+|pdao/agent-exchange/solana-rpc)-[A-Za-z0-9]{6}$",
+      "Description": "Existing Wallet or Agent Exchange Virginia Solana RPC credentials for authenticated Jupiter Trade reads. A dedicated Wallet secret may contain only ALCHEMY_API_KEY."
+    },
+    "JupiterApiSecretArn": {
+      "Type": "String",
+      "Default": "",
       "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao/wallet/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
-      "Description": "Existing wallet-owned Solana RPC provider credentials for Jupiter Trade reads."
+      "Description": "Existing Wallet-owned secret containing the Jupiter Developer API key in JSON field JUP_API."
     },
     "HeliusSprSecretArn": {
       "Type": "String",
@@ -22,8 +28,42 @@
     }
   },
   "Conditions": {
-    "HasJupiterTradeRpc": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "JupiterTradeRpcSecretArn" }, ""] }] },
-    "HasHeliusSpr": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "HeliusSprSecretArn" }, ""] }] },
+    "HasJupiterTradeRpc": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "JupiterTradeRpcSecretArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasJupiterApi": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "JupiterApiSecretArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasHeliusSpr": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "HeliusSprSecretArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
     "HasCoinbaseOAuth": {
       "Fn::Not": [
         {
@@ -135,21 +175,63 @@
                     {
                       "Effect": "Allow",
                       "Action": "secretsmanager:GetSecretValue",
-                      "Resource": { "Ref": "CoinbaseOAuthSecretArn" }
+                      "Resource": {
+                        "Ref": "CoinbaseOAuthSecretArn"
+                      }
                     }
                   ]
                 }
               },
-              { "Ref": "AWS::NoValue" }
+              {
+                "Ref": "AWS::NoValue"
+              }
             ]
           },
           {
-            "Fn::If": ["HasJupiterTradeRpc", {
-              "PolicyName": "PDAOJupiterTradeRpcRead",
-              "PolicyDocument": { "Version": "2012-10-17", "Statement": [{
-                "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": { "Ref": "JupiterTradeRpcSecretArn" }
-              }] }
-            }, { "Ref": "AWS::NoValue" }]
+            "Fn::If": [
+              "HasJupiterTradeRpc",
+              {
+                "PolicyName": "PDAOJupiterTradeRpcRead",
+                "PolicyDocument": {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "secretsmanager:GetSecretValue",
+                      "Resource": {
+                        "Ref": "JupiterTradeRpcSecretArn"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "Ref": "AWS::NoValue"
+              }
+            ]
+          },
+          {
+            "Fn::If": [
+              "HasJupiterApi",
+              {
+                "PolicyName": "PDAOJupiterApiRead",
+                "PolicyDocument": {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "secretsmanager:GetSecretValue",
+                      "Resource": {
+                        "Ref": "JupiterApiSecretArn"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "Ref": "AWS::NoValue"
+              }
+            ]
           },
           {
             "Fn::If": [
@@ -162,21 +244,36 @@
                     {
                       "Effect": "Allow",
                       "Action": "secretsmanager:GetSecretValue",
-                      "Resource": { "Ref": "HeliusSprSecretArn" }
+                      "Resource": {
+                        "Ref": "HeliusSprSecretArn"
+                      }
                     },
                     {
                       "Effect": "Allow",
                       "Action": "dynamodb:UpdateItem",
-                      "Resource": { "Fn::GetAtt": ["WalletTable", "Arn"] },
+                      "Resource": {
+                        "Fn::GetAtt": [
+                          "WalletTable",
+                          "Arn"
+                        ]
+                      },
                       "Condition": {
-                        "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["SPR#*"] },
-                        "Null": { "dynamodb:LeadingKeys": "false" }
+                        "ForAllValues:StringLike": {
+                          "dynamodb:LeadingKeys": [
+                            "SPR#*"
+                          ]
+                        },
+                        "Null": {
+                          "dynamodb:LeadingKeys": "false"
+                        }
                       }
                     }
                   ]
                 }
               },
-              { "Ref": "AWS::NoValue" }
+              {
+                "Ref": "AWS::NoValue"
+              }
             ]
           }
         ],
@@ -192,7 +289,7 @@
       "Type": "AWS::Lambda::Function",
       "Properties": {
         "FunctionName": "pdao-wallet-beta-api",
-        "Runtime": "nodejs26.x",
+        "Runtime": "nodejs24.x",
         "Architectures": [
           "arm64"
         ],
@@ -217,8 +314,15 @@
             "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
             "BILLING_HUMAN_CLIENT_IDS": "wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh,njohdXm9hwDoX6xh6HYtKS6eisF5plR5",
-            "JUPITER_TRADE_RPC_SECRET_ARN": { "Ref": "JupiterTradeRpcSecretArn" },
-            "HELIUS_SPR_SECRET_ARN": { "Ref": "HeliusSprSecretArn" },
+            "JUPITER_TRADE_RPC_SECRET_ARN": {
+              "Ref": "JupiterTradeRpcSecretArn"
+            },
+            "JUPITER_API_SECRET_ARN": {
+              "Ref": "JupiterApiSecretArn"
+            },
+            "HELIUS_SPR_SECRET_ARN": {
+              "Ref": "HeliusSprSecretArn"
+            },
             "COINBASE_OAUTH_SECRET_ARN": {
               "Ref": "CoinbaseOAuthSecretArn"
             }
@@ -356,9 +460,21 @@
     "GetBillingStatusRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "GET /v1/billing/status",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -368,9 +484,45 @@
       "Condition": "HasJupiterTradeRpc",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "POST /v1/trade/solana-rpc",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": "u6xyq5",
+        "AuthorizationScopes": []
+      }
+    },
+    "PostJupiterApiRoute": {
+      "Condition": "HasJupiterApi",
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/trade/jupiter",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -379,9 +531,21 @@
     "PostSprReadRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "POST /v1/spr/{method}",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -413,9 +577,21 @@
     "CoinbaseStartRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "POST /v1/exchange/coinbase/authorizations",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -424,9 +600,21 @@
     "CoinbaseStatusRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "GET /v1/exchange/coinbase/authorizations/{attemptId}",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -435,9 +623,21 @@
     "CoinbaseCompleteRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "POST /v1/exchange/coinbase/authorizations/{attemptId}/complete",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -446,9 +646,21 @@
     "CoinbaseCancelRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "POST /v1/exchange/coinbase/authorizations/{attemptId}/cancel",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "JWT",
         "AuthorizerId": "u6xyq5",
         "AuthorizationScopes": []
@@ -457,18 +669,42 @@
     "CoinbaseLaunchRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "GET /v1/exchange/coinbase/launch",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "NONE"
       }
     },
     "CoinbaseCallbackRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": { "Ref": "WalletHttpApi" },
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
         "RouteKey": "GET /v1/exchange/coinbase/callback",
-        "Target": { "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]] },
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
         "AuthorizationType": "NONE"
       }
     },

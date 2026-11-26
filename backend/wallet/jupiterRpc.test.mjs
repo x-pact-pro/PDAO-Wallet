@@ -110,6 +110,35 @@ describe('Wallet Jupiter Trade RPC', () => {
     expect(helius[1].body).toBe(alchemy[1].body); expect(helius[1].headers).toEqual({ 'content-type': 'application/json' })
     expect(p.upstream).toHaveBeenCalledTimes(2); expect(p.logs).not.toHaveBeenCalled()
   })
+  it('uses the existing Virginia QuickNode endpoint before Alchemy without exposing its URL', async () => {
+    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture-token-012345678901234567890123456789012345'
+    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
+    p.secret.mockResolvedValueOnce({ SecretString: `AGENT_GATEWAY_SOLANA_RPC_PRIMARY=${quicknode}\nALCHEMY_API_KEY=${keys.ALCHEMY_API_KEY}\n` })
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls[0][0]).toBe(quicknode)
+    expect(p.upstream).toHaveBeenCalledOnce()
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+  it('supports a dedicated Alchemy-only Wallet secret', async () => {
+    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
+      `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`,
+    ])
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+  it('falls back from Virginia QuickNode to Alchemy only for a transport or rate-limit failure', async () => {
+    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture-token-012345678901234567890123456789012345'
+    const p = packaged()
+    p.secret.mockResolvedValueOnce({ SecretString: `AGENT_GATEWAY_SOLANA_RPC_PRIMARY=${quicknode}\nALCHEMY_API_KEY=${keys.ALCHEMY_API_KEY}\n` })
+    p.upstream.mockResolvedValueOnce(new Response('limited', { status: 429 })).mockResolvedValueOnce(ok('1', genesis))
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
+      quicknode, `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`,
+    ])
+    expect(p.logs).not.toHaveBeenCalled()
+  })
   it.each([301, 400, 401, 403, 500, 503])('does not fail over for HTTP %d', async status => {
     const p = packaged(); p.upstream.mockResolvedValueOnce(new Response(keys.HELIUS_API_KEY, { status }))
     const reply = await p.call(event(envelope('getGenesisHash')))

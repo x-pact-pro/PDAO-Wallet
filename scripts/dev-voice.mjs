@@ -6,7 +6,7 @@ import { LOCAL_VOICE_APP_ORIGIN, LOCAL_VOICE_GATEWAY_ORIGIN } from './voice-loca
 // Public application identifiers only. AWS uses its normal server-side credential chain.
 // Do not accept tokens, wallet keys or alternative remote gateway URLs through this helper.
 const root = fileURLToPath(new URL('../', import.meta.url))
-if (Number(process.versions.node.split('.')[0]) < 26) throw new Error('Local voice requires Node.js 26 or newer')
+if (Number(process.versions.node.split('.')[0]) !== 24) throw new Error('Local voice requires Node.js 24')
 process.env.PDAO_VOICE_LOCAL_DEV = '1'
 
 let gateway, frontend, stopping = false

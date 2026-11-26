@@ -10,6 +10,7 @@ const solanaMainnet = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const ethOwner = '0x1234509876123450987612345098761234509876'
 const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const otherToken = '0x0000000000000000000000000000000000000022'
+const streamflowProgram = 'strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m'
 let portfolio: typeof import('./portfolio')
 beforeAll(async () => {
   vi.stubGlobal('window', { PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' } } })
@@ -49,13 +50,16 @@ function rawAccount(program: string, pubkey: string, contract: string, raw: bigi
 }
 
 it('keeps SPL partial results, rejects mismatched owners and avoids counting the same account twice', async () => {
+  const requests: { program: string; encoding: string }[] = []
   const portfolio = await configure((_method, params) => {
+    requests.push({ program: (params[1] as { programId: string }).programId, encoding: (params[2] as { encoding: string }).encoding })
     if ((params[1] as { programId: string }).programId === token2022) throw new Error('Unavailable')
     return { value: [splAccount(legacyProgram), splAccount(legacyProgram), splAccount(legacyProgram, mint, tokenAccount)] }
   })
   const result = await portfolio.readSolanaTokenBalances([owner, owner])
   expect(result).toMatchObject({ addresses: 1, checked: 0, failed: 1, successfulReads: 1, tokens: [{ amount: '25.000001', owners: 1, accounts: 1 }] })
   expect(result.holdings).toMatchObject([{ owner, contract: mint, network: 'solana-mainnet', source: 'SPL Token' }])
+  expect(requests.filter(request => request.program === legacyProgram && request.encoding === 'base64')).toEqual([])
 })
 
 function erc(contract: string, raw: string, symbol = 'USDC', decimals: string | null = '6') {
@@ -63,6 +67,9 @@ function erc(contract: string, raw: string, symbol = 'USDC', decimals: string | 
 }
 
 function reply(body: unknown) { return new Response(JSON.stringify(body)) }
+function streamflowReply(rows: unknown[] = []) {
+  return new Response(JSON.stringify(rows), { headers: { 'content-type': 'application/json', date: new Date().toUTCString() } })
+}
 function head(at = Date.now()) { return reply({ items: [{ height: 100, timestamp: new Date(at).toISOString() }] }) }
 
 it('follows bounded index cursors, deduplicates contracts per owner and preserves full uint256 quantities', async () => {
@@ -118,6 +125,7 @@ it('binds metadata and fresh market prices by network, token address and decimal
   vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
     const url = new URL(input); requests.push(url.href)
     if (url.pathname.endsWith('/blocks')) return head()
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
     if (url.hostname === 'eth.blockscout.com') return reply({ items: [erc(usdc, '25000001'), erc(otherToken, '1000000')], next_page_params: null })
     if (url.hostname === 'api.geckoterminal.com') {
       const isSolana = url.pathname.includes('/solana/')
@@ -178,6 +186,7 @@ it.each([true, false])('distinguishes an on-chain USDC zero from an unreadable f
 it('keeps exact Token-2022 base quantity when display units differ and ignores ambiguous metadata', async () => {
   vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
     const url = new URL(input)
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
     if (url.hostname === 'api.dexscreener.com') return reply([])
     if (url.hostname === 'api.geckoterminal.com') {
       const attrs = { address: mint, decimals: 6, coingecko_coin_id: 'some-coin' }
@@ -279,7 +288,7 @@ it('detects a cross-batch cursor cycle, and completes on a terminal page indepen
   expect(requests).toHaveLength(10)
 })
 
-it('lists both SPL programs beyond 200 accounts and preserves a positive binary-only balance when mint decimals are unknown', async () => {
+it('reads both SPL programs with one parsed inventory per program', async () => {
   const key = (i: number) => {
     const bytes = new Uint8Array(32)
     new DataView(bytes.buffer).setUint32(28, i)
@@ -289,6 +298,7 @@ it('lists both SPL programs beyond 200 accounts and preserves a positive binary-
   const metadataBatchSizes: number[] = []
   vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
     const url = new URL(input)
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
     if (url.hostname === 'api.dexscreener.com') return reply([])
     if (url.hostname === 'api.geckoterminal.com') {
       metadataBatchSizes.push(url.pathname.split('/').at(-1)!.split(',').length)
@@ -297,38 +307,34 @@ it('lists both SPL programs beyond 200 accounts and preserves a positive binary-
     const call = JSON.parse(String(init.body))
     if (call.method === 'getGenesisHash') return reply({ jsonrpc: '2.0', id: 1, result: solanaMainnet })
     expect(call.method).toBe('getTokenAccountsByOwner')
-    const [wallet, { programId }, config] = call.params
+    const [wallet, { programId }] = call.params
     expect(wallet).toBe(owner)
     requests++
-    const binary = config.encoding === 'base64'
-    if (binary) expect(config.dataSlice).toEqual({ offset: 0, length: 72 })
     const offset = programId === token2022 ? 110 : 0
     const rows = Array.from({ length: 110 }, (_, i) => {
       const n = i + offset
-      return binary ? rawAccount(programId, key(500 + n), key(1000 + n), 25000001n)
-        : { ...splAccount(programId, key(1000 + n)), pubkey: key(500 + n) }
+      return { ...splAccount(programId, key(1000 + n)), pubkey: key(500 + n) }
     })
-    if (binary && programId === token2022) rows.push(rawAccount(token2022, key(999), key(888), 18446744073709551615n))
     return reply({ id: 1, jsonrpc: '2.0', result: { value: rows } })
   })
   let result = await portfolio.readPortfolioTokens([owner], [])
   expect(result.notes).toEqual([])
-  expect(result.tokens).toHaveLength(221)
-  expect(result.tokens.find(t => t.contract === key(888))).toMatchObject({ raw: '18446744073709551615', amount: null, decimals: null, source: 'Token-2022' })
+  expect(result.tokens).toHaveLength(220)
   let more = 0
   while (result.loadMore) {
     expect(result.loadMoreLabel).toBe('Load more token details')
     expect(++more).toBeLessThanOrEqual(2)
     result = await result.loadMore()
   }
-  expect(metadataBatchSizes.reduce((a, b) => a + b, 0)).toBe(221)
+  expect(metadataBatchSizes.reduce((a, b) => a + b, 0)).toBe(220)
   expect(Math.max(...metadataBatchSizes)).toBe(30)
-  expect(requests).toBe(4)
+  expect(requests).toBe(2)
   expect(result.tokens.every(t => t.contractPrice?.priceUsd === null)).toBe(true)
 })
 
 it('never reads native or SPL holdings from a wrong-genesis Solana endpoint', async () => {
-  const requests = vi.fn(async (_input: string | URL, init: RequestInit) => {
+  const requests = vi.fn(async (input: string | URL, init: RequestInit) => {
+    if (new URL(input).hostname === 'api-public.streamflow.finance') return streamflowReply()
     expect(JSON.parse(String(init.body)).method).toBe('getGenesisHash')
     return reply({ jsonrpc: '2.0', id: 1, result: 'wrong-fixture-network' })
   })
@@ -341,4 +347,40 @@ it('never reads native or SPL holdings from a wrong-genesis Solana endpoint', as
   expect(tokens.tokens).toEqual([])
   expect(tokens.notes.join(' ')).toContain('incomplete')
   expect(requests).toHaveBeenCalled()
+})
+
+it('shows only the unclaimed remainder of active Streamflow recipient streams', async () => {
+  const streamKey = (i: number) => {
+    const bytes = new Uint8Array(32)
+    new DataView(bytes.buffer).setUint32(28, i)
+    return bs58.encode(bytes)
+  }
+  const active = { chain: 'SOLANA', programId: streamflowProgram, recipient: owner, address: streamKey(700), mint,
+    amount: '1000000', claimedAmount: '300000', isClosed: false, isFucked: false, canceledDt: null }
+  const closed = { ...active, address: streamKey(701), amount: '5000000', claimedAmount: '0', isClosed: true }
+  const cancelled = { ...active, address: streamKey(702), amount: '7000000', claimedAmount: '0', canceledDt: '2026-11-25T00:00:00Z' }
+  const mintData = new Uint8Array(82)
+  mintData[44] = 6; mintData[45] = 1
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
+    const url = new URL(input)
+    if (url.hostname === 'api-public.streamflow.finance') {
+      expect(url.searchParams.get('recipient')).toBe(owner)
+      return streamflowReply([active, closed, cancelled])
+    }
+    if (url.hostname === 'api.dexscreener.com' || url.hostname === 'api.geckoterminal.com') return reply([])
+    const call = JSON.parse(String(init.body))
+    if (call.method === 'getGenesisHash') return reply({ jsonrpc: '2.0', id: 1, result: solanaMainnet })
+    if (call.method === 'getMultipleAccounts') {
+      expect(call.params).toEqual([[mint], { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 82 } }])
+      return reply({ jsonrpc: '2.0', id: 1, result: { value: [{ owner: legacyProgram, data: [btoa(String.fromCharCode(...mintData)), 'base64'] }] } })
+    }
+    expect(call.method).toBe('getTokenAccountsByOwner')
+    return reply({ jsonrpc: '2.0', id: 1, result: { value: [] } })
+  })
+  const result = await portfolio.readPortfolioTokens([owner], [])
+  expect(result.notes).toEqual([])
+  expect(result.tokens).toMatchObject([{
+    source: 'Streamflow', streamflow: true, streamIds: [active.address], raw: '700000', amount: '0.7',
+    decimals: 6, contract: mint, owner,
+  }])
 })

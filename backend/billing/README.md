@@ -9,7 +9,7 @@ config. Do not bundle or import that file into a published application.
 
 ## Run the localhost wallet simulator
 
-From the wallet root with Node.js 26 and the installed lockfile dependencies, run
+From the wallet root with Node.js 24.10.0 and the installed lockfile dependencies, run
 
 ```sh
 PDAO_BILLING_SIMULATION=1 node scripts/billing-simulation.mjs
@@ -187,7 +187,7 @@ idempotency beyond DynamoDB's request-token window. Do not apply TTL deletion
 to these records. There is no blind fallback to memory.
 
 ```bash
-# Use the candidate's Node.js 26 toolchain.
+# Use the wallet's Node.js 24.10.0 toolchain.
 node --test backend/billing/*.test.cjs
 node backend/billing/local-harness.cjs
 # Optional command-object check using the installed voice backend's SDK:

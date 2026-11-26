@@ -8,11 +8,11 @@ import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import {
   bytesToNativeBase64, checkNativeWallet, clearNativePending, createNativeRpc, nativeAmountLabel, nativeIntent, nativePendingKey,
   observeNativeTransfer, persistNativeObservation, readNativePending, recordWalletHandoff, reviewedEvmReference, reviewedEvmTransfer,
-  sameNativeIntent, submitNativeTransfer, supportsNativeSend, type ExternalEvmRead, type NativeChain, type NativeObservation,
-  type NativePending, type NativeReview, type NativeSendDraft, prepareNativeReview,
+  sameNativeIntent, submitNativeTransfer, supportsNativeSend, type ExternalEvmRead, type NativeChain, type NativeNetwork,
+  type NativeObservation, type NativePending, type NativeReview, type NativeSendDraft, prepareNativeReview,
 } from './lib/nativeSend'
 
-type TransferAccount = { id: string; chain: NativeChain; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
+type TransferAccount = { id: string; chain: NativeChain; network: NativeNetwork; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
 type ReviewedAccount = { transfer: NativeReview; account: TransferAccount; revision: number }
 
 function externalEvmRead(account: TransferAccount): ExternalEvmRead | undefined {
@@ -21,7 +21,7 @@ function externalEvmRead(account: TransferAccount): ExternalEvmRead | undefined 
 }
 
 function sameAccount(previous: TransferAccount, current: TransferAccount | undefined): boolean {
-  if (!current || previous.id !== current.id || previous.chain !== current.chain || previous.address !== current.address
+  if (!current || previous.id !== current.id || previous.chain !== current.chain || previous.network !== current.network || previous.address !== current.address
     || previous.local?.id !== current.local?.id || previous.local?.ciphertext !== current.local?.ciphertext) return false
   const a = previous.external
   const b = current.external
@@ -64,33 +64,50 @@ async function signReviewedTransfer(account: TransferAccount, review: NativeRevi
   }
   const { to, value } = reviewedEvmTransfer(review)
   const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(account.local!, passphrase, {
-    to, value, gasLimit: review.gas, gasPrice: review.gasPrice, chainId: 1, nonce: review.nonce, type: 0,
+    to, value, gasLimit: review.gas, gasPrice: review.gasPrice,
+    chainId: review.intent.network === 'base' ? 8453 : review.intent.network === 'arbitrum' ? 42161 : 1,
+    nonce: review.nonce, type: 0,
   })
   return { wire, reference: reviewedEvmReference(review, wire) }
 }
 
-const networkName = (chain: NativeChain) => chain === 'solana' ? 'Solana Mainnet' : 'Ethereum Mainnet'
+const networkName = (network: NativeNetwork) => network === 'solana' ? 'Solana Mainnet'
+  : network === 'base' ? 'Base Mainnet' : network === 'arbitrum' ? 'Arbitrum One' : 'Ethereum Mainnet'
+const transferNetwork = (chain: NativeChain, network?: NativeNetwork): NativeNetwork => network ?? (chain === 'solana' ? 'solana' : 'ethereum')
 
 export function SendNative({ records, connectedWallets, initialDraft }: {
   records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[]; initialDraft?: NativeSendDraft
 }) {
   const draftChain = initialDraft && (initialDraft.network === 'solana' ? 'solana' : 'evm')
+  const [network, setNetwork] = useState<NativeNetwork>(initialDraft?.network ?? 'solana')
   const accounts = useMemo(() => {
     const available: TransferAccount[] = [
       ...records.flatMap(local => [
-        { id: `local:sol:${local.id}`, chain: 'solana' as const, name: 'PrivateDAO · Solana', address: local.solanaAddress, local },
-        { id: `local:evm:${local.id}`, chain: 'evm' as const, name: 'PrivateDAO · Ethereum', address: local.evmAddress, local },
+        { id: `local:sol:${local.id}`, chain: 'solana' as const, network: 'solana' as const, name: 'PrivateDAO · Solana', address: local.solanaAddress, local },
+        ...(['ethereum', 'base', 'arbitrum'] as const).map(evmNetwork => ({
+          id: `local:evm:${evmNetwork}:${local.id}`, chain: 'evm' as const, network: evmNetwork,
+          name: `PrivateDAO · ${networkName(evmNetwork)}`, address: local.evmAddress, local,
+        })),
       ]),
-      ...(['solana', 'evm'] as const).flatMap(chain => connectedWallets.filter(wallet => wallet.chain === chain && supportsNativeSend(wallet)).map(external => ({
-        id: external.id, chain, name: `${external.name} · ${chain === 'solana' ? 'Solana' : 'Ethereum'}`, address: external.address, external,
-      }))),
+      ...connectedWallets.filter(wallet => wallet.chain === (network === 'solana' ? 'solana' : 'evm')
+        && supportsNativeSend(wallet)
+        && (wallet.chain !== 'evm' || wallet.chainId.toLowerCase() === (network === 'solana' ? '' : {
+          ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1',
+        }[network]))).map(external => ({
+        id: external.id, chain: external.chain, network,
+        name: `${external.name} · ${networkName(network)}`, address: external.address, external,
+      })),
     ]
-    return draftChain ? available.filter(account => account.chain === draftChain &&
-      (account.external?.chain !== 'evm' || account.external.chainId.toLowerCase() === '0x1')) : available
-  }, [records, connectedWallets, draftChain])
+    return available.filter(account => account.network === network && (!draftChain || account.chain === draftChain))
+  }, [records, connectedWallets, draftChain, network])
   const rpc = useMemo(() => createNativeRpc({
     solana: ['https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
-    evm: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com'],
+    evm: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+    evmByNetwork: {
+      ethereum: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+      base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
+      arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+    },
   }), [])
   const [accountId, setAccountId] = useState('')
   const [recipient, setRecipient] = useState('')
@@ -103,11 +120,12 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const [error, setError] = useState('')
   const [storageError, setStorageError] = useState('')
   const [copiedReference, setCopiedReference] = useState('')
-  const selected = accountId ? accounts.find(account => account.id === accountId) : !draftChain || accounts.length === 1 ? accounts[0] : undefined
+  const selected = accountId ? accounts.find(account => account.id === accountId) : accounts.length === 1 ? accounts[0] : undefined
   const operation = useRef(false)
   const revision = useRef(0)
   const latest = useRef({ selected, recipient, amount })
   const pending = observation?.pending
+  const pendingNetwork = pending && transferNetwork(pending.chain, pending.network)
   const status = observation?.status
 
   function invalidate() {
@@ -124,8 +142,9 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
     setRecipient(draftRecipient ?? '')
     setAmount(draftAmount ?? '')
     setError('')
+    if (initialDraft) setNetwork(initialDraft.network)
     if (draftChain) document.getElementById('portfolio-wallet-send')?.focus()
-  }, [draftChain, draftRecipient, draftAmount])
+  }, [draftChain, draftRecipient, draftAmount, initialDraft])
 
   useLayoutEffect(() => {
     if (latest.current.selected && !sameAccount(latest.current.selected, selected)) invalidate()
@@ -181,7 +200,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
           current.format !== expected.format || current.solanaAddress !== expected.solanaAddress || current.evmAddress !== expected.evmAddress)
         throw new Error('The on-device wallet changed. Select a wallet and review the transfer again.')
     }
-    await checkNativeWallet(saved.account.external, saved.account.address)
+    await checkNativeWallet(saved.account.external, saved.account.address, saved.account.network === 'solana' ? 'ethereum' : saved.account.network)
     checkIntent()
   }
 
@@ -200,9 +219,10 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       setReview(null)
       if (!selected) throw new Error('Create or connect a wallet to send assets.')
       if (readNativePending(window.localStorage)) throw new Error('Check the outstanding transfer before preparing another.')
-      const intent = nativeIntent(selected.id, selected.chain, selected.address, recipient, amount)
+      const intent = nativeIntent(selected.id, selected.chain, selected.address, recipient, amount,
+        selected.network === 'solana' ? undefined : selected.network)
       const currentRevision = revision.current
-      await checkNativeWallet(selected.external, selected.address)
+      await checkNativeWallet(selected.external, selected.address, selected.network === 'solana' ? 'ethereum' : selected.network)
       const transfer = await prepareNativeReview(rpc, intent, externalEvmRead(selected))
       const saved = { transfer, account: selected, revision: currentRevision }
       await assertCurrent(saved)
@@ -278,8 +298,8 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       await navigator.locks.request(nativePendingKey, () => clearNativePending(window.localStorage, pending.id))
       window.dispatchEvent(new Event(nativePendingKey))
       // A different send link can open while the original receipt is still on screen.
-      const previousRequest = draftChain === pending.chain && draftRecipient === pending.to && draftAmount &&
-        nativeIntent('', pending.chain, pending.from, draftRecipient, draftAmount).units === BigInt(pending.units)
+      const previousRequest = initialDraft?.network === pendingNetwork && draftRecipient === pending.to && draftAmount &&
+        nativeIntent('', pending.chain, pending.from, draftRecipient, draftAmount, pendingNetwork === 'solana' ? undefined : pendingNetwork).units === BigInt(pending.units)
       invalidate()
       setAmount(previousRequest ? '' : draftAmount ?? '')
       setRecipient(previousRequest ? '' : draftRecipient ?? '')
@@ -299,19 +319,25 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
 
   return <section id="send-assets" className="send-native card-surface">
     <div className="section-card-heading"><div><span className="small-label">NATIVE TRANSFER</span><h2 id="portfolio-wallet-send" tabIndex={-1}>Send assets</h2></div><span className="heading-icon"><ArrowUpRight size={17} /></span></div>
-    {draftChain && !pending && <p>Transfer request · {networkName(draftChain)}</p>}
+    {initialDraft && !pending && <p>Transfer request · {networkName(initialDraft.network)}</p>}
     {!accounts.length && !pending && <div className="holdings-message">{draftChain
-      ? `Create a local wallet or connect a ${networkName(draftChain)} wallet to review this transfer.`
+      ? `Create a local wallet or connect a ${networkName(network)} wallet to review this transfer.`
       : 'Create a local wallet or connect a Solana/EVM wallet to send native assets.'}</div>}
     {(accounts.length > 0 || draftChain) && !pending && <>
+      {!initialDraft && <label className="send-field">Network<select disabled={disabled} value={network} onChange={event => {
+        invalidate(); setAccountId(''); setNetwork(event.target.value as NativeNetwork)
+      }}>
+        <option value="solana">Solana Mainnet · SOL</option><option value="ethereum">Ethereum Mainnet · ETH</option>
+        <option value="base">Base Mainnet · ETH</option><option value="arbitrum">Arbitrum One · ETH</option>
+      </select></label>}
       <label className="send-field">From wallet<select disabled={disabled} value={selected?.id ?? ''} onChange={event => selectAccount(event.target.value)}>
         {!selected && <option value="" disabled>Select a wallet</option>}
         {accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.address.slice(0, 6)}…{item.address.slice(-4)}</option>)}
       </select></label>
-      <label className="send-field">Recipient address<input disabled={disabled} maxLength={64} value={recipient} onChange={event => { invalidate(); setRecipient(event.target.value) }} placeholder={(draftChain ?? selected?.chain) === 'solana' ? 'Solana address' : '0x…'} autoComplete="off" spellCheck={false} /></label>
-      <label className="send-field">Amount ({(draftChain ?? selected?.chain) === 'solana' ? 'SOL' : 'ETH'})<input disabled={disabled} maxLength={80} inputMode="decimal" value={amount} onChange={event => { invalidate(); setAmount(event.target.value) }} placeholder="0.00" /></label>
+      <label className="send-field">Recipient address<input disabled={disabled} maxLength={64} value={recipient} onChange={event => { invalidate(); setRecipient(event.target.value) }} placeholder={network === 'solana' ? 'Solana address' : '0x…'} autoComplete="off" spellCheck={false} /></label>
+      <label className="send-field">Amount ({network === 'solana' ? 'SOL' : 'ETH'})<input disabled={disabled} maxLength={80} inputMode="decimal" value={amount} onChange={event => { invalidate(); setAmount(event.target.value) }} placeholder="0.00" /></label>
       {currentReview ? <div className="send-review">
-        <span>Network <b>{networkName(currentReview.chain)}</b></span>
+        <span>Network <b>{networkName(transferNetwork(currentReview.chain, currentReview.intent.network))}</b></span>
         <span>Sender <code>{currentReview.intent.from}</code></span>
         <span>Amount <b>{nativeAmountLabel(currentReview.chain, currentReview.intent.units)}</b></span>
         <span>Recipient <code>{currentReview.intent.to}</code></span>
@@ -326,16 +352,16 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       </button>}
     </>}
     {pending && <div className={status === 'confirmed' ? 'send-success' : 'send-review'} role="status" aria-live="polite">
-      <b>{status === 'confirmed' ? `Transfer confirmed on ${networkName(pending.chain)}` : status === 'failed' ? `Transfer failed on ${networkName(pending.chain)}`
+      <b>{status === 'confirmed' ? `Transfer confirmed on ${networkName(pendingNetwork!)}` : status === 'failed' ? `Transfer failed on ${networkName(pendingNetwork!)}`
         : status === 'expired-unverified' ? 'Solana blockhash expired. Transfer outcome remains unverified.'
-        : pending.acknowledged ? `Submitted to ${networkName(pending.chain)}. Awaiting confirmation.` : 'Submission outcome is unknown.'}</b>
-      <span>{networkName(pending.chain)} · {nativeAmountLabel(pending.chain, BigInt(pending.units))}</span>
+        : pending.acknowledged ? `Submitted to ${networkName(pendingNetwork!)}. Awaiting confirmation.` : 'Submission outcome is unknown.'}</b>
+      <span>{networkName(pendingNetwork!)} · {nativeAmountLabel(pending.chain, BigInt(pending.units))}</span>
       <span>From <code>{pending.from}</code></span><span>Recipient <code>{pending.to}</code></span>
       {observation.inclusionHeight && <span>{pending.chain === 'solana' ? 'Confirmed slot' : 'Mined block'} <b>{observation.inclusionHeight}</b></span>}
       {pending.feeUnits !== undefined && <span>Reviewed network fee {pending.chain === 'evm' ? 'limit ' : ''}<b>{nativeAmountLabel(pending.chain, BigInt(pending.feeUnits))}</b></span>}
       {observation.actualFeeUnits !== undefined && <span>Fee charged <b>{nativeAmountLabel(pending.chain, observation.actualFeeUnits)}</b>
         {pending.feeUnits !== undefined && observation.actualFeeUnits > BigInt(pending.feeUnits) && ' · Exceeds the reviewed fee limit.'}</span>}
-      {pending.reference && <a href={pending.chain === 'solana' ? `https://solscan.io/tx/${pending.reference}` : `https://etherscan.io/tx/${pending.reference}`} target="_blank" rel="noreferrer">{pending.chain === 'solana' ? 'Transaction signature' : 'Transaction hash'} <code style={{ overflowWrap: 'anywhere' }}>{pending.reference}</code> <ExternalLink size={13} /></a>}
+      {pending.reference && <a href={pending.chain === 'solana' ? `https://solscan.io/tx/${pending.reference}` : `${pendingNetwork === 'base' ? 'https://basescan.org' : pendingNetwork === 'arbitrum' ? 'https://arbiscan.io' : 'https://etherscan.io'}/tx/${pending.reference}`} target="_blank" rel="noreferrer">{pending.chain === 'solana' ? 'Transaction signature' : 'Transaction hash'} <code style={{ overflowWrap: 'anywhere' }}>{pending.reference}</code> <ExternalLink size={13} /></a>}
       {pending.reference && <button type="button" className="button-secondary" onClick={async () => {
         const reference = pending.reference
         if (!reference) return

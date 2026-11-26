@@ -80,7 +80,7 @@ describe('Jupiter keyless execution', () => {
       expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' })
       expect(new Headers(init?.headers).has('x-api-key')).toBe(false)
       expect(JSON.parse(String(init?.body))).toEqual({
-        signedTransaction: f.signedTransaction, requestId: f.order.requestId, lastValidBlockHeight: '120',
+        signedTransaction: f.signedTransaction, requestId: f.order.requestId,
       })
       expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
       expect(f.storage.getItem(jupiterReceiptKey)).not.toContain(f.signedTransaction)

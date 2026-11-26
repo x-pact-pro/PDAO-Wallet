@@ -30,7 +30,7 @@ export type PortfolioToken = {
   amount: string | null
   decimals: number | null
   accounts: number
-  source: 'SPL Token' | 'Token-2022' | 'Blockscout' | 'Ethereum RPC'
+  source: 'SPL Token' | 'Token-2022' | 'Streamflow' | 'Blockscout' | 'Ethereum RPC'
   observedAt: number
   name?: string
   symbol?: string
@@ -38,6 +38,8 @@ export type PortfolioToken = {
   fallbackImage?: string
   contractPrice?: ContractPrice
   scaledUnits?: boolean
+  streamflow?: boolean
+  streamIds?: string[]
 }
 
 export type MarketQuote = { id: string; price: number; observedAt?: number; image?: string }
@@ -49,6 +51,10 @@ export type TokenSnapshot = {
 const ETH_USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const ETH_ADDRESS = /^0x[0-9a-f]{40}$/i
 const BLOCKSCOUT = 'https://eth.blockscout.com/api/v2'
+const STREAMFLOW_API = 'https://api-public.streamflow.finance/v2/api/contracts/tabularium/'
+const STREAMFLOW_PROGRAM = 'strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m'
+const MAX_STREAMFLOW_CONTRACTS = 500
+const MAX_STREAMFLOW_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAX_INDEX_PAGES = 4
 const MAX_PAGE_SIZE = 50
 const METADATA_BATCH = 30
@@ -104,14 +110,9 @@ const SOLANA_TOKEN_PROGRAMS = [
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
 ] as const
 
-const alchemySolanaRpc = window.PDAO_CONFIG.alchemy.ethereumRpc.replace(
-  'eth-mainnet.g.alchemy.com',
-  'solana-mainnet.g.alchemy.com',
-)
-
 const RPCS: Record<PortfolioNetwork, readonly string[]> = {
-  'solana-mainnet': [alchemySolanaRpc, 'https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
-  'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com'],
+  'solana-mainnet': ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+  'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
 }
 
 const networkRpc = createNativeRpc({ solana: RPCS['solana-mainnet'], evm: RPCS['ethereum-mainnet'] }, (url, options) => fetch(url, options))
@@ -169,7 +170,6 @@ export async function readPortfolioBalances(input: { solana: string[]; ethereum:
 
 async function solanaOwnerTokens(owner: string) {
   const accounts = new Map<string, { mint: string; raw: bigint; decimals: number | null; program: string; scaled: boolean }>()
-  const conflicts = new Set<string>()
   let partial = false
   let successfulReads = 0
   const inventory = (programId: string, encoding: 'jsonParsed' | 'base64') => networkRpc.read(
@@ -180,57 +180,86 @@ async function solanaOwnerTokens(owner: string) {
       return rows
     }, false, true,
   )
-  // jsonParsed can omit accounts whose mint cannot be decoded. Inventory both programs
-  // independently using the shared 72-byte mint/owner/amount account prefix.
-  const programs = await Promise.all(SOLANA_TOKEN_PROGRAMS.map(id => Promise.allSettled([inventory(id, 'jsonParsed'), inventory(id, 'base64')])))
-  for (const [index, [result, rawResult]] of programs.entries()) {
-    const program = SOLANA_TOKEN_PROGRAMS[index]
-    if (result.status === 'fulfilled' || rawResult.status === 'fulfilled') successfulReads++
-    if (result.status === 'rejected' || rawResult.status === 'rejected') partial = true
-    for (const row of result.status === 'fulfilled' ? result.value : []) {
-      const { pubkey, account } = object(row)
-      const parsed = object(object(object(account).data).parsed)
-      const info = object(parsed.info)
-      const raw = rawAmount(object(info.tokenAmount).amount, 64)
-      const decimals = decimalPlaces(object(info.tokenAmount).decimals) ?? null
-      if (!solanaKey(pubkey) || object(account).owner !== program || parsed.type !== 'account' || info.owner !== owner || !solanaKey(info.mint) || raw === undefined) {
-        partial = true; continue
+  // Prefer one parsed inventory per program. The binary read is only a fallback
+  // for RPCs that cannot parse a token account; comparing two live snapshots can
+  // otherwise discard a legitimate balance changed between requests.
+  for (const [index, program] of SOLANA_TOKEN_PROGRAMS.entries()) {
+    const parsedAccounts = new Map<string, { mint: string; raw: bigint; decimals: number | null; program: string; scaled: boolean }>()
+    let parsedComplete = true
+    try {
+      const rows = await inventory(program, 'jsonParsed')
+      successfulReads++
+      for (const row of rows) {
+        const { pubkey, account } = object(row)
+        const parsed = object(object(object(account).data).parsed)
+        const info = object(parsed.info)
+        const raw = rawAmount(object(info.tokenAmount).amount, 64)
+        const decimals = decimalPlaces(object(info.tokenAmount).decimals) ?? null
+        if (!solanaKey(pubkey) || object(account).owner !== program || parsed.type !== 'account' ||
+            info.owner !== owner || !solanaKey(info.mint) || raw === undefined) {
+          parsedComplete = false
+          continue
+        }
+        const uiAmount = object(info.tokenAmount).uiAmountString
+        const scaled = index === 1 && (decimals === null || typeof uiAmount !== 'string' ||
+          !/^\d+(?:\.\d+)?$/.test(uiAmount) ||
+          uiAmount.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1') !== units(raw, decimals))
+        const previous = parsedAccounts.get(pubkey)
+        if (previous && (previous.mint !== info.mint || previous.raw !== raw ||
+            previous.decimals !== decimals || previous.scaled !== scaled)) {
+          parsedComplete = false
+          continue
+        }
+        parsedAccounts.set(pubkey, { mint: info.mint, raw, decimals, program, scaled })
       }
-      const uiAmount = object(info.tokenAmount).uiAmountString
-      const scaled = index === 1 && (decimals === null || typeof uiAmount !== 'string' || !/^\d+(?:\.\d+)?$/.test(uiAmount) || uiAmount.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1') !== units(raw, decimals))
-      const previous = accounts.get(pubkey)
-      if (previous && (previous.mint !== info.mint || previous.raw !== raw || previous.decimals !== decimals || previous.program !== program || previous.scaled !== scaled)) {
-        partial = true; conflicts.add(pubkey); continue
-      }
-      accounts.set(pubkey, { mint: info.mint, raw, decimals, program, scaled })
+    } catch { parsedComplete = false }
+
+    if (parsedComplete || parsedAccounts.size > 0) {
+      for (const [key, account] of parsedAccounts) accounts.set(key, account)
+      if (!parsedComplete) partial = true
+      continue
     }
-    if (rawResult.status === 'fulfilled') {
-      const found = new Set<string>()
-      let inventoryValid = true
-      for (const row of rawResult.value) {
+
+    try {
+      const rows = await inventory(program, 'base64')
+      successfulReads++
+      const rawAccounts = new Map<string, { mint: string; raw: bigint; decimals: number | null; program: string; scaled: boolean }>()
+      let rawComplete = true
+      for (const row of rows) {
         const { pubkey, account } = object(row)
         const data = object(account).data
-        if (!solanaKey(pubkey) || object(account).owner !== program || !Array.isArray(data) || data.length !== 2 ||
-            data[1] !== 'base64' || typeof data[0] !== 'string' || !/^[A-Za-z0-9+/]{96}$/.test(data[0])) { partial = true; inventoryValid = false; continue }
+        if (!solanaKey(pubkey) || object(account).owner !== program || !Array.isArray(data) ||
+            data.length !== 2 || data[1] !== 'base64' || typeof data[0] !== 'string' ||
+            !/^[A-Za-z0-9+/]{96}$/.test(data[0])) {
+          rawComplete = false
+          continue
+        }
         const bytes = Uint8Array.from(atob(data[0]), ch => ch.charCodeAt(0))
-        if (bs58.encode(bytes.subarray(32, 64)) !== owner) { partial = true; inventoryValid = false; continue }
-        found.add(pubkey)
-        const mint = bs58.encode(bytes.subarray(0, 32)), raw = new DataView(bytes.buffer).getBigUint64(64, true)
-        const parsed = accounts.get(pubkey)
-        if (parsed && (parsed.mint !== mint || parsed.raw !== raw || parsed.program !== program)) { partial = true; conflicts.add(pubkey); continue }
-        if (!parsed) accounts.set(pubkey, { mint, raw, decimals: null, program, scaled: index === 1 })
+        const mint = bs58.encode(bytes.subarray(0, 32))
+        if (bs58.encode(bytes.subarray(32, 64)) !== owner || !solanaKey(mint)) {
+          rawComplete = false
+          continue
+        }
+        const raw = new DataView(bytes.buffer).getBigUint64(64, true)
+        const parsed = parsedAccounts.get(pubkey)
+        const exactParsed = parsed?.mint === mint && parsed.raw === raw
+        rawAccounts.set(pubkey, { mint, raw, decimals: exactParsed ? parsed.decimals : null, program,
+          scaled: exactParsed ? parsed.scaled : index === 1 })
       }
-      // These two observations are separate RPC reads. Changed or disappeared rows
-      // cannot be represented as a consistent holding until the next refresh.
-      for (const [key, account] of accounts) {
-        if (inventoryValid && account.program === program && !found.has(key)) { partial = true; conflicts.add(key) }
-      }
+      // The binary response is one coherent inventory. Preserve parsed decimals
+      // only where that row has the same mint and raw amount.
+      for (const [key, account] of accounts) if (account.program === program) accounts.delete(key)
+      for (const [key, account] of rawAccounts) accounts.set(key, account)
+      if (!rawComplete) partial = true
+    } catch {
+      partial = true
+      for (const [key, account] of parsedAccounts) accounts.set(key, account)
     }
   }
   const totals = new Map<string, { raw: bigint; decimals: number | null; count: number; program: string; scaled: boolean }>()
   const invalidMints = new Set<string>()
-  for (const [key, account] of accounts) {
-    if (conflicts.has(key) || account.raw === 0n) continue
+  for (const account of accounts.values()) {
+    if (account.raw === 0n) continue
     const total = totals.get(account.mint) ?? { raw: 0n, decimals: account.decimals, count: 0, program: account.program, scaled: false }
     if ((total.decimals !== null && account.decimals !== null && total.decimals !== account.decimals) || total.program !== account.program) { partial = true; invalidMints.add(account.mint); continue }
     total.decimals ??= account.decimals
@@ -265,6 +294,132 @@ export async function readSolanaTokenBalances(addressesInput: string[]) {
   const failed = results.filter(result => result.partial || result.holdings.some(token => invalid.has(token.contract))).length
   return { holdings: holdings.filter(token => !invalid.has(token.contract)), tokens: tokens.sort((a, b) => a.mint.localeCompare(b.mint)), addresses: addresses.length, checked: addresses.length - failed,
     failed, successfulReads: results.reduce((n, result) => n + result.successfulReads, 0) }
+}
+
+async function streamflowContracts(owner: string, signal?: AbortSignal) {
+  const url = new URL(STREAMFLOW_API)
+  url.searchParams.set('recipient', owner)
+  const timeout = AbortSignal.timeout(8_000)
+  const boundedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const response = await fetch(url, {
+    headers: { accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer',
+    redirect: 'error', cache: 'no-store', signal: boundedSignal,
+  })
+  if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel()
+    throw new Error('Streamflow data source unavailable.')
+  }
+  const servedAt = response.headers.get('date')
+  const cacheAge = response.headers.get('age')
+  const contentLength = response.headers.get('content-length')
+  if ((servedAt && !freshPortfolioObservation(Date.parse(servedAt))) ||
+      (cacheAge && (!/^\d+$/.test(cacheAge) || Number(cacheAge) > 300)) ||
+      (contentLength && (!/^\d+$/.test(contentLength) || Number(contentLength) > MAX_STREAMFLOW_RESPONSE_BYTES))) {
+    await response.body?.cancel()
+    throw new Error('Stale or oversized Streamflow response.')
+  }
+  if (!response.body) throw new Error('Streamflow returned an empty response.')
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_STREAMFLOW_RESPONSE_BYTES) {
+        await reader.cancel()
+        throw new Error('Streamflow response exceeded the size limit.')
+      }
+      chunks.push(value)
+    }
+  } finally { reader.releaseLock() }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  const rows: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  if (!Array.isArray(rows)) throw new Error('Invalid Streamflow response.')
+  return { rows, partial: rows.length > MAX_STREAMFLOW_CONTRACTS }
+}
+
+async function streamflowOwnerTokens(owner: string, signal?: AbortSignal) {
+  const inventory = await streamflowContracts(owner, signal)
+  const totals = new Map<string, { raw: bigint; ids: string[] }>()
+  let partial = inventory.partial
+  for (const item of inventory.rows.slice(0, MAX_STREAMFLOW_CONTRACTS)) {
+    const row = object(item)
+    const amount = rawAmount(row.amount, 64)
+    const claimed = rawAmount(row.claimedAmount, 64)
+    if (row.chain !== 'SOLANA' || row.programId !== STREAMFLOW_PROGRAM || row.recipient !== owner ||
+        !solanaKey(row.address) || !solanaKey(row.mint) || typeof row.isClosed !== 'boolean' ||
+        typeof row.isFucked !== 'boolean' || (row.canceledDt !== null && typeof row.canceledDt !== 'string') ||
+        amount === undefined || claimed === undefined || claimed > amount) {
+      partial = true
+      continue
+    }
+    if (row.isClosed || row.isFucked || row.canceledDt !== null) continue
+    const remaining = amount - claimed
+    if (remaining === 0n) continue
+    const current = totals.get(row.mint) ?? { raw: 0n, ids: [] }
+    current.raw += remaining
+    current.ids.push(row.address)
+    totals.set(row.mint, current)
+  }
+  const holdings: PortfolioToken[] = [...totals].map(([contract, total]) => ({
+    network: 'solana-mainnet', owner, contract, raw: String(total.raw), amount: null, decimals: null,
+    accounts: total.ids.length, source: 'Streamflow', observedAt: Date.now(), streamflow: true, streamIds: total.ids,
+  }))
+  return { holdings, partial }
+}
+
+async function readStreamflowBalances(addressesInput: string[], signal?: AbortSignal) {
+  const addresses = [...new Set(addressesInput.filter(Boolean))]
+  const results = await readOwnerGroups(addresses, async owner => {
+    try { return await streamflowOwnerTokens(owner, signal) }
+    catch {
+      signal?.throwIfAborted()
+      return { holdings: [] as PortfolioToken[], partial: true }
+    }
+  })
+  return {
+    holdings: results.flatMap(result => result.holdings),
+    failed: results.filter(result => result.partial).length,
+  }
+}
+
+async function readSolanaMintDecimals(mintsInput: string[]) {
+  const mints = [...new Set(mintsInput.filter(solanaKey))]
+  const decimals = new Map<string, number>()
+  let failed = 0
+  for (let i = 0; i < mints.length; i += 100) {
+    const batch = mints.slice(i, i + 100)
+    try {
+      const rows = await networkRpc.read('solana', 'getMultipleAccounts', [batch, {
+        commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 82 },
+      }], result => {
+        const values = object(result).value
+        if (!Array.isArray(values) || values.length !== batch.length) throw new Error('Invalid Solana mint response.')
+        return values
+      }, false, true)
+      for (const [index, value] of rows.entries()) {
+        const account = object(value)
+        const data = account.data
+        if (value === null) { failed++; continue }
+        if (!SOLANA_TOKEN_PROGRAMS.includes(account.owner as typeof SOLANA_TOKEN_PROGRAMS[number]) ||
+            !Array.isArray(data) || data.length !== 2 || data[1] !== 'base64' || typeof data[0] !== 'string') {
+          failed++
+          continue
+        }
+        try {
+          const bytes = Uint8Array.from(atob(data[0]), ch => ch.charCodeAt(0))
+          const places = bytes.length === 82 && bytes[45] === 1 ? bytes[44] : undefined
+          if (places === undefined) { failed++; continue }
+          decimals.set(batch[index], places)
+        } catch { failed++ }
+      }
+    } catch { failed += batch.length }
+  }
+  return { decimals, failed }
 }
 
 function nextIndexPage(cursor: unknown) {
@@ -422,12 +577,44 @@ async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsse
 export async function readPortfolioTokens(solana: string[], ethereum: string[], signal?: AbortSignal): Promise<TokenSnapshot> {
   signal?.throwIfAborted()
   const startedAt = Date.now()
-  const [spl, erc] = await Promise.all([readSolanaTokenBalances(solana), readEthereumTokenBalances(ethereum)])
+  const [spl, streamflow, erc] = await Promise.all([
+    readSolanaTokenBalances(solana), readStreamflowBalances(solana, signal), readEthereumTokenBalances(ethereum),
+  ])
+  const decimalsByOwnerMint = new Map<string, number>()
+  for (const token of spl.holdings) {
+    if (token.decimals !== null) decimalsByOwnerMint.set(`${token.owner}:${token.contract}`, token.decimals)
+  }
+  const streamMints = new Set<string>()
+  for (const token of streamflow.holdings) {
+    const known = decimalsByOwnerMint.get(`${token.owner}:${token.contract}`)
+    if (known !== undefined) {
+      token.decimals = known
+      token.amount = units(BigInt(token.raw), known)
+    } else streamMints.add(token.contract)
+  }
+  let streamMintMetadataFailed = 0
+  if (streamMints.size) {
+    const mintMetadata = await readSolanaMintDecimals([...streamMints])
+    streamMintMetadataFailed = mintMetadata.failed
+    for (const token of streamflow.holdings) {
+      if (token.decimals !== null) continue
+      const places = mintMetadata.decimals.get(token.contract)
+      if (places === undefined) continue
+      token.decimals = places
+      token.amount = units(BigInt(token.raw), places)
+    }
+  }
+  const solanaHoldings = [...spl.holdings, ...streamflow.holdings]
   const attempted = new WeakSet<PortfolioToken>()
   async function snapshot(eth: EthereumTokenBatch): Promise<TokenSnapshot> {
-    const details = await Promise.all([enrichTokens(spl.holdings, 'solana', attempted, signal), enrichTokens(eth.holdings, 'ethereum', attempted, signal)])
+    const details = await Promise.all([
+      enrichTokens(solanaHoldings, 'solana', attempted, signal),
+      enrichTokens(eth.holdings, 'ethereum', attempted, signal),
+    ])
     const notes: string[] = []
     if (spl.failed) notes.push(`Solana token reads were incomplete for ${spl.failed} ${spl.failed === 1 ? 'address' : 'addresses'}.`)
+    if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
+    if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
     if (eth.failed) {
       const fallback = eth.fallbackReads
         ? `Circle USDC was checked on-chain for ${eth.fallbackReads} of ${eth.failed}.`
@@ -442,7 +629,7 @@ export async function readPortfolioTokens(solana: string[], ethereum: string[], 
       return next
     }
     return {
-      tokens: [...spl.holdings, ...eth.holdings].map(token => ({ ...token })), notes, observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
+      tokens: [...solanaHoldings, ...eth.holdings].map(token => ({ ...token })), notes, observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
       ...(label && { loadMoreLabel: label, loadMore }),
     }
   }

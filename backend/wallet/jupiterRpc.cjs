@@ -2,7 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 
-const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
+const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+|pdao\/agent-exchange\/solana-rpc)-[A-Za-z0-9]{6}$/
 const KEY = /^[A-Za-z0-9_-]{16,256}$/
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
@@ -72,9 +72,33 @@ async function loadKeys(arn) {
   const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
   secrets ??= new SecretsManagerClient({})
   const secret = await secrets.send(new GetSecretValueCommand({ SecretId: arn }), { abortSignal: AbortSignal.timeout(3000) })
-  const { HELIUS_API_KEY: helius, ALCHEMY_API_KEY: alchemy } = JSON.parse(secret.SecretString)
-  if (![helius, alchemy].every(k => typeof k === 'string' && KEY.test(k))) throw Error()
-  const keys = { helius, alchemy }
+  let value
+  try { value = JSON.parse(secret.SecretString) }
+  catch {
+    value = Object.create(null)
+    for (const row of String(secret.SecretString ?? '').split(/\r?\n/)) {
+      const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(row)
+      if (!match) continue
+      const raw = match[2]
+      value[match[1]] = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"))
+        ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '')
+    }
+  }
+  const allowed = ['HELIUS_API_KEY', 'ALCHEMY_API_KEY', 'AGENT_GATEWAY_SOLANA_RPC_PRIMARY', 'AGENT_GATEWAY_SOLANA_WS_PRIMARY']
+  if (!fields(value, allowed)) throw Error()
+  const helius = value.HELIUS_API_KEY
+  const alchemy = value.ALCHEMY_API_KEY
+  const quicknode = value.AGENT_GATEWAY_SOLANA_RPC_PRIMARY
+  if (helius !== undefined && (typeof helius !== 'string' || !KEY.test(helius))) throw Error()
+  if (typeof alchemy !== 'string' || !KEY.test(alchemy)) throw Error()
+  if (quicknode !== undefined) {
+    if (typeof quicknode !== 'string') throw Error()
+    const endpoint = new URL(quicknode)
+    const supportedPath = endpoint.pathname === '/' || /^\/[A-Za-z0-9_-]{16,256}$/.test(endpoint.pathname)
+    if (endpoint.protocol !== 'https:' || !/^[-a-z0-9]+\.solana-mainnet\.quiknode\.pro$/i.test(endpoint.hostname) ||
+        !supportedPath || endpoint.search || endpoint.hash || endpoint.username || endpoint.password || endpoint.port) throw Error()
+  }
+  const keys = { helius, quicknode, alchemy, sensitive: [helius, quicknode, alchemy].filter(Boolean) }
   cached = { arn, keys, until: Date.now() + 60_000 }
   return keys
 }
@@ -123,7 +147,7 @@ async function providerRead(url, request, keys) {
   }
   if (!fields(body, ['jsonrpc', 'id', 'result']) || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) throw Error()
   const decoded = JSON.stringify(body)
-  if (Object.values(keys).some(key => raw.includes(key) || decoded.includes(key))) throw Error()
+  if (keys.sensitive.some(key => raw.includes(key) || decoded.includes(key))) throw Error()
   // Preserve u64 JSON number tokens and bank evidence, including result.value.err, byte for byte.
   return raw
 }
@@ -136,11 +160,17 @@ async function jupiterRead(event, { issuer, audience, reply }) {
   try { keys = await credentials(process.env.JUPITER_TRADE_RPC_SECRET_ARN) }
   catch { return reply(503, { error: 'trade_rpc_unavailable' }) }
   try {
+    const providers = [
+      ...(keys.helius ? [`https://mainnet.helius-rpc.com/?api-key=${keys.helius}`] : []),
+      ...(keys.quicknode ? [keys.quicknode] : []),
+      `https://solana-mainnet.g.alchemy.com/v2/${keys.alchemy}`,
+    ]
     let body
-    try { body = await providerRead(`https://mainnet.helius-rpc.com/?api-key=${keys.helius}`, request, keys) }
-    catch (e) {
-      if (!(e instanceof TransportFailure || e instanceof RateLimited)) throw e
-      body = await providerRead(`https://solana-mainnet.g.alchemy.com/v2/${keys.alchemy}`, request, keys)
+    for (let index = 0; index < providers.length; index++) {
+      try { body = await providerRead(providers[index], request, keys); break }
+      catch (e) {
+        if (!(e instanceof TransportFailure || e instanceof RateLimited) || index === providers.length - 1) throw e
+      }
     }
     return { ...reply(200, null), body }
   } catch (e) { return reply(e instanceof RateLimited ? 429 : 502, { error: 'trade_rpc_provider_unavailable' }) }

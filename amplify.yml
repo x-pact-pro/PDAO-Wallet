@@ -4,8 +4,8 @@ frontend:
     preBuild:
       commands:
         - sudo yum install -y libatomic
-        - nvm install 26.13.1
-        - nvm use 26.13.1
+        - nvm install "$(cat .nvmrc)"
+        - nvm use "$(cat .nvmrc)"
         - node --version
         - npm --version
         - npm ci
