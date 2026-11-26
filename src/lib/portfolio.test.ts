@@ -57,9 +57,31 @@ it('keeps SPL partial results, rejects mismatched owners and avoids counting the
     return { value: [splAccount(legacyProgram), splAccount(legacyProgram), splAccount(legacyProgram, mint, tokenAccount)] }
   })
   const result = await portfolio.readSolanaTokenBalances([owner, owner])
-  expect(result).toMatchObject({ addresses: 1, checked: 0, failed: 1, successfulReads: 1, tokens: [{ amount: '25.000001', owners: 1, accounts: 1 }] })
+  expect(result).toMatchObject({ addresses: 1, checked: 0, failed: 1, successfulReads: 2, tokens: [{ amount: '25.000001', owners: 1, accounts: 1 }] })
   expect(result.holdings).toMatchObject([{ owner, contract: mint, network: 'solana-mainnet', source: 'SPL Token' }])
-  expect(requests.filter(request => request.program === legacyProgram && request.encoding === 'base64')).toEqual([])
+  expect(requests.filter(request => request.program === legacyProgram && request.encoding === 'base64')).toHaveLength(1)
+})
+
+it('retries an incomplete parsed SPL inventory with a coherent binary snapshot', async () => {
+  const secondTokenAccount = bs58.encode(Uint8Array.from({ length: 32 }, (_, index) => index + 1))
+  const requests: string[] = []
+  const portfolio = await configure((method, params) => {
+    if (method !== 'getTokenAccountsByOwner') throw new Error('Unexpected RPC')
+    const program = (params[1] as { programId: string }).programId
+    const encoding = (params[2] as { encoding: string }).encoding
+    requests.push(`${program}:${encoding}`)
+    if (program === token2022) return { value: [] }
+    if (encoding === 'jsonParsed') return { value: [splAccount(legacyProgram), { pubkey: secondTokenAccount, account: { owner: legacyProgram, data: {} } }] }
+    return { value: [
+      rawAccount(legacyProgram, tokenAccount, mint, 25000001n),
+      rawAccount(legacyProgram, secondTokenAccount, mint, 12000000n),
+    ] }
+  })
+  const result = await portfolio.readSolanaTokenBalances([owner])
+  expect(result).toMatchObject({
+    addresses: 1, checked: 1, failed: 0, tokens: [{ mint, amount: '37.000001', accounts: 2, owners: 1 }],
+  })
+  expect(requests).toContain(`${legacyProgram}:base64`)
 })
 
 function erc(contract: string, raw: string, symbol = 'USDC', decimals: string | null = '6') {

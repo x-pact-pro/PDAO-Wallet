@@ -180,9 +180,9 @@ async function solanaOwnerTokens(owner: string) {
       return rows
     }, false, true,
   )
-  // Prefer one parsed inventory per program. The binary read is only a fallback
-  // for RPCs that cannot parse a token account; comparing two live snapshots can
-  // otherwise discard a legitimate balance changed between requests.
+  // Prefer one parsed inventory per program. If it is incomplete, use a coherent
+  // binary inventory to recover rows the RPC could not parse. Comparing two
+  // otherwise complete live snapshots could discard a legitimate recent balance.
   for (const [index, program] of SOLANA_TOKEN_PROGRAMS.entries()) {
     const parsedAccounts = new Map<string, { mint: string; raw: bigint; decimals: number | null; program: string; scaled: boolean }>()
     let parsedComplete = true
@@ -214,9 +214,8 @@ async function solanaOwnerTokens(owner: string) {
       }
     } catch { parsedComplete = false }
 
-    if (parsedComplete || parsedAccounts.size > 0) {
+    if (parsedComplete) {
       for (const [key, account] of parsedAccounts) accounts.set(key, account)
-      if (!parsedComplete) partial = true
       continue
     }
 
@@ -248,9 +247,15 @@ async function solanaOwnerTokens(owner: string) {
       }
       // The binary response is one coherent inventory. Preserve parsed decimals
       // only where that row has the same mint and raw amount.
-      for (const [key, account] of accounts) if (account.program === program) accounts.delete(key)
-      for (const [key, account] of rawAccounts) accounts.set(key, account)
-      if (!rawComplete) partial = true
+      if (rawComplete) {
+        for (const [key, account] of accounts) if (account.program === program) accounts.delete(key)
+        for (const [key, account] of rawAccounts) accounts.set(key, account)
+      } else {
+        // A malformed binary response is not a complete snapshot. Keep the
+        // validated parsed rows instead of replacing them with an empty subset.
+        partial = true
+        for (const [key, account] of parsedAccounts) accounts.set(key, account)
+      }
     } catch {
       partial = true
       for (const [key, account] of parsedAccounts) accounts.set(key, account)
