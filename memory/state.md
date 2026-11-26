@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — e2a9eda
+
+**Commit:** `e2a9eda` — Fix Auth0 user grant deployment configuration
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 94b4006
 
 **Commit:** `94b4006` — Recover incomplete Solana token inventories

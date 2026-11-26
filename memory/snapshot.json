@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T10:24:37Z",
+    "generated": "2026-11-26T10:35:14Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "94b4006ffdca88af9a2908b79863470367f927dd",
-    "short": "94b4006",
-    "message": "Recover incomplete Solana token inventories",
-    "date": "2026-11-26T12:24:28+02:00",
+    "sha": "e2a9eda4262afeac02ae1f634195d28df0dd7a03",
+    "short": "e2a9eda",
+    "message": "Fix Auth0 user grant deployment configuration",
+    "date": "2026-11-26T12:35:04+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 2
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
