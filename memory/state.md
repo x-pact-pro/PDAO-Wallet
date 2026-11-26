@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — 94b4006
+
+**Commit:** `94b4006` — Recover incomplete Solana token inventories
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 0c53a01
 
 **Commit:** `0c53a01` — Skip provider-created Auth0 authorization defaults
