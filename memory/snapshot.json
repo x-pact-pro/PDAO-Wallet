@@ -1,14 +1,14 @@
 {
   "_meta": {
-    "generated": "2026-11-26T07:55:10Z",
+    "generated": "2026-11-26T08:22:54Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "8027684f99c545c82b5c7e098c84da8c46665df7",
-    "short": "8027684",
-    "message": "Add CI-gated Amplify release automation",
-    "date": "2026-11-26T09:55:00+02:00",
+    "sha": "49ec9469b343f1b0207de5266591ead0b79b9bac",
+    "short": "49ec946",
+    "message": "Fix Amplify CI deployment role and pagination",
+    "date": "2026-11-26T10:22:44+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
     "files_changed": 0
