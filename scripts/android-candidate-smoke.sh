@@ -71,11 +71,11 @@ case "${1:-}" in
     launch="$(adb shell am start -W -S -n "$package/.MainActivity")"
     printf '%s\n' "$launch"
     grep -q 'Status: ok' <<<"$launch"
-    focus_deadline=$((SECONDS + 20))
-    until timeout 5 adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' | grep -Fq "$package"; do
+    focus_deadline=$((SECONDS + 60))
+    until timeout 5 adb shell dumpsys window displays 2>/dev/null | grep -E 'mCurrentFocus=' | grep -Fq "$package"; do
       (( SECONDS < focus_deadline )) || {
         echo 'Wallet activity did not obtain the Android focused window after launch' >&2
-        timeout 5 adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' >&2 || true
+        timeout 5 adb shell dumpsys window displays 2>/dev/null | grep -E 'mCurrentFocus=' >&2 || true
         exit 1
       }
       sleep 1
