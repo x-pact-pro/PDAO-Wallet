@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — 0c53a01
+
+**Commit:** `0c53a01` — Skip provider-created Auth0 authorization defaults
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 1b9702c
 
 **Commit:** `1b9702c` — Exclude Auth0-managed system API from tenant sync
