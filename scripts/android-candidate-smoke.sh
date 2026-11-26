@@ -30,7 +30,7 @@ case "${1:-}" in
     emulator_log="$RUNNER_TEMP/pdao-candidate-emulator.log"
     adb start-server
     "$ANDROID_HOME/emulator/emulator" -avd pdao-candidate -port 5554 -no-window \
-      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 2 -memory 2048 \
+      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
       >"$emulator_log" 2>&1 &
     emulator_pid=$!
     cleanup() {
