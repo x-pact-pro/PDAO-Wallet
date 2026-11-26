@@ -313,11 +313,20 @@ async function nativeGuestTap(appPid, readTarget) {
   const readAdb = (...args) => runAdb(args, budget(5_000))
   let probes = 0
   let lastStage
+  let focusRecoveryAttempted = false
 
   async function readPoint() {
     requireOriginalPid(appPid, 'native guest', readAdb)
     const focus = currentWalletWindow(readAdb)
-    if (!focus) return { stage: 'wallet-not-focused' }
+    if (!focus) {
+      if (!focusRecoveryAttempted) {
+        focusRecoveryAttempted = true
+        const resumed = readAdb('shell', 'am', 'start', '-W', '-n', `${appId}/.MainActivity`)
+        requireOriginalPid(appPid, 'after wallet focus recovery', readAdb)
+        return { stage: resumed.includes('Status: ok') ? 'wallet-focus-recovery-requested' : 'wallet-focus-recovery-failed' }
+      }
+      return { stage: 'wallet-not-focused' }
+    }
     const target = await readTarget(readAdb, budget(1500))
     if (!target) return { stage: 'bundled-webview-pending' }
     const frame = nativeWebViewBounds(target, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus, appPid)
