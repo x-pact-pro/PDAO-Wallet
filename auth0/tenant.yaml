@@ -12,6 +12,11 @@ pages:
   - name: password_reset
     enabled: true
     html: ./pages/password_reset.html
+exclude:
+  # Auth0 rejects these properties on its system-managed Okta OIN API.
+  # Leave that built-in resource server unchanged; PDAO APIs remain managed below.
+  resourceServers:
+    - Okta OIN Express Configuration API
 resourceServers:
   - name: Auth0 My Account API
     identifier: https://dev-xojmajo443e15z7n.us.auth0.com/me/
