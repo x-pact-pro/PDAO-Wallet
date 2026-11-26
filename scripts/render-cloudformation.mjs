@@ -20,10 +20,14 @@ if (templateRelative.startsWith('..') || isAbsolute(templateRelative)) {
 
 const template = JSON.parse(readFileSync(templatePath, 'utf8'))
 let injected = 0
+let sourceMarkers = 0
+const lambdaCodeResources = Object.entries(template.Resources ?? {})
+  .filter(([, resource]) => resource?.Type === 'AWS::Lambda::Function')
 for (const [logicalId, resource] of Object.entries(template.Resources ?? {})) {
   const code = resource?.Properties?.Code
   const marker = code?.ZipFile
   if (typeof marker !== 'string' || !marker.startsWith('__PDAO_SOURCE_FILE__:')) continue
+  sourceMarkers += 1
 
   const sourceRelative = marker.slice('__PDAO_SOURCE_FILE__:'.length)
   const sourcePath = resolve(root, sourceRelative)
@@ -37,7 +41,13 @@ for (const [logicalId, resource] of Object.entries(template.Resources ?? {})) {
   injected += 1
 }
 
-if (injected !== 1) throw new Error(`Expected one wallet Lambda source marker; found ${injected}`)
+if (injected !== sourceMarkers) throw new Error(`Not all Lambda source markers were rendered: ${injected}/${sourceMarkers}`)
+if (lambdaCodeResources.length === 0 || lambdaCodeResources.some(([, resource]) => {
+  const code = resource?.Properties?.Code
+  const hasS3Key = typeof code?.S3Key === 'string' ||
+    (code?.S3Key && typeof code.S3Key === 'object' && typeof code.S3Key.Ref === 'string')
+  return !(typeof code?.ZipFile === 'string' || (typeof code?.S3Bucket === 'string' && hasS3Key))
+})) throw new Error('Every Lambda code resource must use inline source or an explicit S3 artifact')
 
 const rendered = `${JSON.stringify(template, null, 2)}\n`
 if (outputArg) writeFileSync(resolve(outputArg), rendered, { mode: 0o600 })

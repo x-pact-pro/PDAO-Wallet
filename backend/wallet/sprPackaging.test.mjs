@@ -5,11 +5,13 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { describe, it, expect, vi } from 'vitest'
 import { mainnetExamples } from '../../scripts/helius-spr-readiness.mjs'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const template = JSON.parse(execFileSync(process.execPath,
   ['scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json'], { cwd: root, encoding: 'utf8' }))
 const lambda = template.Resources.WalletFunction.Properties
+const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const examples = mainnetExamples()
 const [utxos, tags, bySig, nullifiers, merkle, nonInclusion, registry] = examples
@@ -65,7 +67,7 @@ function packaged(options = {}) {
   class SecretsManagerClient {
     send(command, options) { expect(options.abortSignal).toBeInstanceOf(AbortSignal); return secret(command.input) }
   }
-  runInNewContext(lambda.Code.ZipFile, { exports, Buffer, URL, AbortSignal, Date, fetch: upstream,
+  runInNewContext(source, { exports, Buffer, URL, AbortSignal, Date, fetch: upstream,
     console: { info: audit, error: audit, warn: audit }, process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: audience,
       TABLE_NAME: table, HELIUS_SPR_SECRET_ARN: arn, ...options } }, require(name) {
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, TransactWriteItemsCommand: Command }
@@ -98,7 +100,7 @@ describe('rendered wallet Lambda Mainnet SPR route', () => {
       { Effect: 'Allow', Action: 'dynamodb:UpdateItem', Resource: { 'Fn::GetAtt': ['WalletTable', 'Arn'] },
         Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['SPR#*'] }, Null: { 'dynamodb:LeadingKeys': 'false' } } },
     ])
-    expect(lambda.Code.ZipFile).not.toMatch(/require\(['"]\.\.?\//)
+    expect(source).not.toMatch(/require\(['"]\.\.?\//)
   })
   for (const example of examples) {
     it(`${example.request.method} preserves exact documented wire fields through the package`, async () => {

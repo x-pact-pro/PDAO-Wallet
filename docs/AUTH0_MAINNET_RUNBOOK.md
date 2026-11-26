@@ -1,45 +1,86 @@
-# PDAO Wallet — Auth0 production integration runbook
+# PDAO Wallet — production identity runbook
 
-Current PDAO Wallet is **React 19 + Vite 7** with official `@auth0/auth0-spa-js` already installed. **Do not install `@auth0/nextjs-auth0` in the static browser app.** Next.js Auth0 v4 uses a trusted server and server-held cookie/Client Secret, whereas this React application is deployed as static AWS Amplify Hosting.
+Last reconciled: 2026-11-26. This runbook reflects the live Auth0 tenant and
+the selected Wallet source in `x-pact-pro/PDAO-Wallet`.
 
-## Choose one consistent Auth0 architecture
+## Providers and applications
 
-- **Current Vite static wallet:** configure Auth0 application type **Single Page Application**, Token Endpoint Authentication Method **None**, and Authorization Code + PKCE. Only the public domain and Client ID belong in `public/runtime-config.js`.
-- **Regular Web Application** with `client_secret_post`: requires a separate trusted server-side application or BFF. Keep the secret in AWS Secrets Manager and perform session handling on the server. Never inject `AUTH0_CLIENT_SECRET` or `AUTH0_SECRET` into JavaScript shipped to users.
+- Human sign-in uses the Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com`,
+  which the owner confirmed is the production tenant despite the `dev-` prefix.
+- The Vite/React wallet uses the SPA **PrivateDAO Wallet Atelier — Web**
+  (`wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh`) and the native app **PrivateDAO Wallet
+  Atelier — Android** (`njohdXm9hwDoX6xh6HYtKS6eisF5plR5`).
+- The older **PDAO Wallet** SPA is a separate legacy client. Do not copy its
+  callbacks, connections, or client ID into the current runtime.
+- Auth0 connections `google-oauth2`, `twitter`, and
+  `Username-Password-Authentication` are enabled for both current clients.
+  The wallet's **Continue with email** action uses the standard
+  `Username-Password-Authentication` Universal Login screen. The separate
+  passwordless `email` connection is not used by the wallet because direct
+  connection selection requires an email/verification-code flow the app does
+  not implement.
+- Browser token caching remains memory-only. Auth0 never receives wallet
+  signing keys or recovery phrases.
 
-Confirm the exact Application Type of the *same client ID* used by the wallet. A successful Auth0 Connection Tester does not prove that the wallet SPA is authorized.
+## Domains and issuer state
 
-## URLs for current Vite SPA
+The wallet website uses `https://pdaowallet.com` and
+`https://www.pdaowallet.com`. The Auth0-managed custom domain
+`https://auth.pdaowallet.com` is DNS-verified and its certificate is
+provisioned, but it is parked and unused. The wallet and API use only the
+existing tenant issuer and Android callback until a separately planned
+provider migration is justified.
 
-Under Auth0 > Applications > Applications > PDAO Wallet > Settings / URLs:
+The shipped web runtime, Android app, Wallet API Gateway JWT authorizer, and
+Wallet Lambda issuer check use `https://dev-xojmajo443e15z7n.us.auth0.com/`.
+Keep that one issuer consistent across browser, native, and API validation.
 
-| Field | Production value |
-|---|---|
-| Allowed Callback URLs | `https://wallet.privatedao.org/callback` |
-| Allowed Logout URLs | `https://wallet.privatedao.org` |
-| Allowed Web Origins | `https://wallet.privatedao.org` |
-| Allowed Origins (CORS) | `https://wallet.privatedao.org` when needed |
+## Automated Auth0 reconciliation
 
-If using Amplify's diagnostic origin, add `https://main.d1yr54h1b2l04l.amplifyapp.com/callback` to callbacks and `https://main.d1yr54h1b2l04l.amplifyapp.com` to allowed origins/logout. For local development add `http://localhost:5173/callback` and `http://localhost:5173` to their respective settings. Keep wildcards disabled.
+`.github/workflows/auth0-deploy.yml` runs only on `main` and uses the protected
+GitHub secret `AUTH0_DEPLOY_CLIENT_SECRET`. It runs
+`scripts/register-wallet-web-origins.mjs`, which merges the production web
+callbacks/origins/logout URLs, the Android custom-domain callback, and the
+four approved sign-in connections into the two current clients.
 
-**Critical:** `src/auth.ts` redirects to **`/callback`**. `/auth/callback` is for the separate Next.js quickstart and does not match this app.
+The workflow deliberately does not run a tenant-wide Auth0 Deploy import.
+`auth0/tenant.yaml` is an older export containing the legacy SPA and stale
+tenant configuration; importing it could overwrite live settings. Its
+keyword-replacement map is empty until a current, reviewed tenant export
+replaces it.
 
-## Activation steps
+## Keep the setup simple
 
-1. In Auth0 verify the intended SPA Client ID and enabled Google/Email connections.
-2. Under Social Connections, test X separately; the X Provider -> Auth0 callback is **not** the Auth0 -> wallet callback.
-3. Verify passkey availability in your configured Universal Login / Auth0 authentication policy.
-4. Copy the **case-sensitive SPA Client ID** into `public/runtime-config.js` and only then set `auth0Enabled: true`; never expose any Auth0 Client Secret.
-5. Run `npm ci && npm test && npm run build` and deploy via GitHub + Amplify.
-6. From `https://wallet.privatedao.org`, test Google, email/password, logout and account session state; monitor Auth0 Logs.
-7. Verify wallet creation, local export, device-loss recovery and unchanged on-chain addresses independently from the Auth0 login tests.
+- Auth0 is the only human sign-in provider for the wallet.
+- Descope is reserved for machine-agent identity at the separate agent gateway.
+- Wallet signing stays on the user device and always requires user approval.
+- Do not add Descope login to the wallet or make Auth0 tokens acceptable to the
+  agent gateway.
+- Keep the custom Auth0 domain parked until there is a concrete migration need
+  and production identity-provider credentials are ready.
 
-## Security gate before production cloud recovery
+## Descope boundary
 
-Initial AWS audit showed **no API JWT authorizers** for `GET /v1/vaults/{vaultId}` or `POST /v1/vaults`. Encrypting the vault is necessary but not sufficient. Require verified Auth0 JWTs with a dedicated API audience, enforce owner-bound access server-side, protect against overwrite/replay, rate-limit requests and test unauthorized access. Do not trust client-supplied `ownerSub` without token verification.
+Descope project `PrivateDAO` (`P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`) is a separate
+production project for agent identity and authorization. The wallet remains
+an Auth0 human-sign-in application; do not add the Next.js SDK to this static
+Vite app. Keep Descope client policy and scoped-token validation on the agent
+gateway as separate work. Do not enable `descope.enabled` in the human wallet
+runtime to represent an unverified agent configuration.
 
-Social login/passkeys do **not** directly recover cryptocurrency private keys. Browser PRF-based key encryption and backup retrieval must pass separate, second-device recovery tests with no server access to unencrypted keys.
+## Production verification
 
-## Scope boundary
+After any issuer cutover, verify all of the following before declaring it
+complete:
 
-Keep Codex CLI's existing local `127.0.0.1` proxy and configuration unchanged.
+1. Web sign-in and logout on `pdaowallet.com` using the enabled connections.
+2. Android callback return with the native client and the delivered APK.
+3. API Gateway acceptance of the new issuer, audience, and required scopes.
+4. Lambda issuer/audience/client checks and protected-route 401/403 behavior.
+5. Browser extension callbacks separately; it remains a distinct OAuth return
+   surface.
+6. Existing session behavior and rollback using the tenant-domain callback.
+
+Never put client secrets, wallet secrets, or private keys in public runtime
+configuration or source control. Use GitHub Actions secrets and AWS Secrets
+Manager for server-side credentials.

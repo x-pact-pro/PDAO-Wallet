@@ -1,0 +1,761 @@
+'use strict'
+
+const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
+
+const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
+const API_KEY = /^[A-Za-z0-9_-]{16,256}$/
+const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/
+const UINT = /^(0|[1-9][0-9]{0,77})$/
+const HEX_UINT = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,15})$/
+const HEX_DATA = /^0x(?:[0-9a-fA-F]{2})*$/
+const NATIVE = '0x0000000000000000000000000000000000000000'
+const CHAIN_ID = Object.freeze({
+  1: { id: 1, name: 'Ethereum', slug: 'ethereum', alchemy: 'eth-mainnet', nativeSymbol: 'ETH' },
+  8453: { id: 8453, name: 'Base', slug: 'base', alchemy: 'base-mainnet', nativeSymbol: 'ETH' },
+  4663: { id: 4663, name: 'Robinhood Chain', slug: 'robinhood', alchemy: 'robinhood-mainnet', nativeSymbol: 'ETH' },
+})
+const MAX_BODY_BYTES = 32 * 1024
+const MAX_UPSTREAM_BYTES = 1024 * 1024
+const BALANCE_PAGE_SIZE = 30
+const TRANSFER_PAGE_SIZE = 100
+const TRANSFER_BLOCK_WINDOW = 500_000
+const PRICE_TOKEN_LIMIT = 20
+const ALLOWED_TRANSFER_CATEGORIES = new Set(['external', 'erc20', 'internal'])
+const LIFI_INTEGRATOR = 'pdao-wallet'
+const LIFI_INTEGRATOR_FEE = '0.0025'
+const SLIPPAGE_SCALE = 1_000_000n
+
+let secretsClient
+let secretCache
+let secretLoad
+let lifiSecretCache
+let lifiSecretLoad
+let lifiChainCache
+let lifiChainLoad
+let priceCache = new Map()
+let tokenMetadataCache = new Map()
+const DECIMAL_PRICE = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+function exactFields(value, allowed) {
+  return isObject(value) && Object.keys(value).every(key => allowed.includes(key))
+}
+function safeString(value, max = 128) {
+  return typeof value === 'string' && value.length > 0 && value.length <= max &&
+    !/[\u0000-\u001f\u007f]/.test(value)
+}
+function safeName(value, max) {
+  return safeString(value, max) ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim() : ''
+}
+function validChainId(value) {
+  return Number.isSafeInteger(value) && Object.hasOwn(CHAIN_ID, value)
+}
+function validAddress(value) {
+  return typeof value === 'string' && ADDRESS.test(value)
+}
+function sameAddress(a, b) {
+  return typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+}
+function bodyOf(event) {
+  if (event?.isBase64Encoded || event?.rawQueryString ||
+      Object.keys(event?.queryStringParameters ?? {}).length > 0 ||
+      typeof event?.body !== 'string' || Buffer.byteLength(event.body) > MAX_BODY_BYTES) return null
+  try {
+    const body = JSON.parse(event.body)
+    return isObject(body) ? body : null
+  } catch { return null }
+}
+function parseBlock(value, allowLatest = false) {
+  if (allowLatest && value === 'latest') return 'latest'
+  return typeof value === 'string' && /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,15})$/.test(value)
+}
+function maxAgeCache(cache, maxEntries, ttlMs) {
+  const now = Date.now()
+  for (const [key, value] of cache) if (!value || value.until <= now) cache.delete(key)
+  while (cache.size >= maxEntries) cache.delete(cache.keys().next().value)
+  return ttlMs
+}
+function secretArn() {
+  const arn = process.env.JUPITER_TRADE_RPC_SECRET_ARN || ''
+  if (!SECRET.test(arn)) throw Error()
+  return arn
+}
+async function alchemyKey() {
+  const arn = secretArn()
+  if (secretCache?.arn === arn && secretCache.until > Date.now()) return secretCache.key
+  if (secretLoad?.arn === arn) return secretLoad.promise
+  const promise = readAlchemyKey(arn)
+  secretLoad = { arn, promise }
+  try { return await promise } finally { if (secretLoad?.promise === promise) secretLoad = undefined }
+}
+async function readAlchemyKey(arn) {
+  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
+  secretsClient ??= new SecretsManagerClient({})
+  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
+    abortSignal: AbortSignal.timeout(3000),
+  })
+  let values
+  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  if (!exactFields(values, ['ALCHEMY_API_KEY']) || typeof values.ALCHEMY_API_KEY !== 'string' ||
+      !API_KEY.test(values.ALCHEMY_API_KEY)) throw Error()
+  secretCache = { arn, key: values.ALCHEMY_API_KEY, until: Date.now() + 60_000 }
+  return values.ALCHEMY_API_KEY
+}
+async function readLimited(response, limit) {
+  const declared = Number(response.headers.get('content-length'))
+  if (!response.body || (Number.isFinite(declared) && declared > limit)) {
+    await response.body?.cancel()
+    throw Error()
+  }
+  let length = 0
+  const chunks = []
+  for await (const chunk of response.body) {
+    length += chunk.byteLength
+    if (length > limit) throw Error()
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks, length).toString('utf8')
+}
+async function fetchJson(url, { method = 'GET', body, headers = {}, limit = MAX_UPSTREAM_BYTES, timeout = 7000 } = {}) {
+  let response
+  try {
+    response = await fetch(url, {
+      method,
+      headers: { accept: 'application/json', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeout),
+      redirect: 'manual',
+      credentials: 'omit',
+    })
+  } catch { throw Object.assign(Error(), { providerFailure: true }) }
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw Object.assign(Error(), {
+      providerStatus: response.status === 429 ? 429 : [400, 404].includes(response.status) ? 400 : 502,
+    })
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel()
+    throw Error()
+  }
+  let raw
+  try { raw = await readLimited(response, limit) }
+  catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError' || error?.name === 'TypeError')
+      throw Object.assign(Error(), { providerFailure: true })
+    throw error
+  }
+  let value
+  try { value = JSON.parse(raw) } catch { throw Error() }
+  return { value, raw }
+}
+async function alchemyRequest(chainId, method, params, key, timeout = 7000) {
+  const chain = CHAIN_ID[chainId]
+  if (!chain) throw Error()
+  const url = `https://${chain.alchemy}.g.alchemy.com/v2/${key}`
+  const id = Date.now() % 2_000_000_000
+  const { value, raw } = await fetchJson(url, {
+    method: 'POST',
+    body: { jsonrpc: '2.0', id, method, params },
+    headers: { 'content-type': 'application/json' },
+    timeout,
+  })
+  if (raw.includes(key) || value?.id !== id || value?.jsonrpc !== '2.0' ||
+      Object.hasOwn(value, 'result') === Object.hasOwn(value, 'error')) throw Error()
+  if (value.error) throw Object.assign(Error(), {
+    providerStatus: [-32005, -32429].includes(value.error.code) ? 429 : 502,
+  })
+  return value.result
+}
+function authorize(event, { issuer, audience }) {
+  try {
+    principalFromVerifiedAuthorizer(event, {
+      issuer, audience,
+      publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS || '').split(',').map(id => id.trim()),
+    })
+    return 0
+  } catch (error) { return error?.statusCode === 401 ? 401 : 503 }
+}
+function authError(status, reply) {
+  return reply(status, { error: status === 401 ? 'authentication_required' : 'market_backend_unavailable' })
+}
+async function alchemyForRequest() {
+  try { return await alchemyKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
+}
+async function lifiApiKey() {
+  const arn = process.env.LIFI_API_SECRET_ARN || ''
+  if (!SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
+  if (lifiSecretCache?.arn === arn && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
+  if (lifiSecretLoad?.arn === arn) return lifiSecretLoad.promise
+  const promise = readLifiApiKey(arn)
+  lifiSecretLoad = { arn, promise }
+  try { return await promise }
+  catch { throw Object.assign(Error(), { configurationFailure: true }) }
+  finally { if (lifiSecretLoad?.promise === promise) lifiSecretLoad = undefined }
+}
+async function readLifiApiKey(arn) {
+  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
+  secretsClient ??= new SecretsManagerClient({})
+  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
+    abortSignal: AbortSignal.timeout(3000),
+  })
+  let values
+  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  if (!exactFields(values, ['LIFI_API_KEY']) || typeof values.LIFI_API_KEY !== 'string' ||
+      !LIFI_API_KEY.test(values.LIFI_API_KEY)) throw Error()
+  lifiSecretCache = { arn, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }
+  return values.LIFI_API_KEY
+}
+
+async function lifiChains() {
+  if (lifiChainCache?.until > Date.now()) return lifiChainCache.chains
+  if (lifiChainLoad) return lifiChainLoad
+  const promise = (async () => {
+    const { value } = await fetchJson('https://li.quest/v1/chains?chainTypes=EVM', { limit: 512 * 1024 })
+    const rows = Array.isArray(value?.chains) ? value.chains : []
+    const accepted = new Map()
+    for (const row of rows) {
+      if (!validChainId(row?.id) || row.chainType !== 'EVM' || row.mainnet !== true ||
+          !validAddress(row.diamondAddress) || row.nativeToken?.chainId !== row.id ||
+          !validAddress(row.nativeToken?.address)) continue
+      accepted.set(row.id, {
+        id: row.id, name: safeName(row.name, 80),
+        diamondAddress: row.diamondAddress,
+        permit2: validAddress(row.permit2) ? row.permit2 : '',
+        permit2Proxy: validAddress(row.permit2Proxy) ? row.permit2Proxy : '',
+        nativeToken: sanitizeToken(row.nativeToken, row.id),
+      })
+    }
+    lifiChainCache = { chains: accepted, until: Date.now() + 60_000 }
+    return accepted
+  })()
+  lifiChainLoad = promise
+  try { return await promise } finally { if (lifiChainLoad === promise) lifiChainLoad = undefined }
+}
+function sanitizeToken(row, chainId) {
+  if (!isObject(row) || row.chainId !== chainId || !validAddress(row.address) ||
+      !Number.isInteger(row.decimals) || row.decimals < 0 || row.decimals > 36) return null
+  const symbol = safeName(row.symbol, 32)
+  const name = safeName(row.name, 100)
+  if (!symbol || !name) return null
+  const priceUSD = typeof row.priceUSD === 'string' && DECIMAL_PRICE.test(row.priceUSD) &&
+    Number.isFinite(Number(row.priceUSD)) ? row.priceUSD : undefined
+  return {
+    chainId, address: row.address, symbol, name, decimals: row.decimals,
+    ...(priceUSD === undefined ? {} : { priceUSD }),
+    ...(safeString(row.verificationStatus, 32) ? { verificationStatus: row.verificationStatus } : {}),
+  }
+}
+async function requireLifiChain(chainId) {
+  if (!validChainId(chainId)) throw Object.assign(Error(), { invalidRequest: true })
+  const chains = await lifiChains()
+  const chain = chains.get(chainId)
+  if (!chain) throw Object.assign(Error(), { unsupportedRoute: true })
+  return chain
+}
+async function lifiToken(chainId, address) {
+  if (!validAddress(address)) throw Object.assign(Error(), { invalidRequest: true })
+  const key = `${chainId}:${address.toLowerCase()}`
+  const cached = tokenMetadataCache.get(key)
+  if (cached?.until > Date.now()) return cached.token
+  const url = new URL('https://li.quest/v1/token')
+  url.searchParams.set('chain', String(chainId))
+  url.searchParams.set('token', address)
+  let value
+  try { ({ value } = await fetchJson(url.toString(), { limit: 128 * 1024 })) }
+  catch (error) {
+    if (error?.providerStatus === 400)
+      throw Object.assign(Error(), { invalidToken: true })
+    throw error
+  }
+  const token = sanitizeToken(value, chainId)
+  if (!token || !sameAddress(token.address, address) || value.verificationStatus === 'flagged')
+    throw Object.assign(Error(), { invalidToken: true })
+  maxAgeCache(tokenMetadataCache, 2000, 10 * 60_000)
+  tokenMetadataCache.set(key, { token, until: Date.now() + 10 * 60_000 })
+  return token
+}
+function validRequestQuote(body) {
+  if (!exactFields(body, ['fromChainId', 'toChainId', 'fromToken', 'toToken', 'fromAddress', 'toAddress',
+    'fromAmount', 'toAmount', 'slippage']) ||
+      !validChainId(body.fromChainId) || !validChainId(body.toChainId) ||
+      !validAddress(body.fromToken) || !validAddress(body.toToken) ||
+      !validAddress(body.fromAddress) || !validAddress(body.toAddress) ||
+      (body.fromAmount !== undefined && (typeof body.fromAmount !== 'string' || !UINT.test(body.fromAmount) || body.fromAmount === '0')) ||
+      (body.toAmount !== undefined && (typeof body.toAmount !== 'string' || !UINT.test(body.toAmount) || body.toAmount === '0')) ||
+      (body.fromAmount === undefined) === (body.toAmount === undefined) ||
+      (body.slippage !== undefined && (!Number.isFinite(body.slippage) || body.slippage < 0.0001 || body.slippage > 0.05))) return false
+  return true
+}
+function slippageParts(value) {
+  const slippage = value ?? 0.005
+  if (!Number.isFinite(slippage) || slippage < 0.0001 || slippage > 0.05) return null
+  const scaled = Math.round(slippage * Number(SLIPPAGE_SCALE))
+  if (Math.abs(slippage - scaled / Number(SLIPPAGE_SCALE)) > 1e-12) return null
+  return { value: slippage, scaled: BigInt(scaled) }
+}
+function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
+  if (!Array.isArray(estimate?.feeCosts) || estimate.feeCosts.length > 32) return false
+  return estimate.feeCosts.some(cost =>
+    isObject(cost) && cost.name === 'LIFI Fixed Fee' && cost.included === true &&
+    isObject(cost.token) && cost.token.chainId === fromChainId &&
+    sameAddress(cost.token.address, fromTokenAddress) &&
+    typeof cost.amount === 'string' && UINT.test(cost.amount) && BigInt(cost.amount) > 0n &&
+    typeof cost.percentage === 'string' && DECIMAL_PRICE.test(cost.percentage) &&
+    Number.isFinite(Number(cost.percentage)) && Number(cost.percentage) === Number(LIFI_INTEGRATOR_FEE))
+}
+function validQuote(value, body, fromChain, fromToken, toToken) {
+  const action = value?.action
+  const estimate = value?.estimate
+  const tx = value?.transactionRequest
+  const slippage = slippageParts(body.slippage)
+  if (!isObject(action) || !isObject(estimate) || !isObject(tx) ||
+      !slippage || !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken) ||
+      action.fromChainId !== body.fromChainId || action.toChainId !== body.toChainId ||
+      action.fromToken?.chainId !== body.fromChainId || !sameAddress(action.fromToken?.address, body.fromToken) ||
+      action.toToken?.chainId !== body.toChainId || !sameAddress(action.toToken?.address, body.toToken) ||
+      !sameAddress(action.fromAddress, body.fromAddress) || !sameAddress(action.toAddress, body.toAddress) ||
+      !UINT.test(String(action.fromAmount)) || !UINT.test(String(estimate.fromAmount)) ||
+      !UINT.test(String(estimate.toAmount)) || !UINT.test(String(estimate.toAmountMin)) ||
+      action.fromAmount !== estimate.fromAmount ||
+      (body.fromAmount !== undefined && (action.fromAmount !== body.fromAmount || estimate.fromAmount !== body.fromAmount)) ||
+      (body.toAmount !== undefined && action.toAmount !== body.toAmount) ||
+      BigInt(estimate.toAmountMin) > BigInt(estimate.toAmount) ||
+      BigInt(estimate.toAmountMin) * SLIPPAGE_SCALE <
+        BigInt(estimate.toAmount) * (SLIPPAGE_SCALE - slippage.scaled) ||
+      tx.chainId !== body.fromChainId || !sameAddress(tx.from, body.fromAddress) ||
+      !validAddress(tx.to) || !HEX_DATA.test(tx.data || '') || tx.data.length > 262_146 ||
+      (tx.value !== undefined && (typeof tx.value !== 'string' || !/^(?:0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})|(?:0|[1-9]\d{0,77}))$/.test(tx.value)))) return false
+  const trustedTargets = [fromChain.diamondAddress].filter(validAddress)
+  if (!trustedTargets.some(target => sameAddress(target, tx.to))) return false
+  const nativeInput = sameAddress(fromToken.address, NATIVE)
+  const transactionValue = tx.value === undefined ? 0n : BigInt(tx.value)
+  if ((nativeInput && transactionValue !== BigInt(estimate.fromAmount)) || (!nativeInput && transactionValue !== 0n)) return false
+  const approval = estimate.approvalAddress
+  const trustedSpenders = [fromChain.diamondAddress, fromChain.permit2, fromChain.permit2Proxy].filter(validAddress)
+  if (!validAddress(approval) || (!sameAddress(approval, NATIVE) &&
+      !trustedSpenders.some(spender => sameAddress(spender, approval)))) return false
+  return true
+}
+function pickQuote(value, fromToken, toToken) {
+  const action = value.action
+  const estimate = value.estimate
+  const tx = value.transactionRequest
+  const allowedStepKeys = ['id', 'type', 'tool', 'toolDetails', 'integrator', 'action', 'estimate', 'transactionRequest']
+  const result = Object.create(null)
+  for (const key of allowedStepKeys) if (Object.hasOwn(value, key)) result[key] = value[key]
+  result.action = {
+    fromChainId: action.fromChainId,
+    toChainId: action.toChainId,
+    fromToken,
+    toToken,
+    fromAmount: action.fromAmount,
+    toAddress: action.toAddress,
+    fromAddress: action.fromAddress,
+  }
+  result.estimate = estimate
+  result.transactionRequest = tx
+  return result
+}
+async function quote(event, reply) {
+  const body = bodyOf(event)
+  if (!validRequestQuote(body)) return reply(400, { error: 'lifi_quote_invalid_request' })
+  try {
+    const apiKey = await lifiApiKey()
+    const [fromChain, toChain] = await Promise.all([
+      requireLifiChain(body.fromChainId), requireLifiChain(body.toChainId),
+    ])
+    const [fromToken, toToken] = await Promise.all([
+      lifiToken(body.fromChainId, body.fromToken), lifiToken(body.toChainId, body.toToken),
+    ])
+    const url = new URL(`https://li.quest/v1/quote${body.toAmount ? '/toAmount' : ''}`)
+    const params = {
+      fromChain: String(body.fromChainId),
+      toChain: String(body.toChainId),
+      fromToken: body.fromToken,
+      toToken: body.toToken,
+      fromAddress: body.fromAddress,
+      toAddress: body.toAddress,
+      integrator: LIFI_INTEGRATOR,
+      fee: LIFI_INTEGRATOR_FEE,
+      slippage: String(body.slippage ?? 0.005),
+    }
+    if (body.fromAmount !== undefined) params.fromAmount = body.fromAmount
+    else params.toAmount = body.toAmount
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+    const { value } = await fetchJson(url.toString(), {
+      headers: { 'x-lifi-api-key': apiKey },
+      limit: 512 * 1024,
+      timeout: 12_000,
+    })
+    if (!validQuote(value, body, fromChain, fromToken, toToken))
+      return reply(502, { error: 'lifi_quote_validation_failed' })
+    const result = pickQuote(value, fromToken, toToken)
+    if (JSON.stringify(result).length > 400_000) return reply(502, { error: 'lifi_quote_unavailable' })
+    return reply(200, {
+      provider: 'lifi',
+      preparedForUserSigning: true,
+      simulationRequired: true,
+      quote: result,
+      capturedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    if (error?.invalidRequest) return reply(400, { error: 'lifi_quote_invalid_request' })
+    if (error?.configurationFailure) return reply(503, { error: 'lifi_fee_configuration_required' })
+    if (error?.invalidToken)
+      return reply(400, { error: 'lifi_token_unverified_or_unavailable' })
+    if (error?.unsupportedRoute) return reply(422, { error: 'lifi_chain_not_supported' })
+    if (error?.providerStatus === 400) return reply(422, { error: 'lifi_route_unavailable' })
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'lifi_quote_unavailable' })
+  }
+}
+async function lifiStatus(event, reply) {
+  const body = bodyOf(event)
+  if (!exactFields(body, ['txHash', 'fromChainId', 'toChainId']) ||
+      !TX_HASH.test(body?.txHash || '') || !validChainId(body?.fromChainId) ||
+      !validChainId(body?.toChainId)) return reply(400, { error: 'lifi_status_invalid_request' })
+  try {
+    await Promise.all([requireLifiChain(body.fromChainId), requireLifiChain(body.toChainId)])
+    const url = new URL('https://li.quest/v1/status')
+    url.searchParams.set('txHash', body.txHash)
+    url.searchParams.set('fromChain', String(body.fromChainId))
+    url.searchParams.set('toChain', String(body.toChainId))
+    const { value } = await fetchJson(url.toString(), { limit: 128 * 1024 })
+    if (!isObject(value?.sending) || !TX_HASH.test(value.sending.txHash || '') ||
+        value.sending.txHash.toLowerCase() !== body.txHash.toLowerCase())
+      return reply(502, { error: 'lifi_status_validation_failed' })
+    const sendingChain = value.sending.chainId
+    const receivingChain = value.receiving?.chainId
+    if ((sendingChain !== undefined && sendingChain !== body.fromChainId) ||
+        (receivingChain !== undefined && receivingChain !== body.toChainId))
+      return reply(502, { error: 'lifi_status_validation_failed' })
+    return reply(200, {
+      provider: 'lifi',
+      txHash: body.txHash,
+      fromChainId: body.fromChainId,
+      toChainId: body.toChainId,
+      status: safeName(value.status, 32),
+      ...(safeName(value.substatus, 64) ? { substatus: safeName(value.substatus, 64) } : {}),
+      ...(safeName(value.substatusMessage, 240) ? { substatusMessage: safeName(value.substatusMessage, 240) } : {}),
+      sending: {
+        txHash: body.txHash,
+        ...(validAddress(value.sending.from) ? { from: value.sending.from } : {}),
+        ...(validAddress(value.sending.to) ? { to: value.sending.to } : {}),
+        ...(safeString(value.sending.amount, 80) ? { amount: value.sending.amount } : {}),
+        ...(safeString(value.sending.token?.symbol, 32) ? { tokenSymbol: value.sending.token.symbol } : {}),
+      },
+      ...(isObject(value.receiving) ? { receiving: {
+        ...(TX_HASH.test(value.receiving.txHash || '') ? { txHash: value.receiving.txHash } : {}),
+        ...(validAddress(value.receiving.to) ? { to: value.receiving.to } : {}),
+        ...(safeString(value.receiving.amount, 80) ? { amount: value.receiving.amount } : {}),
+        ...(safeString(value.receiving.token?.symbol, 32) ? { tokenSymbol: value.receiving.token.symbol } : {}),
+      } } : {}),
+      capturedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    if (error?.providerStatus === 400) return reply(404, { error: 'lifi_transaction_not_found' })
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'lifi_status_unavailable' })
+  }
+}
+async function networks(reply) {
+  try {
+    const supported = await lifiChains()
+    return reply(200, {
+      networks: Object.values(CHAIN_ID).map(chain => ({
+        chainId: chain.id,
+        name: chain.name,
+        nativeSymbol: chain.nativeSymbol,
+        alchemyIndexedBalances: true,
+        alchemyIndexedTransfers: true,
+        lifiRoutes: supported.has(chain.id),
+        marketData: 'lifi',
+      })),
+      capturedAt: new Date().toISOString(),
+    })
+  } catch { return reply(502, { error: 'market_networks_unavailable' }) }
+}
+function decimalBalance(raw, decimals) {
+  try {
+    const value = BigInt(raw)
+    if (value < 0n || !Number.isInteger(decimals) || decimals < 0 || decimals > 36) return ''
+    if (decimals === 0) return value.toString()
+    const base = 10n ** BigInt(decimals)
+    const whole = value / base
+    const fraction = (value % base).toString().padStart(decimals, '0').replace(/0+$/, '')
+    return fraction ? `${whole}.${fraction}` : whole.toString()
+  } catch { return '' }
+}
+function tokenMetadata(value, chainId, address) {
+  if (!isObject(value) || !sameAddress(address, value.contractAddress) ||
+      !Number.isInteger(value.decimals) || value.decimals < 0 || value.decimals > 36) return null
+  const name = safeName(value.name, 100)
+  const symbol = safeName(value.symbol, 32)
+  const logo = typeof value.logo === 'string' &&
+    /^https:\/\/static\.alchemyapi\.io\/images\/assets\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(value.logo)
+    ? value.logo : ''
+  return { chainId, address, name, symbol, decimals: value.decimals, ...(logo ? { logo } : {}) }
+}
+async function getTokenMetadata(chainId, address, key) {
+  const cacheKey = `${chainId}:${address.toLowerCase()}`
+  const cached = tokenMetadataCache.get(`alchemy:${cacheKey}`)
+  if (cached?.until > Date.now()) return cached.token
+  try {
+    const value = await alchemyRequest(chainId, 'alchemy_getTokenMetadata', [address], key, 4000)
+    const token = tokenMetadata(value, chainId, address)
+    if (!token) return null
+    maxAgeCache(tokenMetadataCache, 2000, 6 * 60 * 60_000)
+    tokenMetadataCache.set(`alchemy:${cacheKey}`, { token, until: Date.now() + 6 * 60 * 60_000 })
+    return token
+  } catch { return null }
+}
+async function mapLimit(values, limit, mapper) {
+  const result = new Array(values.length)
+  let index = 0
+  await Promise.all(Array.from({ length: Math.min(limit, values.length) }, async () => {
+    while (true) {
+      const current = index++
+      if (current >= values.length) return
+      result[current] = await mapper(values[current], current)
+    }
+  }))
+  return result
+}
+async function assets(event, reply) {
+  const body = bodyOf(event)
+  if (!exactFields(body, ['chainId', 'address', 'pageKey', 'includeZero']) ||
+      !validChainId(body?.chainId) || !validAddress(body?.address) ||
+      (body?.pageKey !== undefined && (!safeString(body.pageKey, 4096) || /[^\x21-\x7e]/.test(body.pageKey))) ||
+      (body?.includeZero !== undefined && typeof body.includeZero !== 'boolean'))
+    return reply(400, { error: 'market_assets_invalid_request' })
+  let key
+  try { key = await alchemyForRequest() }
+  catch { return reply(503, { error: 'market_backend_unavailable' }) }
+  try {
+    const pageOptions = { maxCount: BALANCE_PAGE_SIZE, ...(body.pageKey ? { pageKey: body.pageKey } : {}) }
+    const [nativeBalance, tokenResult, blockNumber] = await Promise.all([
+      alchemyRequest(body.chainId, 'eth_getBalance', [body.address, 'latest'], key),
+      alchemyRequest(body.chainId, 'alchemy_getTokenBalances', [body.address, 'erc20', pageOptions], key),
+      alchemyRequest(body.chainId, 'eth_blockNumber', [], key),
+    ])
+    if (typeof nativeBalance !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(nativeBalance) ||
+        !HEX_UINT.test(blockNumber) || !isObject(tokenResult) ||
+        !Array.isArray(tokenResult.tokenBalances) || tokenResult.tokenBalances.length > BALANCE_PAGE_SIZE)
+      throw Error()
+    const balances = tokenResult.tokenBalances.filter(row =>
+      isObject(row) && validAddress(row.contractAddress) &&
+      typeof row.tokenBalance === 'string' && /^0x[0-9a-fA-F]{1,64}$/.test(row.tokenBalance) &&
+      (body.includeZero === true || BigInt(row.tokenBalance) > 0n))
+    const metadata = await mapLimit(balances, 8, async row => ({
+      row, token: await getTokenMetadata(body.chainId, row.contractAddress, key),
+    }))
+    const tokens = metadata.map(({ row, token }) => ({
+      address: row.contractAddress,
+      balanceRaw: BigInt(row.tokenBalance).toString(),
+      ...(token ? { metadata: token, balance: decimalBalance(row.tokenBalance, token.decimals) } : { metadataAvailable: false }),
+    }))
+    const nextPageKey = safeString(tokenResult.pageKey, 4096) ? tokenResult.pageKey : ''
+    return reply(200, {
+      chainId: body.chainId,
+      address: body.address,
+      provider: 'alchemy',
+      blockNumber,
+      native: {
+        symbol: CHAIN_ID[body.chainId].nativeSymbol,
+        balanceRaw: BigInt(nativeBalance).toString(),
+        balance: decimalBalance(nativeBalance, 18),
+      },
+      tokens,
+      ...(nextPageKey ? { nextPageKey } : {}),
+      capturedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_assets_unavailable' })
+  }
+}
+function validPriceRequest(body) {
+  return exactFields(body, ['chainId', 'tokens']) && validChainId(body.chainId) &&
+    Array.isArray(body.tokens) && body.tokens.length >= 1 && body.tokens.length <= PRICE_TOKEN_LIMIT &&
+    body.tokens.every(validAddress)
+}
+async function prices(event, reply) {
+  const body = bodyOf(event)
+  if (!validPriceRequest(body)) return reply(400, { error: 'market_prices_invalid_request' })
+  const tokens = [...new Map(body.tokens.map(address => [address.toLowerCase(), address])).values()]
+  try {
+    const rows = await mapLimit(tokens, 8, async address => {
+      const key = `${body.chainId}:${address.toLowerCase()}`
+      const cached = priceCache.get(key)
+      if (cached?.until > Date.now()) return cached.price
+      const url = new URL('https://li.quest/v1/token')
+      url.searchParams.set('chain', String(body.chainId))
+      url.searchParams.set('token', address)
+      let price = null
+      try {
+        const { value } = await fetchJson(url.toString(), { limit: 128 * 1024 })
+        const token = sanitizeToken(value, body.chainId)
+        const priceUsd = token?.priceUSD
+        if (token && sameAddress(token.address, address) && priceUsd !== undefined && Number(priceUsd) >= 0) {
+          price = {
+            address: token.address,
+            priceUsd,
+            ...(token.verificationStatus ? { verificationStatus: token.verificationStatus } : {}),
+            observedAt: new Date().toISOString(),
+          }
+        }
+      } catch (error) {
+        if (error?.providerStatus === 429 || error?.providerStatus === 502) throw error
+      }
+      maxAgeCache(priceCache, 1000, 15_000)
+      priceCache.set(key, { price, until: Date.now() + 15_000 })
+      return price
+    })
+    const prices = rows.filter(Boolean)
+    const returned = new Set(prices.map(item => item.address.toLowerCase()))
+    return reply(200, {
+      chainId: body.chainId,
+      provider: 'lifi',
+      prices,
+      missingTokens: tokens.filter(address => !returned.has(address.toLowerCase())),
+      capturedAt: new Date().toISOString(),
+      cacheSeconds: 15,
+    })
+  } catch (error) {
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_prices_unavailable' })
+  }
+}
+function validTransferCursor(value) {
+  return value === undefined || (exactFields(value, ['outgoing', 'incoming']) &&
+    ['outgoing', 'incoming'].every(key =>
+      value[key] === undefined || (safeString(value[key], 4096) && !/[^\x21-\x7e]/.test(value[key]))))
+}
+function normalizeTransfer(row, direction, chainId) {
+  if (!isObject(row) || !TX_HASH.test(row.hash || '') ||
+      !validAddress(row.from) || !validAddress(row.to) ||
+      typeof row.blockNum !== 'string' || !HEX_UINT.test(row.blockNum) ||
+      !ALLOWED_TRANSFER_CATEGORIES.has(row.category)) return null
+  const rawValue = row.rawContract?.value
+  const rawDecimals = row.rawContract?.decimal
+  if (typeof rawValue !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(rawValue) ||
+      typeof rawDecimals !== 'string' || !/^0x[0-9a-fA-F]{1,2}$/.test(rawDecimals)) return null
+  const decimals = Number.parseInt(rawDecimals.slice(2), 16)
+  if (decimals < 0 || decimals > 36) return null
+  const tokenAddress = validAddress(row.rawContract?.address) ? row.rawContract.address : null
+  const timestamp = typeof row.metadata?.blockTimestamp === 'string' &&
+    Number.isFinite(Date.parse(row.metadata.blockTimestamp)) ? row.metadata.blockTimestamp : undefined
+  const amount = decimalBalance(rawValue, decimals)
+  return {
+    chainId,
+    hash: row.hash,
+    blockNumber: row.blockNum,
+    from: row.from,
+    to: row.to,
+    amountRaw: BigInt(rawValue).toString(),
+    amount,
+    decimals,
+    asset: safeName(row.asset, 32),
+    category: row.category,
+    direction,
+    ...(tokenAddress ? { tokenAddress } : {}),
+    ...(timestamp ? { timestamp } : {}),
+  }
+}
+async function transferPage(key, chainId, address, direction, fromBlock, toBlock, pageKey, categories) {
+  const filter = {
+    fromBlock,
+    toBlock,
+    ...(direction === 'outgoing' ? { fromAddress: address } : { toAddress: address }),
+    category: categories,
+    excludeZeroValue: true,
+    withMetadata: true,
+    maxCount: TRANSFER_PAGE_SIZE,
+    ...(pageKey ? { pageKey } : {}),
+  }
+  const result = await alchemyRequest(chainId, 'alchemy_getAssetTransfers', [filter], key)
+  if (!isObject(result) || !Array.isArray(result.transfers) || result.transfers.length > TRANSFER_PAGE_SIZE ||
+      (result.pageKey !== undefined && typeof result.pageKey !== 'string')) throw Error()
+  return {
+    rows: result.transfers.map(row => normalizeTransfer(row, direction, chainId)).filter(Boolean),
+    pageKey: safeString(result.pageKey, 4096) ? result.pageKey : '',
+  }
+}
+async function transfers(event, reply) {
+  const body = bodyOf(event)
+  if (!exactFields(body, ['chainId', 'address', 'fromBlock', 'toBlock', 'cursor', 'categories']) ||
+      !validChainId(body?.chainId) || !validAddress(body?.address) ||
+      (body.fromBlock !== undefined && !parseBlock(body.fromBlock)) ||
+      (body.toBlock !== undefined && !parseBlock(body.toBlock, true)) ||
+      !validTransferCursor(body.cursor) ||
+      (body.categories !== undefined && (!Array.isArray(body.categories) || body.categories.length < 1 ||
+        body.categories.length > 3 || !body.categories.every(category => ALLOWED_TRANSFER_CATEGORIES.has(category)))) ||
+      (body.categories?.includes('internal') && body.chainId === 4663))
+    return reply(400, { error: 'market_transfers_invalid_request' })
+  let key
+  try { key = await alchemyForRequest() }
+  catch { return reply(503, { error: 'market_backend_unavailable' }) }
+  try {
+    const latest = await alchemyRequest(body.chainId, 'eth_blockNumber', [], key)
+    if (!HEX_UINT.test(latest)) throw Error()
+    const latestNumber = BigInt(latest)
+    const toBlock = body.toBlock ?? 'latest'
+    const toNumber = toBlock === 'latest' ? latestNumber : BigInt(toBlock)
+    const fromNumber = body.fromBlock === undefined
+      ? (latestNumber > 10_000n ? latestNumber - 10_000n : 0n)
+      : BigInt(body.fromBlock)
+    if (fromNumber > toNumber || toNumber > latestNumber || toNumber - fromNumber > BigInt(TRANSFER_BLOCK_WINDOW))
+      return reply(400, { error: 'market_transfers_block_range_invalid' })
+    const fromBlock = `0x${fromNumber.toString(16)}`
+    const safeToBlock = `0x${toNumber.toString(16)}`
+    const categories = body.categories ?? ['external', 'erc20']
+    const [outgoing, incoming] = await Promise.all([
+      transferPage(key, body.chainId, body.address, 'outgoing', fromBlock, safeToBlock,
+        body.cursor?.outgoing, categories),
+      transferPage(key, body.chainId, body.address, 'incoming', fromBlock, safeToBlock,
+        body.cursor?.incoming, categories),
+    ])
+    const unique = new Map()
+    for (const row of [...outgoing.rows, ...incoming.rows]) {
+      const key = `${row.hash.toLowerCase()}:${row.category}:${row.tokenAddress?.toLowerCase() ?? ''}:${row.direction}`
+      unique.set(key, row)
+    }
+    const rows = [...unique.values()].sort((a, b) =>
+      BigInt(a.blockNumber) === BigInt(b.blockNumber)
+        ? b.hash.localeCompare(a.hash)
+        : BigInt(a.blockNumber) > BigInt(b.blockNumber) ? -1 : 1)
+    return reply(200, {
+      chainId: body.chainId,
+      address: body.address,
+      provider: 'alchemy',
+      fromBlock,
+      toBlock: safeToBlock,
+      transfers: rows,
+      ...(outgoing.pageKey || incoming.pageKey ? {
+        nextCursor: {
+          ...(outgoing.pageKey ? { outgoing: outgoing.pageKey } : {}),
+          ...(incoming.pageKey ? { incoming: incoming.pageKey } : {}),
+        },
+      } : {}),
+      capturedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_transfers_unavailable' })
+  }
+}
+async function evmMarket(event, { issuer, audience, reply }) {
+  const auth = authorize(event, { issuer, audience })
+  if (auth) return authError(auth, reply)
+  const method = event?.requestContext?.http?.method || event?.httpMethod
+  const path = event?.rawPath || event?.path || '/'
+  if (method === 'GET' && path === '/v1/market/networks') return networks(reply)
+  if (method === 'POST' && path === '/v1/market/assets') return assets(event, reply)
+  if (method === 'POST' && path === '/v1/market/prices') return prices(event, reply)
+  if (method === 'POST' && path === '/v1/market/transfers') return transfers(event, reply)
+  if (method === 'POST' && path === '/v1/trade/lifi/quote') return quote(event, reply)
+  if (method === 'POST' && path === '/v1/trade/lifi/status') return lifiStatus(event, reply)
+  return reply(404, { error: 'not_found' })
+}
+
+module.exports = { evmMarket }

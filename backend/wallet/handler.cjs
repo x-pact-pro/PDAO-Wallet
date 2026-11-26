@@ -62,6 +62,14 @@ exports.handler = async event => {
       const { proxy } = require('./jupiterApi.cjs')
       return await proxy(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
     }
+    if ((method === 'GET' && path === '/v1/market/networks') ||
+        (method === 'POST' && [
+          '/v1/market/assets', '/v1/market/prices', '/v1/market/transfers',
+          '/v1/trade/lifi/quote', '/v1/trade/lifi/status',
+        ].includes(path))) {
+      const { evmMarket } = require('./evmMarket.cjs')
+      return await evmMarket(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+    }
     if (method === 'POST' && path.startsWith('/v1/spr/')) {
       const { sprRead } = require('./sprGateway.cjs')
       return await sprRead(event, path.slice('/v1/spr/'.length), { db, table: TABLE,

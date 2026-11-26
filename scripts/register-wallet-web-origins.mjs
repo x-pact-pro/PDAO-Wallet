@@ -3,7 +3,15 @@ import { readFile } from 'node:fs/promises'
 
 const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
+const nativeClientId = 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5'
+const nativeCallback = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
 const origins = ['https://pdaowallet.com', 'https://www.pdaowallet.com']
+const loginConnections = [
+  { id: 'con_HuvmHPIU8XxVveaI', name: 'email' },
+  { id: 'con_kJPHKMKfFIMl8vH2', name: 'Google' },
+  { id: 'con_CVlZCC4ScZmpAmwB', name: 'Twitter' },
+  { id: 'con_b7JlmesZe6qSXoKL', name: 'username/password' },
+]
 const additions = {
   callbacks: origins.map(origin => `${origin}/auth/callback`),
   web_origins: origins,
@@ -23,7 +31,8 @@ async function request(url, options, operation) {
     signal: AbortSignal.timeout(20_000),
   })
   if (!response.ok) throw new Error(`${operation} returned HTTP ${response.status}`)
-  return response.json()
+  const body = await response.text()
+  return body ? JSON.parse(body) : {}
 }
 
 const auth = await request(`https://${tenant}/oauth/token`, {
@@ -61,4 +70,67 @@ const final = await read()
 for (const [field, wanted] of Object.entries(additions)) {
   assert.deepEqual(new Set(final[field]), new Set([...(current[field] ?? []), ...wanted]))
 }
-console.log('Verified Wallet callbacks, web origins and logout URLs for the apex and www.')
+
+const nativeTarget = `${management}/clients/${nativeClientId}`
+const nativeFields = 'client_id,app_type,callbacks,allowed_logout_urls'
+const readNative = () => request(
+  `${nativeTarget}?fields=${nativeFields}&include_fields=true`,
+  { headers },
+  'Read Wallet Android application',
+)
+const nativeCurrent = await readNative()
+assert.equal(nativeCurrent.client_id, nativeClientId)
+assert.equal(nativeCurrent.app_type, 'native')
+const nativeAdditions = {
+  callbacks: [nativeCallback],
+  allowed_logout_urls: [nativeCallback],
+}
+const nativePatch = {}
+for (const [field, wanted] of Object.entries(nativeAdditions)) {
+  const existing = nativeCurrent[field] ?? []
+  assert.ok(Array.isArray(existing) && existing.every(value => typeof value === 'string'))
+  const missing = wanted.filter(value => !existing.includes(value))
+  if (missing.length) nativePatch[field] = [...existing, ...missing]
+}
+if (Object.keys(nativePatch).length) {
+  assert.deepEqual(await readNative(), nativeCurrent, 'Wallet Android application changed during review')
+  await request(nativeTarget, {
+    method: 'PATCH',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify(nativePatch),
+  }, 'Add the Auth0 custom-domain Android callback')
+}
+const nativeFinal = await readNative()
+for (const [field, wanted] of Object.entries(nativeAdditions)) {
+  assert.deepEqual(new Set(nativeFinal[field]), new Set([...(nativeCurrent[field] ?? []), ...wanted]))
+}
+
+for (const connection of loginConnections) {
+  const connectionPath = `${management}/connections/${connection.id}/clients`
+  const readClients = () => request(connectionPath, { headers }, `Read ${connection.name} connection clients`)
+  const before = await readClients()
+  assert.ok(Array.isArray(before.clients), `${connection.name} connection returned no client list`)
+  const existingIds = new Set(before.clients.map(client => client.client_id))
+  const missingClientIds = [walletClientId, nativeClientId].filter(id => !existingIds.has(id))
+
+  if (missingClientIds.length) {
+    const reviewed = await readClients()
+    assert.deepEqual(
+      new Set(reviewed.clients.map(client => client.client_id)),
+      existingIds,
+      `${connection.name} connection clients changed during review`,
+    )
+    await request(connectionPath, {
+      method: 'PATCH',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(missingClientIds.map(client_id => ({ client_id, status: true }))),
+    }, `Enable ${connection.name} for Wallet web and Android`)
+  }
+
+  const after = await readClients()
+  const enabledIds = new Set(after.clients.map(client => client.client_id))
+  assert.ok(enabledIds.has(walletClientId), `${connection.name} is not enabled for Wallet web`)
+  assert.ok(enabledIds.has(nativeClientId), `${connection.name} is not enabled for Wallet Android`)
+}
+
+console.log('Verified Wallet web origins, Android callbacks, and four Auth0 login connections for web and Android.')

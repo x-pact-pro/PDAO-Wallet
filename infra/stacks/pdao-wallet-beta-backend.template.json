@@ -1,18 +1,36 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "PDAO Wallet beta passkey-encrypted vault backup and card early access API",
+  "Description": "PDAO Wallet beta vault, card, Solana trade, and EVM market/route API",
   "Parameters": {
+    "Auth0Issuer": {
+      "Type": "String",
+      "Default": "https://dev-xojmajo443e15z7n.us.auth0.com/",
+      "AllowedPattern": "^https://dev-xojmajo443e15z7n\\.us\\.auth0\\.com/$",
+      "Description": "Canonical production Auth0 issuer for human Wallet sessions."
+    },
+    "WalletFunctionCodeS3Key": {
+      "Type": "String",
+      "Default": "codex-evm-lifi-20261126/wallet-api-bundle-be55abd7a0b76cd947dd57af095bec6765755a56c8f82adb6cc0ebc3905721f2.zip",
+      "AllowedPattern": "^codex-[a-z0-9-]+/wallet-api-bundle-[0-9a-f]{64}\\.zip$",
+      "Description": "Content-addressed Wallet Lambda deployment artifact in pdao-wallet-prod."
+    },
     "JupiterTradeRpcSecretArn": {
       "Type": "String",
       "Default": "",
       "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(privatedao/wallet/[A-Za-z0-9/_+=.@-]+|pdao/agent-exchange/solana-rpc)-[A-Za-z0-9]{6}$",
-      "Description": "Existing Wallet or Agent Exchange Virginia Solana RPC credentials for authenticated Jupiter Trade reads. A dedicated Wallet secret may contain only ALCHEMY_API_KEY."
+      "Description": "Shared Wallet Alchemy Mainnet API key used by Solana RPC failover and EVM market reads. JSON field: ALCHEMY_API_KEY."
     },
     "JupiterApiSecretArn": {
       "Type": "String",
       "Default": "",
       "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao/wallet/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
       "Description": "Existing Wallet-owned secret containing the Jupiter Developer API key in JSON field JUP_API."
+    },
+    "LifiApiSecretArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao/wallet/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
+      "Description": "Existing Wallet-owned LI.FI API secret with exactly one JSON field: LIFI_API_KEY. Required for EVM quotes with the configured 25 bps integrator fee."
     },
     "HeliusSprSecretArn": {
       "Type": "String",
@@ -46,6 +64,18 @@
           "Fn::Equals": [
             {
               "Ref": "JupiterApiSecretArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasLifiApi": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "LifiApiSecretArn"
             },
             ""
           ]
@@ -102,10 +132,6 @@
         },
         "PointInTimeRecoverySpecification": {
           "PointInTimeRecoveryEnabled": true
-        },
-        "TimeToLiveSpecification": {
-          "AttributeName": "expiresAt",
-          "Enabled": true
         },
         "Tags": [
           {
@@ -235,6 +261,29 @@
           },
           {
             "Fn::If": [
+              "HasLifiApi",
+              {
+                "PolicyName": "PDAOLifiApiRead",
+                "PolicyDocument": {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "secretsmanager:GetSecretValue",
+                      "Resource": {
+                        "Ref": "LifiApiSecretArn"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "Ref": "AWS::NoValue"
+              }
+            ]
+          },
+          {
+            "Fn::If": [
               "HasHeliusSpr",
               {
                 "PolicyName": "PDAOSprIndexerRead",
@@ -301,9 +350,12 @@
           ]
         },
         "Code": {
-          "ZipFile": "__PDAO_SOURCE_FILE__:backend/wallet/handler.cjs"
+          "S3Bucket": "pdao-wallet-prod",
+          "S3Key": {
+            "Ref": "WalletFunctionCodeS3Key"
+          }
         },
-        "Description": "PDAO Wallet passkey-encrypted backup and card early access API",
+        "Description": "PDAO Wallet vault, card, Solana trade, and EVM market/route API",
         "MemorySize": 256,
         "Timeout": 30,
         "Environment": {
@@ -311,7 +363,9 @@
             "TABLE_NAME": {
               "Ref": "WalletTable"
             },
-            "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
+            "AUTH_ISSUER": {
+              "Ref": "Auth0Issuer"
+            },
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
             "BILLING_HUMAN_CLIENT_IDS": "wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh,njohdXm9hwDoX6xh6HYtKS6eisF5plR5",
             "JUPITER_TRADE_RPC_SECRET_ARN": {
@@ -319,6 +373,9 @@
             },
             "JUPITER_API_SECRET_ARN": {
               "Ref": "JupiterApiSecretArn"
+            },
+            "LIFI_API_SECRET_ARN": {
+              "Ref": "LifiApiSecretArn"
             },
             "HELIUS_SPR_SECRET_ARN": {
               "Ref": "HeliusSprSecretArn"
@@ -371,6 +428,27 @@
         }
       }
     },
+    "WalletAuth0JwtAuthorizer": {
+      "Type": "AWS::ApiGatewayV2::Authorizer",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "AuthorizerType": "JWT",
+        "IdentitySource": [
+          "$request.header.Authorization"
+        ],
+        "JwtConfiguration": {
+          "Audience": [
+            "https://wallet.privatedao.org/api"
+          ],
+          "Issuer": {
+            "Ref": "Auth0Issuer"
+          }
+        },
+        "Name": "pdao-wallet-auth0-jwt-managed"
+      }
+    },
     "WalletIntegration": {
       "Type": "AWS::ApiGatewayV2::Integration",
       "Properties": {
@@ -407,7 +485,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -430,7 +510,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -453,7 +535,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -476,7 +560,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -500,7 +586,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -524,11 +612,164 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "GetMarketNetworksRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "GET /v1/market/networks",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "PostMarketAssetsRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/market/assets",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "PostMarketPricesRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/market/prices",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "PostMarketTransfersRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/market/transfers",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "PostLifiQuoteRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/trade/lifi/quote",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
+        "AuthorizationScopes": []
+      }
+    },
+    "PostLifiStatusRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/trade/lifi/status",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "PostSprReadRoute": {
+      "Condition": "HasHeliusSpr",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -547,7 +788,9 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
@@ -570,11 +813,14 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "CoinbaseStartRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -593,11 +839,14 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "CoinbaseStatusRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -616,11 +865,14 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "CoinbaseCompleteRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -639,11 +891,14 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "CoinbaseCancelRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -662,11 +917,14 @@
           ]
         },
         "AuthorizationType": "JWT",
-        "AuthorizerId": "u6xyq5",
+        "AuthorizerId": {
+          "Ref": "WalletAuth0JwtAuthorizer"
+        },
         "AuthorizationScopes": []
       }
     },
     "CoinbaseLaunchRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {
@@ -688,6 +946,7 @@
       }
     },
     "CoinbaseCallbackRoute": {
+      "Condition": "HasCoinbaseOAuth",
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
         "ApiId": {

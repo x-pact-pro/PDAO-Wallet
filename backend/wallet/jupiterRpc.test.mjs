@@ -11,10 +11,12 @@ import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from '../../src/lib/assistan
 import { decodeJupiterTransaction, readJupiterIntent } from '../../src/lib/jupiterOrder'
 import { inspectJupiterSwap } from '../../src/lib/solanaTransactionSecurity'
 import { solanaMainnetRpcUrl } from '../../src/lib/solanaMainnet'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const template = JSON.parse(execFileSync(process.execPath,
   ['scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json'], { cwd: root, encoding: 'utf8' }))
+const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/jupiter-shared-v2-order.json', import.meta.url)))
 const issuer = 'https://wallet-auth.example/', arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/test-ABC123'
@@ -33,7 +35,7 @@ function packaged(upstream = vi.fn(async (_url, init) => ok(JSON.parse(init.body
   const logs = vi.fn(), exports = {}
   class Command { constructor(input) { this.input = input } }
   class SecretsManagerClient { send(command) { return secret(command.input) } }
-  runInNewContext(template.Resources.WalletFunction.Properties.Code.ZipFile, {
+  runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, fetch: upstream, console: { info: logs, error: logs, warn: logs },
     process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: BILLING_API_AUDIENCE, BILLING_HUMAN_CLIENT_IDS: 'wallet-client', JUPITER_TRADE_RPC_SECRET_ARN: arn, ...overrides } },
     require(name) {

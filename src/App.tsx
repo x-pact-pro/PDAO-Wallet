@@ -670,7 +670,7 @@ function App() {
       setOpenOnDeviceTools(true)
       enter('wallet')
     }
-    return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('email')} onCreateWallet={() => enterOnDeviceWallets('create')} onRestoreWallet={() => enterOnDeviceWallets('restore')} onConnectWeb3={() => enter('wallet')} />
+    return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('Username-Password-Authentication')} onCreateWallet={() => enterOnDeviceWallets('create')} onRestoreWallet={() => enterOnDeviceWallets('restore')} onConnectWeb3={() => enter('wallet')} />
   }
 
   const toggleSidebar = () => setSidebarCollapsed(current => {
