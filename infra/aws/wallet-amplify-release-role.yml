@@ -46,7 +46,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - amplify:ListJobs
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
               - Sid: MirrorVerifiedBuildToWalletDomainApp
                 Effect: Allow
                 Action:
