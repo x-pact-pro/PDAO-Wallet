@@ -2,10 +2,11 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: Branch-scoped GitHub OIDC role for CI-gated PDAO Wallet Amplify deployments.
 
 Parameters:
-  Repository:
+  GitHubSubjectPrefix:
     Type: String
-    Default: x-pact-pro/PDAO-Wallet
-    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    Default: repo:x-pact-pro@264253633/PDAO-Wallet@1460681150
+    AllowedPattern: "^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$"
+    Description: GitHub Actions immutable OIDC subject prefix for the wallet repository.
 
 Resources:
   WalletAmplifyReleaseRole:
@@ -25,7 +26,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${Repository}:ref:refs/heads/main"
+                token.actions.githubusercontent.com:sub: !Sub "${GitHubSubjectPrefix}:ref:refs/heads/main"
       Policies:
         - PolicyName: DeployOnlyWalletMainBranches
           PolicyDocument:
@@ -45,12 +46,12 @@ Resources:
                 Effect: Allow
                 Action:
                   - amplify:ListJobs
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
               - Sid: MirrorVerifiedBuildToWalletDomainApp
                 Effect: Allow
                 Action:
                   - amplify:StartDeployment
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/deployments/start
               - Sid: ReadWalletDomainDeploymentJobs
                 Effect: Allow
                 Action:

@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T07:55:10Z",
+    "generated": "2026-11-26T09:09:52Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "8027684f99c545c82b5c7e098c84da8c46665df7",
-    "short": "8027684",
-    "message": "Add CI-gated Amplify release automation",
-    "date": "2026-11-26T09:55:00+02:00",
+    "sha": "0df14f53dcb25c462088f8cfcf850807a0697e04",
+    "short": "0df14f5",
+    "message": "Scope Amplify mirror permission to deployment start",
+    "date": "2026-11-26T11:09:41+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 0
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

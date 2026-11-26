@@ -41,7 +41,7 @@ def list_previous_release() -> dict:
     token = None
     jobs = []
     while True:
-        request = {"appId": SOURCE_APP, "branchName": BRANCH, "maxResults": 100}
+        request = {"appId": SOURCE_APP, "branchName": BRANCH, "maxResults": 50}
         if token:
             request["nextToken"] = token
         page = amplify.list_jobs(**request)
@@ -51,9 +51,10 @@ def list_previous_release() -> dict:
             break
     for job in jobs:
         commit = job.get("commitId", "")
+        # Amplify ListJobs summaries omit jobType. Successful jobs pinned to a
+        # full commit are valid reproducible rollback sources; HEAD jobs are not.
         if (
             job.get("status") == "SUCCEED"
-            and job.get("jobType") == "RELEASE"
             and len(commit) == 40
             and all(char in "0123456789abcdefABCDEF" for char in commit)
         ):
