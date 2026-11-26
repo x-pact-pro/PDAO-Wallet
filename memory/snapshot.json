@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T07:23:54Z",
+    "generated": "2026-11-26T07:55:10Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "a7172b706389bff7deb25c907563c88c76494928",
-    "short": "a7172b7",
-    "message": "Restore wallet trading routes and production recovery",
-    "date": "2026-11-26T09:23:43+02:00",
+    "sha": "8027684f99c545c82b5c7e098c84da8c46665df7",
+    "short": "8027684",
+    "message": "Add CI-gated Amplify release automation",
+    "date": "2026-11-26T09:55:00+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 503
+    "files_changed": 0
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-26 — 8027684
+
+**Commit:** `8027684` — Add CI-gated Amplify release automation
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — a7172b7
 
 **Commit:** `a7172b7` — Restore wallet trading routes and production recovery
