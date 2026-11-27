@@ -16,7 +16,7 @@ function fixture(overrides = {}) {
   const context = {
     authRequestInFlight: { current: false }, authLoading: false,
     isAuthenticated: false, authEnvironmentMismatch: false, authEnabled: true,
-    CARD_API_AUDIENCE: audience, nativeAuth: false, extensionRuntime: false,
+    CARD_API_AUDIENCE: audience, nativeAuth: false, extensionRuntime: false, selectedTradeVenue: 'jupiter',
     setToast: message => toasts.push(message),
     loginWithRedirect: async options => { calls.push(options) },
     openNativeAuthUrl: () => { throw new Error('Native external UI forbidden in this fixture') },
