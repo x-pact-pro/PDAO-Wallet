@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — b921b24
+
+**Commit:** `b921b24` — fix: improve EVM token selection and Arc precision
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — fbe4378
 
 **Commit:** `fbe4378` — fix: patch elliptic nonce truncation vulnerability (#26)

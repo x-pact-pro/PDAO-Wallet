@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T21:54:43Z",
+    "generated": "2026-11-27T23:22:00Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "fbe4378d5b7e8731e64d849220510be6a9a0bf8f",
-    "short": "fbe4378",
-    "message": "fix: patch elliptic nonce truncation vulnerability (#26)",
-    "date": "2026-11-27T23:54:33+02:00",
+    "sha": "b921b24143c3f4b33e79903fb9b409dd247e6c6c",
+    "short": "b921b24",
+    "message": "fix: improve EVM token selection and Arc precision",
+    "date": "2026-11-28T01:21:39+02:00",
     "branch": "main",
-    "author": "Fahd Kotb",
-    "files_changed": 22
+    "author": "X-PACT Agent",
+    "files_changed": 7
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
