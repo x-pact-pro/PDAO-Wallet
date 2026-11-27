@@ -76,7 +76,7 @@ import { sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
-import { finishManualSignIn, type SignInSection } from './lib/signInDestination'
+import { finishManualSignIn, signInTradeVenue, type SignInSection } from './lib/signInDestination'
 import { initializeMobileWalletAdapter, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
 import { nativeMobileWalletFailure } from './lib/nativeMobileWallet'
 import { CardEarlyAccess, CARD_API_AUDIENCE } from './CardEarlyAccess'
@@ -203,7 +203,8 @@ function App() {
   const [serviceState, setServiceState] = useState<'loading' | 'live' | 'unavailable'>('loading')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All services')
-  const [selectedTradeVenue, setTradeVenue] = useState<TradeVenue>('jupiter')
+  const [selectedTradeVenue, setTradeVenue] = useState<TradeVenue>(() =>
+    signInTradeVenue({ tradeVenue: sessionStorage.getItem('pdao-pending-trade-venue') }) ?? 'jupiter')
   const tradeVenue = entry?.kind === 'jupiter' || entry?.kind === 'ethereum' ? entry.kind : selectedTradeVenue
   const [tradeMode, setTradeMode] = useState<'market' | 'limit'>('market')
   const [externalPair, setExternalPair] = useState<MarketPair | null>(null)
@@ -229,6 +230,17 @@ function App() {
     sessionStorage.setItem('pdao-entered', '1')
     setWelcome(false)
   }, [isAuthenticated])
+  useEffect(() => {
+    const restoreTradeVenue = () => {
+      const venue = signInTradeVenue({ tradeVenue: sessionStorage.getItem('pdao-pending-trade-venue') })
+      if (!venue) return
+      sessionStorage.removeItem('pdao-pending-trade-venue')
+      setTradeVenue(venue)
+    }
+    window.addEventListener('pdao-auth-trade-venue', restoreTradeVenue)
+    restoreTradeVenue()
+    return () => window.removeEventListener('pdao-auth-trade-venue', restoreTradeVenue)
+  }, [])
   useEffect(() => {
     const reportAuthError = (event: Event) => {
       authRequestInFlight.current = false
@@ -626,7 +638,7 @@ function App() {
         ...(walletApiAccess ? { audience: CARD_API_AUDIENCE } : {}),
         ...(extensionRuntime ? { redirect_uri: extensionAuthRedirectUri() } : {}),
       },
-      appState: { walletSection: destination },
+      appState: { walletSection: destination, ...(destination === 'trade' ? { tradeVenue: selectedTradeVenue } : {}) },
       ...(nativeAuth ? { openUrl: openNativeAuthUrl } : {}),
       ...(extensionRuntime ? { openUrl: async (url: string) => { await finishManualSignIn(await openExtensionAuthUrl(url), handleRedirectCallback) } } : {}),
     }).catch(() => {
