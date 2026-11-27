@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T20:56:37Z",
+    "generated": "2026-11-27T21:54:43Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "afd08a9dafebd1a38903b07d9ee8b1077f481e74",
-    "short": "afd08a9",
-    "message": "Document shared optional Shyft RPC credential",
-    "date": "2026-11-27T22:56:28+02:00",
+    "sha": "fbe4378d5b7e8731e64d849220510be6a9a0bf8f",
+    "short": "fbe4378",
+    "message": "fix: patch elliptic nonce truncation vulnerability (#26)",
+    "date": "2026-11-27T23:54:33+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 1
+    "files_changed": 22
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
