@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T16:23:03Z",
+    "generated": "2026-11-27T20:28:46Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "36e118a470ba47981e5eb9529a5b43620769f4f2",
-    "short": "36e118a",
-    "message": "Restore direct EVM trade entry and auth-safe draft recovery",
-    "date": "2026-11-27T18:22:51+02:00",
+    "sha": "f976c81b4c4279e659de0794eeeb92bfafab6c10",
+    "short": "f976c81",
+    "message": "Add safe RPC settings and fix shared Shyft credential validation",
+    "date": "2026-11-27T22:28:37+02:00",
     "branch": "main",
-    "author": "X-PACT Agent",
-    "files_changed": 12
+    "author": "Fahd Kotb",
+    "files_changed": 11
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "c9aaeae882cd9d64686f4dd9b79905b41b4c80906fb2bf10bc20c6cc67fce195",
+    "src/App.tsx": "0ee2b31e9803e79cfbf9685e2685756fdccdfa399cee8609abf64a73131f1a25",
     "src/auth.ts": "missing",
     "AGENTS.md": "baea73e4215ec010a01f40537ae63b3138ca3f9c9e678d9287762835e2ad1974",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
