@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — bcc95ab
+
+**Commit:** `bcc95ab` — Fix custom-domain auth and enable protected EVM routes
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-26 — 286a00f
 
 **Commit:** `286a00f` — Enable reviewed WalletConnect signing on EVM Mainnets (#21)

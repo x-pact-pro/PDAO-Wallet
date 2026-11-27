@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-26T11:13:44Z",
+    "generated": "2026-11-27T04:38:58Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "286a00f7e25b74b116834cf35bb217aacaafa71c",
-    "short": "286a00f",
-    "message": "Enable reviewed WalletConnect signing on EVM Mainnets (#21)",
-    "date": "2026-11-26T13:13:36+02:00",
+    "sha": "bcc95ab72bd48340c7df7b4e444d68f3882bdf10",
+    "short": "bcc95ab",
+    "message": "Fix custom-domain auth and enable protected EVM routes",
+    "date": "2026-11-27T06:38:50+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 9
+    "files_changed": 0
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "625b1b9dcbaac4addee8585cca692f7a35d76b77697ea345e2296c7d1a901728",
+    "src/App.tsx": "b1d2a70752e07ea145648050972a6d5363dfcd8a7d1e2abdb840d1fa8e58cae9",
     "src/auth.ts": "missing",
     "AGENTS.md": "baea73e4215ec010a01f40537ae63b3138ca3f9c9e678d9287762835e2ad1974",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"
