@@ -46,6 +46,46 @@ it('preserves native dust and exact lamport quantities, and deduplicates EVM own
   expect(large[0].amount).toBe('9007199.254740993')
 })
 
+it('uses a verified custom Mainnet RPC only for portfolio reads and falls back to configured RPCs', async () => {
+  const values = new Map<string, string>()
+  const sessionStore = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value) },
+  }
+  vi.stubGlobal('window', {
+    location: { origin: 'https://wallet.example' },
+    sessionStorage: sessionStore,
+    PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture', robinhoodRpc: '', arcRpc: '' } },
+  })
+  const customEndpoint = 'https://base-owned-rpc.example.org/rpc'
+  portfolio.setPortfolioReadRpc('base-mainnet', customEndpoint)
+  const requests: { url: string; method: string }[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
+    const call = JSON.parse(String(options.body))
+    requests.push({ url: String(input), method: call.method })
+    const result = call.method === 'eth_chainId'
+      ? call.params === undefined ? '0x2105' : ({
+          'https://base-owned-rpc.example.org/rpc': '0x2105',
+          'https://ethereum-rpc.publicnode.com': '0x1',
+          'https://mainnet.base.org': '0x2105',
+          'https://arb1.arbitrum.io/rpc': '0xa4b1',
+          'https://rpc.mainnet.chain.robinhood.com': '0x1237',
+          'https://api.mainnet-beta.solana.com': solanaMainnet,
+        }[String(input)] ?? '0x13b2')
+      : '0x1'
+    return Response.json({ jsonrpc: '2.0', id: call.id, result })
+  })
+  try {
+    const results = await portfolio.readPortfolioBalances({ solana: [], ethereum: [ethOwner] })
+    expect(requests.some(request => request.url === customEndpoint && request.method === 'eth_chainId')).toBe(true)
+    expect(requests.some(request => request.url === customEndpoint && request.method === 'eth_getBalance')).toBe(true)
+    expect(requests.some(request => request.url === customEndpoint && /send|sign/i.test(request.method))).toBe(false)
+    expect(results.find(balance => balance.network === 'base-mainnet')?.amount).toBe('0.000000000000000001')
+  } finally {
+    portfolio.setPortfolioReadRpc('base-mainnet', null)
+  }
+})
+
 function splAccount(program: string, contract = mint, wallet = owner, raw = '25000001') {
   return { pubkey: tokenAccount, account: { owner: program, data: { parsed: { type: 'account', info: { owner: wallet, mint: contract, tokenAmount: { amount: raw, decimals: 6, uiAmountString: '25.000001' } } } } } }
 }

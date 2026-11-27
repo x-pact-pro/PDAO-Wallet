@@ -141,7 +141,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
-  settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and review wallet connection permissions.' },
+  settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface, manage wallet connections and choose optional read-only network sources.' },
   ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
 }
 
@@ -824,7 +824,12 @@ function App() {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
           if (authEnabled && authConfig.dockConnection) startHumanSignIn(authConfig.dockConnection, 'identity')
         }} />}
-        {section === 'settings' && <SettingsPage authenticated={isAuthenticated} connectedWalletCount={connectedWallets.length} onNavigate={changeSection} />}
+        {section === 'settings' && <SettingsPage
+          authenticated={isAuthenticated}
+          connectedWalletCount={connectedWallets.length}
+          onNavigate={changeSection}
+          onRpcChange={() => setPortfolioRefreshNonce(current => current + 1)}
+        />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}
           id="pdao-assistant" aria-label="PDAO Agent">
