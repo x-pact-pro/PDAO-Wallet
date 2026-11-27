@@ -3,6 +3,7 @@
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+|pdao\/agent-exchange\/solana-rpc)-[A-Za-z0-9]{6}$/
+const HELIUS_SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const KEY = /^[A-Za-z0-9_-]{16,256}$/
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
@@ -71,26 +72,33 @@ async function credentials(arn) {
 async function loadKeys(arn) {
   const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
   secrets ??= new SecretsManagerClient({})
-  const secret = await secrets.send(new GetSecretValueCommand({ SecretId: arn }), { abortSignal: AbortSignal.timeout(3000) })
-  let value
-  try { value = JSON.parse(secret.SecretString) }
-  catch {
-    value = Object.create(null)
-    for (const row of String(secret.SecretString ?? '').split(/\r?\n/)) {
-      const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(row)
-      if (!match) continue
-      const raw = match[2]
-      value[match[1]] = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"))
-        ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '')
+  const readSecret = async secretArn => secrets.send(new GetSecretValueCommand({ SecretId: secretArn }), { abortSignal: AbortSignal.timeout(3000) })
+  const parseSecret = secret => {
+    let value
+    try { value = JSON.parse(secret.SecretString) }
+    catch {
+      value = Object.create(null)
+      for (const row of String(secret.SecretString ?? '').split(/\r?\n/)) {
+        const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(row)
+        if (!match) continue
+        const raw = match[2]
+        value[match[1]] = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"))
+          ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '')
+      }
     }
+    return value
   }
-  const allowed = ['HELIUS_API_KEY', 'ALCHEMY_API_KEY', 'AGENT_GATEWAY_SOLANA_RPC_PRIMARY', 'AGENT_GATEWAY_SOLANA_WS_PRIMARY']
+  const secret = await readSecret(arn)
+  const value = parseSecret(secret)
+  const allowed = ['HELIUS_API_KEY', 'ALCHEMY_API_KEY', 'SHYFT_API_KEY', 'AGENT_GATEWAY_SOLANA_RPC_PRIMARY', 'AGENT_GATEWAY_SOLANA_WS_PRIMARY']
   if (!fields(value, allowed)) throw Error()
-  const helius = value.HELIUS_API_KEY
+  let helius = value.HELIUS_API_KEY
   const alchemy = value.ALCHEMY_API_KEY
+  const shyft = value.SHYFT_API_KEY
   const quicknode = value.AGENT_GATEWAY_SOLANA_RPC_PRIMARY
   if (helius !== undefined && (typeof helius !== 'string' || !KEY.test(helius))) throw Error()
   if (typeof alchemy !== 'string' || !KEY.test(alchemy)) throw Error()
+  if (shyft !== undefined && (typeof shyft !== 'string' || !KEY.test(shyft))) throw Error()
   if (quicknode !== undefined) {
     if (typeof quicknode !== 'string') throw Error()
     const endpoint = new URL(quicknode)
@@ -98,7 +106,15 @@ async function loadKeys(arn) {
     if (endpoint.protocol !== 'https:' || !/^[-a-z0-9]+\.solana-mainnet\.quiknode\.pro$/i.test(endpoint.hostname) ||
         !supportedPath || endpoint.search || endpoint.hash || endpoint.username || endpoint.password || endpoint.port) throw Error()
   }
-  const keys = { helius, quicknode, alchemy, sensitive: [helius, quicknode, alchemy].filter(Boolean) }
+  const heliusArn = process.env.HELIUS_SPR_SECRET_ARN
+  if (helius === undefined && heliusArn) {
+    if (!HELIUS_SECRET.test(heliusArn)) throw Error()
+    const heliusSecret = parseSecret(await readSecret(heliusArn))
+    if (!fields(heliusSecret, ['HELIUS_API_KEY']) || typeof heliusSecret.HELIUS_API_KEY !== 'string' ||
+        !KEY.test(heliusSecret.HELIUS_API_KEY)) throw Error()
+    helius = heliusSecret.HELIUS_API_KEY
+  }
+  const keys = { helius, quicknode, shyft, alchemy, sensitive: [helius, quicknode, shyft, alchemy].filter(Boolean) }
   cached = { arn, keys, until: Date.now() + 60_000 }
   return keys
 }
@@ -151,8 +167,8 @@ async function providerRead(url, request, keys) {
   // Preserve u64 JSON number tokens and bank evidence, including result.value.err, byte for byte.
   return raw
 }
-async function jupiterRead(event, { issuer, audience, reply }) {
-  try { principalFromVerifiedAuthorizer(event, { issuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
+async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
+  try { principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
   catch (e) { return reply(e.statusCode === 401 ? 401 : 503, { error: 'trade_rpc_authorization_required' }) }
   const request = parseRequest(event)
   if (!request) return reply(400, { error: 'trade_rpc_invalid_request' })
@@ -162,6 +178,7 @@ async function jupiterRead(event, { issuer, audience, reply }) {
   try {
     const providers = [
       ...(keys.helius ? [`https://mainnet.helius-rpc.com/?api-key=${keys.helius}`] : []),
+      ...(keys.shyft ? [`https://rpc.shyft.to/?api_key=${keys.shyft}`] : []),
       ...(keys.quicknode ? [keys.quicknode] : []),
       `https://solana-mainnet.g.alchemy.com/v2/${keys.alchemy}`,
     ]

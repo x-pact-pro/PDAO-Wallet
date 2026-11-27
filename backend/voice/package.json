@@ -2,7 +2,7 @@
   "name": "pdao-wallet-voice",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": { "node": "24.10.0" },
   "scripts": { "start": "node server.mjs", "test": "node --test *.test.mjs" },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "3.1175.0",

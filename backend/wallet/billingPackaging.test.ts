@@ -29,7 +29,8 @@ function packaged(env = {}) {
   const exports: any = {}
   runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, Date, fetch: io, console: { info: vi.fn(), error: vi.fn() },
-    process: { env: { ...lambda.Properties.Environment.Variables, AUTH_ISSUER: issuer, ...env } },
+    process: { env: { ...lambda.Properties.Environment.Variables, AUTH_ISSUER: issuer,
+      AUTH_ISSUER_ALIASES: '', ...env } },
     require: (name: string) => {
       if (name === 'node:crypto') return nodeRequire(name)
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, PutItemCommand, GetItemCommand }

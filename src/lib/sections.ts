@@ -1,6 +1,6 @@
 const sections = [
   'overview', 'markets', 'trade', 'alpha', 'exchange', 'wallet',
-  'bots', 'payments', 'cards', 'identity', 'ask',
+  'bots', 'payments', 'cards', 'identity', 'settings', 'ask',
 ] as const
 
 export type Section = typeof sections[number]

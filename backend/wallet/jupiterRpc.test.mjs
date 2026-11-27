@@ -121,6 +121,29 @@ describe('Wallet Jupiter Trade RPC', () => {
     expect(p.upstream).toHaveBeenCalledOnce()
     expect(p.logs).not.toHaveBeenCalled()
   })
+  it('uses the Helius SPR secret as the Helius Solana RPC credential when the shared RPC secret omits it', async () => {
+    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)), { HELIUS_SPR_SECRET_ARN: 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/helius-spr-ABC123' })
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
+      .mockResolvedValueOnce({ SecretString: JSON.stringify({ HELIUS_API_KEY: keys.HELIUS_API_KEY }) })
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.secret).toHaveBeenCalledTimes(2)
+    expect(p.upstream.mock.calls[0][0]).toBe(`https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`)
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+  it('uses Shyft from the existing Solana RPC secret as a server-side failover', async () => {
+    const p = packaged()
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
+      HELIUS_API_KEY: keys.HELIUS_API_KEY, SHYFT_API_KEY: 'fixture-only-shyft-key', ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+    }) })
+    p.upstream.mockRejectedValueOnce(TypeError(keys.HELIUS_API_KEY)).mockResolvedValueOnce(ok('1', genesis))
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
+      `https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`,
+      'https://rpc.shyft.to/?api_key=fixture-only-shyft-key',
+    ])
+    expect(p.upstream.mock.calls[0][1].body).toBe(p.upstream.mock.calls[1][1].body)
+    expect(p.logs).not.toHaveBeenCalled()
+  })
   it('supports a dedicated Alchemy-only Wallet secret', async () => {
     const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
     p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })

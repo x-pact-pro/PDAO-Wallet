@@ -20,7 +20,7 @@ export function assertProviderConformance(surface) {
   if (policy.schemaVersion !== 1 || policy.critical !== true) fail('policy must be schema v1 and critical')
   if (nodeMajor !== policy.nodeMajor) fail(`Node ${policy.nodeMajor} is required; found ${process.versions.node}`)
   if (process.versions.node !== policy.nodeVersion) fail(`Node ${policy.nodeVersion} is required; found ${process.versions.node}`)
-  if (packageJson.engines?.node !== `${policy.nodeMajor}.x`) fail(`package engines.node must be ${policy.nodeMajor}.x`)
+  if (packageJson.engines?.node !== policy.nodeVersion) fail(`package engines.node must be ${policy.nodeVersion}`)
   if (readFileSync(resolve(projectRoot, '.nvmrc'), 'utf8').trim() !== policy.nodeVersion) fail('.nvmrc must match nodeVersion')
   if (policy.toolchains?.rust?.required === false && existsSync(resolve(projectRoot, 'Cargo.toml'))) {
     fail('Cargo.toml exists but Rust is not declared as a production toolchain')

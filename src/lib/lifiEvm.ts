@@ -1,6 +1,21 @@
-import { createClient, getChains, getQuote, getStatus, getTokens } from '@lifi/sdk'
+import { createClient, getChains, getTokens } from '@lifi/sdk'
+import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
 
 const client = createClient({ integrator: 'pdao-wallet' })
+const SUPPORTED_EVM_MAINNETS = new Set([1, 8453, 42161, 4663, 5042])
+type WalletApiTokenGetter = (options: BillingTokenOptions) => Promise<string | undefined>
+type WalletApiOptions = { getToken: WalletApiTokenGetter; signal?: AbortSignal; fetchImpl?: typeof fetch }
+
+type LifiRouteStatus = {
+  txHash: string
+  fromChainId: number
+  toChainId: number
+  status: string
+  substatus?: string
+  substatusMessage?: string
+  sending?: { txHash: string; from?: string; to?: string; amount?: string; tokenSymbol?: string }
+  receiving?: { txHash?: string; to?: string; amount?: string; tokenSymbol?: string }
+}
 
 export type LifiEvmChain = {
   id: number
@@ -81,8 +96,10 @@ type LifiQuoteValidation = {
 
 export async function loadLifiEvmChains(signal?: AbortSignal): Promise<LifiEvmChain[]> {
   const rows = await getChains(client, undefined, { signal })
-  return rows.filter((row) => row.chainType === 'EVM' && row.mainnet && row.id > 0 &&
+  return rows.filter((row) => SUPPORTED_EVM_MAINNETS.has(row.id) && row.chainType === 'EVM' && row.mainnet &&
     Number.isSafeInteger(row.id) && row.metamask?.rpcUrls?.length > 0 &&
+    Number.isInteger(row.metamask.nativeCurrency?.decimals) && row.metamask.nativeCurrency.decimals >= 0 &&
+    row.metamask.nativeCurrency.decimals <= 36 &&
     row.nativeToken?.chainId === row.id && row.metamask.chainId.toLowerCase() === `0x${row.id.toString(16)}` &&
     /^0x[0-9a-fA-F]{40}$/.test(row.diamondAddress ?? ''))
     .map((row) => row as unknown as LifiEvmChain)
@@ -145,25 +162,76 @@ export function validateLifiEvmQuote(quote: unknown, input: LifiQuoteValidation)
   return route
 }
 
-export async function requestLifiEvmQuote(input: LifiQuoteValidation & {
-  slippage: number
-  signal?: AbortSignal
-}): Promise<LifiEvmQuote> {
-  const quote = await getQuote(client, {
-    fromChain: input.fromChainId,
+async function walletApiRequest(
+  path: string,
+  body: unknown,
+  { getToken, signal, fetchImpl = fetch }: WalletApiOptions,
+) {
+  if (!['/v1/trade/lifi/quote', '/v1/trade/lifi/status'].includes(path))
+    throw new Error('Unknown Wallet LI.FI API route.')
+  if (globalThis.window?.PDAO_CONFIG?.walletApi?.origin !== BILLING_API_ORIGIN)
+    throw new Error('The protected Wallet LI.FI API is not configured for this release.')
+  const timeout = AbortSignal.timeout(15_000)
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let token: string | undefined
+  try {
+    token = await abortable(getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } }), requestSignal)
+  } catch (error) {
+    requestSignal.throwIfAborted()
+    const code = error && typeof error === 'object' && 'error' in error ? String(error.error) : ''
+    if (['login_required', 'consent_required', 'interaction_required', 'missing_refresh_token'].includes(code))
+      throw new Error('Sign in again to authorize protected LI.FI route requests.')
+    throw new Error('Wallet LI.FI API authorization is unavailable.')
+  }
+  if (typeof token !== 'string' || !token || /\s/.test(token))
+    throw new Error('Wallet LI.FI API authorization is unavailable.')
+
+  const response = await fetchImpl(`${BILLING_API_ORIGIN}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+    signal: requestSignal,
+    cache: 'no-store',
+    redirect: 'error',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  })
+  if (response.status === 401 || response.status === 403)
+    throw new Error('Sign in again to authorize protected LI.FI route requests.')
+  const length = Number(response.headers.get('content-length') ?? 0)
+  if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
+      (Number.isFinite(length) && length > 512_000))
+    throw new Error('The protected LI.FI route request is unavailable.')
+  let result: unknown
+  try {
+    const text = await response.text()
+    if (new TextEncoder().encode(text).byteLength > 512_000) throw new Error()
+    result = JSON.parse(text)
+  } catch {
+    throw new Error('The protected LI.FI route returned an invalid response.')
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result))
+    throw new Error('The protected LI.FI route returned an invalid response.')
+  return result as Record<string, unknown>
+}
+
+export async function requestLifiEvmQuote(
+  input: LifiQuoteValidation & { slippage: number; signal?: AbortSignal },
+  options: WalletApiOptions,
+): Promise<LifiEvmQuote> {
+  const result = await walletApiRequest('/v1/trade/lifi/quote', {
+    fromChainId: input.fromChainId,
+    toChainId: input.toChainId,
     fromToken: input.fromToken.address,
-    fromAmount: input.fromAmount,
-    fromAddress: input.owner,
-    toChain: input.toChainId,
     toToken: input.toToken.address,
+    fromAddress: input.owner,
     toAddress: input.owner,
+    fromAmount: input.fromAmount,
     slippage: input.slippage,
-    skipSimulation: false,
-    executionType: 'transaction',
-    gasless: false,
-    allowDestinationCall: false,
-  }, { signal: input.signal })
-  return validateLifiEvmQuote(quote, input)
+  }, { ...options, signal: options.signal ?? input.signal })
+  if (result.provider !== 'lifi' || result.preparedForUserSigning !== true || result.simulationRequired !== true)
+    throw new Error('The Wallet API did not return a protected, user-reviewed LI.FI quote.')
+  return validateLifiEvmQuote(result.quote, input)
 }
 
 export async function readLifiEvmStatus(input: {
@@ -171,14 +239,18 @@ export async function readLifiEvmStatus(input: {
   fromChainId: number
   toChainId: number
   signal?: AbortSignal
-}) {
+}, options: WalletApiOptions): Promise<LifiRouteStatus> {
   if (!/^0x[0-9a-f]{64}$/i.test(input.txHash)) throw new Error('Enter the original EVM transaction hash.')
-  const status = await getStatus(client, {
+  const result = await walletApiRequest('/v1/trade/lifi/status', {
     txHash: input.txHash,
-    fromChain: input.fromChainId,
-    toChain: input.toChainId,
-  }, { signal: input.signal })
-  if (status.sending?.txHash?.toLowerCase() !== input.txHash.toLowerCase())
+    fromChainId: input.fromChainId,
+    toChainId: input.toChainId,
+  }, { ...options, signal: options.signal ?? input.signal })
+  const status = result as unknown as LifiRouteStatus & { provider?: unknown }
+  if ((status.provider !== undefined && status.provider !== 'lifi') ||
+      status.txHash?.toLowerCase() !== input.txHash.toLowerCase() ||
+      status.fromChainId !== input.fromChainId || status.toChainId !== input.toChainId ||
+      status.sending?.txHash?.toLowerCase() !== input.txHash.toLowerCase())
     throw new Error('LI.FI status does not match the original source transaction.')
   return status
 }

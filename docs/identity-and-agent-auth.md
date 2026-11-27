@@ -18,12 +18,13 @@ username/password Universal Login for its email action; the separate
 passwordless email connection is not used by this client.
 
 The Auth0-managed `auth.pdaowallet.com` domain is verified and its TLS
-certificate is provisioned but the domain is parked. The browser, Android
-app, and Wallet APIs use only the existing tenant issuer. See
+certificate is active. The browser and Android app use it; the production API
+Gateway authorizer and Wallet/AI Lambda issuers still require coordinated
+reconciliation. See
 [the production Auth0 runbook](AUTH0_MAINNET_RUNBOOK.md) for the single
 production sign-in path. Never put a client secret in the public runtime file.
 
-The connected Descope project is named `PrivateDAO` and is confirmed as a production project in the United States. It currently has SSO, flows, roles, permissions, and access keys; tenant setup is listed as a gap. The API Resource `RS3MMqZWGRlX86xgpf8MzQ30nqSJp` is now registered for the Virginia gateway with `agent.identity.read`, `clientAccess: allowViaPolicy`, and `userAccess: deny`. No agentic client or scoped-token acceptance check is configured yet. Runtime `descope.enabled` remains `false` in `public/pdao-config.js`.
+The connected Descope project is named `PrivateDAO` (`P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`) and is the production project for agent identity, separate from wallet human sign-in. Do not add Descope to the wallet login flow. Verify its agent client and scoped-token policy against the Agent Exchange source before describing agent authorization as active. Runtime `descope.enabled` remains `false` in the human-wallet configuration.
 
 A PDAO-owned HTTP API is deployed in AWS `us-east-1` at `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. API Gateway has a native Descope JWT authorizer configured with issuer `https://api.descope.com/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`, the API URL as the exact audience, and a protected `GET /v1/agent/identity` route requiring `agent.identity.read`. The API's only allowed browser origin is now `https://pdaowallet.com`; this updates the stale Amplify-preview origin without changing authentication. Live evidence: `GET /health` returns 200; the protected identity route returns 401 without a bearer token. The Resource exists, but an approved client policy and valid scoped-token acceptance check are still pending. The UI should report **Resource created · client policy pending**.
 

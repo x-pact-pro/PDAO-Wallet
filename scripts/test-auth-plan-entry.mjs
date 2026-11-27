@@ -26,7 +26,7 @@ function fixture(overrides = {}) {
   return { calls, toasts, context, invoke }
 }
 
-for (const connection of ['google-oauth2', 'email']) {
+for (const connection of ['google-oauth2', 'Username-Password-Authentication']) {
   const f = fixture()
   f.invoke(connection)
   assert.equal(f.calls.length, 1)
@@ -34,6 +34,8 @@ for (const connection of ['google-oauth2', 'email']) {
   assert.equal(f.calls[0].authorizationParams.connection, connection)
   assert.equal(f.calls[0].authorizationParams.audience, undefined)
 }
+assert.match(source, /onEmail=\{\(\) => startHumanSignIn\('Username-Password-Authentication'\)\}/,
+  'The email sign-in action must use the wallet password connection, not Auth0 passwordless email.')
 for (const destination of ['cards', 'ask', 'bots', 'trade', 'wallet']) {
   const f = fixture({ isAuthenticated: true })
   assert.equal(f.calls.length, 0, 'Rendering does not authorize')

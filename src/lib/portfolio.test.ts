@@ -11,6 +11,7 @@ const ethOwner = '0x1234509876123450987612345098761234509876'
 const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const otherToken = '0x0000000000000000000000000000000000000022'
 const streamflowProgram = 'strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m'
+const walletMarketApi = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 let portfolio: typeof import('./portfolio')
 beforeAll(async () => {
   vi.stubGlobal('window', { PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' } } })
@@ -33,7 +34,14 @@ it('preserves native dust and exact lamport quantities, and deduplicates EVM own
     throw new Error('Unexpected RPC')
   })
   const dust = await portfolio.readPortfolioBalances({ solana: [owner], ethereum: ['0xaB', '0xAb'] })
-  expect(dust.map(balance => [balance.amount, balance.addresses])).toEqual([['0.000000001', 1], ['0.000000000000000001', 1]])
+  expect(dust.find(balance => balance.network === 'solana-mainnet')).toMatchObject({
+    amount: '0.000000001', addresses: 1,
+  })
+  expect(dust.find(balance => balance.network === 'ethereum-mainnet')).toMatchObject({
+    amount: '0.000000000000000001', addresses: 1,
+  })
+  expect(dust.filter(balance => balance.network !== 'solana-mainnet' && balance.network !== 'ethereum-mainnet')
+    .every(balance => balance.amount === null && balance.checked === 0)).toBe(true)
   const large = await portfolio.readPortfolioBalances({ solana: ['large'], ethereum: [] })
   expect(large[0].amount).toBe('9007199.254740993')
 })
@@ -89,6 +97,9 @@ function erc(contract: string, raw: string, symbol = 'USDC', decimals: string | 
 }
 
 function reply(body: unknown) { return new Response(JSON.stringify(body)) }
+function marketReply(body: unknown) {
+  return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+}
 function streamflowReply(rows: unknown[] = []) {
   return new Response(JSON.stringify(rows), { headers: { 'content-type': 'application/json', date: new Date().toUTCString() } })
 }
@@ -405,4 +416,176 @@ it('shows only the unclaimed remainder of active Streamflow recipient streams', 
     source: 'Streamflow', streamflow: true, streamIds: [active.address], raw: '700000', amount: '0.7',
     decimals: 6, contract: mint, owner,
   }])
+})
+
+it('uses the authenticated Wallet Market API for Helius Solana tokens and paginates without losing metadata', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi },
+    },
+  })
+  const requests: { page: number; authorization: string }[] = []
+  const getToken = vi.fn(async () => 'fixture-user-access-token')
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.origin === walletMarketApi) {
+      const body = JSON.parse(String(init?.body))
+      requests.push({ page: Number(body.page ?? 1), authorization: new Headers(init?.headers).get('authorization') ?? '' })
+      expect(body).toMatchObject({ network: 'solana', address: owner })
+      const page = Number(body.page ?? 1)
+      return marketReply({
+        network: 'solana-mainnet', address: owner, provider: 'helius-das', page, total: 2,
+        ...(page === 1 ? { nextPage: 2 } : {}),
+        assets: [{
+          mint: page === 1 ? mint : tokenAccount,
+          owner,
+          balanceRaw: page === 1 ? '9007199254740993' : '25000001',
+          decimals: 6,
+          source: page === 1 ? 'SPL Token' : 'Token-2022',
+          name: page === 1 ? 'Verified Helius Name' : 'Second Token',
+          symbol: page === 1 ? 'HLS' : 'TWO',
+          imageUrl: 'https://assets.coingecko.com/coins/images/1/large.png',
+        }],
+        capturedAt: new Date().toISOString(),
+        partial: false,
+      })
+    }
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
+    if (url.hostname === 'api.dexscreener.com' || url.hostname === 'api.geckoterminal.com') return reply([])
+    throw Error(`Unexpected portfolio request: ${url.href}`)
+  })
+
+  let snapshot = await portfolio.readPortfolioTokens([owner], [], undefined, getToken)
+  expect(snapshot).toMatchObject({
+    loadMoreLabel: 'Load more Solana tokens',
+    tokens: [{
+      network: 'solana-mainnet', owner, contract: mint, raw: '9007199254740993',
+      amount: '9007199254.740993', source: 'Helius DAS', name: 'Verified Helius Name', symbol: 'HLS',
+    }],
+  })
+  expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
+  expect(requests).toEqual([{ page: 1, authorization: 'Bearer fixture-user-access-token' }])
+  snapshot = await snapshot.loadMore!()
+  expect(snapshot.tokens).toHaveLength(2)
+  expect(snapshot.tokens.find(token => token.contract === tokenAccount)).toMatchObject({
+    raw: '25000001', amount: '25.000001', source: 'Helius DAS', name: 'Second Token', symbol: 'TWO',
+  })
+  expect(snapshot.loadMore).toBeUndefined()
+  expect(requests.map(request => request.page)).toEqual([1, 2])
+  expect(requests.every(request => request.authorization === 'Bearer fixture-user-access-token')).toBe(true)
+})
+
+it('reads authenticated Solana native balance through the Wallet Market API and validates exact lamports', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi },
+    },
+  })
+  const getToken = vi.fn(async () => 'fixture-user-access-token')
+  const calls: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    expect(url.origin).toBe(walletMarketApi)
+    const body = JSON.parse(String(init?.body))
+    calls.push(body)
+    return marketReply({
+      network: 'solana-mainnet', address: owner, provider: 'alchemy',
+      native: { symbol: 'SOL', balanceRaw: '9007199254740993', balance: '9007199.254740993' },
+      capturedAt: new Date().toISOString(),
+    })
+  })
+  const [balance] = await portfolio.readPortfolioBalances({ solana: [owner], ethereum: [] }, getToken)
+  expect(calls).toEqual([{ network: 'solana-native', address: owner }])
+  expect(balance).toMatchObject({ network: 'solana-mainnet', symbol: 'SOL', amount: '9007199.254740993', checked: 1 })
+  expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
+})
+
+it('uses Arc USDC ERC-20 units for the portfolio and never counts the 18-decimal gas view', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi },
+    },
+  })
+  const getToken = vi.fn(async () => 'fixture-user-access-token')
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    expect(url.origin).toBe(walletMarketApi)
+    const { chainId, address } = JSON.parse(String(init?.body))
+    if (chainId === 5042) return marketReply({
+      chainId, address, provider: 'alchemy', blockNumber: '0x123',
+      native: { symbol: 'USDC', balanceRaw: '1000000000000000000', balance: '1' },
+      arcUsdc: { address: '0x3600000000000000000000000000000000000000', symbol: 'USDC',
+        decimals: 6, balanceRaw: '25000001', balance: '25.000001' },
+      tokens: [], capturedAt: new Date().toISOString(),
+    })
+    const symbol = 'ETH'
+    return marketReply({
+      chainId, address, provider: 'alchemy', blockNumber: '0x123',
+      native: { symbol, balanceRaw: '0', balance: '0' }, tokens: [], capturedAt: new Date().toISOString(),
+    })
+  })
+  const balances = await portfolio.readPortfolioBalances({ solana: [], ethereum: [ethOwner] }, getToken)
+  expect(balances.find(balance => balance.network === 'arc-mainnet')).toMatchObject({
+    symbol: 'USDC', amount: '25.000001', addresses: 1, checked: 1,
+  })
+})
+
+it('loads and values EVM token metadata and LI.FI prices on every configured mainnet', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi },
+    },
+  })
+  const chains = [
+    ['ethereum-mainnet', 1], ['base-mainnet', 8453], ['arbitrum-mainnet', 42161],
+    ['robinhood-mainnet', 4663], ['arc-mainnet', 5042],
+  ] as const
+  const contracts = new Map(chains.map(([, chainId]) => [chainId, `0x${chainId.toString(16).padStart(40, '0')}`]))
+  const getToken = vi.fn(async () => 'fixture-user-access-token')
+  const calls: { path: string; chainId: number; authorization: string }[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.origin === walletMarketApi) {
+      const body = JSON.parse(String(init?.body))
+      const authorization = new Headers(init?.headers).get('authorization') ?? ''
+      calls.push({ path: url.pathname, chainId: body.chainId, authorization })
+      if (url.pathname.endsWith('/market/assets')) {
+        const address = contracts.get(body.chainId)!
+        const tokens = [{ address, balanceRaw: '2000000', metadata: {
+          chainId: body.chainId, address, decimals: 6, name: `Token ${body.chainId}`, symbol: `T${body.chainId}`,
+        } }]
+        return marketReply({
+          chainId: body.chainId, address: ethOwner, provider: 'alchemy', blockNumber: '0x123',
+          native: { symbol: body.chainId === 5042 ? 'USDC' : 'ETH', balanceRaw: '0', balance: '0' },
+          tokens, capturedAt: new Date().toISOString(),
+        })
+      }
+      expect(url.pathname).toBe('/v1/market/prices')
+      return marketReply({
+        chainId: body.chainId, provider: 'lifi',
+        prices: body.tokens.map((address: string) => ({ address, priceUsd: '0.5', observedAt: new Date().toISOString() })),
+        missingTokens: [], capturedAt: new Date().toISOString(),
+      })
+    }
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
+    if (url.hostname === 'api.dexscreener.com' || url.hostname === 'api.geckoterminal.com') return reply([])
+    throw Error(`Unexpected portfolio request: ${url.href}`)
+  })
+  const result = await portfolio.readPortfolioTokens([], [ethOwner], undefined, getToken)
+  expect(result.tokens).toHaveLength(chains.length)
+  for (const [network, chainId] of chains) {
+    const token = result.tokens.find(row => row.network === network)!
+    expect(token).toMatchObject({
+      contract: contracts.get(chainId), amount: '2', decimals: 6, symbol: `T${chainId}`,
+      marketPrice: { network, address: contracts.get(chainId), priceUsd: 0.5, provider: 'lifi' },
+    })
+    expect(portfolio.valuePortfolioToken(token).usd).toBe(1)
+  }
+  expect(calls.filter(call => call.path.endsWith('/market/assets'))).toHaveLength(chains.length)
+  expect(calls.filter(call => call.path.endsWith('/market/prices'))).toHaveLength(chains.length)
+  expect(calls.every(call => call.authorization === 'Bearer fixture-user-access-token')).toBe(true)
 })

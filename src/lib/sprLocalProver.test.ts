@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { hasNativeSol1x2, hasNativeSolWithdrawal1x2 } from './sprLocalProver'
 
 it('emits the redirect-free hosted bootstrap from the canonical MV3 sandbox in a production build', async () => {
@@ -42,6 +42,20 @@ describe('packaged native SOL 1×2 worker', () => {
   it('keeps server rendering passive and unavailable', () => {
     expect(hasNativeSol1x2()).toBe(false)
     expect(hasNativeSolWithdrawal1x2()).toBe(false)
+  })
+  it('allows supported secure Firefox extension contexts to use the local prover', () => {
+    const extensionWindow: { isSecureContext: boolean; top?: unknown } = { isSecureContext: true }
+    extensionWindow.top = extensionWindow
+    vi.stubGlobal('window', extensionWindow)
+    vi.stubGlobal('location', { protocol: 'moz-extension:' })
+    vi.stubGlobal('Worker', class {})
+    vi.stubGlobal('MessageChannel', class {})
+    try {
+      expect(hasNativeSol1x2()).toBe(true)
+      expect(hasNativeSolWithdrawal1x2()).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it('binds each session to one action with positive change', () => {
     expect(accepts(shape(false), 'transfer')).toBe(true)

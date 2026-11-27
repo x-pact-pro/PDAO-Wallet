@@ -11,6 +11,9 @@ const audience = 'https://wallet.example/api'
 const clientId = 'wallet-client'
 const secretArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/lifi-ABC123'
 const apiKey = 'fixture_lifi_key_0123456789'
+const heliusArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/helius-spr-ABC123'
+const heliusKey = 'fixture_helius_key_0123456789'
+const rpcArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/solana-mainnet-rpc-ABC123'
 const router = `0x${'9'.repeat(40)}`
 const sourceToken = '0x0000000000000000000000000000000000000000'
 const destinationToken = `0x${'2'.repeat(40)}`
@@ -39,6 +42,10 @@ const chains = {
       nativeToken: { chainId: 1, address: sourceToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
     { id: 8453, chainType: 'EVM', mainnet: true, name: 'Base', diamondAddress: router,
       nativeToken: { chainId: 8453, address: destinationToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
+    { id: 42161, chainType: 'EVM', mainnet: true, name: 'Arbitrum One', diamondAddress: router,
+      nativeToken: { chainId: 42161, address: destinationToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
+    { id: 4663, chainType: 'EVM', mainnet: true, name: 'Robinhood Chain', diamondAddress: router,
+      nativeToken: { chainId: 4663, address: destinationToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
   ],
 }
 const quoteResponse = (feeCost = {}) => ({
@@ -75,7 +82,10 @@ const quoteResponse = (feeCost = {}) => ({
 })
 
 function packaged(upstream, env = {}) {
-  const secret = vi.fn(async () => ({ SecretString: JSON.stringify({ LIFI_API_KEY: apiKey }) }))
+  const secret = vi.fn(async ({ SecretId }) => ({
+    SecretString: JSON.stringify(SecretId === heliusArn ? { HELIUS_API_KEY: heliusKey } :
+      SecretId === rpcArn ? { ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789' } : { LIFI_API_KEY: apiKey }),
+  }))
   const logs = vi.fn()
   const exports = {}
   class Command { constructor(input) { this.input = input } }
@@ -97,6 +107,8 @@ function packaged(upstream, env = {}) {
         AUTH_AUDIENCE: audience,
         BILLING_HUMAN_CLIENT_IDS: clientId,
         LIFI_API_SECRET_ARN: secretArn,
+        HELIUS_SPR_SECRET_ARN: heliusArn,
+        JUPITER_TRADE_RPC_SECRET_ARN: rpcArn,
         ...env,
       },
     },
@@ -141,6 +153,18 @@ function quoteUpstream(quote = quoteResponse()) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Wallet EVM market and LI.FI backend', () => {
+  it('keeps the EVM market and route network list aligned across all four supported mainnets', async () => {
+    const p = packaged(quoteUpstream())
+    const result = await p.call(event('GET', '/v1/market/networks'))
+    expect(result.statusCode).toBe(200)
+    expect(JSON.parse(result.body).networks).toEqual(expect.arrayContaining([
+      { chainId: 1, name: 'Ethereum', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+      { chainId: 8453, name: 'Base', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+      { chainId: 42161, name: 'Arbitrum One', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+      { chainId: 4663, name: 'Robinhood Chain', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+    ]))
+  })
+
   it('authenticates the wallet before reading the provider key or making network calls', async () => {
     const upstream = quoteUpstream()
     const p = packaged(upstream)
@@ -211,5 +235,104 @@ describe('Wallet EVM market and LI.FI backend', () => {
     }))
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body).txHash).toBe(txHash)
+  })
+
+  it('uses authenticated Helius DAS fungible inventory with exact integer balances and safe metadata', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+    const requests = []
+    const upstream = vi.fn(async (url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push({ url, request })
+      const response = {
+        jsonrpc: '2.0', id: request.id, result: {
+          page: 1, limit: 1000, total: 1, last_indexed_slot: 320000000,
+          items: [{
+            id: mint, interface: 'FungibleToken',
+            content: { metadata: { name: 'USD Coin', symbol: 'USDC' }, links: { image: 'https://assets.example/usdc.png' } },
+            token_info: {
+              balance: 'exact-large-integer-fixture', decimals: 6,
+              token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+            },
+          }],
+        },
+      }
+      return new Response(JSON.stringify(response).replace('"exact-large-integer-fixture"', '9007199254740993'), {
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(p.secret.mock.calls).toEqual([[{ SecretId: heliusArn }]])
+    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(requests).toEqual([{
+      url: `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`,
+      request: {
+        jsonrpc: '2.0', id: expect.any(Number), method: 'getAssetsByOwner',
+        params: {
+          ownerAddress: owner, page: 1, limit: 1000, tokenType: 'fungible',
+          options: { showFungible: true, showNativeBalance: false, showZeroBalance: false },
+        },
+      },
+    }])
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      network: 'solana-mainnet', address: owner, provider: 'helius-das',
+      assets: [{
+        mint, owner, balanceRaw: '9007199254740993', decimals: 6, source: 'SPL Token',
+        name: 'USD Coin', symbol: 'USDC', imageUrl: 'https://assets.example/usdc.png',
+      }],
+    })
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: heliusArn })
+    expect(result.body).not.toContain(heliusKey)
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+
+  it('paginates Helius DAS token inventory independently of native SOL reads', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+    const requests = []
+    const upstream = vi.fn(async (url, init) => {
+      const parsed = new URL(url)
+      const request = JSON.parse(init.body)
+      requests.push({ host: parsed.hostname, method: request.method, params: request.params })
+      if (parsed.hostname === 'mainnet.helius-rpc.com') {
+        const page = request.params.page
+        return Response.json({
+          jsonrpc: '2.0', id: request.id, result: {
+            page, limit: 1, total: 2, last_indexed_slot: 320000000,
+            items: [{
+              id: mint, interface: 'FungibleToken',
+              token_info: {
+                balance: String(page), decimals: 6,
+                token_program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+              },
+            }],
+          },
+        })
+      }
+      throw Error(`Unexpected upstream ${parsed.hostname}`)
+    })
+    const p = packaged(upstream)
+    const first = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner, page: 1 }))
+    expect(first.statusCode, first.body).toBe(200)
+    expect(JSON.parse(first.body).nextPage).toBe(2)
+    const second = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner, page: 2 }))
+    expect(second.statusCode, second.body).toBe(200)
+    expect(JSON.parse(second.body).nextPage).toBeUndefined()
+    expect(requests.map(call => call.params.page)).toEqual([1, 2])
+    expect(requests.every(call => call.method === 'getAssetsByOwner')).toBe(true)
+    expect(p.secret).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects unauthenticated Helius inventory before loading its secret', async () => {
+    const upstream = vi.fn()
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', {
+      network: 'solana', address: 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX',
+    }, null))
+    expect(result.statusCode).toBe(401)
+    expect(p.secret).not.toHaveBeenCalled()
+    expect(upstream).not.toHaveBeenCalled()
   })
 })

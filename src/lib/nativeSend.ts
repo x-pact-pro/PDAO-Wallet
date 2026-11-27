@@ -2,10 +2,13 @@ import { PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, type Blockhash
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { ed25519 } from '@noble/curves/ed25519'
 import bs58 from 'bs58'
-import { Transaction as EthereumTransaction, formatEther, formatUnits, getAddress } from 'ethers'
+import { Transaction as EthereumTransaction, formatUnits, getAddress } from 'ethers'
 import type { ConnectedExternalWallet } from './externalWallets'
+import {
+  evmFeeRpcFields, maxEvmFeePerGas, reviewEvmFees, type EvmFeeReview,
+} from './evmFees'
 
-export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum'
+export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc'
 export type NativeChain = 'solana' | 'evm'
 export type NativeNetwork = 'solana' | EvmNetwork
 export type NativeSendDraft = Readonly<{ network: NativeNetwork; to: string; amount: string }>
@@ -14,11 +17,17 @@ export type NativeRpc = ReturnType<typeof createNativeRpc>
 const maxU64 = (1n << 64n) - 1n
 const maxWord = (1n << 256n) - 1n
 const confirmed = { commitment: 'confirmed' }
-const evmChainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1' }
-const evmNetworkLabels: Record<EvmNetwork, string> = { ethereum: 'Ethereum Mainnet', base: 'Base Mainnet', arbitrum: 'Arbitrum One' }
+const evmChainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237', arc: '0x13b2' }
+export const ARC_USDC_ADDRESS = '0x3600000000000000000000000000000000000000'
+const ARC_USDC_SYSTEM_EMITTER = '0xfffffffffffffffffffffffffffffffffffffffe'
+const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+const evmNetworkLabels: Record<EvmNetwork, string> = {
+  ethereum: 'Ethereum Mainnet', base: 'Base Mainnet', arbitrum: 'Arbitrum One',
+  robinhood: 'Robinhood Chain', arc: 'Arc Mainnet',
+}
 
 function evmNetwork(value: unknown): EvmNetwork {
-  if (value === 'ethereum' || value === 'base' || value === 'arbitrum') return value
+  if (value === 'ethereum' || value === 'base' || value === 'arbitrum' || value === 'robinhood' || value === 'arc') return value
   throw new Error('Choose a supported EVM network.')
 }
 
@@ -86,7 +95,8 @@ function nativeReference(chain: NativeChain, value: unknown): string {
 
 function requireEvmNetwork(value: unknown, network: EvmNetwork): void {
   if (quantity(value) !== BigInt(evmChainIds[network])) {
-    throw new Error(`Switch the connected wallet to ${evmNetworkLabels[network]} before sending ETH.`)
+    const symbol = network === 'arc' ? 'USDC' : 'ETH'
+    throw new Error(`Switch the connected wallet to ${evmNetworkLabels[network]} before sending ${symbol}.`)
   }
 }
 
@@ -205,15 +215,15 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
 export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint }>
 export type NativeReview =
   | Readonly<{ chain: 'solana'; intent: NativeIntent; feeUnits: bigint; blockhash: string; lastValidBlockHeight: number; preparedBase64: string }>
-  | Readonly<{ chain: 'evm'; intent: NativeIntent; feeUnits: bigint; gas: bigint; gasPrice: bigint; nonce: number }>
+  | Readonly<{ chain: 'evm'; intent: NativeIntent; feeUnits: bigint; gas: bigint; fee: EvmFeeReview; nonce: number }>
 export type ExternalEvmRead = (method: string, params: unknown[]) => Promise<unknown>
 
 function intentNetwork(intent: NativeIntent): NativeNetwork {
   return intent.network ?? (intent.chain === 'solana' ? 'solana' : 'ethereum')
 }
 
-function nativeUnits(chain: NativeChain, input: string): bigint {
-  const decimals = chain === 'solana' ? 9 : 18
+function nativeUnits(chain: NativeChain, input: string, network?: EvmNetwork): bigint {
+  const decimals = chain === 'solana' ? 9 : network === 'arc' ? 6 : 18
   const [whole, fraction = ''] = input.split('.')
   const max = chain === 'solana' ? maxU64 : maxWord
   if (whole.length > max.toString().length || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input)) throw new Error('Enter a valid positive amount.')
@@ -231,18 +241,19 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
   const network = fields.get('network')
   const recipient = fields.get('to')
   const amount = fields.get('amount')
-  if ((network !== 'solana' && network !== 'ethereum' && network !== 'base' && network !== 'arbitrum') || !recipient || !amount || amount !== amount.trim()) return null
+  if ((network !== 'solana' && network !== 'ethereum' && network !== 'base' && network !== 'arbitrum' &&
+      network !== 'robinhood' && network !== 'arc') || !recipient || !amount || amount !== amount.trim()) return null
   const chain = network === 'solana' ? 'solana' : 'evm'
   try {
-    nativeUnits(chain, amount)
+    nativeUnits(chain, amount, network === 'solana' ? undefined : evmNetwork(network))
     return Object.freeze({ network, to: address(chain, recipient), amount })
   } catch { return null }
 }
 
 export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string, network?: EvmNetwork): NativeIntent {
-  const units = nativeUnits(chain, input.trim())
   if (chain === 'solana' && network !== undefined) throw new Error('Choose a Solana network for this transfer.')
   const selectedNetwork: NativeNetwork = chain === 'solana' ? 'solana' : evmNetwork(network ?? 'ethereum')
+  const units = nativeUnits(chain, input.trim(), selectedNetwork === 'solana' ? undefined : selectedNetwork)
   return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units }
 }
 
@@ -251,8 +262,28 @@ export function sameNativeIntent(a: NativeIntent, b: NativeIntent): boolean {
     && a.from === b.from && a.to === b.to && a.units === b.units
 }
 
-export function nativeAmountLabel(chain: NativeChain, units: bigint): string {
-  return chain === 'solana' ? `${formatUnits(units, 9)} SOL (${units} ${units === 1n ? 'lamport' : 'lamports'})` : `${formatEther(units)} ETH (${units} wei)`
+export function nativeAmountLabel(chain: NativeChain, units: bigint, network: EvmNetwork = 'ethereum'): string {
+  if (chain === 'solana') return `${formatUnits(units, 9)} SOL (${units} ${units === 1n ? 'lamport' : 'lamports'})`
+  const symbol = network === 'arc' ? 'USDC' : 'ETH'
+  return `${formatUnits(units, network === 'arc' ? 6 : 18)} ${symbol} (${units} ${network === 'arc' ? 'token units' : 'wei'})`
+}
+
+function ceilDiv(value: bigint, divisor: bigint) { return (value + divisor - 1n) / divisor }
+
+export function nativeFeeLabel(chain: NativeChain, feeUnits: bigint, network: EvmNetwork = 'ethereum') {
+  if (chain === 'evm' && network === 'arc') {
+    return nativeAmountLabel(chain, ceilDiv(feeUnits, 1_000_000_000_000n), network)
+  }
+  return nativeAmountLabel(chain, feeUnits, network)
+}
+
+export function nativeMaximumDebitLabel(review: NativeReview) {
+  if (review.chain === 'evm' && intentNetwork(review.intent) === 'arc') {
+    const feeInUsdcUnits = ceilDiv(review.feeUnits, 1_000_000_000_000n)
+    return nativeAmountLabel('evm', review.intent.units + feeInUsdcUnits, 'arc')
+  }
+  return nativeAmountLabel(review.chain, review.intent.units + review.feeUnits,
+    review.chain === 'evm' ? evmNetwork(intentNetwork(review.intent)) : 'ethereum')
 }
 
 export function bytesToNativeBase64(bytes: Uint8Array): string {
@@ -261,19 +292,60 @@ export function bytesToNativeBase64(bytes: Uint8Array): string {
 
 const hex = (value: bigint | number) => `0x${value.toString(16)}`
 function evmTransfer(intent: NativeIntent) {
+  if (intentNetwork(intent) === 'arc') {
+    const recipient = intent.to.slice(2).toLowerCase().padStart(64, '0')
+    const amount = intent.units.toString(16).padStart(64, '0')
+    return { from: intent.from, to: ARC_USDC_ADDRESS, value: '0x0', data: `0xa9059cbb${recipient}${amount}` }
+  }
   return { from: intent.from, to: intent.to, value: hex(intent.units) }
+}
+
+function decodeArcUsdcBalance(value: unknown): bigint {
+  if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) {
+    throw new Error('Invalid Arc USDC balance.')
+  }
+  return BigInt(value)
+}
+
+function arcTransferLogMatches(log: unknown, from: string, to: string, units: bigint) {
+  const row = object(log)
+  const topics = row.topics
+  const fromTopic = `0x${from.slice(2).toLowerCase().padStart(64, '0')}`
+  const toTopic = `0x${to.slice(2).toLowerCase().padStart(64, '0')}`
+  return (typeof row.address === 'string' &&
+      [ARC_USDC_ADDRESS.toLowerCase(), ARC_USDC_SYSTEM_EMITTER].includes(row.address.toLowerCase())) &&
+    Array.isArray(topics) && topics.length === 3 &&
+    String(topics[0]).toLowerCase() === ERC20_TRANSFER_TOPIC &&
+    String(topics[1]).toLowerCase() === fromTopic &&
+    String(topics[2]).toLowerCase() === toTopic &&
+    typeof row.data === 'string' && /^0x[0-9a-f]{64}$/i.test(row.data) &&
+    BigInt(row.data) === units
 }
 
 export function reviewedEvmTransfer(review: Extract<NativeReview, { chain: 'evm' }>) {
   const network = evmNetwork(intentNetwork(review.intent))
-  return { ...evmTransfer(review.intent), gas: hex(review.gas), gasPrice: hex(review.gasPrice), nonce: hex(review.nonce), chainId: evmChainIds[network] }
+  return {
+    ...evmTransfer(review.intent), gas: hex(review.gas), ...evmFeeRpcFields(review.fee),
+    nonce: hex(review.nonce), chainId: evmChainIds[network],
+  }
 }
 
 export function reviewedEvmReference(review: Extract<NativeReview, { chain: 'evm' }>, wire: string): string {
+  const network = evmNetwork(intentNetwork(review.intent))
+  const fee = review.fee
   const signed = EthereumTransaction.from(wire)
-  if (!signed.hash || signed.from !== review.intent.from || signed.to !== review.intent.to || signed.value !== review.intent.units
-    || signed.chainId !== BigInt(evmChainIds[evmNetwork(intentNetwork(review.intent))]) || signed.type !== 0 || signed.nonce !== review.nonce || signed.gasPrice !== review.gasPrice
-    || signed.gasLimit !== review.gas || signed.data !== '0x') throw new Error(`The ${evmNetworkLabels[evmNetwork(intentNetwork(review.intent))]} signature does not match the reviewed transfer.`)
+  const expected = evmTransfer(review.intent)
+  const expectedValue = network === 'arc' ? 0n : review.intent.units
+  if (!signed.hash || signed.from?.toLowerCase() !== review.intent.from.toLowerCase() ||
+    signed.to?.toLowerCase() !== expected.to.toLowerCase() || signed.value !== expectedValue
+    || signed.chainId !== BigInt(evmChainIds[network]) || signed.type !== fee.type || signed.nonce !== review.nonce
+    || signed.gasLimit !== review.gas || signed.data !== (expected.data ?? '0x')) {
+    throw new Error(`The ${evmNetworkLabels[network]} signature does not match the reviewed transfer.`)
+  }
+  if (fee.type === 0 ? signed.gasPrice !== fee.gasPrice
+    : signed.maxFeePerGas !== fee.maxFeePerGas || signed.maxPriorityFeePerGas !== fee.maxPriorityFeePerGas) {
+    throw new Error(`The ${evmNetworkLabels[network]} signature does not match the reviewed transfer fee.`)
+  }
   return signed.hash
 }
 
@@ -309,17 +381,27 @@ export async function prepareNativeReview(rpc: NativeRpc, intent: NativeIntent, 
     return { chain: 'solana', intent, feeUnits: fee, ...latest, preparedBase64: bytesToNativeBase64(wire) }
   }
   const network = evmNetwork(intentNetwork(intent))
-  const [gasEstimate, gasPrice, balance, nonce] = await Promise.all([
+  const [gasEstimate, fee, balance, nonce, arcUsdcBalance] = await Promise.all([
     readEvm(rpc, external, network, 'eth_estimateGas', [evmTransfer(intent)], value => quantity(value, maxU64)),
-    readEvm(rpc, external, network, 'eth_gasPrice', [], quantity),
+    reviewEvmFees(network, (method, params) => readEvm(rpc, external, network, method, params, value => value)),
     readEvm(rpc, external, network, 'eth_getBalance', [intent.from, 'pending'], quantity),
     readEvm(rpc, external, network, 'eth_getTransactionCount', [intent.from, 'pending'], value => quantity(value, BigInt(Number.MAX_SAFE_INTEGER))),
+    network === 'arc'
+      ? readEvm(rpc, external, network, 'eth_call', [{
+          to: ARC_USDC_ADDRESS, data: `0x70a08231${intent.from.slice(2).toLowerCase().padStart(64, '0')}`,
+        }, 'latest'], decodeArcUsdcBalance)
+      : Promise.resolve(0n),
   ])
   const gas = (gasEstimate * 12n + 9n) / 10n
   if (gas === 0n || gas > maxU64) throw new Error(`Invalid ${evmNetworkLabels[network]} gas estimate.`)
-  const fee = gas * gasPrice
-  if (balance < intent.units + fee) throw new Error('The wallet balance does not cover the amount and estimated network fee.')
-  return { chain: 'evm', intent, feeUnits: fee, gas, gasPrice, nonce: Number(nonce) }
+  const feeUnits = gas * maxEvmFeePerGas(fee)
+  if (network === 'arc') {
+    if (arcUsdcBalance < intent.units) throw new Error('The wallet does not have enough Arc USDC for this transfer.')
+    if (balance < feeUnits) throw new Error('The Arc USDC gas balance does not cover the estimated network fee.')
+  } else if (balance < intent.units + feeUnits) {
+    throw new Error('The wallet balance does not cover the amount and estimated network fee.')
+  }
+  return { chain: 'evm', intent, feeUnits, gas, fee, nonce: Number(nonce) }
 }
 
 async function checkNativeReview(rpc: NativeRpc, review: NativeReview, external?: ExternalEvmRead) {
@@ -328,6 +410,7 @@ async function checkNativeReview(rpc: NativeRpc, review: NativeReview, external?
     if (!valid) throw new Error('The Solana blockhash is no longer valid. Review the transfer again.')
   } else {
     const network = evmNetwork(intentNetwork(review.intent))
+    if ((network === 'arc') !== (review.fee.type === 2)) throw new Error('The selected network fee format changed. Review the transfer again.')
     const nonce = await readEvm(rpc, external, network, 'eth_getTransactionCount', [review.intent.from, 'pending'], quantity)
     if (nonce !== BigInt(review.nonce)) throw new Error(`The ${evmNetworkLabels[network]} account nonce changed. Review the transfer again.`)
   }
@@ -532,9 +615,14 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
   const seen = await rpc.read('evm', 'eth_getTransactionByHash', [reference], result => {
     if (result === null) return null
     const tx = object(result)
+    const intent: NativeIntent = {
+      accountId: 'pending', chain: 'evm', network, from: pending.from, to: pending.to, units: BigInt(pending.units),
+    }
+    const expected = evmTransfer(intent)
     if (nativeReference('evm', tx.hash) !== reference || typeof tx.from !== 'string' || typeof tx.to !== 'string'
-      || address('evm', tx.from) !== pending.from || address('evm', tx.to) !== pending.to
-      || quantity(tx.nonce) !== BigInt(pending.nonce!) || quantity(tx.value) !== BigInt(pending.units) || tx.input !== '0x') {
+      || address('evm', tx.from) !== pending.from || address('evm', tx.to) !== expected.to
+      || quantity(tx.nonce) !== BigInt(pending.nonce!) || quantity(tx.value) !== BigInt(expected.value)
+      || tx.input !== (expected.data ?? '0x')) {
       throw new Error(`That transaction does not match the reviewed ${evmNetworkLabels[network]} transfer.`)
     }
     if (tx.chainId !== undefined && tx.chainId !== null) requireEvmNetwork(tx.chainId, network)
@@ -549,6 +637,10 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
     }
     const blockNumber = hex(quantity(receipt.blockNumber))
     if (receipt.status !== '0x1' && receipt.status !== '0x0') throw new Error('Invalid Ethereum transaction execution status.')
+    if (network === 'arc' && receipt.status === '0x1' &&
+        (!Array.isArray(receipt.logs) || !receipt.logs.some(log => arcTransferLogMatches(log, pending.from, pending.to, BigInt(pending.units))))) {
+      throw new Error('The Arc receipt does not prove the reviewed USDC transfer.')
+    }
     const index = Number(quantity(receipt.transactionIndex, BigInt(Number.MAX_SAFE_INTEGER)))
     return { blockNumber, index, blockHash: String(receipt.blockHash).toLowerCase(), status: receipt.status === '0x1' ? 'confirmed' as const : 'failed' as const,
       fee: quantity(receipt.gasUsed, maxU64) * quantity(receipt.effectiveGasPrice) }

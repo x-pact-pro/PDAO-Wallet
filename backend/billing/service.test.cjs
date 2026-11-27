@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { createLocalHarness, syntheticPrincipal, simulationCatalog } = require('./local-harness.cjs')
 const { createBillingService } = require('./service.cjs')
-const { digest, offerRecord, principalFromVerifiedAuthorizer, unconfiguredBillingStatus } = require('./contract.cjs')
+const { digest, offerRecord, ownerKey, principalFromVerifiedAuthorizer, unconfiguredBillingStatus } = require('./contract.cjs')
 
 const epoch = Date.UTC(2026, 10, 22)
 function setup() {
@@ -39,6 +39,30 @@ test('raw owner, forged body claims, wrong audience, machine and expired princip
   for (const override of [{ aud: 'other' }, { iss: 'https://other.invalid/' }, { exp: epoch / 1000 }, { sub: 'a@clients' }, { gty: 'client-credentials' }]) {
     assert.throws(() => principalFromVerifiedAuthorizer({ requestContext: { authorizer: { jwt: { claims: { ...claims, ...override } } } } }, config))
   }
+})
+test('Auth0 custom-domain cutover trusts only the production issuer and preserves the owner namespace', () => {
+  const legacyIssuer = 'https://dev-xojmajo443e15z7n.us.auth0.com/'
+  const customIssuer = 'https://auth.pdaowallet.com/'
+  const config = {
+    issuer: [customIssuer],
+    identityIssuer: legacyIssuer,
+    audience: 'wallet-api',
+    now: epoch,
+  }
+  const principal = issuer => principalFromVerifiedAuthorizer({
+    requestContext: { authorizer: { jwt: { claims: {
+      iss: issuer, aud: 'wallet-api', sub: 'same-auth0-user', exp: epoch / 1000 + 20,
+    } } } },
+  }, config)
+
+  const customPrincipal = principal(customIssuer)
+  assert.equal(customPrincipal.issuer, legacyIssuer)
+  assert.equal(ownerKey(customPrincipal, epoch), digest([legacyIssuer, 'same-auth0-user']))
+  assert.throws(() => principalFromVerifiedAuthorizer({
+    requestContext: { authorizer: { jwt: { claims: {
+      iss: legacyIssuer, aud: 'wallet-api', sub: 'same-auth0-user', exp: epoch / 1000 + 20,
+    } } } },
+  }, config), { code: 'authentication_required' })
 })
 test('all four offers have exact amounts; floating, negative, duplicate features and ambiguous per-use fail', () => {
   simulationCatalog.forEach(offer => assert.equal(offerRecord(offer).price.asset, 'USDC'))

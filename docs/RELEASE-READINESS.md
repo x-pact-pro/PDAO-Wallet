@@ -163,6 +163,13 @@ function Node 24), and `PrivateDAO-MagicBlock-Engineer` remains Node 22. Thus
 wallet backends in Virginia meet the requested runtime floor, while the public
 exchange endpoint and Stockholm engineer still do not.
 
+**Runtime status update — 2026-11-26:** a new read-only inventory found all
+five Virginia PDAO wallet/Agent Exchange Lambda functions on AWS-managed
+`nodejs24.x`, Active, and `LastUpdateStatus=Successful`, with update mode
+`Auto`. This aligns the production runtime major. AWS controls the exact
+managed runtime version, so this does not claim that Lambda runs precisely
+Node 24.10.0; local verification and CI use that exact version.
+
 ## Identity separation
 
 Auth0 authenticates people. Web3Auth creates/recovers an embedded wallet only

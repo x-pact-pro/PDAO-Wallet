@@ -33,6 +33,12 @@ Upload the archive to `pdao-wallet-prod` under the printed `s3Key`, then pass
 that key as `WalletFunctionCodeS3Key` in the reviewed change set. Keep the
 bucket private and enable server-side encryption.
 
+The Wallet API already has a JWT authorizer managed outside this stack:
+`pdao-wallet-auth0-jwt` (`u6xyq5`). Keep protected routes bound to that
+authorizer while updating the Lambda stack. Do not create a duplicate
+authorizer as part of unrelated API work. If the Auth0 custom domain changes,
+update and verify the authorizer issuer and the backend token issuer together.
+
 ## Wallet backend stack ownership
 
 | Stack | Template | Lambda source | Live function |

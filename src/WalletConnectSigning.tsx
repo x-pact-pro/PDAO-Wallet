@@ -13,6 +13,8 @@ const signingNetworks: { id: EvmNetwork; label: string }[] = [
   { id: 'ethereum', label: 'Ethereum Mainnet' },
   { id: 'base', label: 'Base Mainnet' },
   { id: 'arbitrum', label: 'Arbitrum One' },
+  { id: 'robinhood', label: 'Robinhood Chain' },
+  { id: 'arc', label: 'Arc Mainnet' },
 ]
 
 type Props = {
@@ -104,6 +106,8 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
         ethereum: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
         base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
         arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+        robinhood: ['https://rpc.mainnet.chain.robinhood.com'],
+        arc: [window.PDAO_CONFIG.alchemy.arcRpc],
       } })
       approved = await connectWalletConnectSigner({
         projectId, appOrigin, network, signal,

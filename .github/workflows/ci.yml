@@ -28,6 +28,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Install
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -76,6 +78,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Install web dependencies from lockfile
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -107,11 +111,13 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
           umask 077
           for pass in first second; do
-            rm -rf dist dist-chrome android/app/src/main/assets/public
+            rm -rf dist dist-chrome dist-firefox android/app/src/main/assets/public
             npm run android:sync
             npm run build:chrome
+            npm run build:firefox
             node scripts/spr-prover/verify.mjs dist
             node scripts/spr-prover/verify.mjs dist-chrome dist-chrome/manifest.json
+            node scripts/spr-prover/verify.mjs dist-firefox dist-firefox/manifest.json
             ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
             python3 scripts/release-manifest.py "$RUNNER_TEMP/pdao-$pass"
           done
@@ -155,6 +161,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: JDK 21
         uses: actions/setup-java@v4
         with:
@@ -210,6 +218,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Download the packaged debug APK
         uses: actions/download-artifact@v4
         with:

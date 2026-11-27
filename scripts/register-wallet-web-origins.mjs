@@ -5,18 +5,28 @@ const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
 const nativeClientId = 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5'
 const nativeCallback = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
-const origins = ['https://pdaowallet.com', 'https://www.pdaowallet.com']
+const origins = [
+  'https://pdaowallet.com',
+  'https://www.pdaowallet.com',
+  'https://main.d1yr54h1b2l04l.amplifyapp.com',
+  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+]
+const firefoxRedirect = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org'
 const loginConnections = [
-  { id: 'con_HuvmHPIU8XxVveaI', name: 'email' },
   { id: 'con_kJPHKMKfFIMl8vH2', name: 'Google' },
   { id: 'con_CVlZCC4ScZmpAmwB', name: 'Twitter' },
   { id: 'con_b7JlmesZe6qSXoKL', name: 'username/password' },
 ]
 const additions = {
-  callbacks: origins.map(origin => `${origin}/auth/callback`),
+  callbacks: [...origins.map(origin => `${origin}/auth/callback`), `${firefoxRedirect}/callback`],
   web_origins: origins,
-  allowed_logout_urls: origins.map(origin => `${origin}/`),
+  allowed_logout_urls: [...origins.map(origin => `${origin}/`), `${firefoxRedirect}/`],
 }
+const publicRuntimeConfig = await readFile(new URL('../public/pdao-config.js', import.meta.url), 'utf8')
+assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/,
+  'The Wallet browser runtime must authenticate through the branded Auth0 custom domain.')
+assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/,
+  'The Auth0 tenant hostname must not be published in browser runtime configuration.')
 const fields = ['client_id', 'app_type', ...Object.keys(additions)].join(',')
 const management = `https://${tenant}/api/v2`
 const target = `${management}/clients/${walletClientId}`
@@ -133,4 +143,4 @@ for (const connection of loginConnections) {
   assert.ok(enabledIds.has(nativeClientId), `${connection.name} is not enabled for Wallet Android`)
 }
 
-console.log('Verified Wallet web origins, Android callbacks, and four Auth0 login connections for web and Android.')
+console.log('Verified Wallet web origins, Android callbacks, and three Auth0 login connections for web and Android.')

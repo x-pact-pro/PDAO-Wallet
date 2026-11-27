@@ -49,8 +49,9 @@ describe('Wallet Jupiter API proxy', () => {
   it('renders an optional JWT route and exact secret read permission', () => {
     expect(template.Resources.PostJupiterApiRoute.Condition).toBe('HasJupiterApi')
     expect(template.Resources.PostJupiterApiRoute.Properties).toMatchObject({
-      RouteKey: `POST ${path}`, AuthorizationType: 'JWT', AuthorizerId: { Ref: 'WalletAuth0JwtAuthorizer' },
+      RouteKey: `POST ${path}`, AuthorizationType: 'JWT', AuthorizerId: { Ref: 'WalletJwtAuthorizerId' },
     })
+    expect(template.Resources).not.toHaveProperty('WalletAuth0JwtAuthorizer')
     const policy = template.Resources.WalletApiRole.Properties.Policies.map(p => p['Fn::If']).find(p => p?.[0] === 'HasJupiterApi')
     expect(policy[1].PolicyDocument.Statement).toEqual([{
       Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: { Ref: 'JupiterApiSecretArn' },

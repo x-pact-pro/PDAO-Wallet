@@ -42,7 +42,7 @@ website target.
 
 | System | Current authority |
 |---|---|
-| Human authentication | Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com`; new SPA and native clients belong to the new app. |
+| Human authentication | Auth0 production tenant `dev-xojmajo443e15z7n.us.auth0.com`, with wallet tokens issued at `https://auth.pdaowallet.com/`; current SPA and Android clients are Wallet Atelier. |
 | Agent identity | Descope project `PrivateDAO`, project ID `P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`; separate from Auth0. |
 | Agent identity gateway | New PDAO-owned API Gateway + Lambda in AWS `us-east-1`; current URL `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. CloudFormation source: `infra/template.yaml`; browser CORS is restricted to `https://pdaowallet.com`. |
 | Agent Exchange and PrivatePAY | Existing source `x-pact-pro/PrivateDAO-Agent-Exchange`, live Lambda in `eu-north-1` (Stockholm). Keep its route contract; do not deploy or modify it from this wallet repo. Read `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md` before relevant changes. |
@@ -54,12 +54,13 @@ website target.
 - Auth0 handles people. Browser token storage stays in memory; private keys and
   recovery phrases never go to Auth0 or an API.
 - The owner confirmed that Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com` is
-  the production tenant. Both current Wallet clients have Google, Twitter,
+  the production tenant; the tenant hostname is for management, while wallet
+  tokens use `https://auth.pdaowallet.com/`. Both current Wallet clients have Google, Twitter,
   and username/password connections enabled. The wallet's email action uses
   the standard username/password login; it does not use a separate
-  passwordless email flow. The single active issuer remains
-  `dev-xojmajo443e15z7n.us.auth0.com` across web, Android, and Wallet APIs.
-  `auth.pdaowallet.com` is provisioned but parked.
+  passwordless email flow. The web and Android runtime use the verified custom
+  issuer. The production API Gateway authorizer and Wallet/AI Lambdas were last
+  observed on the tenant issuer and still need cutover.
 - Descope handles machine-agent identity and authorization. The UI carries the
   Descope wordmark and distinguishes project connection, gateway deployment,
   and actually authorized access.

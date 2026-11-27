@@ -21,8 +21,13 @@ const chainByNetwork: Record<EvmNetwork, { reference: string; hex: string }> = {
   ethereum: { reference: 'eip155:1', hex: '0x1' },
   base: { reference: 'eip155:8453', hex: '0x2105' },
   arbitrum: { reference: 'eip155:42161', hex: '0xa4b1' },
+  robinhood: { reference: 'eip155:4663', hex: '0x1237' },
+  arc: { reference: 'eip155:5042', hex: '0x13b2' },
 }
-const reads = { eth_estimateGas: '0x5208', eth_gasPrice: '0x2', eth_getBalance: '0x1000000000000000', eth_getTransactionCount: '0x7' }
+const reads = {
+  eth_estimateGas: '0x5208', eth_gasPrice: '0x2', eth_getBalance: '0x1000000000000000', eth_getTransactionCount: '0x7',
+  eth_getBlockByNumber: { baseFeePerGas: '0x3b9aca00' }, eth_maxPriorityFeePerGas: '0x3b9aca00',
+}
 
 type Session = { topic: string; pairingTopic: string; namespaces: unknown; acknowledged: boolean; expiry: number }
 type Request = { topic: string; chainId: string; request: { method: string; params: unknown[] }; expiry: number }
@@ -40,7 +45,10 @@ function fixture(network: EvmNetwork = 'ethereum') {
   const scope = {
     accounts: [`${chainId}:${account}`], chains: [chainId], methods: ['eth_sendTransaction'], events: ['accountsChanged', 'chainChanged'],
   }
-  const transfer = { from: account, to: recipient, value: '0x1', gas: '0x6270', gasPrice: '0x2', nonce: '0x7', chainId: hex }
+  const transfer = network === 'arc'
+    ? { from: account, to: recipient, value: '0x1', gas: '0x6270', maxFeePerGas: '0x4a817c800',
+        maxPriorityFeePerGas: '0x3b9aca00', nonce: '0x7', chainId: hex, type: '0x2' }
+    : { from: account, to: recipient, value: '0x1', gas: '0x6270', gasPrice: '0x2', nonce: '0x7', chainId: hex, type: '0x0' }
   const event = new EventEmitter()
   const approval = deferred<Session>()
   const sessions = new Map<string, Session>()
@@ -118,6 +126,36 @@ describe('WalletConnect EVM Mainnet signer', () => {
     })
     await expect(provider.request({ method: 'eth_sendTransaction', params: [{ ...f.transfer, chainId: '0x1' }] }))
       .rejects.toMatchObject({ code: 4200 })
+    await handle.close()
+  })
+
+  it('accepts only Arc type-2 fee fields for its native transfer and exact contract signing', async () => {
+    const f = fixture('arc')
+    const handle = await f.connect()
+    const { provider } = handle.option
+    const transfer = f.transfer
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [transfer] })).resolves.toBe(hash)
+    for (const change of [
+      { gasPrice: '0x1' }, { type: '0x0' }, { maxFeePerGas: '0x1' },
+      { maxPriorityFeePerGas: '0x4a817c801' },
+    ]) {
+      await expect(provider.request({ method: 'eth_sendTransaction', params: [{ ...transfer, ...change }] }))
+        .rejects.toMatchObject({ code: 4200 })
+    }
+    await expect(provider.request({ method: 'eth_getBlockByNumber', params: ['latest', false] }))
+      .resolves.toEqual(reads.eth_getBlockByNumber)
+    await expect(provider.request({ method: 'eth_maxPriorityFeePerGas' })).resolves.toBe(reads.eth_maxPriorityFeePerGas)
+
+    const contractCall = {
+      from: account, to: recipient, value: '0x0', data: '0x12345678', gas: '0x186a0',
+      maxFeePerGas: '0x4a817c800', maxPriorityFeePerGas: '0x3b9aca00', nonce: '0x7',
+      chainId: f.hex, type: '0x2',
+    }
+    authorizeWalletConnectTransaction(provider, contractCall, Date.now() + 60_000)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [contractCall] })).resolves.toBe(hash)
+    await expect(provider.request({ method: 'eth_sendTransaction', params: [{
+      ...contractCall, maxFeePerGas: '0x4a817c801',
+    }] })).rejects.toMatchObject({ code: 4200 })
     await handle.close()
   })
 

@@ -2,8 +2,9 @@ import { validateExchangeImport, type ImportedExchangeRecord } from './exchangeA
 
 export const EXCHANGE_ACCOUNT_API = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 export const EXCHANGE_ACCOUNT_AUDIENCE = 'https://wallet.privatedao.org/api'
-export const COINBASE_NATIVE_RETURN = 'org.privatedao.wallet://dev-xojmajo443e15z7n.us.auth0.com/capacitor/org.privatedao.wallet/callback'
+export const COINBASE_NATIVE_RETURN = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
 export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
+export const COINBASE_FIREFOX_RETURN = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/coinbase-import'
 const COINBASE_WEB_RETURNS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
   'https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
@@ -19,7 +20,7 @@ const errorMessage: Record<string, string> = {
   authorization_expired: 'The account authorization expired. Start a new account import.',
   authorization_not_found: 'This account import is unavailable in the current signed-in workspace.',
   consent_completion_required: 'Return from Coinbase in the wallet that opened consent. An attempt ID alone cannot import account balances.',
-  unsupported_consent_origin: 'Coinbase consent is available only from the configured wallet web, Android or Chrome origin.',
+  unsupported_consent_origin: 'Coinbase consent is available only from a configured wallet web, Android, Chrome or Firefox extension.',
 }
 export function accountImportAttemptKey(scope: string) { return `pdao-coinbase-attempt-v1:${encodeURIComponent(scope)}` }
 export function isAccountImportAttemptId(value: unknown): value is string {
@@ -62,7 +63,7 @@ export function createExchangeAccountClient(input: {
   accountScope: string
   getIdentityToken: (signal: AbortSignal) => Promise<string>
   fetchImpl?: typeof fetch
-  surface?: 'web' | 'android' | 'chrome'
+  surface?: 'web' | 'android' | 'chrome' | 'firefox'
 }) {
   const call = async (method: 'GET' | 'POST', path: string, signal: AbortSignal, body?: object) => {
     signal.throwIfAborted()

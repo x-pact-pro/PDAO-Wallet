@@ -30,7 +30,7 @@ const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 if (!welcomeWiring.includes("onGoogle={() => startHumanSignIn('google-oauth2')}")) {
   throw new Error('Google onboarding must use the guarded Auth0 sign-in helper')
 }
-if (!welcomeWiring.includes("onEmail={() => startHumanSignIn('email')}")) {
+if (!welcomeWiring.includes("onEmail={() => startHumanSignIn('Username-Password-Authentication')}")) {
   throw new Error('Email onboarding must use the guarded Auth0 sign-in helper')
 }
 for (const localEntry of ["onCreateWallet={() => enterOnDeviceWallets('create')}", "onRestoreWallet={() => enterOnDeviceWallets('restore')}", "onConnectWeb3={() => enter('wallet')}"]) {

@@ -3,22 +3,35 @@
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
+const HELIUS_SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const API_KEY = /^[A-Za-z0-9_-]{16,256}$/
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const SOLANA_MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
+const SOLANA_TOKEN_PROGRAMS = Object.freeze({
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA': 'SPL Token',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb': 'Token-2022',
+})
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/
 const UINT = /^(0|[1-9][0-9]{0,77})$/
 const HEX_UINT = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,15})$/
 const HEX_DATA = /^0x(?:[0-9a-fA-F]{2})*$/
 const NATIVE = '0x0000000000000000000000000000000000000000'
+const ARC_USDC = '0x3600000000000000000000000000000000000000'
 const CHAIN_ID = Object.freeze({
   1: { id: 1, name: 'Ethereum', slug: 'ethereum', alchemy: 'eth-mainnet', nativeSymbol: 'ETH' },
   8453: { id: 8453, name: 'Base', slug: 'base', alchemy: 'base-mainnet', nativeSymbol: 'ETH' },
+  42161: { id: 42161, name: 'Arbitrum One', slug: 'arbitrum', alchemy: 'arb-mainnet', nativeSymbol: 'ETH' },
   4663: { id: 4663, name: 'Robinhood Chain', slug: 'robinhood', alchemy: 'robinhood-mainnet', nativeSymbol: 'ETH' },
+  5042: { id: 5042, name: 'Arc', slug: 'arc', alchemy: 'arc-mainnet', nativeSymbol: 'USDC' },
 })
 const MAX_BODY_BYTES = 32 * 1024
 const MAX_UPSTREAM_BYTES = 1024 * 1024
+const MAX_HELIUS_BYTES = 4 * 1024 * 1024
 const BALANCE_PAGE_SIZE = 30
+const SOLANA_ASSET_PAGE_SIZE = 1000
+const SOLANA_ASSET_MAX_PAGE = 100
 const TRANSFER_PAGE_SIZE = 100
 const TRANSFER_BLOCK_WINDOW = 500_000
 const PRICE_TOKEN_LIMIT = 20
@@ -30,16 +43,22 @@ const SLIPPAGE_SCALE = 1_000_000n
 let secretsClient
 let secretCache
 let secretLoad
+let heliusSecretCache
+let heliusSecretLoad
 let lifiSecretCache
 let lifiSecretLoad
 let lifiChainCache
 let lifiChainLoad
 let priceCache = new Map()
 let tokenMetadataCache = new Map()
+const solanaMetadataCache = new Map()
 const DECIMAL_PRICE = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+function object(value) {
+  return isObject(value) ? value : {}
 }
 function exactFields(value, allowed) {
   return isObject(value) && Object.keys(value).every(key => allowed.includes(key))
@@ -105,6 +124,30 @@ async function readAlchemyKey(arn) {
   secretCache = { arn, key: values.ALCHEMY_API_KEY, until: Date.now() + 60_000 }
   return values.ALCHEMY_API_KEY
 }
+async function heliusKey() {
+  const arn = process.env.HELIUS_SPR_SECRET_ARN || ''
+  if (!HELIUS_SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
+  if (heliusSecretCache?.arn === arn && heliusSecretCache.until > Date.now()) return heliusSecretCache.key
+  if (heliusSecretLoad?.arn === arn) return heliusSecretLoad.promise
+  const promise = readHeliusKey(arn)
+  heliusSecretLoad = { arn, promise }
+  try { return await promise }
+  catch { throw Object.assign(Error(), { configurationFailure: true }) }
+  finally { if (heliusSecretLoad?.promise === promise) heliusSecretLoad = undefined }
+}
+async function readHeliusKey(arn) {
+  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
+  secretsClient ??= new SecretsManagerClient({})
+  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
+    abortSignal: AbortSignal.timeout(3000),
+  })
+  let values
+  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  if (!exactFields(values, ['HELIUS_API_KEY']) || typeof values.HELIUS_API_KEY !== 'string' ||
+      !API_KEY.test(values.HELIUS_API_KEY)) throw Error()
+  heliusSecretCache = { arn, key: values.HELIUS_API_KEY, until: Date.now() + 60_000 }
+  return values.HELIUS_API_KEY
+}
 async function readLimited(response, limit) {
   const declared = Number(response.headers.get('content-length'))
   if (!response.body || (Number.isFinite(declared) && declared > limit)) {
@@ -120,7 +163,42 @@ async function readLimited(response, limit) {
   }
   return Buffer.concat(chunks, length).toString('utf8')
 }
-async function fetchJson(url, { method = 'GET', body, headers = {}, limit = MAX_UPSTREAM_BYTES, timeout = 7000 } = {}) {
+function parseJsonPreservingLargeIntegers(raw) {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < raw.length;) {
+    const char = raw[index]
+    if (inString) {
+      out += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      index++
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      out += char
+      index++
+      continue
+    }
+    if (char === '-' || (char >= '0' && char <= '9')) {
+      const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(raw.slice(index))
+      if (match) {
+        const number = match[0]
+        const integerDigits = number[0] === '-' ? number.slice(1) : number
+        out += !/[.eE]/.test(number) && integerDigits.length > 15 ? JSON.stringify(number) : number
+        index += number.length
+        continue
+      }
+    }
+    out += char
+    index++
+  }
+  return JSON.parse(out)
+}
+async function fetchJson(url, { method = 'GET', body, headers = {}, limit = MAX_UPSTREAM_BYTES, timeout = 7000, parse = JSON.parse } = {}) {
   let response
   try {
     response = await fetch(url, {
@@ -150,7 +228,7 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, limit = MAX_
     throw error
   }
   let value
-  try { value = JSON.parse(raw) } catch { throw Error() }
+  try { value = parse(raw) } catch { throw Error() }
   return { value, raw }
 }
 async function alchemyRequest(chainId, method, params, key, timeout = 7000) {
@@ -171,10 +249,10 @@ async function alchemyRequest(chainId, method, params, key, timeout = 7000) {
   })
   return value.result
 }
-function authorize(event, { issuer, audience }) {
+function authorize(event, { issuer, identityIssuer, audience }) {
   try {
     principalFromVerifiedAuthorizer(event, {
-      issuer, audience,
+      issuer, identityIssuer, audience,
       publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS || '').split(',').map(id => id.trim()),
     })
     return 0
@@ -300,13 +378,38 @@ function slippageParts(value) {
 }
 function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
   if (!Array.isArray(estimate?.feeCosts) || estimate.feeCosts.length > 32) return false
-  return estimate.feeCosts.some(cost =>
-    isObject(cost) && cost.name === 'LIFI Fixed Fee' && cost.included === true &&
-    isObject(cost.token) && cost.token.chainId === fromChainId &&
-    sameAddress(cost.token.address, fromTokenAddress) &&
-    typeof cost.amount === 'string' && UINT.test(cost.amount) && BigInt(cost.amount) > 0n &&
-    typeof cost.percentage === 'string' && DECIMAL_PRICE.test(cost.percentage) &&
-    Number.isFinite(Number(cost.percentage)) && Number(cost.percentage) === Number(LIFI_INTEGRATOR_FEE))
+  const fixedFees = estimate.feeCosts.filter(cost => isObject(cost) && cost.name === 'LIFI Fixed Fee')
+  if (fixedFees.length !== 1) return false
+  const cost = fixedFees[0]
+  if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
+      !sameAddress(cost.token.address, fromTokenAddress) ||
+      typeof cost.amount !== 'string' || !UINT.test(cost.amount) || BigInt(cost.amount) <= 0n ||
+      typeof cost.percentage !== 'string' || !DECIMAL_PRICE.test(cost.percentage) ||
+      !Number.isFinite(Number(cost.percentage))) return false
+
+  // Some LI.FI routes report the PDAO fee together with LI.FI's share in one
+  // fixed-fee row. Validate the split recipient and exact 25 bps PDAO portion;
+  // the row's percentage is the combined amount paid by the user.
+  if (cost.feeSplit !== undefined) {
+    const split = cost.feeSplit
+    if (!isObject(split) || !Array.isArray(split.recipients) || split.recipients.length > 8 ||
+        typeof split.lifiFee !== 'string' || !UINT.test(split.lifiFee) ||
+        typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee)) return false
+    const expectedFee = BigInt(estimate.fromAmount) * 25n / 10_000n
+    const actualFee = BigInt(split.integratorFee)
+    const integratorRecipients = split.recipients.filter(recipient =>
+      isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
+      typeof recipient.fee === 'string' && UINT.test(recipient.fee))
+    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== expectedFee + 1n) ||
+        integratorRecipients.length !== 1 || BigInt(integratorRecipients[0].fee) !== actualFee ||
+        BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
+    const combinedPercentage = Number(cost.amount) / Number(estimate.fromAmount)
+    if (!Number.isFinite(combinedPercentage) || Math.abs(Number(cost.percentage) - combinedPercentage) > 1e-8)
+      return false
+    return true
+  }
+
+  return Number(cost.percentage) === Number(LIFI_INTEGRATOR_FEE)
 }
 function validQuote(value, body, fromChain, fromToken, toToken) {
   const action = value?.action
@@ -526,6 +629,8 @@ async function mapLimit(values, limit, mapper) {
 }
 async function assets(event, reply) {
   const body = bodyOf(event)
+  if (body?.network === 'solana') return solanaAssets(body, reply)
+  if (body?.network === 'solana-native') return solanaNativeBalance(body, reply)
   if (!exactFields(body, ['chainId', 'address', 'pageKey', 'includeZero']) ||
       !validChainId(body?.chainId) || !validAddress(body?.address) ||
       (body?.pageKey !== undefined && (!safeString(body.pageKey, 4096) || /[^\x21-\x7e]/.test(body.pageKey))) ||
@@ -536,14 +641,20 @@ async function assets(event, reply) {
   catch { return reply(503, { error: 'market_backend_unavailable' }) }
   try {
     const pageOptions = { maxCount: BALANCE_PAGE_SIZE, ...(body.pageKey ? { pageKey: body.pageKey } : {}) }
-    const [nativeBalance, tokenResult, blockNumber] = await Promise.all([
+    const [nativeBalance, tokenResult, blockNumber, arcUsdcBalance] = await Promise.all([
       alchemyRequest(body.chainId, 'eth_getBalance', [body.address, 'latest'], key),
       alchemyRequest(body.chainId, 'alchemy_getTokenBalances', [body.address, 'erc20', pageOptions], key),
       alchemyRequest(body.chainId, 'eth_blockNumber', [], key),
+      body.chainId === 5042
+        ? alchemyRequest(body.chainId, 'eth_call', [{
+          to: ARC_USDC, data: `0x70a08231${body.address.slice(2).toLowerCase().padStart(64, '0')}`,
+        }, 'latest'], key)
+        : Promise.resolve(null),
     ])
     if (typeof nativeBalance !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(nativeBalance) ||
         !HEX_UINT.test(blockNumber) || !isObject(tokenResult) ||
-        !Array.isArray(tokenResult.tokenBalances) || tokenResult.tokenBalances.length > BALANCE_PAGE_SIZE)
+        !Array.isArray(tokenResult.tokenBalances) || tokenResult.tokenBalances.length > BALANCE_PAGE_SIZE ||
+        (body.chainId === 5042 && (typeof arcUsdcBalance !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(arcUsdcBalance))))
       throw Error()
     const balances = tokenResult.tokenBalances.filter(row =>
       isObject(row) && validAddress(row.contractAddress) &&
@@ -569,9 +680,180 @@ async function assets(event, reply) {
         balance: decimalBalance(nativeBalance, 18),
       },
       tokens,
+      ...(body.chainId === 5042 ? {
+        arcUsdc: {
+          address: ARC_USDC,
+          symbol: 'USDC',
+          name: 'USD Coin',
+          decimals: 6,
+          balanceRaw: BigInt(arcUsdcBalance).toString(),
+          balance: decimalBalance(arcUsdcBalance, 6),
+        },
+      } : {}),
       ...(nextPageKey ? { nextPageKey } : {}),
       capturedAt: new Date().toISOString(),
     })
+  } catch (error) {
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_assets_unavailable' })
+  }
+}
+function validSolanaAddress(address) {
+  if (typeof address !== 'string' || !SOLANA_ADDRESS.test(address)) return false
+  let value = 0n
+  for (const char of address) {
+    const digit = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.indexOf(char)
+    if (digit < 0) return false
+    value = value * 58n + BigInt(digit)
+  }
+  let bytes = value === 0n ? 0 : Math.ceil(value.toString(2).length / 8)
+  for (const char of address) {
+    if (char !== '1') break
+    bytes++
+  }
+  return bytes === 32
+}
+function dasBalance(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined
+  return typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) ? value : undefined
+}
+function dasMetadata(asset) {
+  const metadata = object(object(asset?.content).metadata)
+  const info = object(asset?.token_info)
+  const symbol = safeName(info.symbol || metadata.symbol, 32)
+  const name = safeName(metadata.name || info.name, 100)
+  const image = safeString(object(asset?.content).links?.image, 2048)
+    ? object(asset.content).links.image
+    : ''
+  return {
+    ...(name ? { name } : {}),
+    ...(symbol ? { symbol } : {}),
+    ...(image.startsWith('https://') ? { imageUrl: image } : {}),
+  }
+}
+function sanitizeDasAsset(asset, owner) {
+  if (!isObject(asset) || !validSolanaAddress(asset.id) ||
+      !['FungibleAsset', 'FungibleToken'].includes(asset.interface)) return null
+  const info = object(asset.token_info)
+  const balanceRaw = dasBalance(info.balance)
+  const decimals = info.decimals
+  if (balanceRaw === undefined || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 ||
+      !Object.hasOwn(SOLANA_TOKEN_PROGRAMS, info.token_program)) return null
+  const cacheKey = asset.id
+  const freshMetadata = dasMetadata(asset)
+  const old = solanaMetadataCache.get(cacheKey)
+  const metadata = Object.keys(freshMetadata).length
+    ? freshMetadata
+    : old?.until > Date.now() ? old.metadata : {}
+  if (Object.keys(freshMetadata).length) {
+    maxAgeCache(solanaMetadataCache, 10_000, 24 * 60 * 60_000)
+    solanaMetadataCache.set(cacheKey, { metadata: freshMetadata, until: Date.now() + 24 * 60 * 60_000 })
+  }
+  return {
+    mint: asset.id,
+    balanceRaw,
+    decimals,
+    source: SOLANA_TOKEN_PROGRAMS[info.token_program],
+    ...(metadata.name ? { name: metadata.name } : {}),
+    ...(metadata.symbol ? { symbol: metadata.symbol } : {}),
+    ...(metadata.imageUrl ? { imageUrl: metadata.imageUrl } : {}),
+    owner,
+  }
+}
+async function heliusRequest(method, params, key, { limit = MAX_UPSTREAM_BYTES, parse = JSON.parse } = {}) {
+  const id = Date.now() % 2_000_000_000
+  const url = `https://mainnet.helius-rpc.com/?api-key=${key}`
+  const { value, raw } = await fetchJson(url, {
+    method: 'POST', body: { jsonrpc: '2.0', id, method, params },
+    headers: { 'content-type': 'application/json' }, limit, timeout: 12_000, parse,
+  })
+  if (raw.includes(key) || value?.jsonrpc !== '2.0' || value?.id !== id ||
+      Object.hasOwn(value, 'result') === Object.hasOwn(value, 'error'))
+    throw Error()
+  if (value.error) throw Object.assign(Error(), { providerStatus: [-32005, -32429].includes(value.error.code) ? 429 : 502 })
+  return value.result
+}
+async function solanaAssets(body, reply) {
+  if (!exactFields(body, ['network', 'address', 'page']) || !validSolanaAddress(body?.address) ||
+      (body?.page !== undefined && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > SOLANA_ASSET_MAX_PAGE)))
+    return reply(400, { error: 'market_assets_invalid_request' })
+  let helius
+  try { helius = await heliusKey() }
+  catch { return reply(503, { error: 'market_backend_unavailable' }) }
+  const page = body.page ?? 1
+  try {
+    const inventory = await heliusRequest('getAssetsByOwner', {
+        ownerAddress: body.address,
+        page,
+        limit: SOLANA_ASSET_PAGE_SIZE,
+        tokenType: 'fungible',
+        options: { showFungible: true, showNativeBalance: false, showZeroBalance: false },
+      }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
+    if (!isObject(inventory) || !Array.isArray(inventory.items) ||
+        inventory.items.length > SOLANA_ASSET_PAGE_SIZE ||
+        !Number.isSafeInteger(inventory.page) || inventory.page !== page ||
+        !Number.isSafeInteger(inventory.limit) || inventory.limit < 1 || inventory.limit > SOLANA_ASSET_PAGE_SIZE ||
+        !Number.isSafeInteger(inventory.total) || inventory.total < 0 ||
+        !Number.isSafeInteger(inventory.last_indexed_slot) || inventory.last_indexed_slot < 0)
+      throw Error()
+    const assets = []
+    let invalid = 0
+    for (const [index, row] of inventory.items.entries()) {
+      const asset = sanitizeDasAsset(row, body.address)
+      if (asset) {
+        if (asset.balanceRaw !== '0') assets.push(asset)
+      } else invalid++
+    }
+    const nextPage = page * inventory.limit < inventory.total ? page + 1 : undefined
+    return reply(200, {
+      network: 'solana-mainnet',
+      address: body.address,
+      provider: 'helius-das',
+      page,
+      total: inventory.total,
+      lastIndexedSlot: inventory.last_indexed_slot,
+      assets,
+      ...(nextPage ? { nextPage } : {}),
+      ...(invalid ? { partial: true } : {}),
+      capturedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_assets_unavailable' })
+  }
+}
+async function alchemySolanaNative(address, key) {
+  const request = async (method, params) => {
+    const id = Date.now() % 2_000_000_000
+    const url = `https://solana-mainnet.g.alchemy.com/v2/${key}`
+    const { value, raw } = await fetchJson(url, {
+      method: 'POST', body: { jsonrpc: '2.0', id, method, params },
+      headers: { 'content-type': 'application/json' }, timeout: 7000,
+      parse: parseJsonPreservingLargeIntegers,
+    })
+    if (raw.includes(key) || value?.jsonrpc !== '2.0' || value?.id !== id ||
+        Object.hasOwn(value, 'result') === Object.hasOwn(value, 'error')) throw Error()
+    if (value.error) throw Object.assign(Error(), { providerStatus: [-32005, -32429].includes(value.error.code) ? 429 : 502 })
+    return value.result
+  }
+  const [genesis, result] = await Promise.all([
+    request('getGenesisHash', []),
+    request('getBalance', [address, { commitment: 'confirmed' }]),
+  ])
+  const balance = dasBalance(object(result).value)
+  if (genesis !== SOLANA_MAINNET_GENESIS || !isObject(result) ||
+      !Number.isSafeInteger(result.context?.slot) || balance === undefined)
+    throw Error()
+  return { symbol: 'SOL', balanceRaw: balance, balance: decimalBalance(balance, 9), slot: result.context.slot }
+}
+async function solanaNativeBalance(body, reply) {
+  if (!exactFields(body, ['network', 'address']) || !validSolanaAddress(body?.address))
+    return reply(400, { error: 'market_assets_invalid_request' })
+  let key
+  try { key = await alchemyKey() }
+  catch { return reply(503, { error: 'market_backend_unavailable' }) }
+  try {
+    const native = await alchemySolanaNative(body.address, key)
+    return reply(200, { network: 'solana-mainnet', address: body.address, provider: 'alchemy',
+      native, capturedAt: new Date().toISOString() })
   } catch (error) {
     return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_assets_unavailable' })
   }
@@ -744,8 +1026,8 @@ async function transfers(event, reply) {
     return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_transfers_unavailable' })
   }
 }
-async function evmMarket(event, { issuer, audience, reply }) {
-  const auth = authorize(event, { issuer, audience })
+async function evmMarket(event, { issuer, identityIssuer, audience, reply }) {
+  const auth = authorize(event, { issuer, identityIssuer, audience })
   if (auth) return authError(auth, reply)
   const method = event?.requestContext?.http?.method || event?.httpMethod
   const path = event?.rawPath || event?.path || '/'

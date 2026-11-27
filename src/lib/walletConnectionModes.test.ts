@@ -108,3 +108,9 @@ it('pins the extension address import to the exact PrivateDAO origin and route',
   expect(url.origin).toBe('https://main.d1yr54h1b2l04l.amplifyapp.com')
   expect(url.pathname + url.search + url.hash).toBe('/#wallet')
 })
+
+it.each(['chrome-extension:', 'moz-extension:'])('uses the public wallet metadata origin in %s', async protocol => {
+  const { walletConnectMetadataOrigin } = await import('./walletConnectionModes')
+  vi.stubGlobal('window', { location: { protocol, hostname: '', origin: `${protocol}//wallet-id` } })
+  expect(walletConnectMetadataOrigin()).toBe('https://main.d2iwf2bo6lci0r.amplifyapp.com')
+})

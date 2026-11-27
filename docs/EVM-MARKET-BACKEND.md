@@ -1,8 +1,8 @@
 # EVM market and route backend
 
 This backend adds provider-backed reads and route preparation for Ethereum
-Mainnet, Base Mainnet, and Robinhood Chain Mainnet (chain IDs `1`, `8453`, and
-`4663`). Requests use the existing Wallet HTTP API, Lambda, Auth0 JWT
+Mainnet, Base Mainnet, Arbitrum One, and Robinhood Chain Mainnet (chain IDs
+`1`, `8453`, `42161`, and `4663`). Requests use the existing Wallet HTTP API, Lambda, Auth0 JWT
 authorizer, and Wallet-owned Alchemy secret. No additional credential or
 database is introduced.
 
@@ -12,7 +12,7 @@ All routes require the existing Auth0 user JWT:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /v1/market/networks` | Report the three supported networks and current LI.FI route availability. |
+| `GET /v1/market/networks` | Report the four supported networks and current LI.FI route availability. |
 | `POST /v1/market/assets` | Read native and ERC-20 balances and token metadata from Alchemy. |
 | `POST /v1/market/prices` | Read up to 20 token prices from LI.FI's token API. |
 | `POST /v1/market/transfers` | Read paged incoming/outgoing activity from Alchemy's indexed transfer API. |

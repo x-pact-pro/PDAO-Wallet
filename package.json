@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.2",
   "engines": {
-    "node": "24.x"
+    "node": "24.10.0"
   },
   "type": "module",
   "scripts": {
@@ -21,7 +21,9 @@
     "android:sync": "npm run provider:gate -- --surface android && npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
     "android:open": "cap open android",
     "prebuild:chrome": "npm run provider:gate -- --surface chrome && node scripts/spr-prover/verify.mjs",
-    "build:chrome": "node scripts/build-chrome.mjs"
+    "build:chrome": "node scripts/build-chrome.mjs",
+    "prebuild:firefox": "npm run provider:gate -- --surface firefox && node scripts/spr-prover/verify.mjs",
+    "build:firefox": "node scripts/build-firefox.mjs"
   },
   "dependencies": {
     "@auth0/auth0-react": "^2.30.0",

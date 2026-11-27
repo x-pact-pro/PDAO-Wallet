@@ -37,6 +37,7 @@ def check_chrome():
         raise ValueError("Chrome package must contain the reviewed MV3 manifest")
     if (root / "pdao-config.js").read_bytes() != Path("dist/pdao-config.js").read_bytes():
         raise ValueError("Chrome package contains a different public runtime config")
+    check_privacy_wasm_assets(root)
     local_files = ["index.html", "pdao-config.js", manifest["background"]["service_worker"]]
     local_files.extend(manifest.get("icons", {}).values())
     for content_script in manifest.get("content_scripts", []):
@@ -46,6 +47,58 @@ def check_chrome():
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
             raise ValueError(f"Missing or non-local Chrome package file: {name}")
+
+
+def check_firefox():
+    root = Path("dist-firefox")
+    if (root / "_redirects").exists():
+        raise ValueError("Firefox package contains the web-only _redirects file")
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    source = json.loads(Path("platforms/firefox/manifest.json").read_bytes())
+    if manifest != source or manifest.get("manifest_version") != 3:
+        raise ValueError("Firefox package must contain the reviewed MV3 manifest")
+    if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "wallet@pdaowallet.com":
+        raise ValueError("Firefox package must retain its stable, registered extension ID")
+    if manifest.get("background", {}).get("scripts") != ["open-wallet.js"]:
+        raise ValueError("Firefox package must use its local background script")
+    if "service_worker" in manifest.get("background", {}):
+        raise ValueError("Firefox MV3 package cannot depend on a background service worker")
+    if "key" in manifest:
+        raise ValueError("Firefox package must not inherit the Chrome signing key")
+    gecko = manifest.get("browser_specific_settings", {}).get("gecko", {})
+    if gecko.get("strict_min_version") != "154.0":
+        raise ValueError("Firefox package requires Firefox 154 or later for its isolated WASM sandbox and data-collection declarations")
+    if not {"authenticationInfo", "financialAndPaymentInfo", "personallyIdentifyingInfo"}.issubset(
+        set(gecko.get("data_collection_permissions", {}).get("required", []))
+    ):
+        raise ValueError("Firefox package must disclose authentication, financial, and identity data use")
+    if (root / "pdao-config.js").read_bytes() != Path("dist/pdao-config.js").read_bytes():
+        raise ValueError("Firefox package contains a different public runtime config")
+    check_privacy_wasm_assets(root)
+    local_files = ["index.html", "pdao-config.js", *manifest["background"]["scripts"]]
+    local_files.extend(manifest.get("icons", {}).values())
+    local_files.extend(manifest.get("sandbox", {}).get("pages", []))
+    for name in local_files:
+        file = (root / name).resolve()
+        if not file.is_relative_to(root.resolve()) or not file.is_file():
+            raise ValueError(f"Missing or non-local Firefox package file: {name}")
+    for removed_file in ["service-worker.js", "site.webmanifest", "_redirects"]:
+        if (root / removed_file).exists():
+            raise ValueError(f"Firefox package contains a web-only file: {removed_file}")
+
+
+def check_privacy_wasm_assets(root):
+    expected = {
+        "light_wasm_hasher_bg.wasm": (1_990_996, "f845fad50c34b4630e72521712335c309f760c10bdf91db49016ee310b25d5f0"),
+        "hasher_wasm_simd_bg.wasm": (1_282_379, "e4fd61543f3d35a5f913d65bbb181fafee833415b8c0cfa8c4390314ee8df431"),
+    }
+    for name, (size, digest) in expected.items():
+        path = root / "assets" / name
+        if not path.is_file():
+            raise ValueError(f"Missing privacy prover WASM asset: {path}")
+        data = path.read_bytes()
+        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"Privacy prover WASM asset does not match its pin: {path}")
 
 
 def git(*args):
@@ -58,6 +111,8 @@ def main(output):
     web_files = package_directory(Path("dist"), output / "web.zip")
     check_chrome()
     package_directory(Path("dist-chrome"), output / "chrome-mv3.zip")
+    check_firefox()
+    package_directory(Path("dist-firefox"), output / "firefox-mv3.xpi")
 
     android_files = {
         "android-release-unsigned.apk": ("apk/release/app-release-unsigned.apk", "assets/public/"),
@@ -73,7 +128,7 @@ def main(output):
     # Inventory committed paths only. Reviewer access to source is managed separately.
     scope = git(
         "ls-tree", "-r", "--name-only", sha, "--",
-        "src/", "public/", "platforms/chrome/", "android/", "backend/", "infra/",
+        "src/", "public/", "platforms/chrome/", "platforms/firefox/", "android/", "backend/", "infra/",
         "scripts/", ".github/workflows/ci.yml", "docs/candidate-review-scope.md",
         "LICENSE", ".nvmrc", "amplify.yml", "customHttp.yml",
         "index.html", "capacitor.config.ts", "package.json", "package-lock.json",

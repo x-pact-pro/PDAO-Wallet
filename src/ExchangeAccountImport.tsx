@@ -11,11 +11,11 @@ import {
 } from './lib/exchangeAccountImport'
 import {
   accountImportAttemptKey, createExchangeAccountClient, EXCHANGE_ACCOUNT_API, EXCHANGE_ACCOUNT_AUDIENCE,
-  COINBASE_CHROME_RETURN, COINBASE_NATIVE_RETURN, isAccountImportAttemptId,
+  COINBASE_CHROME_RETURN, COINBASE_FIREFOX_RETURN, COINBASE_NATIVE_RETURN, isAccountImportAttemptId,
   parseCoinbaseConsentMessage, parseCoinbaseConsentReturn, parseCoinbaseWebReturn,
   validateCoinbaseLaunch, type AccountImportAttempt,
 } from './lib/exchangeAccountClient'
-import type { ChromeIdentityRuntime } from './lib/chromeAuth'
+import { extensionIdentityRuntime, isExtensionRuntime } from './lib/chromeAuth'
 import './ExchangeAccountImport.css'
 
 export type ExchangeAccountImportProps = {
@@ -123,7 +123,9 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     if (!mounted.current) throw new Error('The import panel was closed.')
   }
   const accountClient = () => createExchangeAccountClient({ accountScope,
-    surface: Capacitor.isNativePlatform() ? 'android' : window.location.protocol === 'chrome-extension:' ? 'chrome' : 'web',
+    surface: Capacitor.isNativePlatform() ? 'android'
+      : window.location.protocol === 'chrome-extension:' ? 'chrome'
+        : window.location.protocol === 'moz-extension:' ? 'firefox' : 'web',
     getIdentityToken: async signal => {
     const checkIdentity = () => {
       signal.throwIfAborted()
@@ -209,12 +211,13 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
         if (window.PDAO_CONFIG.auth0.nativeRedirectUri !== COINBASE_NATIVE_RETURN)
           throw new Error('The native consent return does not match this wallet build.')
         await Browser.open({ url })
-      } else if (window.location.protocol === 'chrome-extension:') {
-        const runtime = (globalThis as typeof globalThis & { chrome?: ChromeIdentityRuntime }).chrome
-        if (runtime?.identity?.getRedirectURL('coinbase-import') !== COINBASE_CHROME_RETURN)
-          throw new Error('The Chrome consent return does not match this wallet extension.')
+      } else if (isExtensionRuntime()) {
+        const runtime = extensionIdentityRuntime()
+        const expected = window.location.protocol === 'moz-extension:' ? COINBASE_FIREFOX_RETURN : COINBASE_CHROME_RETURN
+        if (runtime?.identity?.getRedirectURL('coinbase-import') !== expected)
+          throw new Error('The consent return does not match this wallet extension.')
         const returned = await runtime.identity.launchWebAuthFlow({ url, interactive: true })
-        const result = returned && parseCoinbaseConsentReturn(returned, COINBASE_CHROME_RETURN)
+        const result = returned && parseCoinbaseConsentReturn(returned, expected)
         if (!result || result.attemptId !== attempt.attemptId) throw new Error('Coinbase consent was cancelled or returned an unexpected account import.')
         acceptConsent(result)
       } else {

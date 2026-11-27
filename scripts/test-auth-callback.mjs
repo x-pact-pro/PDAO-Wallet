@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { isNativeAuthCallback } from '../src/lib/authCallback.ts'
-import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from '../src/lib/chromeAuth.ts'
+import {
+  chromeAuthRedirectUri, extensionAuthRedirectUri, isChromeExtensionRuntime, isExtensionRuntime,
+  openChromeAuthUrl, openExtensionAuthUrl,
+} from '../src/lib/chromeAuth.ts'
 import { finishManualSignIn, signInSection } from '../src/lib/signInDestination.ts'
 
 const redirect = 'org.privatedao.wallet://tenant.us.auth0.com/capacitor/org.privatedao.wallet/callback'
@@ -16,8 +19,22 @@ for (const url of [
 ]) assert.equal(isNativeAuthCallback(url, redirect), false, url)
 
 const mainSource = fs.readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+const publicRuntimeConfig = fs.readFileSync(new URL('../public/pdao-config.js', import.meta.url), 'utf8')
 assert.match(mainSource, /skipRedirectCallback=\{nativeRuntime \|\| extensionRuntime\}/)
+assert.match(mainSource, /useRefreshTokens=\{nativeRuntime \|\| extensionRuntime\}/)
 assert.match(mainSource, /Native callbacks are consumed exactly once/)
+assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/)
+assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/)
+const firefoxManifest = JSON.parse(fs.readFileSync(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
+const firefoxRegistration = fs.readFileSync(new URL('./register-wallet-web-origins.mjs', import.meta.url), 'utf8')
+assert.equal(firefoxManifest.browser_specific_settings.gecko.id, 'wallet@pdaowallet.com')
+assert.equal(firefoxManifest.background.scripts.includes('open-wallet.js'), true)
+assert.equal('service_worker' in firefoxManifest.background, false)
+assert.match(firefoxRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
+assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.com/)
+assert.match(firefoxRegistration, /firefoxRedirect = 'https:\/\/b5e8c2353dc9056fa1e75970e29862c4ae66729a\.extensions\.allizom\.org'/)
+assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
+assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
 
 globalThis.window = { location: { protocol: 'chrome-extension:' } }
 let nextCallback = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/callback?code=example&state=transaction'
@@ -26,10 +43,24 @@ globalThis.chrome = { identity: {
   launchWebAuthFlow: async () => nextCallback,
 } }
 assert.equal(isChromeExtensionRuntime(), true)
+assert.equal(isExtensionRuntime(), true)
 assert.equal(chromeAuthRedirectUri(), 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/callback')
 assert.equal(await openChromeAuthUrl('https://tenant.example/authorize'), nextCallback)
 nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
 await assert.rejects(openChromeAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
+globalThis.chrome = undefined
+globalThis.window = { location: { protocol: 'moz-extension:' } }
+nextCallback = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback?code=example&state=transaction'
+globalThis.browser = { identity: {
+  getRedirectURL: path => `https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/${path || ''}`,
+  launchWebAuthFlow: async () => nextCallback,
+} }
+assert.equal(isExtensionRuntime(), true)
+assert.equal(extensionAuthRedirectUri(), 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback')
+assert.equal(await openExtensionAuthUrl('https://tenant.example/authorize'), nextCallback)
+nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
+await assert.rejects(openExtensionAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
+globalThis.browser = undefined
 assert.equal(signInSection(undefined), 'overview')
 assert.equal(signInSection({ returnTo: 'https://other.example/', walletSection: 'markets' }), 'overview')
 for (const walletSection of ['cards', 'wallet', 'identity', 'ask', 'bots', 'trade']) {
@@ -56,7 +87,7 @@ for (const walletSection of ['ask', 'bots', 'trade']) {
 }
 await assert.rejects(finishManualSignIn(redirect, async () => { throw new Error('Invalid state') }, navigate))
 assert.deepEqual(destinations, ['overview', 'cards', 'ask', 'bots', 'trade'])
-console.log('Native and Chrome Auth0 callback boundary checks passed.')
+console.log('Native, Chrome and Firefox Auth0 callback boundary checks passed.')
 
 // Run the native lifecycle/SDK regressions from the existing npm test entrypoint.
 await import('./test-auth-native.mjs')

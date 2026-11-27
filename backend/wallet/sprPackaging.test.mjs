@@ -15,7 +15,7 @@ const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const examples = mainnetExamples()
 const [utxos, tags, bySig, nullifiers, merkle, nonInclusion, registry] = examples
-const arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/fixture-ABC123'
+const arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/fixture-ABC123'
 const issuer = 'https://issuer.example/', audience = 'https://wallet.privatedao.org/api'
 const owner = 'auth0|fixture-human', table = 'fixture-wallet'
 const secondOwner = 'google-oauth2|fixture-second'
@@ -92,6 +92,9 @@ describe('rendered wallet Lambda Mainnet SPR route', () => {
     expect(lambda.Environment.Variables.HELIUS_SPR_SECRET_ARN).toEqual({ Ref: 'HeliusSprSecretArn' })
     expect(lambda.Environment.Variables).not.toHaveProperty('HELIUS_API_KEY')
     expect(template.Parameters.HeliusSprSecretArn.Default).toBe('')
+    expect(new RegExp(template.Parameters.HeliusSprSecretArn.AllowedPattern).test(arn)).toBe(true)
+    expect(new RegExp(template.Parameters.HeliusSprSecretArn.AllowedPattern)
+      .test('arn:aws:secretsmanager:us-east-1:000000000000:secret:other/wallet/fixture-ABC123')).toBe(false)
     expect(template.Conditions.HasHeliusSpr).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'HeliusSprSecretArn' }, ''] }] })
     const policy = template.Resources.WalletApiRole.Properties.Policies.map(p => p['Fn::If']).find(p => p?.[0] === 'HasHeliusSpr')
     expect(policy[2]).toEqual({ Ref: 'AWS::NoValue' })

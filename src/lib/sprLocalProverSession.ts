@@ -90,7 +90,7 @@ export async function openLocalSolProver(action: 'transfer' | 'self-withdrawal',
   signal.addEventListener('abort', close, { once: true })
   const init = AbortSignal.any([lifetime.signal, AbortSignal.timeout(initializationMs)])
   try {
-    const extension = location.protocol === 'chrome-extension:'
+    const extension = location.protocol === 'chrome-extension:' || location.protocol === 'moz-extension:'
     // A static .bin URL avoids hosted HTML redirects. Both names must pass the same byte pins.
     const sandbox = extension || Capacitor.isNativePlatform() || import.meta.env.DEV
       ? assets.sandbox : { ...assets.sandbox, file: 'sandbox.bin' }

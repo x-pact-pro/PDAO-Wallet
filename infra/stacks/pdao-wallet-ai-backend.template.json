@@ -4,9 +4,15 @@
   "Parameters": {
     "Auth0Issuer": {
       "Type": "String",
-      "Default": "https://dev-xojmajo443e15z7n.us.auth0.com/",
-      "AllowedPattern": "^https://dev-xojmajo443e15z7n\\.us\\.auth0\\.com/$",
+      "Default": "https://auth.pdaowallet.com/",
+      "AllowedPattern": "^https://auth\\.pdaowallet\\.com/$",
       "Description": "Canonical production Auth0 issuer for human Wallet sessions."
+    },
+    "Auth0IssuerAliases": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^https://dev-xojmajo443e15z7n\\.us\\.auth0\\.com/$",
+      "Description": "Temporary old issuer used only during the coordinated Auth0 custom-domain cutover; keep empty after verification."
     }
   },
   "Resources": {
@@ -30,6 +36,9 @@
             "PDAO_AI_GUARDRAIL_VERSION": "1",
             "AUTH_ISSUER": {
               "Ref": "Auth0Issuer"
+            },
+            "AUTH_ISSUER_ALIASES": {
+              "Ref": "Auth0IssuerAliases"
             },
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
             "PDAO_AI_QUOTA_TABLE": "pdao-wallet-ai-quotas"

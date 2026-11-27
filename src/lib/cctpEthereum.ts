@@ -614,7 +614,8 @@ export async function submitCctpEthereum(input: {
   let pending: CctpEthereumPending
   if (signer.kind === 'local') {
     const transfer: NativeReview = { chain: 'evm', intent: { accountId: 'cctp', chain: 'evm', from: review.payer, to: review.to, units: 0n },
-      gas: BigInt(review.gas), gasPrice: BigInt(review.gasPrice), feeUnits: BigInt(review.feeUnits), nonce: review.nonce }
+      gas: BigInt(review.gas), fee: { type: 0, gasPrice: BigInt(review.gasPrice) },
+      feeUnits: BigInt(review.feeUnits), nonce: review.nonce }
     const broadcast = await rpc.broadcaster(transfer)
     const wire = await signer.sign({ to: review.to, data: review.data, value: 0n, gasLimit: BigInt(review.gas),
       gasPrice: BigInt(review.gasPrice), chainId: 1, nonce: review.nonce, type: 0 })

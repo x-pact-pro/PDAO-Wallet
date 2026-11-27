@@ -14,7 +14,7 @@
     }
   },
   "deploymentPolicy": "Use each publisher's documented deployment workflow. MCP is the contract and verification source, not a substitute deployment mechanism.",
-  "productionSurfaces": ["web", "chrome", "android", "auth0"],
+  "productionSurfaces": ["web", "chrome", "firefox", "android", "auth0"],
   "providers": [
     {
       "id": "magicblock",
@@ -62,7 +62,7 @@
       "id": "lifi",
       "publisher": "LI.FI",
       "officialDocs": "https://docs.li.fi",
-      "mcpGap": "No publisher-operated LI.FI MCP server is configured. The wallet uses the official LI.FI SDK for EVM Mainnet quotes and status, while transaction simulation and user signing remain in the wallet."
+      "mcpGap": "No publisher-operated LI.FI MCP server is configured. The wallet requests fee-bearing EVM Mainnet quotes and status through its Auth0-protected Wallet API; the backend uses LI.FI's documented API, while transaction simulation and user signing remain in the wallet."
     },
     {
       "id": "web3auth",
@@ -115,6 +115,10 @@
     {
       "file": "scripts/build-chrome.mjs",
       "contains": "assertProviderConformance('chrome')"
+    },
+    {
+      "file": "scripts/build-firefox.mjs",
+      "contains": "assertProviderConformance('firefox')"
     }
   ]
 }
