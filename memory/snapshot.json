@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T20:28:46Z",
+    "generated": "2026-11-27T20:56:37Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "f976c81b4c4279e659de0794eeeb92bfafab6c10",
-    "short": "f976c81",
-    "message": "Add safe RPC settings and fix shared Shyft credential validation",
-    "date": "2026-11-27T22:28:37+02:00",
+    "sha": "afd08a9dafebd1a38903b07d9ee8b1077f481e74",
+    "short": "afd08a9",
+    "message": "Document shared optional Shyft RPC credential",
+    "date": "2026-11-27T22:56:28+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 11
+    "files_changed": 1
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
