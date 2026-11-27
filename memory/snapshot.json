@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T04:38:58Z",
+    "generated": "2026-11-27T05:16:48Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "bcc95ab72bd48340c7df7b4e444d68f3882bdf10",
-    "short": "bcc95ab",
-    "message": "Fix custom-domain auth and enable protected EVM routes",
-    "date": "2026-11-27T06:38:50+02:00",
+    "sha": "d1539de66754e4fc16fd91726f897aa8e7ddb433",
+    "short": "d1539de",
+    "message": "Remove tenant Auth0 callback from Android",
+    "date": "2026-11-27T07:16:38+02:00",
     "branch": "main",
     "author": "Fahd Kotb",
-    "files_changed": 0
+    "files_changed": 3
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",

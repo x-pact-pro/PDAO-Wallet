@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — d1539de
+
+**Commit:** `d1539de` — Remove tenant Auth0 callback from Android
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — bcc95ab
 
 **Commit:** `bcc95ab` — Fix custom-domain auth and enable protected EVM routes
