@@ -247,7 +247,7 @@ function App() {
       const detail = (event as CustomEvent<{ code?: string; description?: string }>).detail
       const description = `${detail?.code ?? ''} ${detail?.description ?? ''}`.toLowerCase()
       if (description.includes('mfa') || description.includes('multifactor') || description.includes('otp')) {
-        setToast('Auth0 requires an additional verification step for this account. Complete it in the browser, or ask the workspace admin to adjust the production MFA policy.')
+        setToast('Complete the additional Auth0 verification step in the browser to finish signing in. Your wallet and trade remain unchanged.')
       } else if (description.includes('unauthorized') || description.includes('access_denied')) {
         setToast('Auth0 did not authorize this sign-in. Choose one method and try again.')
       } else {

@@ -1,6 +1,6 @@
 # PDAO Wallet session index
 
-Updated: 2026-11-26. This index reconciles the original brief with the current
+Updated: 2026-11-27. This index reconciles the original brief with the current
 Wallet source, deployed AWS resources, and verified gaps. It is a navigation
 and handoff aid, not proof that unfinished product features are complete.
 
@@ -22,8 +22,8 @@ by the repository and deployment map below.
 
 | Project | Source | Hosting | Rule |
 |---|---|---|---|
-| PDAO Wallet canonical source | `x-pact-pro/PDAO-Wallet`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Live/Wallet-Core` | Amplify app `d2iwf2bo6lci0r` in `us-east-1` | Current source for web, Chrome, and Android. This Amplify app is not GitHub-connected and is deployed manually. |
-| Older static app | `x-pact-pro/PDAO-Wallet` | Amplify app `d1yr54h1b2l04l` in `us-east-1` | Separate older hosting app; it is not the `pdaowallet.com` domain target. |
+| PDAO Wallet canonical source | `x-pact-pro/PDAO-Wallet`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Live/Wallet-Core`, branch `main` | Amplify app `d1yr54h1b2l04l` in `us-east-1` | GitHub-linked source build. `.github/workflows/amplify-production-release.yml` starts a release after required Wallet CI jobs succeed, then mirrors that exact artifact to the domain app. Amplify auto-build is intentionally off. |
+| PDAO Wallet production domain | Same canonical repository and commit as above | Amplify app `d2iwf2bo6lci0r` in `us-east-1` | Holds `pdaowallet.com` and `www.pdaowallet.com`; receives the verified ZIP from the source build through the GitHub Actions release workflow. It is not linked directly to GitHub. |
 
 GitHub Pages is a secondary preview. Vercel is not the production target.
 
@@ -34,7 +34,11 @@ association is on app `d2iwf2bo6lci0r` and points to CloudFront
 `d30aw3cxe4s0hr.cloudfront.net`; `www.pdaowallet.com` is verified, while the
 Amplify domain status is still `AVAILABLE` and the apex subdomain is not
 verified. The apex currently resolves to that CloudFront distribution and
-returns the production wallet config. The older `wallet.privatedao.org`
+returns the production wallet config. On 2026-11-27, source app job `137`
+succeeded for commit `b8fc1bf8a035458fdff7ea7414cf28799339873d`, and domain-app
+mirror job `154` succeeded immediately afterward. The public HTML,
+`pdao-config.js`, and main JavaScript bundle on `pdaowallet.com` matched the
+source app's hosted bytes by SHA-256. The older `wallet.privatedao.org`
 hostname remains in some Auth0 callback allowlists and is not the current
 website target.
 
@@ -42,25 +46,28 @@ website target.
 
 | System | Current authority |
 |---|---|
-| Human authentication | Auth0 production tenant `dev-xojmajo443e15z7n.us.auth0.com`, with wallet tokens issued at `https://auth.pdaowallet.com/`; current SPA and Android clients are Wallet Atelier. |
+| Human authentication | Auth0 production tenant managed through its custom issuer `https://auth.pdaowallet.com/`; current SPA and Android clients are Wallet Atelier. Google still uses Auth0 shared Developer Keys, so Google returns through an Auth0 shared callback and the tenant-hosted MFA page. See [the current runbook](AUTH0_MAINNET_RUNBOOK.md). |
 | Agent identity | Descope project `PrivateDAO`, project ID `P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`; separate from Auth0. |
 | Agent identity gateway | New PDAO-owned API Gateway + Lambda in AWS `us-east-1`; current URL `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. CloudFormation source: `infra/template.yaml`; browser CORS is restricted to `https://pdaowallet.com`. |
 | Agent Exchange and PrivatePAY | Existing source `x-pact-pro/PrivateDAO-Agent-Exchange`, live Lambda in `eu-north-1` (Stockholm). Keep its route contract; do not deploy or modify it from this wallet repo. Read `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md` before relevant changes. |
 | Wallet AI API | Existing wallet analysis API in AWS `us-east-1`; it receives questions and public catalog context, not wallet secrets. |
-| Web hosting | New Amplify app `d2iwf2bo6lci0r`; current URL `https://main.d2iwf2bo6lci0r.amplifyapp.com/`. |
+| Wallet API and EVM routes | API Gateway `rhp4rjefsk` and Lambda `pdao-wallet-beta-api` in `us-east-1`; Lambda runtime `nodejs24.x`; API JWT authorizer issuer `https://auth.pdaowallet.com/`, audience `https://wallet.privatedao.org/api`. EVM market and LI.FI quote/status routes are deployed and JWT-protected. |
+| Web hosting | Source build app `d1yr54h1b2l04l`; domain artifact app `d2iwf2bo6lci0r`; public custom domain `https://pdaowallet.com/`. Both receive the same CI-verified release artifact through the rollback-capable GitHub Actions workflow. |
 
 ## Identity and authorization status
 
 - Auth0 handles people. Browser token storage stays in memory; private keys and
   recovery phrases never go to Auth0 or an API.
 - The owner confirmed that Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com` is
-  the production tenant; the tenant hostname is for management, while wallet
-  tokens use `https://auth.pdaowallet.com/`. Both current Wallet clients have Google, Twitter,
+  the production tenant; the tenant hostname is for management and encrypted
+  vault identity continuity, while wallet tokens use `https://auth.pdaowallet.com/`. Both current Wallet clients have Google, Twitter,
   and username/password connections enabled. The wallet's email action uses
   the standard username/password login; it does not use a separate
   passwordless email flow. The web and Android runtime use the verified custom
-  issuer. The production API Gateway authorizer and Wallet/AI Lambdas were last
-  observed on the tenant issuer and still need cutover.
+  issuer. The Virginia Wallet API Gateway JWT authorizer and Wallet Lambda
+  now use the custom issuer. The Lambda retains the original tenant identity
+  namespace internally so existing encrypted-vault ownership keys remain
+  stable; it is not used to issue or authorize browser tokens.
 - Descope handles machine-agent identity and authorization. The UI carries the
   Descope wordmark and distinguishes project connection, gateway deployment,
   and actually authorized access.

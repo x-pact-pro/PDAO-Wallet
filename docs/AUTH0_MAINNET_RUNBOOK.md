@@ -27,26 +27,43 @@ the selected Wallet source in `x-pact-pro/PDAO-Wallet`.
 
 The wallet website uses `https://pdaowallet.com` and
 `https://www.pdaowallet.com`. The Auth0-managed custom domain
-`https://auth.pdaowallet.com` is DNS-verified and its certificate is active.
+`https://auth.pdaowallet.com` is DNS-verified, its certificate is active, and
+it is both the primary and default Auth0 domain.
 The current Wallet source uses this custom domain for browser and Android
 sign-in callbacks.
 
+The production web bundle and Firefox package do not contain the Auth0 tenant
+hostname. On November 27, a stale generated Android WebView asset directory was
+found to contain the tenant callback in its runtime config and Coinbase import
+bundle. The Android WebView assets have been refreshed from the current `dist`,
+and Android package checks now reject the tenant hostname. An APK/AAB has not
+yet been rebuilt, signed, installed, or released with these refreshed assets.
+
 Google sign-in currently uses Auth0's shared Developer Keys: the live
 `google-oauth2` connection has no project-owned `client_id` or `client_secret`.
-The browser was observed leaving Google's account-selection page for the
-tenant hostname during the MFA step. This is the outstanding production
-identity defect. Auth0's shared Google keys do not support custom domains.
+The live domain was set as Auth0's default on 2026-11-27. A fresh production
+login starts at `auth.pdaowallet.com`, but Google redirects back through the
+shared Auth0 callback and the subsequent MFA page exposes the tenant hostname.
+The browser capture shows the Google client as Auth0's shared Developer Keys;
+the live connection has no project-owned OAuth credentials. This is the
+remaining production identity defect. Auth0 documents that Developer Keys are
+not for production use, do not support custom domains, and do not support MFA:
+[Auth0 Developer Keys](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/devkeys).
 
-Create a Google OAuth **Web application** client in the PDAO-owned Google
-Cloud project. Set its Authorized JavaScript origin to
-`https://auth.pdaowallet.com` and its Authorized redirect URI to
-`https://auth.pdaowallet.com/login/callback`. In Auth0 Dashboard, configure
-that client ID and secret on the existing `google-oauth2` connection and keep
-its `email` and `profile` scopes. Enter the secret directly in Auth0; never
-put it in chat, GitHub, browser runtime configuration, or an AWS secret used
-by the Wallet. Then verify a fresh sign-in from `https://pdaowallet.com`: the
-Google account chooser may be on `accounts.google.com`, but every Auth0
-Universal Login and MFA page must remain on `auth.pdaowallet.com`.
+In the PDAO-owned Google Cloud project, configure the Google Auth Platform
+consent screen and create a Google OAuth **Web application** client. Use
+`pdaowallet.com` as an authorized domain. Add this exact Authorized redirect
+URI to the Web application client:
+`https://auth.pdaowallet.com/login/callback`.
+
+In Auth0 Dashboard → Authentication → Social, configure that client ID and
+secret on the existing `google-oauth2` connection and keep its `email` and
+`profile` scopes. Enter the secret directly in Auth0; never put it in chat,
+GitHub, browser runtime configuration, or an AWS secret used by the Wallet.
+Test the connection in Auth0, then verify a fresh sign-in from
+`https://pdaowallet.com`: the Google account chooser may be on
+`accounts.google.com`, but every Auth0 Universal Login and MFA page must remain
+on `auth.pdaowallet.com`.
 
 The existing web and Android clients remain enabled on Google, Twitter, and
 username/password. No Auth0 connection or MFA policy should be weakened to

@@ -4,35 +4,82 @@ This report distinguishes implementation and build evidence from production
 operation. No claim below treats configuration alone as proof of a live
 transaction, settlement, or autonomous trading system.
 
+## Current production reconciliation — 2026-11-27
+
+- The selected source is `x-pact-pro/PDAO-Wallet`, local branch `main` at
+  `b8fc1bf8a035458fdff7ea7414cf28799339873d`. Amplify source-build job `137`
+  succeeded for this commit; domain mirror job `154` also succeeded. The
+  GitHub Actions workflow runs after successful Wallet CI checks, deploys the
+  source artifact to both Virginia Amplify apps, verifies the public runtime
+  config, and rolls both apps back to the previous commit if deployment fails.
+  Amplify auto-build is intentionally disabled because CI owns release order.
+- On 2026-11-27, the public HTML, `pdao-config.js`, and main JavaScript asset
+  served from `pdaowallet.com` matched the linked source app's hosted files by
+  SHA-256. None contained the Auth0 tenant hostname. The observed tenant URL is
+  in the Google social-login/MFA redirect, not in the Wallet's static assets.
+- Auth0's custom domain `auth.pdaowallet.com` is primary and default, and the
+  current Wallet web and Android clients use it. The Google social connection
+  still has no PDAO-owned OAuth client credentials. Live browser evidence
+  shows the web app starts on the custom domain, then Auth0's shared Google
+  Developer Keys return through a shared callback and expose the tenant
+  hostname at MFA. Auth0 documents that shared Developer Keys do not support
+  custom domains or MFA. See
+  [the Auth0 production runbook](AUTH0_MAINNET_RUNBOOK.md). Complete this by
+  configuring a PDAO-owned Google OAuth Web client directly in the existing
+  Auth0 Google connection. Do not weaken the MFA policy.
+- Virginia Wallet API Lambda `pdao-wallet-beta-api` is Active on Node.js 24.
+  API Gateway `rhp4rjefsk` uses JWT issuer
+  `https://auth.pdaowallet.com/` and audience
+  `https://wallet.privatedao.org/api`. EVM network/assets/prices/transfers and
+  LI.FI quote/status routes are deployed behind that authorizer, with
+  auto-deploy enabled. The route configuration was rechecked on 2026-11-27;
+  anonymous requests receive `401`. No EVM feature flag or disabled route was
+  found. Authenticated quote review still requires a signed-in Wallet account,
+  an EVM wallet, and valid route data. No authenticated EVM quote or funded
+  EVM swap was verified because the Google/MFA flow remains incomplete.
+- The remaining Google OAuth client ID and secret are provider configuration,
+  not Wallet API secrets. Create the client in the PDAO-owned Google project
+  and enter its credentials directly in Auth0; never copy its secret to this
+  repository, the Wallet frontend, or AWS Secrets Manager.
+- Firefox was rebuilt from this same `main` source using Node.js 24.10.0. Its
+  120 packaged files match
+  `/home/x-pact/Desktop/PDAO Wallet/release-artifacts/pdaowallet-firefox-2026-11-27-evm-access.xpi`
+  byte-for-byte; SHA-256 is
+  `a0ff980a7842887a1b94767b75801f6ad6d50e5f958cd050b7ee22cb444fcc78`.
+  `web-ext lint` reports zero errors and 18 warnings, including the isolated
+  SPR prover's WASM sandbox policy and static heuristics in bundled provider
+  dependencies. The artifact is unsigned; Mozilla AMO signing and listing are
+  still required for public Firefox distribution.
+
 ## Source consolidation
 
 The intended single source is `x-pact-pro/PDAO-Wallet`. The web SPA, Chrome
 extension (`platforms/chrome/`), and Capacitor Android app (`android/`) are
 maintained and released separately from one reviewed repository commit.
 `PDAO-Wallet-Experience` is an integration source, not a second product source.
-The current consolidation branch is
-`codex/unify-experience-into-pdao-wallet` at commit `89ff121`, pushed to the
-existing draft PR #1. This checkpoint adds source ownership and Node.js 26
-CloudFormation templates for three Virginia wallet backend stacks; it does not
-claim the remaining production gates in this report are complete.
+The production source is `main` at the commit recorded above. CI verifies the
+source/platform packages before the workflow publishes the same artifact to
+the source-build and custom-domain Amplify apps.
 
 ## Readiness matrix
 
 | Area | Evidence in this branch | Remaining release evidence |
 |---|---|---|
 | Web UI and shared configuration | Experience UI and runtime configuration are integrated in the wallet source | Production build and live Amplify commit verification |
-| Human sign-in | Auth0 browser/native/Chrome callback paths are implemented and boundary tests pass | Confirm production tenant/app callbacks, authorized origins, social connections, and one-provider-login UX |
+| Human sign-in | Current web and Android runtime use the Auth0 custom domain; the custom issuer is accepted by the Wallet API | Add PDAO-owned Google OAuth credentials to Auth0 and verify Google and MFA stay on the custom domain |
 | Embedded and external wallets | Web3Auth and wallet-provider flows are implemented separately from Auth0 | Verify project/client configuration and browser/device connect, reject, disconnect, and recovery cases |
 | Alchemy | Client RPC configuration is integrated | Successful read checks for intended chains with outage/fallback behavior |
-| Agent Exchange | Client integration targets the exchange API | Public DNS still routes to Stockholm Lambda version 390 (Node 22); Virginia API integration invokes version 10 on Node 26, but is not DNS-active |
+| EVM trading | LI.FI Mainnet routes for Ethereum, Base, Arbitrum, Robinhood Chain, and Arc are enabled behind JWT; user-owned wallets retain simulation and signing | Complete authenticated Mainnet quote, wallet-approved minimum-value swap/bridge, finality, fee, balance, and UI reconciliation after Google/MFA is usable |
+| Agent Exchange | Client integration targets the exchange API | Confirm the current public DNS/Lambda target and Virginia rollout from live infrastructure before making regional or runtime claims |
 | Descope agents | Existing us-east-1 gateway stack updated to Node.js 26; live health returns 200 and unauthenticated identity requests return 401 with the current wallet origin allowed | Verify scoped machine-client policy, valid-token access, and wrong-audience/scope rejection; never expose service tokens to clients |
-| Human trading | Solana SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
+| Solana trading | SOL/USDC Jupiter Swap V2 uses an inspected, simulated transaction; only the Metis router is accepted and the order is reinspected before signing | Verify production Jupiter API access and route support, then complete a user-approved funded Mainnet swap and confirm its chain receipt |
 | Transfers and networks | Native SOL and ETH transfers are implemented; portfolio reads are configured for Solana and Ethereum | Add/verify the remaining intended network transfer and token routes; current trading is not cross-chain |
 | Autonomous trading | The Bots UI contains policy/profile controls; it does not independently sign or execute trades | No live agent signer or automated trading evidence. Requires scoped agent client/policy, strict limits, revocation, monitoring, and a capped canary |
 | PrivatePAY / fees | x402/client checkout path exists; no fee collection is proved by UI presence | Funded, user-approved settlement and idempotent receipt on supported rail; configure and verify service/affiliate fee destination and accounting |
 | Chrome extension | Separate MV3 package is built from canonical wallet source | Install/update checks, callback allowlist verification, store review, and artifact checksum |
+| Firefox extension | MV3 package rebuilds from `main`; current XPI matches the fresh build and `web-ext lint` has zero errors | Review the 18 lint warnings, test install/auth callback on Firefox, and obtain Mozilla AMO signing before public distribution |
 | Android | Capacitor Android module targets the requested API level family | Release signing, reproducible build, upgrade/install test, F-Droid metadata review, and artifact checksum |
-| Domain and TLS | Amplify/Route53 configuration is not established by repository files | Verify authoritative DNS, ACM validation, HTTPS hostname, and exact deployed commit |
+| Domain and TLS | `pdaowallet.com` and `www.pdaowallet.com` serve the CI-mirrored Amplify artifact over HTTPS; public files match the linked source app | Monitor the release workflow's artifact verification and resolve any future domain-association/DNS drift |
 
 `npm audit --omit=dev` reports 19 transitive issues (6 low, 13 moderate),
 including an elliptic cryptography advisory in the current Web3Auth dependency

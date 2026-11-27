@@ -42,7 +42,9 @@ The JS origin exception additionally requires all of:
 The ordinary release stays pinned to `https://voice.privatedao.org`. Runtime
 config alone cannot opt a production build into this exception. The normal
 Vite config is not modified by this helper. A staging init script rejects
-release Gradle tasks.
+release Gradle tasks. APK inspection also requires the production Auth0
+custom-domain callback and rejects the tenant hostname in the packaged
+manifest or runtime configuration.
 
 ## After the user tour
 

@@ -3,6 +3,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { Interface, ZeroAddress, formatUnits, getAddress, parseUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
+import { clearLifiEvmDraft, readLifiEvmDraft, saveLifiEvmDraft } from './lib/lifiEvmDraft'
 import {
   loadLifiEvmChains,
   loadLifiEvmTokens,
@@ -122,18 +123,19 @@ function actionTransaction(quote: LifiEvmQuote, gas: string, fee: EvmFeeReview, 
 }
 
 export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
-  const { isAuthenticated, isLoading: authLoading, getAccessTokenSilently } = useAuth0()
+  const { isAuthenticated, isLoading: authLoading, getAccessTokenSilently, user } = useAuth0()
+  const [initialDraft] = useState(() => readLifiEvmDraft())
   const [chains, setChains] = useState<LifiEvmChain[]>([])
   const [chainError, setChainError] = useState('')
   const [walletRecords, setWalletRecords] = useState<WalletRecord[]>([])
-  const [walletId, setWalletId] = useState('')
-  const [fromChainId, setFromChainId] = useState(1)
-  const [toChainId, setToChainId] = useState(8453)
+  const [walletId, setWalletId] = useState(initialDraft?.walletId ?? '')
+  const [fromChainId, setFromChainId] = useState(initialDraft?.fromChainId ?? 1)
+  const [toChainId, setToChainId] = useState(initialDraft?.toChainId ?? 8453)
   const [tokens, setTokens] = useState<Record<number, LifiEvmToken[]>>({})
-  const [fromTokenAddress, setFromTokenAddress] = useState('')
-  const [toTokenAddress, setToTokenAddress] = useState('')
-  const [amount, setAmount] = useState('')
-  const [slippage, setSlippage] = useState('0.5')
+  const [fromTokenAddress, setFromTokenAddress] = useState(initialDraft?.fromTokenAddress ?? '')
+  const [toTokenAddress, setToTokenAddress] = useState(initialDraft?.toTokenAddress ?? '')
+  const [amount, setAmount] = useState(initialDraft?.amount ?? '')
+  const [slippage, setSlippage] = useState(initialDraft?.slippage ?? '0.5')
   const [quote, setQuote] = useState<LifiEvmQuote | null>(null)
   const [sourceGasFee, setSourceGasFee] = useState('')
   const [needsApproval, setNeedsApproval] = useState(false)
@@ -145,6 +147,10 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (isAuthenticated && user?.sub) clearLifiEvmDraft()
+  }, [isAuthenticated, user?.sub])
 
   const wallets = useMemo<Wallet[]>(() => [
     ...walletRecords.map(local => ({
@@ -336,6 +342,16 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
   function continueReview() {
     setError('')
     if (!isAuthenticated) {
+      saveLifiEvmDraft({
+        version: 1,
+        fromChainId,
+        toChainId,
+        fromTokenAddress,
+        toTokenAddress,
+        amount,
+        slippage,
+        walletId,
+      })
       onSignIn?.()
       return
     }

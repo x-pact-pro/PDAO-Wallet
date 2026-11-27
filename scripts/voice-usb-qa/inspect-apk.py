@@ -27,7 +27,8 @@ resources = dump("resources", str(apk))
 assert "package: name='org.privatedao.wallet'" in badging
 assert "application-debuggable" in badging
 assert "PrivateDAO USB Voice QA" in badging
-assert "org.privatedao.wallet" in manifest and "dev-xojmajo443e15z7n.us.auth0.com" in manifest
+assert "org.privatedao.wallet" in manifest and "auth.pdaowallet.com" in manifest
+assert "dev-xojmajo443e15z7n.us.auth0.com" not in manifest
 assert "/capacitor/org.privatedao.wallet/callback" in manifest
 assert "debug-overrides" not in network
 assert re.search(r'includeSubdomains.*0x0\b', network)
@@ -54,12 +55,16 @@ with zipfile.ZipFile(apk) as package:
     config = package.read("assets/public/pdao-config.js").decode()
     assert 'origin: "https://localhost:9443"' in config
     assert "nativeClientId" in config and "nativeRedirectUri" in config
+    assert "auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback" in config
+    assert "dev-xojmajo443e15z7n.us.auth0.com" not in config
     assert "https://voice.privatedao.org" not in config
     private_keys = [(args.directory / "certificates" / name).read_bytes()
                     for name in ("ca-key.pem", "server-key.pem")]
     for name in package.namelist():
         assert not name.endswith(("server-key.pem", "ca-key.pem", ".keystore", ".jks"))
         payload = package.read(name)
+        assert b"dev-xojmajo443e15z7n.us.auth0.com" not in payload, \
+            f"Auth0 tenant hostname entered APK: {name}"
         assert not any(key in payload for key in private_keys), "Generated private key entered APK"
 
 subprocess.check_output([str(apksigner), "verify", str(apk)], stderr=subprocess.PIPE)
@@ -69,6 +74,7 @@ evidence = {
     "qualification": "USB voice QA snapshot, not the final merged release candidate or Jupiter ergonomics acceptance",
     "apk": str(apk), "sha256": digest, "debuggable": True,
     "package": "org.privatedao.wallet", "normalNativeAuth0Callback": True,
+    "authTenantHostnameEmbedded": False,
     "qaOrigin": "https://localhost:9443",
     "trust": "Generated CA only for exact localhost; system anchors for other hosts; existing 127.0.0.1-only MWA cleartext allowance preserved",
     "publicCaSha256": hashlib.sha256(ca).hexdigest(),

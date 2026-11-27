@@ -51,6 +51,26 @@
   cursor: pointer;
 }
 .swap-route-trigger { background: transparent; font-size: .9rem; }
+.swap-evm-shortcut {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .45rem .7rem;
+  border: 1px solid var(--swap-accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--swap-accent) 12%, transparent);
+  color: var(--swap-ink);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.swap-evm-shortcut:hover,
+.swap-evm-shortcut[aria-current="page"] {
+  background: color-mix(in srgb, var(--swap-accent) 24%, transparent);
+}
 .swap-route-list {
   position: absolute;
   z-index: 10;
@@ -178,5 +198,6 @@
 @media (max-width: 480px) {
   .swap-workspace .heading-utilities { display: none; }
   .swap-workspace .page-heading { margin-bottom: .4rem; }
-  .swap-workspace .swap-toolbar { margin-bottom: .7rem; }
+  .swap-workspace .swap-toolbar { margin-bottom: .7rem; flex-wrap: wrap; }
+  .swap-workspace .swap-evm-shortcut { flex-basis: 100%; }
 }

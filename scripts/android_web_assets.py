@@ -29,12 +29,27 @@ def check_android_assets(archive, prefix, expected):
         raise ValueError(f"Missing Android web assets: {sorted(missing)}")
 
 
+def check_auth0_public_assets(expected):
+    config_path = expected.get("pdao-config.js")
+    if config_path is None:
+        raise ValueError("Android web build is missing pdao-config.js")
+    config = config_path.read_bytes()
+    if b"domain: 'auth.pdaowallet.com'" not in config:
+        raise ValueError("Android web build does not use the production Auth0 custom domain")
+
+    tenant = b"dev-xojmajo443e15z7n.us.auth0.com"
+    for name, path in expected.items():
+        if tenant in path.read_bytes():
+            raise ValueError(f"Auth0 tenant hostname is embedded in Android web asset: {name}")
+
+
 def check_debug_apk(apk, app_id, dist):
     expected = {p.relative_to(dist).as_posix(): p for p in dist.rglob("*") if p.is_file()}
     required = {"index.html", "pdao-config.js", "assets/private-dao-card-concept.webp",
                 "assets/helius-privacy-icon.svg", ".well-known/aws/securityagent-domain-verification.json"}
     if not required <= expected.keys():
         raise ValueError(f"Web build is missing candidate assets: {sorted(required - expected.keys())}")
+    check_auth0_public_assets(expected)
     icon = "assets/helius-privacy-icon.svg"
     if expected[icon].read_bytes() != (Path("public") / icon).read_bytes():
         raise ValueError("Bundled Helius Privacy icon differs from the reviewed asset")
