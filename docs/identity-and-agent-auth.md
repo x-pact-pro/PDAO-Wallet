@@ -8,9 +8,7 @@
 
 ## Current rollout state
 
-The owner confirmed that the Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com`
-is the production tenant. The current web client is
-`PrivateDAO Wallet Atelier — Web`; the separate Android client is
+The current web client is `PrivateDAO Wallet Atelier — Web`; the separate Android client is
 `PrivateDAO Wallet Atelier — Android`. Both clients enable Google, Twitter,
 and username/password sign-in. The wallet's production web origin is
 `https://pdaowallet.com` (plus `www`). The wallet uses the standard
@@ -18,11 +16,13 @@ username/password Universal Login for its email action; the separate
 passwordless email connection is not used by this client.
 
 The Auth0-managed `auth.pdaowallet.com` domain is verified and its TLS
-certificate is active. The browser and Android app use it; the production API
-Gateway authorizer and Wallet/AI Lambda issuers still require coordinated
-reconciliation. See
-[the production Auth0 runbook](AUTH0_MAINNET_RUNBOOK.md) for the single
-production sign-in path. Never put a client secret in the public runtime file.
+certificate is active. The browser and Android app use it, and the Virginia
+Wallet API authorizer and Wallet Lambda were verified on that issuer. Google
+sign-in still needs the PDAO-owned Google OAuth client configured directly on
+the Auth0 Google connection; Auth0's shared Developer Keys currently send the
+MFA step through the tenant hostname. See
+[the production Auth0 runbook](AUTH0_MAINNET_RUNBOOK.md). Never put a client
+secret in the public runtime file.
 
 The connected Descope project is named `PrivateDAO` (`P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`) and is the production project for agent identity, separate from wallet human sign-in. Do not add Descope to the wallet login flow. Verify its agent client and scoped-token policy against the Agent Exchange source before describing agent authorization as active. Runtime `descope.enabled` remains `false` in the human-wallet configuration.
 

@@ -1,6 +1,6 @@
 # PDAO Wallet — production identity runbook
 
-Last reconciled: 2026-11-26. This runbook reflects the live Auth0 tenant and
+Last reconciled: 2026-11-27. This runbook reflects the live Auth0 tenant and
 the selected Wallet source in `x-pact-pro/PDAO-Wallet`.
 
 ## Providers and applications
@@ -31,22 +31,40 @@ The wallet website uses `https://pdaowallet.com` and
 The current Wallet source uses this custom domain for browser and Android
 sign-in callbacks.
 
-Google sign-in also depends on the Google OAuth client used by the Auth0
-`google-oauth2` connection. Its Authorized redirect URIs must include
-`https://auth.pdaowallet.com/login/callback`. Keep the old tenant callback
-registered while rolling out and verifying the custom domain. Auth0
-Management API settings do not update the separate Google Cloud OAuth client.
-The Google account-selection page may use `accounts.google.com`; after that
-step, Wallet's Auth0 screens and callback should stay on `auth.pdaowallet.com`.
+Google sign-in currently uses Auth0's shared Developer Keys: the live
+`google-oauth2` connection has no project-owned `client_id` or `client_secret`.
+The browser was observed leaving Google's account-selection page for the
+tenant hostname during the MFA step. This is the outstanding production
+identity defect. Auth0's shared Google keys do not support custom domains.
+
+Create a Google OAuth **Web application** client in the PDAO-owned Google
+Cloud project. Set its Authorized JavaScript origin to
+`https://auth.pdaowallet.com` and its Authorized redirect URI to
+`https://auth.pdaowallet.com/login/callback`. In Auth0 Dashboard, configure
+that client ID and secret on the existing `google-oauth2` connection and keep
+its `email` and `profile` scopes. Enter the secret directly in Auth0; never
+put it in chat, GitHub, browser runtime configuration, or an AWS secret used
+by the Wallet. Then verify a fresh sign-in from `https://pdaowallet.com`: the
+Google account chooser may be on `accounts.google.com`, but every Auth0
+Universal Login and MFA page must remain on `auth.pdaowallet.com`.
+
+The existing web and Android clients remain enabled on Google, Twitter, and
+username/password. No Auth0 connection or MFA policy should be weakened to
+work around the redirect defect.
 
 The web runtime, Android app, Wallet API Gateway JWT authorizer, Wallet Lambda,
-and AI Lambda must all use the same issuer:
-`https://auth.pdaowallet.com/`. Keep the API audience
-`https://wallet.privatedao.org/api` unchanged. The production API authorizer
-and both Lambdas were last observed using the tenant issuer; the cutover remains
-incomplete until all three live settings are updated and verified together. The
-Wallet Lambda keeps the old tenant string only as the stable namespace for
-encrypted-vault ownership keys; this does not make old-issuer tokens valid.
+and AI Lambda must use the issuer `https://auth.pdaowallet.com/` and the API
+audience `https://wallet.privatedao.org/api`. The Virginia Wallet API Gateway
+JWT authorizer and `pdao-wallet-beta-api` Lambda were verified on November 27
+with that custom issuer and audience. The Lambda retains the previous tenant
+issuer internally as the encrypted-vault identity namespace; it must not be
+used as a browser, Android, API-authorizer, or new-token issuer.
+
+The LI.FI EVM routes are deployed and JWT-protected, not disabled. Quote review
+also requires a signed-in Wallet account, an EVM wallet, a supported source
+network, verified tokens, and a valid amount. Keep those controls. The current
+Google Developer Keys redirect/MFA defect prevents completing the login step
+needed to reach an authenticated EVM quote.
 
 ## Automated Auth0 reconciliation
 

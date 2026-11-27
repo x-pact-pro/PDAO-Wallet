@@ -122,7 +122,7 @@ function actionTransaction(quote: LifiEvmQuote, gas: string, fee: EvmFeeReview, 
 }
 
 export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
-  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const { isAuthenticated, isLoading: authLoading, getAccessTokenSilently } = useAuth0()
   const [chains, setChains] = useState<LifiEvmChain[]>([])
   const [chainError, setChainError] = useState('')
   const [walletRecords, setWalletRecords] = useState<WalletRecord[]>([])
@@ -331,6 +331,27 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
     try { await prepare() }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not prepare a safe route.') }
     finally { setBusy(false) }
+  }
+
+  function continueReview() {
+    setError('')
+    if (!isAuthenticated) {
+      onSignIn?.()
+      return
+    }
+    if (!selected) {
+      onOpenWallets()
+      return
+    }
+    if (!fromChain || !toChain || !fromToken || !toToken || !fromAmount) {
+      setError('Choose both networks and verified tokens, then enter an amount greater than zero.')
+      return
+    }
+    if (!walletIsOnSource) {
+      setError(`Switch the connected wallet to ${fromChain.name}, then review the route again.`)
+      return
+    }
+    void reviewQuote()
   }
 
   async function sendApproval() {
@@ -609,8 +630,6 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
     } finally { setBusy(false) }
   }
 
-  const chainHasTokens = (chainId: number) => (tokens[chainId] ?? []).length > 0
-
   return <section className="card-surface lifi-evm-desk" aria-label="LI.FI multi-chain EVM trading">
     <header className="eth-swap-heading"><h2>Multi-chain EVM trade</h2><p>Swap or bridge across supported EVM Mainnets, with wallet approval on the source chain.</p></header>
     {chainError && <p role="alert" className="form-error">{chainError}</p>}
@@ -636,14 +655,21 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       </select></label>
     </div>
     {selected?.external && !walletIsOnSource && fromChain && <p role="status">Switch the connected wallet to {fromChain.name}. This form will not switch networks or sign on another chain.</p>}
-    {!isAuthenticated && onSignIn && <button type="button" className="button-secondary" disabled={busy || executionPending} onClick={onSignIn}>Sign in to review a fee-bearing route</button>}
     {!selected && <div className="lifi-wallet-actions"><button type="button" className="button-secondary" onClick={onOpenWallets}>Connect an EVM wallet</button>
       <LocalWalletSetup compact={wallets.length > 0} onConnect={wallets.length ? undefined : onOpenWallets} onSaved={record => {
         setWalletRecords(rows => [...rows.filter(row => row.id !== record.id), record])
         setWalletId(`local:${record.id}`)
       }} /></div>}
-    <button type="button" className="button-primary" disabled={busy || executionPending || !isAuthenticated || !selected || !fromChain || !toChain || !fromToken || !toToken || !fromAmount || !walletIsOnSource || !chainHasTokens(fromChainId) || !chainHasTokens(toChainId)} onClick={() => void reviewQuote()}>
-      {executionPending ? 'Resolve previous route first' : busy ? 'Checking route…' : 'Review route'}
+    <button type="button" className="button-primary" disabled={busy || executionPending || (!isAuthenticated && (!onSignIn || authLoading))} onClick={continueReview}>
+      {executionPending ? 'Resolve previous route first' : busy ? 'Checking route…'
+        : authLoading ? 'Checking sign-in…'
+          : !isAuthenticated ? 'Sign in to review route'
+          : !selected ? 'Connect EVM wallet'
+            : !fromChain || !toChain ? (chainError || 'Loading supported networks…')
+              : !fromToken || !toToken ? 'Choose verified tokens'
+                : !fromAmount ? 'Enter amount to review'
+                  : !walletIsOnSource && fromChain ? `Switch to ${fromChain.name} to review`
+                    : 'Review route'}
     </button>
     {selected?.local && <label className="lifi-passphrase">Wallet passphrase
       <input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />

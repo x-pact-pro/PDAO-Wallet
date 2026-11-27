@@ -1,10 +1,10 @@
 # EVM market and route backend
 
 This backend adds provider-backed reads and route preparation for Ethereum
-Mainnet, Base Mainnet, Arbitrum One, and Robinhood Chain Mainnet (chain IDs
-`1`, `8453`, `42161`, and `4663`). Requests use the existing Wallet HTTP API, Lambda, Auth0 JWT
-authorizer, and Wallet-owned Alchemy secret. No additional credential or
-database is introduced.
+Mainnet, Base Mainnet, Arbitrum One, Robinhood Chain Mainnet, and Arc Mainnet
+(chain IDs `1`, `8453`, `42161`, `4663`, and `5042`). Requests use the existing
+Wallet HTTP API, Lambda, Auth0 JWT authorizer, and Wallet-owned Alchemy secret.
+No additional credential or database is introduced.
 
 ## API
 
@@ -12,7 +12,7 @@ All routes require the existing Auth0 user JWT:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /v1/market/networks` | Report the four supported networks and current LI.FI route availability. |
+| `GET /v1/market/networks` | Report the five configured networks and current LI.FI route availability. |
 | `POST /v1/market/assets` | Read native and ERC-20 balances and token metadata from Alchemy. |
 | `POST /v1/market/prices` | Read up to 20 token prices from LI.FI's token API. |
 | `POST /v1/market/transfers` | Read paged incoming/outgoing activity from Alchemy's indexed transfer API. |
@@ -117,7 +117,11 @@ or secret was created. The live route configuration was verified to require
 the existing JWT authorizer, and unauthenticated probes returned `401` for all
 six routes. DynamoDB TTL remains disabled. These checks verify deployment and
 the authentication boundary; they do not claim authenticated wallet reads,
-signing, or a Mainnet transaction.
+signing, or a Mainnet transaction. The routes are active and JWT-protected, not
+guest routes or a disabled EVM feature. The UI requires a completed sign-in and
+a selected EVM wallet before it requests a quote. The current Auth0 Google
+shared-key redirect/MFA defect blocks that sign-in path and must be resolved
+with the PDAO-owned Google OAuth client described in `AUTH0_MAINNET_RUNBOOK.md`.
 
 The existing LI.FI credential is configured in Virginia Secrets Manager as
 `privatedao/wallet/lifi-api-key` and is already wired to the Lambda. Do not
