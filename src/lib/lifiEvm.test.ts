@@ -4,6 +4,7 @@ import {
   readLifiEvmStatus, requestLifiEvmQuote, validateLifiEvmQuote,
   type LifiEvmQuote, type LifiEvmToken,
 } from './lifiEvm'
+import { searchEvmTokens } from './evmTokenSearch'
 
 const owner = '0x1111111111111111111111111111111111111111'
 const diamond = '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'
@@ -21,6 +22,22 @@ const input = {
   trustedApprovalSpenders: [diamond, permit2],
 }
 const txHash = `0x${'a'.repeat(64)}`
+const verifiedUsd: LifiEvmToken = {
+  chainId: 1, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  symbol: 'USDC', name: 'USD Coin', decimals: 6, verificationStatus: 'verified',
+}
+const verifiedWrappedUsd: LifiEvmToken = {
+  chainId: 1, address: '0xB0b86991c6218b36c1d19D4a2e9Eb0cE3606eB49',
+  symbol: 'USDC.e', name: 'Bridged USD Coin', decimals: 6, verificationStatus: 'verified',
+}
+const unverifiedUsd: LifiEvmToken = {
+  chainId: 1, address: '0xC0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  symbol: 'USDC', name: 'Unverified USD Coin', decimals: 6, verificationStatus: 'unverified',
+}
+const flaggedUsd: LifiEvmToken = {
+  chainId: 1, address: '0xD0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  symbol: 'USDC', name: 'Flagged USD Coin', decimals: 6, verificationStatus: 'flagged',
+}
 
 function quote(overrides: Partial<LifiEvmQuote> = {}): LifiEvmQuote {
   return {
@@ -43,6 +60,37 @@ function quote(overrides: Partial<LifiEvmQuote> = {}): LifiEvmQuote {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('LI.FI EVM token picker search', () => {
+  const catalog = [verifiedUsd, verifiedWrappedUsd, unverifiedUsd, flaggedUsd, native]
+
+  it('finds by symbol, name, and contract address while preserving supported unverified tokens', () => {
+    expect(searchEvmTokens(catalog, 'usdc').matches.map(token => token.address)).toEqual([
+      verifiedUsd.address, unverifiedUsd.address, verifiedWrappedUsd.address,
+    ])
+    expect(searchEvmTokens(catalog, 'usd coin').matches).toEqual([verifiedUsd, verifiedWrappedUsd, unverifiedUsd])
+    expect(searchEvmTokens(catalog, verifiedWrappedUsd.address.slice(0, 12)).matches).toEqual([verifiedWrappedUsd])
+  })
+
+  it('ranks an exact symbol match before a longer symbol and keeps native assets selectable', () => {
+    expect(searchEvmTokens(catalog, 'USDC').matches[0]).toEqual(verifiedUsd)
+    expect(searchEvmTokens(catalog, 'ETH').matches).toEqual([native])
+  })
+
+  it('caps rendered rows while reporting the complete match count', () => {
+    const many = Array.from({ length: 65 }, (_, index): LifiEvmToken => ({
+      chainId: 1, address: `0x${index.toString(16).padStart(40, '0')}`,
+      symbol: `USDC${index}`, name: `USD Coin ${index}`, decimals: 6, verificationStatus: 'verified',
+    }))
+    const result = searchEvmTokens(many, 'usdc')
+    expect(result.matches).toHaveLength(40)
+    expect(result.totalMatches).toBe(65)
+  })
+
+  it('returns no rows until there is a search term', () => {
+    expect(searchEvmTokens(catalog, '  ')).toEqual({ matches: [], totalMatches: 0 })
+  })
+})
 
 describe('LI.FI EVM quote validation', () => {
   it('accepts the selected owner, networks, tokens, amount and registered execution contract', () => {

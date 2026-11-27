@@ -46,7 +46,7 @@ function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | '
     eth_getTransactionCount: '0x7', eth_sendRawTransaction: hash, eth_getTransactionByHash: null, eth_getTransactionReceipt: null,
     eth_getBlockByNumber: { hash: blockHash, number: '0x34', baseFeePerGas: '0x3b9aca00', transactions: [hash, replacementHash] },
     eth_maxPriorityFeePerGas: '0x3b9aca00',
-    eth_call: `0x${(100_000_000n).toString(16).padStart(64, '0')}`,
+    eth_call: `0x${(1_000_000_000_000_000_000n).toString(16).padStart(64, '0')}`,
     ...results,
   } as Record<string, unknown>
   const request = vi.fn<typeof fetch>(async (endpoint, init) => {
@@ -87,8 +87,8 @@ describe('native send review', () => {
     expect(parseNativeSendDraft(sol + '0.000000001')).toEqual({ network: 'solana', to: solRecipient, amount: '0.000000001' })
     expect(parseNativeSendDraft(eth + '0.000000000000000001')).toEqual({ network: 'ethereum', to: evmRecipient, amount: '0.000000000000000001' })
     expect(parseNativeSendDraft(base + '0.000000000000000001')).toEqual({ network: 'base', to: evmRecipient, amount: '0.000000000000000001' })
-    expect(parseNativeSendDraft(arc + '0.000001')).toEqual({ network: 'arc', to: evmRecipient, amount: '0.000001' })
-    expect(parseNativeSendDraft(arc + '0.0000001')).toBeNull()
+    expect(parseNativeSendDraft(arc + '0.000000000000000001')).toEqual({ network: 'arc', to: evmRecipient, amount: '0.000000000000000001' })
+    expect(parseNativeSendDraft(arc + '0.0000000000000000001')).toBeNull()
     expect(parseNativeSendDraft(eth.replace('ethereum', 'arbitrum') + '1')).toEqual({ network: 'arbitrum', to: evmRecipient, amount: '1' })
     for (const hash of [
       '#wallet', '#wallet?', sol.replace('#wallet', '#trade') + '1',
@@ -139,6 +139,7 @@ describe('native send review', () => {
     expect(() => evmIntent((1n << 256n).toString())).toThrow()
     expect(nativeAmountLabel('solana', 1n)).toBe('0.000000001 SOL (1 lamport)')
     expect(nativeAmountLabel('evm', 25201n)).toBe('0.000000000000025201 ETH (25201 wei)')
+    expect(nativeAmountLabel('evm', 1n, 'arc')).toBe('0.000000000000000001 USDC (1 USDC base units)')
   })
 
   it('derives the local ETH hash only from a signature covering the reviewed chain, transfer, gas and nonce', async () => {
@@ -203,7 +204,7 @@ describe('native send review', () => {
     expect(review.fee.maxFeePerGas).toBe(20_000_000_000n)
     expect(review.fee.maxPriorityFeePerGas).toBe(1_000_000_000n)
     expect(review.feeUnits).toBe(review.gas * 20_000_000_000n)
-    expect(intent.units).toBe(100_000n)
+    expect(intent.units).toBe(100_000_000_000_000_000n)
     expect(reviewedEvmTransfer(review)).toMatchObject({
       chainId: '0x13b2', to: ARC_USDC_ADDRESS, value: '0x0', type: '0x2',
       maxFeePerGas: '0x4a817c800', maxPriorityFeePerGas: '0x3b9aca00',
@@ -213,8 +214,8 @@ describe('native send review', () => {
       `0xa9059cbb${evmRecipient.slice(2).toLowerCase().padStart(64, '0')}${intent.units.toString(16).padStart(64, '0')}`,
     )
     expect(nativeAmountLabel('evm', intent.units, 'arc')).toContain('0.1 USDC')
-    expect(nativeFeeLabel('evm', review.feeUnits, 'arc')).toContain('0.000505 USDC')
-    expect(nativeMaximumDebitLabel(review)).toContain('0.100505 USDC')
+    expect(nativeFeeLabel('evm', review.feeUnits, 'arc')).toContain('0.00050404 USDC')
+    expect(nativeMaximumDebitLabel(review)).toContain('0.10050404 USDC')
     const signed = await wallet.signTransaction({
       chainId: 5042, type: 2, to: ARC_USDC_ADDRESS, nonce: review.nonce, value: 0n,
       data: reviewedEvmTransfer(review).data, gasLimit: review.gas,

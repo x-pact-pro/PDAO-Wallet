@@ -222,8 +222,8 @@ function intentNetwork(intent: NativeIntent): NativeNetwork {
   return intent.network ?? (intent.chain === 'solana' ? 'solana' : 'ethereum')
 }
 
-function nativeUnits(chain: NativeChain, input: string, network?: EvmNetwork): bigint {
-  const decimals = chain === 'solana' ? 9 : network === 'arc' ? 6 : 18
+function nativeUnits(chain: NativeChain, input: string): bigint {
+  const decimals = chain === 'solana' ? 9 : 18
   const [whole, fraction = ''] = input.split('.')
   const max = chain === 'solana' ? maxU64 : maxWord
   if (whole.length > max.toString().length || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input)) throw new Error('Enter a valid positive amount.')
@@ -245,7 +245,7 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
       network !== 'robinhood' && network !== 'arc') || !recipient || !amount || amount !== amount.trim()) return null
   const chain = network === 'solana' ? 'solana' : 'evm'
   try {
-    nativeUnits(chain, amount, network === 'solana' ? undefined : evmNetwork(network))
+    nativeUnits(chain, amount)
     return Object.freeze({ network, to: address(chain, recipient), amount })
   } catch { return null }
 }
@@ -253,7 +253,7 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
 export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string, network?: EvmNetwork): NativeIntent {
   if (chain === 'solana' && network !== undefined) throw new Error('Choose a Solana network for this transfer.')
   const selectedNetwork: NativeNetwork = chain === 'solana' ? 'solana' : evmNetwork(network ?? 'ethereum')
-  const units = nativeUnits(chain, input.trim(), selectedNetwork === 'solana' ? undefined : selectedNetwork)
+  const units = nativeUnits(chain, input.trim())
   return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units }
 }
 
@@ -265,23 +265,14 @@ export function sameNativeIntent(a: NativeIntent, b: NativeIntent): boolean {
 export function nativeAmountLabel(chain: NativeChain, units: bigint, network: EvmNetwork = 'ethereum'): string {
   if (chain === 'solana') return `${formatUnits(units, 9)} SOL (${units} ${units === 1n ? 'lamport' : 'lamports'})`
   const symbol = network === 'arc' ? 'USDC' : 'ETH'
-  return `${formatUnits(units, network === 'arc' ? 6 : 18)} ${symbol} (${units} ${network === 'arc' ? 'token units' : 'wei'})`
+  return `${formatUnits(units, 18)} ${symbol} (${units} ${network === 'arc' ? 'USDC base units' : 'wei'})`
 }
 
-function ceilDiv(value: bigint, divisor: bigint) { return (value + divisor - 1n) / divisor }
-
 export function nativeFeeLabel(chain: NativeChain, feeUnits: bigint, network: EvmNetwork = 'ethereum') {
-  if (chain === 'evm' && network === 'arc') {
-    return nativeAmountLabel(chain, ceilDiv(feeUnits, 1_000_000_000_000n), network)
-  }
   return nativeAmountLabel(chain, feeUnits, network)
 }
 
 export function nativeMaximumDebitLabel(review: NativeReview) {
-  if (review.chain === 'evm' && intentNetwork(review.intent) === 'arc') {
-    const feeInUsdcUnits = ceilDiv(review.feeUnits, 1_000_000_000_000n)
-    return nativeAmountLabel('evm', review.intent.units + feeInUsdcUnits, 'arc')
-  }
   return nativeAmountLabel(review.chain, review.intent.units + review.feeUnits,
     review.chain === 'evm' ? evmNetwork(intentNetwork(review.intent)) : 'ethereum')
 }

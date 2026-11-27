@@ -4,6 +4,7 @@ import { Interface, ZeroAddress, formatUnits, getAddress, parseUnits } from 'eth
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
 import { clearLifiEvmDraft, readLifiEvmDraft, saveLifiEvmDraft } from './lib/lifiEvmDraft'
+import EvmTokenPicker from './EvmTokenPicker'
 import {
   loadLifiEvmChains,
   loadLifiEvmTokens,
@@ -657,12 +658,12 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       <label>Receive on network<select disabled={busy || executionPending} value={toChainId} onChange={event => { clearReview(); setToChainId(Number(event.target.value)) }}>
         {chains.map(chain => <option key={chain.id} value={chain.id}>{chain.name}</option>)}
       </select></label>
-      <label>Pay token<select disabled={busy || executionPending} value={fromTokenAddress} onChange={event => { clearReview(); setFromTokenAddress(event.target.value) }}>
-        {(tokens[fromChainId] ?? []).map(token => <option key={`${token.chainId}:${token.address}`} value={token.address}>{token.symbol} · {token.name}</option>)}
-      </select></label>
-      <label>Receive token<select disabled={busy || executionPending} value={toTokenAddress} onChange={event => { clearReview(); setToTokenAddress(event.target.value) }}>
-        {(tokens[toChainId] ?? []).map(token => <option key={`${token.chainId}:${token.address}`} value={token.address}>{token.symbol} · {token.name}</option>)}
-      </select></label>
+      <EvmTokenPicker label="Pay token" network={fromChain?.name ?? 'Source network'} token={fromToken}
+        tokens={tokens[fromChainId] ?? []} disabled={busy || executionPending}
+        onSelect={token => { clearReview(); setFromTokenAddress(token.address) }} />
+      <EvmTokenPicker label="Receive token" network={toChain?.name ?? 'Destination network'} token={toToken}
+        tokens={tokens[toChainId] ?? []} disabled={busy || executionPending}
+        onSelect={token => { clearReview(); setToTokenAddress(token.address) }} />
       <label>Amount<input disabled={busy || executionPending} inputMode="decimal" autoComplete="off" value={amount} onChange={event => { clearReview(); setAmount(event.target.value) }} placeholder="0.0" /></label>
       <label>Slippage tolerance (%)<input disabled={busy || executionPending} inputMode="decimal" value={slippage} onChange={event => { clearReview(); setSlippage(event.target.value) }} /></label>
       <label className="lifi-wallet-select">Paying wallet<select disabled={busy || executionPending} value={walletId} onChange={event => { clearReview(); setWalletId(event.target.value) }}>
