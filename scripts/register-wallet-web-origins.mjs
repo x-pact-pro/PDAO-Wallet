@@ -23,10 +23,15 @@ const additions = {
   allowed_logout_urls: [...origins.map(origin => `${origin}/`), `${firefoxRedirect}/`],
 }
 const publicRuntimeConfig = await readFile(new URL('../public/pdao-config.js', import.meta.url), 'utf8')
+const androidManifest = await readFile(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8')
 assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/,
   'The Wallet browser runtime must authenticate through the branded Auth0 custom domain.')
 assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/,
   'The Auth0 tenant hostname must not be published in browser runtime configuration.')
+assert.match(androidManifest, /android:host="auth\.pdaowallet\.com"/,
+  'The Android Auth0 callback must use the branded Auth0 custom domain.')
+assert.doesNotMatch(androidManifest, /android:host="dev-xojmajo443e15z7n\.us\.auth0\.com"/,
+  'The Auth0 tenant hostname must not be registered as an Android login callback.')
 const fields = ['client_id', 'app_type', ...Object.keys(additions)].join(',')
 const management = `https://${tenant}/api/v2`
 const target = `${management}/clients/${walletClientId}`
