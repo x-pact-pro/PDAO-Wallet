@@ -81,10 +81,10 @@ const quoteResponse = (feeCost = {}) => ({
   },
 })
 
-function packaged(upstream, env = {}) {
+function packaged(upstream, env = {}, rpcSecret = { ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789' }) {
   const secret = vi.fn(async ({ SecretId }) => ({
     SecretString: JSON.stringify(SecretId === heliusArn ? { HELIUS_API_KEY: heliusKey } :
-      SecretId === rpcArn ? { ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789' } : { LIFI_API_KEY: apiKey }),
+      SecretId === rpcArn ? rpcSecret : { LIFI_API_KEY: apiKey }),
   }))
   const logs = vi.fn()
   const exports = {}
@@ -163,6 +163,41 @@ describe('Wallet EVM market and LI.FI backend', () => {
       { chainId: 42161, name: 'Arbitrum One', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
       { chainId: 4663, name: 'Robinhood Chain', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
     ]))
+  })
+
+  it('accepts the shared Shyft and Alchemy secret without exposing either key in EVM balance responses', async () => {
+    const alchemyKey = 'fixture_alchemy_key_0123456789'
+    const shyftKey = 'fixture_shyft_key_0123456789'
+    const requests = []
+    const upstream = vi.fn(async (url, init) => {
+      requests.push({ url, request: JSON.parse(init.body) })
+      const { id, method } = JSON.parse(init.body)
+      const result = method === 'eth_getBalance' ? '0x1234'
+        : method === 'eth_blockNumber' ? '0x2a'
+          : method === 'alchemy_getTokenBalances' ? { tokenBalances: [] }
+            : null
+      return Response.json({ jsonrpc: '2.0', id, result })
+    })
+    const p = packaged(upstream, {}, { ALCHEMY_API_KEY: alchemyKey, SHYFT_API_KEY: shyftKey })
+    const result = await p.call(event('POST', '/v1/market/assets', {
+      chainId: 1, address: fromAddress,
+    }))
+
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      chainId: 1,
+      address: fromAddress,
+      provider: 'alchemy',
+      blockNumber: '0x2a',
+      native: { symbol: 'ETH', balanceRaw: '4660', balance: '0.00000000000000466' },
+      tokens: [],
+    })
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
+    expect(requests).toHaveLength(3)
+    expect(requests.every(({ url }) => url.includes(alchemyKey) && !url.includes(shyftKey))).toBe(true)
+    expect(result.body).not.toContain(alchemyKey)
+    expect(result.body).not.toContain(shyftKey)
+    expect(p.logs).not.toHaveBeenCalled()
   })
 
   it('authenticates the wallet before reading the provider key or making network calls', async () => {

@@ -119,8 +119,10 @@ async function readAlchemyKey(arn) {
   })
   let values
   try { values = JSON.parse(response.SecretString) } catch { throw Error() }
-  if (!exactFields(values, ['ALCHEMY_API_KEY']) || typeof values.ALCHEMY_API_KEY !== 'string' ||
-      !API_KEY.test(values.ALCHEMY_API_KEY)) throw Error()
+  if (!exactFields(values, ['ALCHEMY_API_KEY', 'SHYFT_API_KEY']) ||
+      typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY) ||
+      (values.SHYFT_API_KEY !== undefined &&
+        (typeof values.SHYFT_API_KEY !== 'string' || !API_KEY.test(values.SHYFT_API_KEY)))) throw Error()
   secretCache = { arn, key: values.ALCHEMY_API_KEY, until: Date.now() + 60_000 }
   return values.ALCHEMY_API_KEY
 }

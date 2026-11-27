@@ -26,6 +26,22 @@
 .settings-security-note > svg { flex: none; margin-top: 1px; color: var(--aqua); }
 .settings-security-note p { margin: 0; }
 .settings-link { width: 100%; justify-content: space-between; padding: 0 11px; }
+.settings-rpc-card { grid-column: 1 / -1; }
+.settings-data-card { grid-column: 1 / -1; }
+.settings-rpc-field { margin-top: 15px; display: grid; gap: 7px; color: var(--muted); font-size: 10px; }
+.settings-rpc-field select, .settings-rpc-field input { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--line-bright); border-radius: 9px; padding: 0 11px; background: #201a1d; color: var(--text); font: inherit; }
+.settings-rpc-input-row { display: flex; align-items: stretch; gap: 7px; }
+.settings-rpc-input-row input { flex: 1; font: 11px var(--mono); }
+.settings-rpc-reveal, .settings-rpc-remove { min-height: 36px; padding: 0 11px; border: 1px solid var(--line-bright); border-radius: 9px; background: rgb(255 255 255 / 3%); color: var(--text); font-size: 10px; cursor: pointer; }
+.settings-rpc-reveal:hover, .settings-rpc-remove:hover { border-color: rgb(119 221 202 / 40%); }
+.settings-rpc-disclosure { margin: 11px 0 0 !important; padding: 10px 11px; border: 1px solid var(--line); border-radius: 9px; background: rgb(255 255 255 / 2%); }
+.settings-rpc-actions { margin-top: 12px; display: flex; align-items: center; gap: 9px; }
+.settings-rpc-actions .settings-link { width: auto; min-width: 160px; }
+.settings-rpc-actions .settings-link:disabled { opacity: .55; cursor: not-allowed; }
+.settings-rpc-status { margin: 10px 0 0 !important; padding: 9px 11px; border-radius: 8px; }
+.settings-rpc-status.success { color: var(--aqua); background: rgb(119 221 202 / 7%); }
+.settings-rpc-status.error { color: #ffaaa9; background: rgb(210 45 55 / 9%); }
+.settings-rpc-status.checking { color: var(--gold-soft); }
 @media (max-width: 720px) { .settings-grid { grid-template-columns: 1fr; gap: 10px; } .settings-card { padding: 16px; } .settings-intro { align-items: flex-start; padding: 14px; } .settings-reset { min-height: 32px; padding: 0 8px; font-size: 9px; } }
 @media (max-width: 430px) { .settings-intro { flex-wrap: wrap; } .settings-intro > div { flex-basis: calc(100% - 55px); } .settings-reset { margin-left: 51px; } }
 :root[data-density="compact"] .content-wrap { padding-top: 20px; }

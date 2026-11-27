@@ -3,6 +3,7 @@ import { effectiveContractPrice, readContractPrices, tokenImageUrl, type Contrac
 import { USDC_MINT } from './jupiterOrder'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
+import { readRpcEndpoints, saveReadRpcEndpoint, type ReadRpcNetwork } from './readRpcSettings'
 
 export type EvmPortfolioNetwork =
   | 'ethereum-mainnet' | 'base-mainnet' | 'arbitrum-mainnet' | 'robinhood-mainnet' | 'arc-mainnet'
@@ -131,22 +132,54 @@ const SOLANA_TOKEN_PROGRAMS = [
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
 ] as const
 
-const RPCS: Record<EvmPortfolioNetwork, readonly string[]> = {
+const RPCS: Record<EvmPortfolioNetwork, string[]> = {
   'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
   'base-mainnet': ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
   'arbitrum-mainnet': ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
   'robinhood-mainnet': [window.PDAO_CONFIG.alchemy.robinhoodRpc, 'https://rpc.mainnet.chain.robinhood.com'],
   'arc-mainnet': [window.PDAO_CONFIG.alchemy.arcRpc],
 }
+const SOLANA_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
+const DEFAULT_RPCS: Record<ReadRpcNetwork, string[]> = {
+  'solana-mainnet': [...SOLANA_RPCS],
+  'ethereum-mainnet': [...RPCS['ethereum-mainnet']],
+  'base-mainnet': [...RPCS['base-mainnet']],
+  'arbitrum-mainnet': [...RPCS['arbitrum-mainnet']],
+  'robinhood-mainnet': [...RPCS['robinhood-mainnet']],
+  'arc-mainnet': [...RPCS['arc-mainnet']],
+}
+
+function replaceEndpoints(target: string[], custom: string | undefined, defaults: string[]) {
+  target.splice(0, target.length, ...(custom ? [custom] : []), ...defaults.filter(url => url !== custom))
+}
+
+function configureReadRpcEndpoints(preferences = readRpcEndpoints()) {
+  replaceEndpoints(SOLANA_RPCS, preferences['solana-mainnet'], DEFAULT_RPCS['solana-mainnet'])
+  for (const network of Object.keys(RPCS) as EvmPortfolioNetwork[]) {
+    replaceEndpoints(RPCS[network], preferences[network], DEFAULT_RPCS[network])
+  }
+}
+
+configureReadRpcEndpoints()
+
+export function setPortfolioReadRpc(network: ReadRpcNetwork, endpoint: string | null) {
+  const preferences = saveReadRpcEndpoint(network, endpoint)
+  configureReadRpcEndpoints(preferences)
+}
 
 const networkRpc = createNativeRpc({
-  solana: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+  solana: SOLANA_RPCS,
   evm: RPCS['ethereum-mainnet'],
   evmByNetwork: {
     ethereum: RPCS['ethereum-mainnet'], base: RPCS['base-mainnet'], arbitrum: RPCS['arbitrum-mainnet'],
     robinhood: RPCS['robinhood-mainnet'], arc: RPCS['arc-mainnet'],
   },
-}, (url, options) => fetch(url, options))
+}, (url, options) => fetch(url, {
+  ...options,
+  credentials: 'omit',
+  referrerPolicy: 'no-referrer',
+  redirect: 'error',
+}))
 
 function units(raw: bigint, decimals: number): string {
   const scale = 10n ** BigInt(decimals)
