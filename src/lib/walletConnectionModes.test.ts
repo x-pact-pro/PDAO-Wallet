@@ -3,16 +3,23 @@ import type { Wallet } from '@wallet-standard/base'
 import { afterEach, expect, it, vi } from 'vitest'
 import { hostedWalletConnectionsUrl, parseWatchedWalletAddress } from './walletConnectionModes'
 
-const { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet } = vi.hoisted(() => {
+const {
+  LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
+  isNativePlatform, nativeProviders, makeNativeWallet,
+} = vi.hoisted(() => {
   class LocalSolanaMobileWalletAdapterWallet {}
   const registered: (LocalSolanaMobileWalletAdapterWallet | Wallet)[] = []
   const registerMwa = vi.fn<(config: SolanaMobileWalletAdapterWalletConfig) => void>()
   const getPlatform = vi.fn(() => 'web')
+  const isNativePlatform = vi.fn(() => false)
   const nativeProviders = vi.fn<() => Promise<{ packageName: string }[]>>()
   const makeNativeWallet = vi.fn<(packageName: string) => Promise<Wallet | undefined>>()
-  return { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet }
+  return {
+    LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
+    isNativePlatform, nativeProviders, makeNativeWallet,
+  }
 })
-vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform } }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform, isNativePlatform } }))
 vi.mock('./nativeMobileWallet', () => ({ getNativeMobileWalletProviders: nativeProviders, makeNativeMobileWallet: makeNativeWallet }))
 vi.mock('@solana-mobile/wallet-standard-mobile', () => ({ LocalSolanaMobileWalletAdapterWallet, registerMwa }))
 vi.mock('@wallet-standard/app', () => ({ getWallets: () => ({
@@ -27,6 +34,7 @@ afterEach(() => {
   vi.resetModules()
   registerMwa.mockReset()
   getPlatform.mockReturnValue('web')
+  isNativePlatform.mockReturnValue(false)
   nativeProviders.mockReset()
   makeNativeWallet.mockReset()
   registered.length = 0
