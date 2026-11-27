@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — b8fc1bf
+
+**Commit:** `b8fc1bf` — Update sign-in fixture for trade venue state
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — 19f2e22
 
 **Commit:** `19f2e22` — Preserve EVM trade route after Auth0 sign-in
