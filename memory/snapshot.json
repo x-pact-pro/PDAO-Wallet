@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T06:17:56Z",
+    "generated": "2026-11-27T06:30:09Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "ecc90068d8680534acca3f189d4e8c4bbbcdae70",
-    "short": "ecc9006",
-    "message": "Unblock EVM route entry and document Auth0 Google fix",
-    "date": "2026-11-27T08:17:32+02:00",
+    "sha": "19f2e2222f691907eefe3c787a543b0cf952dc83",
+    "short": "19f2e22",
+    "message": "Preserve EVM trade route after Auth0 sign-in",
+    "date": "2026-11-27T08:29:15+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 4
+    "files_changed": 2
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
@@ -37,7 +37,7 @@
   "file_hashes": {
     "public/runtime-config.js": "missing",
     "src/trustedEndpoints.ts": "missing",
-    "src/App.tsx": "b1d2a70752e07ea145648050972a6d5363dfcd8a7d1e2abdb840d1fa8e58cae9",
+    "src/App.tsx": "becacb96c49ad2343cddf74168bbc6502c400ff7b57c367838fb80d2afc56e86",
     "src/auth.ts": "missing",
     "AGENTS.md": "baea73e4215ec010a01f40537ae63b3138ca3f9c9e678d9287762835e2ad1974",
     "memory/decisions.md": "019b117ebef5226c2fcb1ae72b751626216d4ed7583038fd8b4ba7d558999dde"

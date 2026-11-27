@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — 19f2e22
+
+**Commit:** `19f2e22` — Preserve EVM trade route after Auth0 sign-in
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — ecc9006
 
 **Commit:** `ecc9006` — Unblock EVM route entry and document Auth0 Google fix
