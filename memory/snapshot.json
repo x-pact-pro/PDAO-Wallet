@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T05:16:48Z",
+    "generated": "2026-11-27T06:17:56Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "d1539de66754e4fc16fd91726f897aa8e7ddb433",
-    "short": "d1539de",
-    "message": "Remove tenant Auth0 callback from Android",
-    "date": "2026-11-27T07:16:38+02:00",
+    "sha": "ecc90068d8680534acca3f189d4e8c4bbbcdae70",
+    "short": "ecc9006",
+    "message": "Unblock EVM route entry and document Auth0 Google fix",
+    "date": "2026-11-27T08:17:32+02:00",
     "branch": "main",
-    "author": "Fahd Kotb",
-    "files_changed": 3
+    "author": "X-PACT Agent",
+    "files_changed": 4
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
