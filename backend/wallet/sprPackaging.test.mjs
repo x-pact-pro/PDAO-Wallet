@@ -5,15 +5,17 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { describe, it, expect, vi } from 'vitest'
 import { mainnetExamples } from '../../scripts/helius-spr-readiness.mjs'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const template = JSON.parse(execFileSync(process.execPath,
   ['scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json'], { cwd: root, encoding: 'utf8' }))
 const lambda = template.Resources.WalletFunction.Properties
+const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const examples = mainnetExamples()
 const [utxos, tags, bySig, nullifiers, merkle, nonInclusion, registry] = examples
-const arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/fixture-ABC123'
+const arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/fixture-ABC123'
 const issuer = 'https://issuer.example/', audience = 'https://wallet.privatedao.org/api'
 const owner = 'auth0|fixture-human', table = 'fixture-wallet'
 const secondOwner = 'google-oauth2|fixture-second'
@@ -65,7 +67,7 @@ function packaged(options = {}) {
   class SecretsManagerClient {
     send(command, options) { expect(options.abortSignal).toBeInstanceOf(AbortSignal); return secret(command.input) }
   }
-  runInNewContext(lambda.Code.ZipFile, { exports, Buffer, URL, AbortSignal, Date, fetch: upstream,
+  runInNewContext(source, { exports, Buffer, URL, AbortSignal, Date, fetch: upstream,
     console: { info: audit, error: audit, warn: audit }, process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: audience,
       TABLE_NAME: table, HELIUS_SPR_SECRET_ARN: arn, ...options } }, require(name) {
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, TransactWriteItemsCommand: Command }
@@ -90,6 +92,9 @@ describe('rendered wallet Lambda Mainnet SPR route', () => {
     expect(lambda.Environment.Variables.HELIUS_SPR_SECRET_ARN).toEqual({ Ref: 'HeliusSprSecretArn' })
     expect(lambda.Environment.Variables).not.toHaveProperty('HELIUS_API_KEY')
     expect(template.Parameters.HeliusSprSecretArn.Default).toBe('')
+    expect(new RegExp(template.Parameters.HeliusSprSecretArn.AllowedPattern).test(arn)).toBe(true)
+    expect(new RegExp(template.Parameters.HeliusSprSecretArn.AllowedPattern)
+      .test('arn:aws:secretsmanager:us-east-1:000000000000:secret:other/wallet/fixture-ABC123')).toBe(false)
     expect(template.Conditions.HasHeliusSpr).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'HeliusSprSecretArn' }, ''] }] })
     const policy = template.Resources.WalletApiRole.Properties.Policies.map(p => p['Fn::If']).find(p => p?.[0] === 'HasHeliusSpr')
     expect(policy[2]).toEqual({ Ref: 'AWS::NoValue' })
@@ -98,7 +103,7 @@ describe('rendered wallet Lambda Mainnet SPR route', () => {
       { Effect: 'Allow', Action: 'dynamodb:UpdateItem', Resource: { 'Fn::GetAtt': ['WalletTable', 'Arn'] },
         Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['SPR#*'] }, Null: { 'dynamodb:LeadingKeys': 'false' } } },
     ])
-    expect(lambda.Code.ZipFile).not.toMatch(/require\(['"]\.\.?\//)
+    expect(source).not.toMatch(/require\(['"]\.\.?\//)
   })
   for (const example of examples) {
     it(`${example.request.method} preserves exact documented wire fields through the package`, async () => {

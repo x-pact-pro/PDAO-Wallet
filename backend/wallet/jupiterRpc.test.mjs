@@ -11,10 +11,12 @@ import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from '../../src/lib/assistan
 import { decodeJupiterTransaction, readJupiterIntent } from '../../src/lib/jupiterOrder'
 import { inspectJupiterSwap } from '../../src/lib/solanaTransactionSecurity'
 import { solanaMainnetRpcUrl } from '../../src/lib/solanaMainnet'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const template = JSON.parse(execFileSync(process.execPath,
   ['scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json'], { cwd: root, encoding: 'utf8' }))
+const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/jupiter-shared-v2-order.json', import.meta.url)))
 const issuer = 'https://wallet-auth.example/', arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/test-ABC123'
@@ -33,7 +35,7 @@ function packaged(upstream = vi.fn(async (_url, init) => ok(JSON.parse(init.body
   const logs = vi.fn(), exports = {}
   class Command { constructor(input) { this.input = input } }
   class SecretsManagerClient { send(command) { return secret(command.input) } }
-  runInNewContext(template.Resources.WalletFunction.Properties.Code.ZipFile, {
+  runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, fetch: upstream, console: { info: logs, error: logs, warn: logs },
     process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: BILLING_API_AUDIENCE, BILLING_HUMAN_CLIENT_IDS: 'wallet-client', JUPITER_TRADE_RPC_SECRET_ARN: arn, ...overrides } },
     require(name) {
@@ -117,6 +119,29 @@ describe('Wallet Jupiter Trade RPC', () => {
     expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
     expect(p.upstream.mock.calls[0][0]).toBe(quicknode)
     expect(p.upstream).toHaveBeenCalledOnce()
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+  it('uses the Helius SPR secret as the Helius Solana RPC credential when the shared RPC secret omits it', async () => {
+    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)), { HELIUS_SPR_SECRET_ARN: 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/helius-spr-ABC123' })
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
+      .mockResolvedValueOnce({ SecretString: JSON.stringify({ HELIUS_API_KEY: keys.HELIUS_API_KEY }) })
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.secret).toHaveBeenCalledTimes(2)
+    expect(p.upstream.mock.calls[0][0]).toBe(`https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`)
+    expect(p.logs).not.toHaveBeenCalled()
+  })
+  it('uses Shyft from the existing Solana RPC secret as a server-side failover', async () => {
+    const p = packaged()
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
+      HELIUS_API_KEY: keys.HELIUS_API_KEY, SHYFT_API_KEY: 'fixture-only-shyft-key', ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+    }) })
+    p.upstream.mockRejectedValueOnce(TypeError(keys.HELIUS_API_KEY)).mockResolvedValueOnce(ok('1', genesis))
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
+      `https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`,
+      'https://rpc.shyft.to/?api_key=fixture-only-shyft-key',
+    ])
+    expect(p.upstream.mock.calls[0][1].body).toBe(p.upstream.mock.calls[1][1].body)
     expect(p.logs).not.toHaveBeenCalled()
   })
   it('supports a dedicated Alchemy-only Wallet secret', async () => {

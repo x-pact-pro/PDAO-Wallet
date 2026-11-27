@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
   checkNativeWallet, clearNativePending, createNativeRpc, nativeIntent, observeNativeTransfer, persistNativeObservation, prepareNativeReview,
-  nativeAmountLabel, parseNativeSendDraft, readNativePending, recordWalletHandoff, reviewedEvmReference, reviewedEvmTransfer, sameNativeIntent, submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
+  ARC_USDC_ADDRESS, nativeAmountLabel, nativeFeeLabel, nativeMaximumDebitLabel, parseNativeSendDraft,
+  readNativePending, recordWalletHandoff, reviewedEvmReference, reviewedEvmTransfer, sameNativeIntent,
+  submitNativeTransfer, supportsNativeSend, type NativePendingStorage, type NativeReview,
 } from './nativeSend'
 
 const testSeed = new Uint8Array(32).fill(7)
@@ -34,7 +36,7 @@ function storage(): NativePendingStorage {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value) }, removeItem: key => { values.delete(key) } }
 }
 
-function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | 'base' | 'arbitrum' = 'ethereum') {
+function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc' = 'ethereum') {
   const entries = {
     getGenesisHash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
     getLatestBlockhash: context({ blockhash, lastValidBlockHeight: 150 }), getFeeForMessage: context(5000),
@@ -42,7 +44,9 @@ function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | '
     sendTransaction: signature, getSignatureStatuses: context([null]), getTransaction: null,
     eth_chainId: '0x1', eth_estimateGas: '0x5209', eth_gasPrice: '0x1', eth_getBalance: '0x1000000000000000000',
     eth_getTransactionCount: '0x7', eth_sendRawTransaction: hash, eth_getTransactionByHash: null, eth_getTransactionReceipt: null,
-    eth_getBlockByNumber: { hash: blockHash, number: '0x34', transactions: [hash, replacementHash] },
+    eth_getBlockByNumber: { hash: blockHash, number: '0x34', baseFeePerGas: '0x3b9aca00', transactions: [hash, replacementHash] },
+    eth_maxPriorityFeePerGas: '0x3b9aca00',
+    eth_call: `0x${(100_000_000n).toString(16).padStart(64, '0')}`,
     ...results,
   } as Record<string, unknown>
   const request = vi.fn<typeof fetch>(async (endpoint, init) => {
@@ -79,9 +83,12 @@ describe('native send review', () => {
     const sol = `#wallet?network=solana&to=${solRecipient}&amount=`
     const eth = `#wallet?network=ethereum&to=${evmRecipient}&amount=`
     const base = `#wallet?network=base&to=${evmRecipient}&amount=`
+    const arc = `#wallet?network=arc&to=${evmRecipient}&amount=`
     expect(parseNativeSendDraft(sol + '0.000000001')).toEqual({ network: 'solana', to: solRecipient, amount: '0.000000001' })
     expect(parseNativeSendDraft(eth + '0.000000000000000001')).toEqual({ network: 'ethereum', to: evmRecipient, amount: '0.000000000000000001' })
     expect(parseNativeSendDraft(base + '0.000000000000000001')).toEqual({ network: 'base', to: evmRecipient, amount: '0.000000000000000001' })
+    expect(parseNativeSendDraft(arc + '0.000001')).toEqual({ network: 'arc', to: evmRecipient, amount: '0.000001' })
+    expect(parseNativeSendDraft(arc + '0.0000001')).toBeNull()
     expect(parseNativeSendDraft(eth.replace('ethereum', 'arbitrum') + '1')).toEqual({ network: 'arbitrum', to: evmRecipient, amount: '1' })
     for (const hash of [
       '#wallet', '#wallet?', sol.replace('#wallet', '#trade') + '1',
@@ -139,7 +146,8 @@ describe('native send review', () => {
     const intent = nativeIntent('local', 'evm', wallet.address, evmRecipient, '0.000000000000000001')
     const review = await prepareNativeReview(fixtures().rpc, intent)
     if (review.chain !== 'evm') throw new Error('expected ETH')
-    const tx = { chainId: 1, type: 0, to: intent.to, nonce: review.nonce, value: 1n, gasPrice: review.gasPrice, gasLimit: review.gas }
+    if (review.fee.type !== 0) throw new Error('expected a legacy fee review')
+    const tx = { chainId: 1, type: 0, to: intent.to, nonce: review.nonce, value: 1n, gasPrice: review.fee.gasPrice, gasLimit: review.gas }
     expect(reviewedEvmReference(review, await wallet.signTransaction(tx))).toMatch(/^0x[\da-f]{64}$/)
     for (const change of [{ chainId: 2 }, { to: evmSender }, { value: 2n }, { gasPrice: 3n }, { nonce: 25 }, { data: '0xaa' }]) {
       const wire = await wallet.signTransaction({ ...tx, ...change })
@@ -150,6 +158,7 @@ describe('native send review', () => {
   it.each([
     ['base', '0x2105', 8453],
     ['arbitrum', '0xa4b1', 42161],
+    ['robinhood', '0x1237', 4663],
   ] as const)('reviews, signs and recovers an ETH transfer on %s with its own chain identity', async (network, chainId, chainNumber) => {
     const { rpc, calls } = fixtures({ eth_chainId: chainId }, network)
     const wallet = Wallet.createRandom()
@@ -158,9 +167,10 @@ describe('native send review', () => {
     if (review.chain !== 'evm') throw new Error('expected EVM review')
     expect(review.intent.network).toBe(network)
     expect(reviewedEvmTransfer(review).chainId).toBe(chainId)
+    if (review.fee.type !== 0) throw new Error('expected a legacy fee review')
     const signed = await wallet.signTransaction({
       chainId: chainNumber, type: 0, to: intent.to, nonce: review.nonce, value: intent.units,
-      gasPrice: review.gasPrice, gasLimit: review.gas,
+      gasPrice: review.fee.gasPrice, gasLimit: review.gas,
     })
     expect(() => reviewedEvmReference(review, signed)).not.toThrow()
     expect(calls('eth_chainId').every(call => call.params.length === 0)).toBe(true)
@@ -169,6 +179,7 @@ describe('native send review', () => {
   it.each([
     ['base', '0x2105'],
     ['arbitrum', '0xa4b1'],
+    ['robinhood', '0x1237'],
   ] as const)('submits a locally signed %s transfer only through its matching RPC', async (network, chainId) => {
     const { rpc, calls } = fixtures({ eth_chainId: chainId }, network)
     const intent = nativeIntent(`local-${network}`, 'evm', evmSender, evmRecipient, '0.1', network)
@@ -178,6 +189,46 @@ describe('native send review', () => {
     expect(pending.network).toBe(network)
     expect(calls('eth_sendRawTransaction')).toHaveLength(1)
     expect(calls('eth_sendRawTransaction')[0].endpoint).toBe(`https://${network}.invalid`)
+  })
+
+  it('reviews Arc with type-2 fees, enforces its fee floor, and verifies the signed fee fields', async () => {
+    const { rpc, calls } = fixtures({
+      eth_chainId: '0x13b2', eth_gasPrice: '0x2', eth_maxPriorityFeePerGas: '0x3b9aca00',
+      eth_getBlockByNumber: { hash: blockHash, number: '0x34', baseFeePerGas: '0x3b9aca00' },
+    }, 'arc')
+    const wallet = Wallet.createRandom()
+    const intent = nativeIntent('local-arc', 'evm', wallet.address, evmRecipient, '0.1', 'arc')
+    const review = await prepareNativeReview(rpc, intent)
+    if (review.chain !== 'evm' || review.fee.type !== 2) throw new Error('expected Arc EIP-1559 review')
+    expect(review.fee.maxFeePerGas).toBe(20_000_000_000n)
+    expect(review.fee.maxPriorityFeePerGas).toBe(1_000_000_000n)
+    expect(review.feeUnits).toBe(review.gas * 20_000_000_000n)
+    expect(intent.units).toBe(100_000n)
+    expect(reviewedEvmTransfer(review)).toMatchObject({
+      chainId: '0x13b2', to: ARC_USDC_ADDRESS, value: '0x0', type: '0x2',
+      maxFeePerGas: '0x4a817c800', maxPriorityFeePerGas: '0x3b9aca00',
+    })
+    expect(reviewedEvmTransfer(review)).not.toHaveProperty('gasPrice')
+    expect(reviewedEvmTransfer(review).data).toBe(
+      `0xa9059cbb${evmRecipient.slice(2).toLowerCase().padStart(64, '0')}${intent.units.toString(16).padStart(64, '0')}`,
+    )
+    expect(nativeAmountLabel('evm', intent.units, 'arc')).toContain('0.1 USDC')
+    expect(nativeFeeLabel('evm', review.feeUnits, 'arc')).toContain('0.000505 USDC')
+    expect(nativeMaximumDebitLabel(review)).toContain('0.100505 USDC')
+    const signed = await wallet.signTransaction({
+      chainId: 5042, type: 2, to: ARC_USDC_ADDRESS, nonce: review.nonce, value: 0n,
+      data: reviewedEvmTransfer(review).data, gasLimit: review.gas,
+      maxFeePerGas: review.fee.maxFeePerGas, maxPriorityFeePerGas: review.fee.maxPriorityFeePerGas,
+    })
+    expect(() => reviewedEvmReference(review, signed)).not.toThrow()
+    const changedFee = await wallet.signTransaction({
+      chainId: 5042, type: 2, to: ARC_USDC_ADDRESS, nonce: review.nonce, value: 0n,
+      data: reviewedEvmTransfer(review).data, gasLimit: review.gas,
+      maxFeePerGas: review.fee.maxFeePerGas, maxPriorityFeePerGas: review.fee.maxPriorityFeePerGas + 1n,
+    })
+    expect(() => reviewedEvmReference(review, changedFee)).toThrow('fee')
+    expect(calls('eth_getBlockByNumber')[0].params).toEqual(['latest', false])
+    expect(calls('eth_maxPriorityFeePerGas')[0].params).toEqual([])
   })
 
   it('compares normalized intent including account ID, chain, amount and recipient', () => {
@@ -427,6 +478,46 @@ describe('native send submission and recovery', () => {
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
     entries.eth_getBlockByNumber = { number: '0x34', hash: replacementHash }
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
+  })
+
+  it('recovers Arc USDC only when the wallet transaction and finalized receipt prove the reviewed token transfer', async () => {
+    const { rpc, entries } = fixtures({
+      eth_chainId: '0x13b2',
+      eth_getBlockByNumber: { number: '0x34', hash: blockHash, baseFeePerGas: '0x3b9aca00', transactions: [hash] },
+    }, 'arc')
+    const intent = nativeIntent('arc-wallet', 'evm', evmSender, evmRecipient, '0.1', 'arc')
+    const options = submission(rpc, await prepareNativeReview(rpc, intent))
+    const transferData = `0xa9059cbb${evmRecipient.slice(2).toLowerCase().padStart(64, '0')}${intent.units.toString(16).padStart(64, '0')}`
+    const externalEvm = vi.fn(async (method: string, params: unknown[]) => {
+      if (method === 'eth_getTransactionCount') return '0x7'
+      expect(method).toBe('eth_sendTransaction')
+      expect(params[0]).toMatchObject({
+        from: evmSender, to: ARC_USDC_ADDRESS, value: '0x0', data: transferData, chainId: '0x13b2',
+      })
+      return hash
+    })
+    const pending = await submitNativeTransfer({ ...options, externalEvm })
+    entries.eth_getTransactionByHash = {
+      hash, from: evmSender, to: ARC_USDC_ADDRESS, value: '0x0', input: transferData, nonce: '0x7', chainId: '0x13b2',
+    }
+    const fromTopic = `0x${evmSender.slice(2).toLowerCase().padStart(64, '0')}`
+    const toTopic = `0x${evmRecipient.slice(2).toLowerCase().padStart(64, '0')}`
+    const transferLog = {
+      address: '0xfffffffffffffffffffffffffffffffffffffffe',
+      topics: [
+        '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+        fromTopic, toTopic,
+      ],
+      data: `0x${intent.units.toString(16).padStart(64, '0')}`,
+    }
+    entries.eth_getTransactionReceipt = receipt(hash)
+    await expect(observeNativeTransfer(rpc, pending)).rejects.toThrow('does not prove')
+    entries.eth_getTransactionReceipt = { ...receipt(hash), logs: [transferLog] }
+    await expect(observeNativeTransfer(rpc, pending)).resolves.toMatchObject({
+      status: 'confirmed', actualFeeUnits: 21000n, inclusionHeight: '52',
+    })
+    entries.eth_getTransactionReceipt = { ...receipt(hash), logs: [{ ...transferLog, data: `0x${'0'.repeat(63)}1` }] }
+    await expect(observeNativeTransfer(rpc, pending)).rejects.toThrow('does not prove')
   })
 
   it('recovers an external ETH timeout with a matching wallet hash and never resends', async () => {

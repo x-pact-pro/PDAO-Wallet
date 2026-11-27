@@ -118,12 +118,12 @@ it('deployment routes keep existing authoritative authorizer and expose only bou
   for (const { Properties: route } of routes) {
     if (route.RouteKey.includes('/authorizations')) {
       expect(route.AuthorizationType).toBe('JWT')
-      expect(route.AuthorizerId).toBe(template.Resources.GetVaultRoute.Properties.AuthorizerId)
+      expect(route.AuthorizerId).toEqual(template.Resources.GetVaultRoute.Properties.AuthorizerId)
     } else {
       expect([`GET ${root}/launch`, `GET ${root}/callback`]).toContain(route.RouteKey)
       expect(route.AuthorizationType).toBe('NONE')
     }
   }
   expect(template.Parameters.CoinbaseOAuthSecretArn.Default).toBe('')
-  expect(template.Resources.WalletTable.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'expiresAt', Enabled: true })
+  expect(template.Resources.WalletTable.Properties).not.toHaveProperty('TimeToLiveSpecification')
 })

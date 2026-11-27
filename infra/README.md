@@ -22,6 +22,23 @@ Review the rendered template and CloudFormation change set before any stack
 update. Preserve the existing physical names, IAM policy boundaries, API
 routes, DynamoDB retention settings, and runtime environment configuration.
 
+The wallet backend uses a content-addressed S3 artifact so a code update is
+visible to CloudFormation. Build it with:
+
+```sh
+node scripts/package-wallet-backend.mjs /tmp/pdao-wallet-api.zip
+```
+
+Upload the archive to `pdao-wallet-prod` under the printed `s3Key`, then pass
+that key as `WalletFunctionCodeS3Key` in the reviewed change set. Keep the
+bucket private and enable server-side encryption.
+
+The Wallet API already has a JWT authorizer managed outside this stack:
+`pdao-wallet-auth0-jwt` (`u6xyq5`). Keep protected routes bound to that
+authorizer while updating the Lambda stack. Do not create a duplicate
+authorizer as part of unrelated API work. If the Auth0 custom domain changes,
+update and verify the authorizer issuer and the backend token issuer together.
+
 ## Wallet backend stack ownership
 
 | Stack | Template | Lambda source | Live function |
@@ -70,7 +87,7 @@ aws cloudformation deploy \
   --stack-name pdao-wallet-agent-gateway \
   --region us-east-1 \
   --capabilities CAPABILITY_NAMED_IAM \
-  --parameter-overrides WalletOrigin=https://main.d1yr54h1b2l04l.amplifyapp.com
+  --parameter-overrides WalletOrigin=https://pdaowallet.com
 ```
 
 Before deploying, review a CloudFormation change set and confirm it updates

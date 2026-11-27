@@ -2,11 +2,18 @@ import bs58 from 'bs58'
 import { effectiveContractPrice, readContractPrices, tokenImageUrl, type ContractPrice, type ContractPriceAsset } from './contractPrices'
 import { USDC_MINT } from './jupiterOrder'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
+import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
 
-export type PortfolioNetwork = 'solana-mainnet' | 'ethereum-mainnet'
+export type EvmPortfolioNetwork =
+  | 'ethereum-mainnet' | 'base-mainnet' | 'arbitrum-mainnet' | 'robinhood-mainnet' | 'arc-mainnet'
+export type PortfolioNetwork = 'solana-mainnet' | EvmPortfolioNetwork
+export function portfolioNetworkLabel(network: PortfolioNetwork) {
+  return network === 'solana-mainnet' ? 'Solana'
+    : EVM_BY_NETWORK[network]?.label ?? 'EVM'
+}
 export type PortfolioBalance = {
   network: PortfolioNetwork
-  symbol: 'SOL' | 'ETH'
+  symbol: 'SOL' | 'ETH' | 'USDC'
   amount: string | null
   addresses: number
   checked: number
@@ -30,13 +37,14 @@ export type PortfolioToken = {
   amount: string | null
   decimals: number | null
   accounts: number
-  source: 'SPL Token' | 'Token-2022' | 'Streamflow' | 'Blockscout' | 'Ethereum RPC'
+  source: 'SPL Token' | 'Token-2022' | 'Helius DAS' | 'Streamflow' | 'Alchemy' | 'Blockscout' | 'Ethereum RPC'
   observedAt: number
   name?: string
   symbol?: string
   image?: string
   fallbackImage?: string
   contractPrice?: ContractPrice
+  marketPrice?: { network: EvmPortfolioNetwork; address: string; priceUsd: number; observedAt: number; provider: 'lifi' }
   scaledUnits?: boolean
   streamflow?: boolean
   streamIds?: string[]
@@ -46,9 +54,20 @@ export type MarketQuote = { id: string; price: number; observedAt?: number; imag
 export type TokenSnapshot = {
   tokens: PortfolioToken[]; notes: string[]; observedAt: number
   loadMore?: () => Promise<TokenSnapshot>
-  loadMoreLabel?: 'Load more Ethereum tokens' | 'Load more token details'
+  loadMoreLabel?: 'Load more Solana tokens' | 'Load more EVM tokens' | 'Load more Ethereum tokens' | 'Load more token details'
 }
+type PortfolioGetToken = (options: BillingTokenOptions) => Promise<string | undefined>
+type EvmNetworkConfig = { chainId: number; network: EvmPortfolioNetwork; symbol: 'ETH' | 'USDC'; label: string }
+const EVM_NETWORKS: readonly EvmNetworkConfig[] = [
+  { chainId: 1, network: 'ethereum-mainnet', symbol: 'ETH', label: 'Ethereum' },
+  { chainId: 8453, network: 'base-mainnet', symbol: 'ETH', label: 'Base' },
+  { chainId: 42161, network: 'arbitrum-mainnet', symbol: 'ETH', label: 'Arbitrum One' },
+  { chainId: 4663, network: 'robinhood-mainnet', symbol: 'ETH', label: 'Robinhood Chain' },
+  { chainId: 5042, network: 'arc-mainnet', symbol: 'USDC', label: 'Arc' },
+]
+const EVM_BY_NETWORK = Object.fromEntries(EVM_NETWORKS.map(item => [item.network, item])) as Record<EvmPortfolioNetwork, EvmNetworkConfig>
 const ETH_USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+const ARC_USDC = '0x3600000000000000000000000000000000000000'
 const ETH_ADDRESS = /^0x[0-9a-f]{40}$/i
 const BLOCKSCOUT = 'https://eth.blockscout.com/api/v2'
 const STREAMFLOW_API = 'https://api-public.streamflow.finance/v2/api/contracts/tabularium/'
@@ -59,6 +78,8 @@ const MAX_INDEX_PAGES = 4
 const MAX_PAGE_SIZE = 50
 const METADATA_BATCH = 30
 const MAX_METADATA_BATCHES = 3
+const MAX_SOLANA_ASSET_PAGE = 100
+const PRICE_TOKEN_LIMIT = 20
 
 export function freshPortfolioObservation(at: number | undefined, now = Date.now()) {
   return at !== undefined && Number.isFinite(at) && now - at >= -60_000 && now - at <= 300_000
@@ -110,12 +131,22 @@ const SOLANA_TOKEN_PROGRAMS = [
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
 ] as const
 
-const RPCS: Record<PortfolioNetwork, readonly string[]> = {
-  'solana-mainnet': ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+const RPCS: Record<EvmPortfolioNetwork, readonly string[]> = {
   'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+  'base-mainnet': ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
+  'arbitrum-mainnet': ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+  'robinhood-mainnet': [window.PDAO_CONFIG.alchemy.robinhoodRpc, 'https://rpc.mainnet.chain.robinhood.com'],
+  'arc-mainnet': [window.PDAO_CONFIG.alchemy.arcRpc],
 }
 
-const networkRpc = createNativeRpc({ solana: RPCS['solana-mainnet'], evm: RPCS['ethereum-mainnet'] }, (url, options) => fetch(url, options))
+const networkRpc = createNativeRpc({
+  solana: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+  evm: RPCS['ethereum-mainnet'],
+  evmByNetwork: {
+    ethereum: RPCS['ethereum-mainnet'], base: RPCS['base-mainnet'], arbitrum: RPCS['arbitrum-mainnet'],
+    robinhood: RPCS['robinhood-mainnet'], arc: RPCS['arc-mainnet'],
+  },
+}, (url, options) => fetch(url, options))
 
 function units(raw: bigint, decimals: number): string {
   const scale = 10n ** BigInt(decimals)
@@ -133,17 +164,135 @@ async function readOwnerGroups<T, R>(owners: T[], read: (owner: T) => Promise<R>
   return results
 }
 
-async function readNetwork(network: PortfolioNetwork, addressesInput: string[]): Promise<PortfolioBalance | null> {
-  const addresses = [...new Set(addressesInput.filter(Boolean).map(address => network === 'ethereum-mainnet' ? address.toLowerCase() : address))]
+async function postWalletMarket(path: string, body: Record<string, unknown>, getToken: PortfolioGetToken, signal?: AbortSignal) {
+  const origin = window.PDAO_CONFIG?.walletApi?.origin
+  if (origin !== BILLING_API_ORIGIN) throw new Error('Unknown Wallet Market API.')
+  const timeout = AbortSignal.timeout(16_000)
+  const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout
+  bounded.throwIfAborted()
+  let token: string | undefined
+  try {
+    token = await abortable(getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } }), bounded)
+  } catch {
+    bounded.throwIfAborted()
+    throw new Error('Wallet Market API authorization is unavailable.')
+  }
+  if (typeof token !== 'string' || !token || /\s/.test(token)) throw new Error('Wallet Market API authorization is unavailable.')
+  const response = await fetch(`${BILLING_API_ORIGIN}${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: bounded,
+  })
+  if (!response.ok) throw new Error('Wallet Market API returned an error.')
+  if (!response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
+      Number(response.headers.get('content-length') || 0) > 4 * 1024 * 1024 || !response.body)
+    throw new Error('Invalid Wallet Market API response.')
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { value, done } = await abortable(reader.read(), bounded)
+      bounded.throwIfAborted()
+      if (done) break
+      size += value.byteLength
+      if (size > 4 * 1024 * 1024) throw new Error('Wallet Market API response exceeded the size limit.')
+      chunks.push(value)
+    }
+  } finally { void reader.cancel().catch(() => {}) }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
+  return object(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+}
+
+async function readMarketAssets(body: Record<string, unknown>, getToken: PortfolioGetToken, signal?: AbortSignal) {
+  return postWalletMarket('/v1/market/assets', body, getToken, signal)
+}
+
+async function readMarketPrices(
+  network: EvmPortfolioNetwork, addresses: string[], getToken: PortfolioGetToken, signal?: AbortSignal,
+) {
+  const chainId = EVM_BY_NETWORK[network].chainId
+  const value = await postWalletMarket('/v1/market/prices', { chainId, tokens: addresses }, getToken, signal)
+  if (value.chainId !== chainId || value.provider !== 'lifi' || !Array.isArray(value.prices) ||
+      typeof value.capturedAt !== 'string' || !freshPortfolioObservation(Date.parse(value.capturedAt)))
+    throw new Error(`Invalid ${EVM_BY_NETWORK[network].label} market price response.`)
+  const requested = new Set(addresses.map(address => address.toLowerCase()))
+  const prices = new Map<string, PortfolioToken['marketPrice']>()
+  for (const item of value.prices) {
+    const row = object(item)
+    const address = typeof row.address === 'string' && ETH_ADDRESS.test(row.address) ? row.address.toLowerCase() : ''
+    const numeric = typeof row.priceUsd === 'number' || typeof row.priceUsd === 'string' ? Number(row.priceUsd) : NaN
+    const observedAt = typeof row.observedAt === 'string' ? Date.parse(row.observedAt) : NaN
+    if (!address || !requested.has(address) || prices.has(address) ||
+        !Number.isFinite(numeric) || numeric <= 0 || numeric > 1_000_000_000_000 ||
+        !freshPortfolioObservation(observedAt))
+      throw new Error(`Invalid ${EVM_BY_NETWORK[network].label} token price.`)
+    prices.set(address, { network, address, priceUsd: numeric, observedAt, provider: 'lifi' })
+  }
+  return prices
+}
+
+async function readNetwork(network: PortfolioNetwork, addressesInput: string[], getToken?: PortfolioGetToken, signal?: AbortSignal): Promise<PortfolioBalance | null> {
+  const isSolana = network === 'solana-mainnet'
+  const evmNetwork = isSolana ? undefined : network
+  const evmConfig = evmNetwork ? EVM_BY_NETWORK[evmNetwork] : undefined
+  const addresses = [...new Set(addressesInput.filter(Boolean).map(address => isSolana ? address : address.toLowerCase()))]
   if (!addresses.length) return null
   const results = await Promise.allSettled(addresses.map(async address => {
-    if (network === 'solana-mainnet') {
+    if (isSolana) {
+      if (getToken) {
+        try {
+          const value = await readMarketAssets({ network: 'solana-native', address }, getToken, signal)
+          const native = object(value.native)
+          const raw = rawAmount(native.balanceRaw, 64)
+          if (value.network !== 'solana-mainnet' || value.address !== address || value.provider !== 'alchemy' ||
+              native.symbol !== 'SOL' || raw === undefined || native.balance !== units(raw, 9) ||
+              typeof value.capturedAt !== 'string' || !freshPortfolioObservation(Date.parse(value.capturedAt)))
+            throw new Error('Invalid Solana Mainnet balance.')
+          return raw
+        } catch {
+          signal?.throwIfAborted()
+        }
+      }
       return networkRpc.read('solana', 'getBalance', [address, { commitment: 'confirmed' }], solanaBalanceValue, false, true)
+    }
+    if (getToken) {
+      try {
+        const value = await readMarketAssets({ chainId: evmConfig!.chainId, address }, getToken, signal)
+        const native = object(value.native)
+        const arcUsdc = object(value.arcUsdc)
+        const raw = evmConfig!.chainId === 5042
+          ? rawAmount(arcUsdc.balanceRaw, 256)
+          : rawAmount(native.balanceRaw, 256)
+        if (value.chainId !== evmConfig!.chainId || typeof value.address !== 'string' || value.address.toLowerCase() !== address ||
+            value.provider !== 'alchemy' || raw === undefined ||
+            (evmConfig!.chainId === 5042
+              ? arcUsdc.address !== ARC_USDC || arcUsdc.symbol !== 'USDC' || arcUsdc.decimals !== 6 || arcUsdc.balance !== units(raw, 6)
+              : native.symbol !== evmConfig!.symbol || native.balance !== units(raw, 18)) ||
+            typeof value.capturedAt !== 'string' ||
+            !freshPortfolioObservation(Date.parse(value.capturedAt)))
+          throw new Error(`Invalid ${evmConfig!.label} Mainnet balance.`)
+        return raw
+      } catch {
+        signal?.throwIfAborted()
+      }
+    }
+    const rpcNetwork = evmNetwork === 'ethereum-mainnet' ? 'ethereum' : evmNetwork!.replace('-mainnet', '') as 'base' | 'arbitrum' | 'robinhood' | 'arc'
+    if (rpcNetwork === 'arc') {
+      return networkRpc.read('evm', 'eth_call', [{
+        to: ARC_USDC, data: `0x70a08231${address.slice(2).toLowerCase().padStart(64, '0')}`,
+      }, 'latest'], result => {
+        if (typeof result !== 'string' || !/^0x[0-9a-f]{64}$/i.test(result)) throw new Error('Invalid Arc USDC balance.')
+        return BigInt(result)
+      }, false, false, rpcNetwork)
     }
     return networkRpc.read('evm', 'eth_getBalance', [address, 'latest'], result => {
       if (typeof result !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(result)) throw new Error('Invalid wei balance.')
       return BigInt(result)
-    })
+    }, false, false, rpcNetwork)
   }))
   const successful = results.filter((result): result is PromiseFulfilledResult<bigint> => result.status === 'fulfilled')
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
@@ -151,8 +300,8 @@ async function readNetwork(network: PortfolioNetwork, addressesInput: string[]):
   const message = failures[0]?.reason instanceof Error ? failures[0].reason.message : 'A network request failed.'
   return {
     network,
-    symbol: network === 'solana-mainnet' ? 'SOL' : 'ETH',
-    amount: successful.length ? units(rawTotal, network === 'solana-mainnet' ? 9 : 18) : null,
+    symbol: isSolana ? 'SOL' : evmConfig!.symbol,
+    amount: successful.length ? units(rawTotal, isSolana ? 9 : evmConfig!.chainId === 5042 ? 6 : 18) : null,
     addresses: addresses.length,
     checked: successful.length,
     observedAt: new Date().toISOString(),
@@ -160,10 +309,10 @@ async function readNetwork(network: PortfolioNetwork, addressesInput: string[]):
   }
 }
 
-export async function readPortfolioBalances(input: { solana: string[]; ethereum: string[] }): Promise<PortfolioBalance[]> {
+export async function readPortfolioBalances(input: { solana: string[]; ethereum: string[] }, getToken?: PortfolioGetToken, signal?: AbortSignal): Promise<PortfolioBalance[]> {
   const results = await Promise.all([
-    readNetwork('solana-mainnet', input.solana),
-    readNetwork('ethereum-mainnet', input.ethereum),
+    readNetwork('solana-mainnet', input.solana, getToken, signal),
+    ...EVM_NETWORKS.map(({ network }) => readNetwork(network, input.ethereum, getToken, signal)),
   ])
   return results.filter((result): result is PortfolioBalance => result !== null)
 }
@@ -281,7 +430,105 @@ async function solanaOwnerTokens(owner: string) {
   return { holdings, partial, successfulReads }
 }
 
-export async function readSolanaTokenBalances(addressesInput: string[]) {
+type SolanaTokenBatch = {
+  holdings: PortfolioToken[]
+  tokens: SolanaTokenBalance[]
+  addresses: number
+  checked: number
+  failed: number
+  successfulReads: number
+  nextPages?: Map<string, number>
+}
+
+export async function readSolanaTokenBalances(
+  addressesInput: string[], getToken?: PortfolioGetToken, signal?: AbortSignal, requestedPages?: Map<string, number>,
+) {
+  return getToken
+    ? readSolanaDASBalances(addressesInput, getToken, signal, requestedPages)
+    : readSolanaRpcTokenBalances(addressesInput)
+}
+
+async function readSolanaDASOwnerPage(
+  owner: string, page: number, getToken: PortfolioGetToken, signal?: AbortSignal,
+): Promise<{ holdings: PortfolioToken[]; partial: boolean; nextPage?: number }> {
+  const value = await readMarketAssets({ network: 'solana', address: owner, page }, getToken, signal)
+  if (value.network !== 'solana-mainnet' || value.address !== owner || value.provider !== 'helius-das' ||
+      value.page !== page || !Number.isSafeInteger(value.total) || !Array.isArray(value.assets) ||
+      typeof value.capturedAt !== 'string' || !freshPortfolioObservation(Date.parse(value.capturedAt)))
+    throw new Error('Invalid Helius Solana asset response.')
+  const holdings: PortfolioToken[] = []
+  let partial = value.partial === true
+  for (const item of value.assets) {
+    const row = object(item)
+    const raw = rawAmount(row.balanceRaw, 64)
+    const decimals = decimalPlaces(row.decimals)
+    if (!solanaKey(row.mint) || row.owner !== owner || raw === undefined || decimals === undefined ||
+        !['SPL Token', 'Token-2022'].includes(String(row.source))) {
+      partial = true
+      continue
+    }
+    if (raw === 0n) continue
+    holdings.push({
+      network: 'solana-mainnet', owner, contract: row.mint, raw: String(raw), amount: units(raw, decimals),
+      decimals, accounts: 1, source: 'Helius DAS', observedAt: Date.parse(value.capturedAt),
+      ...(displayText(row.name) ? { name: displayText(row.name) } : {}),
+      ...(displayText(row.symbol) ? { symbol: displayText(row.symbol) } : {}),
+      ...(tokenImageUrl(row.imageUrl) ? { image: tokenImageUrl(row.imageUrl) } : {}),
+    })
+  }
+  const nextPage = value.nextPage
+  let nextPageNumber: number | undefined
+  if (nextPage !== undefined) {
+    if (typeof nextPage !== 'number' || !Number.isSafeInteger(nextPage) ||
+        nextPage !== page + 1 || nextPage > MAX_SOLANA_ASSET_PAGE) partial = true
+    else nextPageNumber = nextPage
+  }
+  return { holdings, partial, nextPage: partial ? undefined : nextPageNumber }
+}
+
+async function readSolanaDASBalances(
+  addressesInput: string[], getToken: PortfolioGetToken, signal?: AbortSignal, requestedPages?: Map<string, number>,
+) {
+  const addresses = [...new Set(addressesInput.filter(Boolean))]
+  const pending = addresses.filter(owner => !requestedPages || requestedPages.has(owner))
+  const results = await readOwnerGroups(pending, async owner => {
+    try { return { owner, ...(await readSolanaDASOwnerPage(owner, requestedPages?.get(owner) ?? 1, getToken, signal)) } }
+    catch {
+      signal?.throwIfAborted()
+      return { owner, holdings: [] as PortfolioToken[], partial: true, nextPage: undefined }
+    }
+  })
+  const holdings = results.flatMap(result => result.holdings)
+  const nextPages = new Map<string, number>()
+  for (const result of results) if (result.nextPage !== undefined) nextPages.set(result.owner, result.nextPage)
+  const totals = new Map<string, { raw: bigint; decimals: number | null; accounts: number; owners: number }>()
+  const invalid = new Set<string>()
+  for (const token of holdings) {
+    const total = totals.get(token.contract) ?? { raw: 0n, decimals: token.decimals, accounts: 0, owners: 0 }
+    if (total.decimals !== null && token.decimals !== null && total.decimals !== token.decimals) { invalid.add(token.contract); continue }
+    total.decimals ??= token.decimals
+    total.raw += BigInt(token.raw)
+    total.accounts += token.accounts
+    total.owners++
+    totals.set(token.contract, total)
+  }
+  const tokens: SolanaTokenBalance[] = Array.from(totals, ([mint, total]) => ({
+    mint, amount: total.decimals === null ? null : units(total.raw, total.decimals),
+    decimals: total.decimals, accounts: total.accounts, owners: total.owners,
+  })).filter(token => !invalid.has(token.mint))
+  const failed = results.filter(result => result.partial || result.holdings.some(token => invalid.has(token.contract))).length
+  return {
+    holdings: holdings.filter(token => !invalid.has(token.contract)),
+    tokens: tokens.sort((a, b) => a.mint.localeCompare(b.mint)),
+    addresses: pending.length,
+    checked: Math.max(0, pending.length - failed),
+    failed,
+    successfulReads: results.length - results.filter(result => result.partial).length,
+    nextPages,
+  }
+}
+
+async function readSolanaRpcTokenBalances(addressesInput: string[]) {
   const addresses = [...new Set(addressesInput.filter(Boolean))]
   const results = await readOwnerGroups(addresses, solanaOwnerTokens)
   const holdings = results.flatMap(result => result.holdings)
@@ -536,14 +783,105 @@ export async function readEthereumTokenBalances(addresses: string[]) {
   return batch()
 }
 
+type EvmAssetCursor = { network: EvmPortfolioNetwork; owner: string; pageKey: string }
+async function readAlchemyEvmOwnerPage(
+  network: EvmPortfolioNetwork, owner: string, getToken: PortfolioGetToken, signal?: AbortSignal, pageKey?: string,
+): Promise<{ holdings: PortfolioToken[]; next?: EvmAssetCursor; partial: boolean }> {
+  const config = EVM_BY_NETWORK[network]
+  const value = await readMarketAssets({
+    chainId: config.chainId, address: owner, ...(pageKey ? { pageKey } : {}),
+  }, getToken, signal)
+  if (value.chainId !== config.chainId || typeof value.address !== 'string' || value.address.toLowerCase() !== owner || value.provider !== 'alchemy' ||
+      typeof value.blockNumber !== 'string' || !/^0x[0-9a-fA-F]{1,16}$/.test(value.blockNumber) ||
+      !Array.isArray(value.tokens) || value.tokens.length > 30 || typeof value.capturedAt !== 'string' ||
+      !freshPortfolioObservation(Date.parse(value.capturedAt)))
+    throw new Error(`Invalid ${config.label} token inventory.`)
+  const holdings: PortfolioToken[] = []
+  let partial = false
+  const seen = new Set<string>()
+  for (const entry of value.tokens) {
+    const row = object(entry)
+    const address = typeof row.address === 'string' && ETH_ADDRESS.test(row.address) ? row.address.toLowerCase() : ''
+    const raw = rawAmount(row.balanceRaw, 256)
+    const metadata = object(row.metadata)
+    const decimals = row.metadataAvailable === false ? undefined : decimalPlaces(metadata.decimals)
+    if (config.chainId === 5042 && address === ARC_USDC && raw !== undefined && !seen.has(address)) {
+      seen.add(address)
+      continue
+    }
+    if (!address || raw === undefined || seen.has(address) ||
+        (row.metadataAvailable !== false && (metadata.chainId !== config.chainId ||
+          typeof metadata.address !== 'string' || metadata.address.toLowerCase() !== address ||
+          decimals === undefined))) {
+      partial = true
+      continue
+    }
+    seen.add(address)
+    if (raw === 0n) continue
+    const name = displayText(metadata.name)
+    const symbol = displayText(metadata.symbol)
+    const image = tokenImageUrl(metadata.logo)
+    holdings.push({
+      network, owner, contract: address, raw: String(raw), amount: decimals === undefined ? null : units(raw, decimals),
+      decimals: decimals ?? null, accounts: 1, source: 'Alchemy', observedAt: Date.parse(value.capturedAt),
+      ...(name ? { name } : {}), ...(symbol ? { symbol } : {}), ...(image ? { image } : {}),
+    })
+    if (row.metadataAvailable === false) partial = true
+  }
+  if (value.nextPageKey !== undefined &&
+      (typeof value.nextPageKey !== 'string' || !value.nextPageKey || value.nextPageKey.length > 4096 ||
+        /[^\x21-\x7e]/.test(value.nextPageKey))) partial = true
+  const next = typeof value.nextPageKey === 'string' && value.nextPageKey.length > 0
+    ? { network, owner, pageKey: value.nextPageKey } : undefined
+  return { holdings, next: partial ? undefined : next, partial }
+}
+
+async function readAlchemyEvmTokenBalances(
+  addressesInput: string[], getToken: PortfolioGetToken, signal?: AbortSignal,
+  requested?: Map<string, EvmAssetCursor>, previous: PortfolioToken[] = [],
+): Promise<EthereumTokenBatch> {
+  const owners = [...new Set(addressesInput.filter(address => ETH_ADDRESS.test(address)).map(address => address.toLowerCase()))]
+  const tasks = requested
+    ? [...requested.values()]
+    : EVM_NETWORKS.flatMap(({ network }) => owners.map(owner => ({ network, owner, pageKey: '' })))
+  const results = await readOwnerGroups(tasks, async task => {
+    try {
+      const page = await readAlchemyEvmOwnerPage(task.network, task.owner, getToken, signal, task.pageKey || undefined)
+      return { task, ...page }
+    } catch {
+      signal?.throwIfAborted()
+      return { task, holdings: [] as PortfolioToken[], partial: true, next: undefined }
+    }
+  })
+  const holdingsByKey = new Map<string, PortfolioToken>()
+  for (const token of [...previous, ...results.flatMap(result => result.holdings)])
+    holdingsByKey.set(`${token.network}:${token.owner}:${token.contract}`, token)
+  const holdings = [...holdingsByKey.values()]
+  const nextPages = new Map<string, EvmAssetCursor>()
+  for (const result of results) if (result.next) nextPages.set(`${result.next.network}:${result.next.owner}`, result.next)
+  let next: Promise<EthereumTokenBatch> | undefined
+  return {
+    holdings,
+    failed: results.filter(result => result.partial).length,
+    fallbackReads: 0,
+    indexHead: null,
+    ...(nextPages.size ? { loadMore: () => next ??= readAlchemyEvmTokenBalances(owners, getToken, signal, nextPages, holdings) } : {}),
+  }
+}
+
 export function valuePortfolioToken(token: PortfolioToken, now = Date.now()) {
   const fresh = freshPortfolioObservation(token.observedAt, now)
-  const expectedNetwork = token.network === 'ethereum-mainnet' ? 'ethereum' : 'solana'
+  const expectedNetwork = token.network === 'solana-mainnet' ? 'solana'
+    : token.network === 'ethereum-mainnet' ? 'ethereum' : undefined
   const bound = token.contractPrice
-  const quote = bound && bound.address === token.contract && bound.network === expectedNetwork &&
+  const quote = expectedNetwork && bound && bound.address === token.contract && bound.network === expectedNetwork &&
     (token.decimals === null || bound.decimals === token.decimals) ? effectiveContractPrice(bound, now) : undefined
-  const value = fresh && !token.scaledUnits && token.decimals !== null && token.amount !== null && quote?.priceUsd != null
-    ? Number(token.amount) * quote.priceUsd : null
+  const market = token.marketPrice
+  const marketPrice = market && token.network !== 'solana-mainnet' && market.network === token.network &&
+    market.address === token.contract && freshPortfolioObservation(market.observedAt, now) ? market.priceUsd : undefined
+  const priceUsd = quote?.priceUsd ?? marketPrice
+  const value = fresh && !token.scaledUnits && token.decimals !== null && token.amount !== null && priceUsd != null
+    ? Number(token.amount) * priceUsd : null
   const usd = value !== null && Number.isFinite(value) && (value > 0 || token.raw === '0') ? value : null
   return { ...token, fresh, quote, usd }
 }
@@ -567,24 +905,72 @@ async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsse
       token.contractPrice = quote
       if (token.decimals === null || quote.decimals !== token.decimals) continue
       if (token.contract === (network === 'ethereum' ? ETH_USDC : USDC_MINT) && token.decimals === 6) {
-        token.name = 'USD Coin'; token.symbol = 'USDC'
-      } else {
+        if (token.source !== 'Helius DAS') { token.name = 'USD Coin'; token.symbol = 'USDC' }
+      } else if (token.source !== 'Helius DAS') {
         token.name = quote.metadata?.name ?? token.name
         token.symbol = quote.metadata?.symbol ?? token.symbol
       }
-      token.image = tokenImageUrl(quote.metadata?.imageUrl)
-      token.fallbackImage = tokenImageUrl(quote.metadata?.fallbackImageUrl)
+      if (token.source !== 'Helius DAS') {
+        token.image = tokenImageUrl(quote.metadata?.imageUrl)
+        token.fallbackImage = tokenImageUrl(quote.metadata?.fallbackImageUrl)
+      } else {
+        token.image ??= tokenImageUrl(quote.metadata?.imageUrl)
+        token.fallbackImage ??= tokenImageUrl(quote.metadata?.fallbackImageUrl)
+      }
     }
   }
   return pending.length < groups.size
 }
 
-export async function readPortfolioTokens(solana: string[], ethereum: string[], signal?: AbortSignal): Promise<TokenSnapshot> {
+async function enrichEvmMarketPrices(
+  tokens: PortfolioToken[], getToken: PortfolioGetToken | undefined, attempted: WeakSet<PortfolioToken>, signal?: AbortSignal,
+) {
+  if (!getToken) return 0
+  const groups = new Map<EvmPortfolioNetwork, PortfolioToken[]>()
+  for (const token of tokens) {
+    if (token.network === 'solana-mainnet' || token.decimals === null || attempted.has(token)) continue
+    const rows = groups.get(token.network) ?? []
+    rows.push(token)
+    groups.set(token.network, rows)
+  }
+  let failed = 0
+  await Promise.all([...groups].map(async ([network, rows]) => {
+    const unique = new Map(rows.map(token => [token.contract, token]))
+    const entries = [...unique.entries()]
+    for (let offset = 0; offset < entries.length; offset += PRICE_TOKEN_LIMIT) {
+      const batch = entries.slice(offset, offset + PRICE_TOKEN_LIMIT)
+      try {
+        const prices = await readMarketPrices(network, batch.map(([address]) => address), getToken, signal)
+        for (const [address] of batch) {
+          const price = prices.get(address)
+          for (const row of rows) {
+            if (row.contract !== address) continue
+            attempted.add(row)
+            if (price) row.marketPrice = price
+          }
+        }
+      } catch {
+        signal?.throwIfAborted()
+        failed++
+        for (const [address] of batch) {
+          for (const row of rows) if (row.contract === address) attempted.add(row)
+        }
+      }
+    }
+  }))
+  return failed
+}
+
+export async function readPortfolioTokens(
+  solana: string[], ethereum: string[], signal?: AbortSignal, getToken?: PortfolioGetToken,
+): Promise<TokenSnapshot> {
   signal?.throwIfAborted()
   const startedAt = Date.now()
   const [spl, streamflow, erc] = await Promise.all([
-    readSolanaTokenBalances(solana), readStreamflowBalances(solana, signal), readEthereumTokenBalances(ethereum),
+    readSolanaTokenBalances(solana, getToken, signal), readStreamflowBalances(solana, signal),
+    getToken ? readAlchemyEvmTokenBalances(ethereum, getToken, signal) : readEthereumTokenBalances(ethereum),
   ])
+  let solanaInventory: SolanaTokenBatch = spl
   const decimalsByOwnerMint = new Map<string, number>()
   for (const token of spl.holdings) {
     if (token.decimals !== null) decimalsByOwnerMint.set(`${token.owner}:${token.contract}`, token.decimals)
@@ -611,30 +997,56 @@ export async function readPortfolioTokens(solana: string[], ethereum: string[], 
   }
   const solanaHoldings = [...spl.holdings, ...streamflow.holdings]
   const attempted = new WeakSet<PortfolioToken>()
-  async function snapshot(eth: EthereumTokenBatch): Promise<TokenSnapshot> {
-    const details = await Promise.all([
+  async function snapshot(evm: EthereumTokenBatch): Promise<TokenSnapshot> {
+    const [solanaMore, ethereumMore, evmPricingFailures] = await Promise.all([
       enrichTokens(solanaHoldings, 'solana', attempted, signal),
-      enrichTokens(eth.holdings, 'ethereum', attempted, signal),
+      enrichTokens(evm.holdings.filter(token => token.network === 'ethereum-mainnet'), 'ethereum', attempted, signal),
+      enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal),
     ])
     const notes: string[] = []
-    if (spl.failed) notes.push(`Solana token reads were incomplete for ${spl.failed} ${spl.failed === 1 ? 'address' : 'addresses'}.`)
+    if (solanaInventory.failed) notes.push(`Solana token reads were incomplete for ${solanaInventory.failed} ${solanaInventory.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
-    if (eth.failed) {
-      const fallback = eth.fallbackReads
-        ? `Circle USDC was checked on-chain for ${eth.fallbackReads} of ${eth.failed}.`
-        : 'The USDC fallback was unavailable.'
-      notes.push(`Ethereum token indexing was incomplete for ${eth.failed} ${eth.failed === 1 ? 'address' : 'addresses'}. ${fallback}`)
+    if (evmPricingFailures) notes.push(`LI.FI prices were unavailable for ${evmPricingFailures} EVM token batch${evmPricingFailures === 1 ? '' : 'es'}.`)
+    if (evm.failed) {
+      if (getToken) {
+        notes.push(`Some EVM token reads or token metadata were incomplete across ${evm.failed} network/account checks.`)
+      } else {
+        const fallback = evm.fallbackReads
+          ? `Circle USDC was checked on-chain for ${evm.fallbackReads} of ${evm.failed}.`
+          : 'The USDC fallback was unavailable.'
+        notes.push(`Ethereum token indexing was incomplete for ${evm.failed} ${evm.failed === 1 ? 'address' : 'addresses'}. ${fallback}`)
+      }
     }
-    const label = eth.loadMore ? 'Load more Ethereum tokens' : details.includes(true) ? 'Load more token details' : undefined
+    const label = solanaInventory.nextPages?.size
+      ? 'Load more Solana tokens'
+      : evm.loadMore ? getToken ? 'Load more EVM tokens' : 'Load more Ethereum tokens'
+        : solanaMore || ethereumMore ? 'Load more token details' : undefined
     let next: Promise<TokenSnapshot> | undefined
     const loadMore = () => {
       signal?.throwIfAborted()
-      if (!next) next = (eth.loadMore ? eth.loadMore() : Promise.resolve(eth)).then(snapshot)
+      if (!next) {
+        next = Promise.all([
+          solanaInventory.nextPages?.size
+            ? readSolanaTokenBalances(solana, getToken, signal, solanaInventory.nextPages)
+            : Promise.resolve(null),
+          evm.loadMore ? evm.loadMore() : Promise.resolve(evm),
+        ]).then(([solanaPage, nextEvm]) => {
+          if (solanaPage) {
+            solanaInventory = solanaPage
+            const seen = new Set(solanaHoldings.map(token => `${token.owner}:${token.contract}`))
+            for (const token of solanaPage.holdings) {
+              const key = `${token.owner}:${token.contract}`
+              if (!seen.has(key)) { seen.add(key); solanaHoldings.push(token) }
+            }
+          }
+          return snapshot(nextEvm)
+        })
+      }
       return next
     }
     return {
-      tokens: [...solanaHoldings, ...eth.holdings].map(token => ({ ...token })), notes, observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
+      tokens: [...solanaHoldings, ...evm.holdings].map(token => ({ ...token })), notes, observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
       ...(label && { loadMoreLabel: label, loadMore }),
     }
   }

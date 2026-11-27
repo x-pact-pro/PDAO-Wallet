@@ -1,24 +1,38 @@
-export interface ChromeIdentityRuntime {
-  identity: {
-    getRedirectURL(path?: string): string
-    launchWebAuthFlow(options: { url: string; interactive: boolean }): Promise<string | undefined>
-  }
+export interface ExtensionIdentityApi {
+  getRedirectURL(path?: string): string
+  launchWebAuthFlow(options: { url: string; interactive: boolean }): Promise<string | undefined>
 }
 
-export function isChromeExtensionRuntime(): boolean {
-  return typeof window !== 'undefined' && window.location.protocol === 'chrome-extension:'
+export interface ExtensionIdentityRuntime {
+  identity: ExtensionIdentityApi
 }
 
-export function chromeAuthRedirectUri(path = 'callback'): string | undefined {
-  if (!isChromeExtensionRuntime()) return undefined
-  const runtime = (globalThis as typeof globalThis & { chrome?: ChromeIdentityRuntime }).chrome
-  if (!runtime?.identity) throw new Error('Chrome Identity is unavailable in this extension context.')
+type ExtensionGlobals = typeof globalThis & {
+  browser?: ExtensionIdentityRuntime
+  chrome?: ExtensionIdentityRuntime
+}
+
+export function isExtensionRuntime(): boolean {
+  return typeof window !== 'undefined' &&
+    (window.location.protocol === 'chrome-extension:' || window.location.protocol === 'moz-extension:')
+}
+
+export function extensionIdentityRuntime(): ExtensionIdentityRuntime | undefined {
+  const globals = globalThis as ExtensionGlobals
+  const identity = globals.browser?.identity ?? globals.chrome?.identity
+  return identity ? { identity } : undefined
+}
+
+export function extensionAuthRedirectUri(path = 'callback'): string | undefined {
+  if (!isExtensionRuntime()) return undefined
+  const runtime = extensionIdentityRuntime()
+  if (!runtime) throw new Error('Browser extension identity is unavailable in this wallet context.')
   return runtime.identity.getRedirectURL(path)
 }
 
-export async function openChromeAuthUrl(url: string, path = 'callback'): Promise<string> {
-  const runtime = (globalThis as typeof globalThis & { chrome?: ChromeIdentityRuntime }).chrome
-  if (!runtime?.identity) throw new Error('Chrome Identity is unavailable in this extension context.')
+export async function openExtensionAuthUrl(url: string, path = 'callback'): Promise<string> {
+  const runtime = extensionIdentityRuntime()
+  if (!runtime) throw new Error('Browser extension identity is unavailable in this wallet context.')
   const redirectUri = runtime.identity.getRedirectURL(path)
   const callback = await runtime.identity.launchWebAuthFlow({ url, interactive: true })
   if (!callback) throw new Error('Sign-in was cancelled. Please try again.')
@@ -29,3 +43,8 @@ export async function openChromeAuthUrl(url: string, path = 'callback'): Promise
   }
   return callback
 }
+
+// Keep the Chrome names as aliases while existing callers and test fixtures migrate.
+export const isChromeExtensionRuntime = isExtensionRuntime
+export const chromeAuthRedirectUri = extensionAuthRedirectUri
+export const openChromeAuthUrl = openExtensionAuthUrl

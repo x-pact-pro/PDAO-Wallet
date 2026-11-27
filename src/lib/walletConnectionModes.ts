@@ -14,7 +14,8 @@ export function walletConnectMetadataOrigin() {
   if (typeof window === 'undefined') return
   const { protocol, hostname, origin } = window.location
   const loopback = (protocol === 'http:' || protocol === 'https:') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
-  if (Capacitor.isNativePlatform() || protocol === 'chrome-extension:' || loopback) {
+  if (Capacitor.isNativePlatform() || protocol === 'chrome-extension:' ||
+      protocol === 'moz-extension:' || loopback) {
     return 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
   }
   if (protocol === 'https:') return origin

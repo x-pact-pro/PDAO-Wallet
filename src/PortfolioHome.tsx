@@ -56,7 +56,8 @@ export function usePortfolioAccounts(connected: ConnectedExternalWallet[]) {
     label: `Local wallet ${i + 1} · ${short(wallet.solanaAddress || wallet.evmAddress)}`, solana: wallet.solanaAddress, ethereum: wallet.evmAddress }))
   for (const wallet of connected) {
     const solana = wallet.chain === 'solana' && (!wallet.solanaChain || wallet.solanaChain === 'solana:mainnet') ? wallet.address : undefined
-    const ethereum = wallet.chain === 'evm' && wallet.chainId.toLowerCase() === '0x1' ? wallet.address : undefined
+    const ethereum = wallet.chain === 'evm' &&
+      ['0x1', '0x2105', '0xa4b1', '0x1237', '0x13b2'].includes(wallet.chainId.toLowerCase()) ? wallet.address : undefined
     wallets.push({ id: `connected:${wallet.id}`, group: 'Wallets', label: `${wallet.name} · ${short(wallet.address)}`, solana, ethereum })
   }
   const accounts = [...wallets]

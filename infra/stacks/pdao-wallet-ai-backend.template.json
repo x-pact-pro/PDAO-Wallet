@@ -1,6 +1,20 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "PDAO Wallet low-cost guarded Qwen analysis",
+  "Parameters": {
+    "Auth0Issuer": {
+      "Type": "String",
+      "Default": "https://auth.pdaowallet.com/",
+      "AllowedPattern": "^https://auth\\.pdaowallet\\.com/$",
+      "Description": "Canonical production Auth0 issuer for human Wallet sessions."
+    },
+    "Auth0IssuerAliases": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^https://dev-xojmajo443e15z7n\\.us\\.auth0\\.com/$",
+      "Description": "Temporary old issuer used only during the coordinated Auth0 custom-domain cutover; keep empty after verification."
+    }
+  },
   "Resources": {
     "WalletAI": {
       "Type": "AWS::Lambda::Function",
@@ -20,7 +34,12 @@
             "PDAO_AI_MODEL_ID": "qwen.qwen3-32b-v1:0",
             "PDAO_AI_GUARDRAIL_ID": "vig4cgkhvaan",
             "PDAO_AI_GUARDRAIL_VERSION": "1",
-            "AUTH_ISSUER": "https://dev-xojmajo443e15z7n.us.auth0.com/",
+            "AUTH_ISSUER": {
+              "Ref": "Auth0Issuer"
+            },
+            "AUTH_ISSUER_ALIASES": {
+              "Ref": "Auth0IssuerAliases"
+            },
             "AUTH_AUDIENCE": "https://wallet.privatedao.org/api",
             "PDAO_AI_QUOTA_TABLE": "pdao-wallet-ai-quotas"
           }

@@ -14,14 +14,14 @@ import type { Wallet as StandardWallet } from '@wallet-standard/base'
 import type { WalletConnectSignerHandle } from './lib/walletConnectSigner'
 import { LocalWalletDialog, LocalWalletSetup, type VaultAction } from './LocalWalletSetup'
 import type { WalletRecord } from './lib/walletVault'
-import { freshPortfolioObservation, valuePortfolioToken, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
+import { freshPortfolioObservation, portfolioNetworkLabel, valuePortfolioToken, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
 import { canSignMainnetSwap, connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowDownUp, ArrowLeftRight, ArrowRight, ArrowUpRight, SlidersHorizontal,
   BookOpen, Bot, ChevronDown, CircleHelp, Coins, Command, Compass, Copy, CreditCard, ExternalLink,
   Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Mail, Menu,
   Layers, Link2, MessageCircle, Network, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck, Store,
-  Sparkles, Star, Trash2, UserRound, Wallet, X,
+  Settings as SettingsIcon, Sparkles, Star, Trash2, UserRound, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
@@ -55,7 +55,7 @@ import { executeJupiterSwap } from './lib/jupiterExecution'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
-import { chromeAuthRedirectUri, isChromeExtensionRuntime, openChromeAuthUrl } from './lib/chromeAuth'
+import { extensionAuthRedirectUri, isExtensionRuntime, openExtensionAuthUrl } from './lib/chromeAuth'
 import {
   botStatusFailureLabel, projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
   type BotCatalogService, type BotStatusRead, type PrivatePayAutopilotStatus,
@@ -73,6 +73,7 @@ import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermi
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { sectionFromHash, type Section } from './lib/sections'
+import { SettingsPage } from './SettingsPage'
 import { readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, type SignInSection } from './lib/signInDestination'
@@ -126,6 +127,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'payments', label: 'PrivatePAY', icon: LockKeyhole },
   { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'identity', label: 'Identity', icon: Fingerprint, group: 'Account' },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon },
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
@@ -139,6 +141,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
+  settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and review wallet connection permissions.' },
   ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
 }
 
@@ -172,8 +175,8 @@ function App() {
   const { loginWithRedirect, handleRedirectCallback, logout, isAuthenticated, user, isLoading: authLoading } = useAuth0()
   const nativeAuth = Capacitor.isNativePlatform()
   const authConfig = window.PDAO_CONFIG.auth0
-  const authEnvironmentMismatch = authConfig.environment === 'development' && (nativeAuth || window.location.hostname === authConfig.productionHostname || window.location.protocol === 'chrome-extension:')
-  const extensionRuntime = isChromeExtensionRuntime()
+  const authEnvironmentMismatch = authConfig.environment === 'development' && (nativeAuth || window.location.hostname === authConfig.productionHostname || isExtensionRuntime())
+  const extensionRuntime = isExtensionRuntime()
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
   const [routeHash, setRouteHash] = useState(() => window.location.hash)
@@ -621,11 +624,11 @@ function App() {
       authorizationParams: {
         ...(connection ? { connection } : {}),
         ...(walletApiAccess ? { audience: CARD_API_AUDIENCE } : {}),
-        ...(extensionRuntime ? { redirect_uri: chromeAuthRedirectUri() } : {}),
+        ...(extensionRuntime ? { redirect_uri: extensionAuthRedirectUri() } : {}),
       },
       appState: { walletSection: destination },
       ...(nativeAuth ? { openUrl: openNativeAuthUrl } : {}),
-      ...(extensionRuntime ? { openUrl: async (url: string) => { await finishManualSignIn(await openChromeAuthUrl(url), handleRedirectCallback) } } : {}),
+      ...(extensionRuntime ? { openUrl: async (url: string) => { await finishManualSignIn(await openExtensionAuthUrl(url), handleRedirectCallback) } } : {}),
     }).catch(() => {
       authRequestInFlight.current = false
       setToast('Sign-in could not be completed. Please choose one sign-in method and try again.')
@@ -670,7 +673,7 @@ function App() {
       setOpenOnDeviceTools(true)
       enter('wallet')
     }
-    return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('email')} onCreateWallet={() => enterOnDeviceWallets('create')} onRestoreWallet={() => enterOnDeviceWallets('restore')} onConnectWeb3={() => enter('wallet')} />
+    return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('Username-Password-Authentication')} onCreateWallet={() => enterOnDeviceWallets('create')} onRestoreWallet={() => enterOnDeviceWallets('restore')} onConnectWeb3={() => enter('wallet')} />
   }
 
   const toggleSidebar = () => setSidebarCollapsed(current => {
@@ -722,9 +725,9 @@ function App() {
         <div className="breadcrumb"><span className="compact-brand"><Mark size={24} /></span><span>Workspace</span><span className="crumb-slash">/</span><b>{navItems.find(item => item.id === section)?.label}</b></div>
         <div className="topbar-actions"><span className="network-pill"><i aria-hidden="true" /> MAINNET</span><button className="account-button" onClick={() => {
           if (isAuthenticated) void logout({
-            logoutParams: { returnTo: nativeAuth ? nativeRedirectUri : extensionRuntime ? chromeAuthRedirectUri('') : `${window.location.origin}${import.meta.env.BASE_URL}` },
+            logoutParams: { returnTo: nativeAuth ? nativeRedirectUri : extensionRuntime ? extensionAuthRedirectUri('') : `${window.location.origin}${import.meta.env.BASE_URL}` },
             ...(nativeAuth ? { openUrl: async (url: string) => { await Browser.open({ url, windowName: '_self' }) } } : {}),
-            ...(extensionRuntime ? { openUrl: async (url: string) => { await openChromeAuthUrl(url, '') } } : {}),
+            ...(extensionRuntime ? { openUrl: async (url: string) => { await openExtensionAuthUrl(url, '') } } : {}),
           })
           else if (authEnabled) setWelcome(true)
           else if (authEnvironmentMismatch) setToast('Secure sign-in is not configured for this release environment. You can still connect a wallet directly.')
@@ -777,7 +780,8 @@ function App() {
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
             {tradeVenue === 'evm-multichain' && <LifiEvmDesk key={`${user?.sub ?? 'guest'}-${tradeVenue}`}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')}
-                onRefreshBalances={() => setPortfolioRefreshNonce(value => value + 1)} />}
+                onRefreshBalances={() => setPortfolioRefreshNonce(value => value + 1)}
+                onSignIn={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
             {tradeVenue === 'bridge-usdc' && <CrossChainDesk key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
             {tradeVenue === 'cross-swap' && <CrossChainSwap key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} />}
@@ -808,6 +812,7 @@ function App() {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
           if (authEnabled && authConfig.dockConnection) startHumanSignIn(authConfig.dockConnection, 'identity')
         }} />}
+        {section === 'settings' && <SettingsPage authenticated={isAuthenticated} connectedWalletCount={connectedWallets.length} onNavigate={changeSection} />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}
           id="pdao-assistant" aria-label="PDAO Agent">
@@ -929,6 +934,11 @@ function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: str
 }
 
 function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, onBuy, refresh, marketWatchlist, refreshNonce }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; onBuy?: (network?: 'solana' | 'ethereum') => void; refresh: () => void; marketWatchlist: MarketWatchlist; refreshNonce: number }) {
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const portfolioToken = useCallback(
+    (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options),
+    [getAccessTokenSilently],
+  )
   const view = usePortfolioAccounts(connectedWallets)
   const { solana: solanaAddresses, ethereum: ethereumAddresses } = view
   const snapshot = view.selected?.snapshot
@@ -967,9 +977,10 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     portfolioRefreshBusy.current = true
     setBalanceState('loading')
     setLoadingTokens(true)
+    const getMarketToken = isAuthenticated ? portfolioToken : undefined
     try {
       await Promise.all([
-      readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }).then(result => {
+      readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }, getMarketToken, controller.signal).then(result => {
         if (request !== balanceRead.current) return
         setObservedOwner(addressKey)
         setBalances(result)
@@ -979,7 +990,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         if (request !== balanceRead.current) return
         setBalances([]); setObserved(''); setBalanceState('unavailable')
       }),
-      readPortfolioTokens(solanaAddresses, ethereumAddresses, controller.signal).then(snapshot => {
+      readPortfolioTokens(solanaAddresses, ethereumAddresses, controller.signal, getMarketToken).then(snapshot => {
         if (request === balanceRead.current) setTokenSnapshot({ ...snapshot, owner: addressKey })
       }).catch(() => {
         if (request === balanceRead.current) setTokenSnapshot({ owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'] })
@@ -990,7 +1001,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     }
   }
   refreshPortfolioRef.current = () => { void refreshBalances() }
-  useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current; priceRead.current?.abort() } }, [addressKey, refreshNonce])
+  useEffect(() => { void refreshBalances(); return () => { ++balanceRead.current; priceRead.current?.abort() } }, [addressKey, refreshNonce, isAuthenticated])
   useEffect(() => {
     if (!addressKey) return
     const refreshIfDue = () => {
@@ -1025,7 +1036,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
   }
   const markets = new Map(prices.map(quote => [quote.id, quote]))
   const assets = (observedOwner === addressKey ? balances : []).map(entry => {
-    const quote = markets.get(entry.symbol === 'SOL' ? 'solana' : 'ethereum')
+    const quote = markets.get(entry.symbol === 'SOL' ? 'solana' : entry.symbol === 'USDC' ? 'usd-coin' : 'ethereum')
     const fresh = freshPortfolioObservation(Date.parse(entry.observedAt))
     const usd = fresh ? marketHoldingUsd(entry.amount, quote) : null
     return { ...entry, usd, fresh, quote }
@@ -1071,7 +1082,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         <header className="portfolio-ledger-head"><h2>Tokens</h2>{snapshot ? <small>As of <time dateTime={snapshot.asOf}>{new Date(snapshot.asOf).toLocaleDateString(undefined, { timeZone: 'UTC' })}</time></small> : addressKey && observedOwner === addressKey && observed && <small>Checked {observed}</small>}</header>
         {snapshot ? <PortfolioSnapshotRows snapshot={snapshot} /> : !addressKey && <p className="home-empty-tokens">{view.selected || view.hasWallet ? 'Token balances are unavailable for this network.' : view.accounts.length ? 'Select an account above to view tokens.' : 'Your tokens will appear here.'}</p>}
         {assets.map(asset => <article className="portfolio-asset" key={asset.network}>
-          <div className="portfolio-token-identity"><TokenArtwork image={asset.quote?.image || getCatalogTradeToken(asset.symbol === 'SOL' ? 'solana' : 'ethereum', asset.symbol === 'SOL' ? SOL_MINT : NATIVE_ETH_ADDRESS)?.image} label={asset.symbol} address={asset.network} /><div><b>{asset.symbol === 'SOL' ? 'Solana' : 'Ethereum'}</b><small>Mainnet · {asset.checked}/{asset.addresses} read</small></div></div>
+          <div className="portfolio-token-identity"><TokenArtwork image={asset.quote?.image || getCatalogTradeToken(asset.symbol === 'SOL' ? 'solana' : 'ethereum', asset.symbol === 'SOL' ? SOL_MINT : NATIVE_ETH_ADDRESS)?.image} label={asset.symbol} address={asset.network} /><div><b>{portfolioNetworkLabel(asset.network)}</b><small>Mainnet · {asset.checked}/{asset.addresses} read</small></div></div>
           <div className="portfolio-quantity"><b dir="ltr">{asset.usd !== null ? formatUsdPrice(asset.usd) : asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.amount === null ? 'Balance unavailable' : !asset.fresh ? 'Balance is stale' : asset.usd !== null ? `${asset.amount} ${asset.symbol}` : marketStatusLabel(asset.quote?.status ?? 'unavailable')}</small></div>
         </article>)}
         {tokens.some(token => token.streamflow) && <p className="portfolio-read-note">Streamflow amounts are included in the estimate when priced. They remain in their streams and are not spendable until withdrawn; an amount may already be claimable.</p>}
@@ -1081,15 +1092,16 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           return <section key={`${streamed}:${priced}`} className="portfolio-token-group" aria-label={streamed ? 'Streamflow balances' : priced ? 'Priced wallet tokens' : 'Unpriced wallet tokens'}>
             <h3>{streamed ? (priced ? 'Streamflow balances' : 'Unpriced Streamflow balances') : (priced ? 'Priced tokens' : 'Unpriced tokens')}</h3>
             {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
-              <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} fallback={token.fallbackImage} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'ethereum-mainnet' ? 'Ethereum · ERC-20' : `Solana · ${token.source}`}</small></span></span>
+              <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} fallback={token.fallbackImage} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small></span></span>
                 <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.quote?.status === 'divergent' ? 'Prices disagree' : token.quote?.status === 'stale' ? 'Price is stale' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
-              <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'ethereum-mainnet' ? 'Contract' : 'Mint'}</dt><dd dir="ltr">{token.contract}</dd>
+              <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
                 <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
                 {token.quote && <><dt>USD per token</dt><dd>{token.quote.status === 'verified' ? 'Cross-checked' : token.quote.status === 'single-source' ? 'One provider' : token.quote.status === 'divergent' ? 'Providers differ by more than 10%' : token.quote.status === 'stale' ? 'Stale' : 'Unavailable'}{token.quote.priceUsd !== null && ` · ${formatUsdPrice(token.quote.priceUsd)}`}</dd>
                   {token.quote.sources.map(source => <Fragment key={source.provider}><dt>{source.provider}</dt><dd>{source.priceUsd === null ? 'No qualifying price' : <>{formatUsdPrice(source.priceUsd)}{source.venue && ` · ${source.venue}`}{source.observedAt !== null && <> · {source.status === 'stale' ? 'Stale · ' : ''}Read <time dateTime={new Date(source.observedAt).toISOString()}>{new Date(source.observedAt).toLocaleString()}</time></>}{source.poolAddress && <><br />Pool <bdi>{source.poolAddress}</bdi></>}</>}</dd></Fragment>)}
                 </>}
+                {(!token.quote || token.quote.priceUsd === null) && token.marketPrice && <><dt>USD per token</dt><dd>LI.FI · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
             </details>)}
           </section>

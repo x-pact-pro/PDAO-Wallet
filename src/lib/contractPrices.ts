@@ -64,6 +64,9 @@ export function tokenImageUrl(value: unknown, provider?: Provider): string | und
         /^\/cms\/images\/[a-f0-9]{64}$/i.test(url.pathname) &&
         [...url.searchParams].every(([key, val]) => /^(width|height|quality)$/.test(key) ? /^\d{1,4}$/.test(val) :
           key === 'format' && /^(?:auto|avif|webp|png|jpeg|jpg)$/.test(val))) return url.href
+    if (url.origin === 'https://static.alchemyapi.io' &&
+        /^\/images\/assets\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(url.pathname) &&
+        !url.search) return url.href
   } catch { /* Treat an invalid publisher URL as missing artwork. */ }
 }
 function unavailable(provider: Provider): ContractPriceSource {

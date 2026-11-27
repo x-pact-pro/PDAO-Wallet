@@ -2,12 +2,15 @@ import { getAddress } from 'ethers/address'
 import type { SignClient } from '@walletconnect/sign-client'
 import type { Eip1193Provider, EvmProviderOption } from './externalWallets'
 import type { EvmNetwork } from './nativeSend'
+import { ARC_MIN_MAX_FEE_PER_GAS } from './evmFees'
 import { pairingLifetimeMs, walletConnectProjectId } from './walletConnectAccountImport'
 
 const chainByNetwork: Record<EvmNetwork, { reference: string; hex: string; label: string }> = {
   ethereum: { reference: 'eip155:1', hex: '0x1', label: 'Ethereum Mainnet' },
   base: { reference: 'eip155:8453', hex: '0x2105', label: 'Base Mainnet' },
   arbitrum: { reference: 'eip155:42161', hex: '0xa4b1', label: 'Arbitrum One' },
+  robinhood: { reference: 'eip155:4663', hex: '0x1237', label: 'Robinhood Chain' },
+  arc: { reference: 'eip155:5042', hex: '0x13b2', label: 'Arc Mainnet' },
 }
 const sendMethod = 'eth_sendTransaction'
 const permissionEvents = ['accountsChanged', 'chainChanged']
@@ -20,7 +23,10 @@ type SigningSession = Awaited<ReturnType<Awaited<ReturnType<SignerClient['connec
 type InitOptions = NonNullable<Parameters<typeof SignClient.init>[0]>
 type Listener = (...args: unknown[]) => void
 
-const readMethods = ['eth_estimateGas', 'eth_gasPrice', 'eth_getBalance', 'eth_getTransactionCount'] as const
+const readMethods = [
+  'eth_estimateGas', 'eth_gasPrice', 'eth_getBalance', 'eth_getTransactionCount',
+  'eth_getBlockByNumber', 'eth_maxPriorityFeePerGas',
+] as const
 export type WalletConnectEthereumReadMethod = typeof readMethods[number]
 
 export type WalletConnectSignerOptions = {
@@ -89,12 +95,26 @@ function boundQuantity(value: unknown, width: number): value is string {
   return typeof value === 'string' && value.length <= width + 2 && /^0x(?:0|[1-9a-f][0-9a-f]*)$/.test(value)
 }
 
+function validFeeFields(tx: Record<string, unknown>, network: EvmNetwork) {
+  if (network === 'arc') {
+    return tx.type === '0x2' && !Object.hasOwn(tx, 'gasPrice') &&
+      boundQuantity(tx.maxFeePerGas, 64) && BigInt(tx.maxFeePerGas) >= ARC_MIN_MAX_FEE_PER_GAS &&
+      boundQuantity(tx.maxPriorityFeePerGas, 64) && BigInt(tx.maxPriorityFeePerGas) > 0n &&
+      BigInt(tx.maxPriorityFeePerGas) <= BigInt(tx.maxFeePerGas)
+  }
+  return (tx.type === undefined || tx.type === '0x0') &&
+    !Object.hasOwn(tx, 'maxFeePerGas') && !Object.hasOwn(tx, 'maxPriorityFeePerGas') &&
+    boundQuantity(tx.gasPrice, 64) && BigInt(tx.gasPrice) > 0n
+}
+
 function nativePayment(params: unknown[], account: string, network: EvmNetwork) {
   const chain = chainByNetwork[network]
   const tx = { ...object(params[0]) }
-  if (params.length !== 1 || Object.keys(tx).some(key => !['from', 'to', 'value', 'gas', 'gasPrice', 'nonce', 'chainId', 'data'].includes(key)) ||
+  if (params.length !== 1 || Object.keys(tx).some(key => ![
+    'from', 'to', 'value', 'gas', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'nonce', 'chainId', 'data', 'type',
+  ].includes(key)) ||
       address(tx.from) !== account || !address(tx.to) || !boundQuantity(tx.value, 64) || BigInt(tx.value) === 0n ||
-      !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n || !boundQuantity(tx.gasPrice, 64) ||
+      !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n || !validFeeFields(tx, network) ||
       !boundQuantity(tx.nonce, 16) || tx.chainId !== chain.hex || (tx.data !== undefined && tx.data !== '0x')) {
     throw rpcError(4200, `WalletConnect supports only reviewed ${chain.label} native transfers.`)
   }
@@ -105,27 +125,30 @@ function reviewedContractTransaction(value: unknown, account: string, network: E
   const chain = chainByNetwork[network]
   const tx = object(value)
   const keys = Object.keys(tx ?? {})
-  const allowed = ['from', 'to', 'value', 'data', 'gas', 'gasPrice', 'nonce', 'chainId', 'type']
+  const allowed = ['from', 'to', 'value', 'data', 'gas', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'nonce', 'chainId', 'type']
   const target = address(tx?.to)
   if (!tx || Object.getPrototypeOf(value) !== Object.prototype || keys.some(key => !allowed.includes(key)) ||
       keys.length < 8 || keys.length > allowed.length || address(tx.from) !== account || !target || /^0x0{40}$/i.test(target) ||
       !boundQuantity(tx.value, 64) || !boundQuantity(tx.gas, 16) || BigInt(tx.gas) === 0n ||
-      !boundQuantity(tx.gasPrice, 64) || !boundQuantity(tx.nonce, 16) || tx.chainId !== chain.hex ||
+      !validFeeFields(tx, network) || !boundQuantity(tx.nonce, 16) || tx.chainId !== chain.hex ||
       typeof tx.data !== 'string' || tx.data.length > 65_538 || !/^0x(?:[0-9a-fA-F]{2})+$/.test(tx.data) ||
-      (tx.type !== undefined && tx.type !== '0x0')) {
+      (network !== 'arc' && Object.hasOwn(tx, 'type') && tx.type !== '0x0')) {
     throw rpcError(4200, `WalletConnect requires one exact, reviewed ${chain.label} contract transaction.`)
   }
   return {
     tx,
     fingerprint: JSON.stringify([
       address(tx.from)?.toLowerCase(), target.toLowerCase(), tx.value, tx.data.toLowerCase(),
-      tx.gas, tx.gasPrice, tx.nonce, tx.chainId, tx.type ?? null,
+      tx.gas, tx.gasPrice ?? null, tx.maxFeePerGas ?? null, tx.maxPriorityFeePerGas ?? null,
+      tx.nonce, tx.chainId, tx.type ?? null,
     ]),
   }
 }
 
 function nativeReadParams(method: WalletConnectEthereumReadMethod, params: unknown[], account: string): unknown[] | undefined {
   if (method === 'eth_gasPrice') return params.length === 0 ? [] : undefined
+  if (method === 'eth_maxPriorityFeePerGas') return params.length === 0 ? [] : undefined
+  if (method === 'eth_getBlockByNumber') return params.length === 2 && params[0] === 'latest' && params[1] === false ? params : undefined
   if (method !== 'eth_estimateGas') {
     return params.length === 2 && address(params[0]) === account && params[1] === 'pending' ? [account, 'pending'] : undefined
   }

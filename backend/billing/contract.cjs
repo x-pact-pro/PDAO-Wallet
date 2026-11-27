@@ -30,13 +30,17 @@ function timestamp(value) {
 
 // Only call on API Gateway's VERIFIED authorizer event, never parsed request data.
 // This is an authorizer adapter, not a JWT signature verifier.
-function principalFromVerifiedAuthorizer(event, { issuer, audience, publicClientIds, now = Date.now() }) {
+function principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds, now = Date.now() }) {
   const claims = event?.requestContext?.authorizer?.jwt?.claims
-  if (typeof issuer !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(issuer) ||
+  const issuers = typeof issuer === 'string' ? [issuer] : issuer
+  const ownerNamespace = identityIssuer ?? (Array.isArray(issuers) ? issuers[0] : '')
+  if (!Array.isArray(issuers) || !issuers.length || issuers.some(value =>
+      typeof value !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(value)) ||
+      typeof ownerNamespace !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(ownerNamespace) ||
       typeof audience !== 'string' || !audience) fail('auth_configuration_required', 503)
   const aud = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
   const expiresAt = Number(claims?.exp) * 1000
-  if (claims?.iss !== issuer || !aud.includes(audience) ||
+  if (!issuers.includes(claims?.iss) || !aud.includes(audience) ||
       typeof claims?.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255 ||
       claims.gty === 'client-credentials' || claims.sub.endsWith('@clients') ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= timestamp(now)) fail('authentication_required', 401)
@@ -51,7 +55,9 @@ function principalFromVerifiedAuthorizer(event, { issuer, audience, publicClient
         (claims.sub_profile !== undefined && claims.sub_profile !== 'user') || claims.act !== undefined ||
         (claims.client_id !== undefined && claims.client_id !== clientId)) fail('authentication_required', 401)
   }
-  const principal = Object.freeze({ issuer, subject: claims.sub, expiresAt })
+  // Keep the established identity namespace while Auth0 moves from its tenant
+  // hostname to the verified custom domain, so existing owner keys stay stable.
+  const principal = Object.freeze({ issuer: ownerNamespace, subject: claims.sub, expiresAt })
   principals.add(principal)
   return principal
 }

@@ -28,6 +28,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Install
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -76,6 +78,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Install web dependencies from lockfile
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -107,11 +111,13 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
           umask 077
           for pass in first second; do
-            rm -rf dist dist-chrome android/app/src/main/assets/public
+            rm -rf dist dist-chrome dist-firefox android/app/src/main/assets/public
             npm run android:sync
             npm run build:chrome
+            npm run build:firefox
             node scripts/spr-prover/verify.mjs dist
             node scripts/spr-prover/verify.mjs dist-chrome dist-chrome/manifest.json
+            node scripts/spr-prover/verify.mjs dist-firefox dist-firefox/manifest.json
             ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
             python3 scripts/release-manifest.py "$RUNNER_TEMP/pdao-$pass"
           done
@@ -128,6 +134,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload candidate to private repository Actions
+        id: upload_review_bundle
+        continue-on-error: true
         if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: actions/upload-artifact@v4
         with:
@@ -136,6 +144,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Record when Actions storage prevents review bundle retention
+        if: ${{ steps.upload_review_bundle.outcome == 'failure' }}
+        run: |
+          echo "::warning::Both deterministic Android builds passed, but GitHub Actions could not retain the review bundle."
+          echo 'Both Android builds and package comparison passed. GitHub Actions storage quota prevented retaining the review bundle.' >> "$GITHUB_STEP_SUMMARY"
 
   android-candidate-apk:
     if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -144,6 +157,7 @@ jobs:
     timeout-minutes: 25
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
+      artifact_available: ${{ steps.upload_review_apk.outcome == 'success' }}
     steps:
       - name: Checkout candidate SHA
         uses: actions/checkout@v4
@@ -155,6 +169,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: JDK 21
         uses: actions/setup-java@v4
         with:
@@ -188,6 +204,8 @@ jobs:
             echo 'Package ID and bundled assets verified. Emulator results are reported by android-candidate-smoke.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload package-verified debug APK to private Actions
+        id: upload_review_apk
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: pdao-wallet-android-test-${{ github.sha }}
@@ -195,8 +213,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Record when Actions storage prevents APK retention
+        if: ${{ steps.upload_review_apk.outcome == 'failure' }}
+        run: |
+          echo "::warning::The APK built and passed package checks, but GitHub Actions could not retain the review artifact."
+          echo 'The Android build and package verification passed. GitHub Actions storage quota prevented retaining the APK for emulator smoke.' >> "$GITHUB_STEP_SUMMARY"
 
   android-candidate-smoke:
+    if: ${{ needs.android-candidate-apk.outputs.artifact_available == 'true' }}
     needs: android-candidate-apk
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -210,6 +234,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Download the packaged debug APK
         uses: actions/download-artifact@v4
         with:

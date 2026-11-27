@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto')
 const { ownerKey, principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { methods, requestParams, validResult, units } = require('./sprContract.cjs')
 
-const SECRET_ARN = /^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
+const SECRET_ARN = /^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const RESPONSE_BYTES = 256 * 1024
 const DAY_MS = 86_400_000
 let cachedCredential
@@ -104,9 +104,9 @@ async function providerRead(method, params, key) {
   }
 }
 
-async function sprRead(event, method, { db, table, issuer, audience, reply }) {
+async function sprRead(event, method, { db, table, issuer, identityIssuer, audience, reply }) {
   let principal
-  try { principal = principalFromVerifiedAuthorizer(event, { issuer, audience }) }
+  try { principal = principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience }) }
   catch (error) {
     return error.statusCode === 401 ? reply(401, { error: 'authentication_required' }) : reply(503, { error: 'spr_unavailable' })
   }

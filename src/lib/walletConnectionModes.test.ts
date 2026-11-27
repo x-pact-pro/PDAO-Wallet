@@ -3,16 +3,23 @@ import type { Wallet } from '@wallet-standard/base'
 import { afterEach, expect, it, vi } from 'vitest'
 import { hostedWalletConnectionsUrl, parseWatchedWalletAddress } from './walletConnectionModes'
 
-const { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet } = vi.hoisted(() => {
+const {
+  LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
+  isNativePlatform, nativeProviders, makeNativeWallet,
+} = vi.hoisted(() => {
   class LocalSolanaMobileWalletAdapterWallet {}
   const registered: (LocalSolanaMobileWalletAdapterWallet | Wallet)[] = []
   const registerMwa = vi.fn<(config: SolanaMobileWalletAdapterWalletConfig) => void>()
   const getPlatform = vi.fn(() => 'web')
+  const isNativePlatform = vi.fn(() => false)
   const nativeProviders = vi.fn<() => Promise<{ packageName: string }[]>>()
   const makeNativeWallet = vi.fn<(packageName: string) => Promise<Wallet | undefined>>()
-  return { LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform, nativeProviders, makeNativeWallet }
+  return {
+    LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
+    isNativePlatform, nativeProviders, makeNativeWallet,
+  }
 })
-vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform } }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform, isNativePlatform } }))
 vi.mock('./nativeMobileWallet', () => ({ getNativeMobileWalletProviders: nativeProviders, makeNativeMobileWallet: makeNativeWallet }))
 vi.mock('@solana-mobile/wallet-standard-mobile', () => ({ LocalSolanaMobileWalletAdapterWallet, registerMwa }))
 vi.mock('@wallet-standard/app', () => ({ getWallets: () => ({
@@ -27,6 +34,7 @@ afterEach(() => {
   vi.resetModules()
   registerMwa.mockReset()
   getPlatform.mockReturnValue('web')
+  isNativePlatform.mockReturnValue(false)
   nativeProviders.mockReset()
   makeNativeWallet.mockReset()
   registered.length = 0
@@ -107,4 +115,10 @@ it('pins the extension address import to the exact PrivateDAO origin and route',
   const url = new URL(hostedWalletConnectionsUrl)
   expect(url.origin).toBe('https://main.d1yr54h1b2l04l.amplifyapp.com')
   expect(url.pathname + url.search + url.hash).toBe('/#wallet')
+})
+
+it.each(['chrome-extension:', 'moz-extension:'])('uses the public wallet metadata origin in %s', async protocol => {
+  const { walletConnectMetadataOrigin } = await import('./walletConnectionModes')
+  vi.stubGlobal('window', { location: { protocol, hostname: '', origin: `${protocol}//wallet-id` } })
+  expect(walletConnectMetadataOrigin()).toBe('https://main.d2iwf2bo6lci0r.amplifyapp.com')
 })

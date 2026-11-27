@@ -6,11 +6,5 @@
     "clients": ["client_secret"],
     "connections": ["options.client_secret"]
   },
-  "AUTH0_KEYWORD_REPLACE_MAPPINGS": {
-    "WALLET_CALLBACK": "https://wallet.privatedao.org/callback",
-    "WALLET_LOGOUT": "https://wallet.privatedao.org",
-    "AMPLIFY_CALLBACK": "https://main.d1yr54h1b2l04l.amplifyapp.com/callback",
-    "AMPLIFY_LOGOUT": "https://main.d1yr54h1b2l04l.amplifyapp.com",
-    "WALLET_CLIENT_ID": "AA7B5GNSIJiqYlgnzVbTrMIZcK3VYzbc"
-  }
+  "AUTH0_KEYWORD_REPLACE_MAPPINGS": {}
 }

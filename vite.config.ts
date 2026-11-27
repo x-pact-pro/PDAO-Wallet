@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { localVoiceDevPlugin } from './scripts/voice-local-dev.ts'
@@ -12,9 +13,33 @@ export default defineConfig({
     voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN), {
       name: 'spr-hosted-bootstrap',
       apply: 'build',
+      transform(code, id) {
+        if (!id.endsWith('.js') || !code.includes('light_wasm_hasher_bg.wasm') &&
+          !code.includes('hasher_wasm_simd_bg.wasm')) return
+        const rewritten = code.replace(
+          /new URL\((['"])(light_wasm_hasher_bg|hasher_wasm_simd_bg)\.wasm\1,\s*import\.meta\.url\)/g,
+          (_match, quote, name) => `new URL(/* @vite-ignore */ ${quote}${name}.wasm${quote}, import.meta.url)`,
+        )
+        return rewritten === code ? undefined : rewritten
+      },
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'spr-prover/sandbox.bin',
           source: readFileSync(new URL('./public/spr-prover/sandbox.html', import.meta.url)) })
+        // @lightprotocol/hasher.rs resolves these relative to its emitted JS
+        // chunks. Vite cannot discover the package's computed WASM URLs, so
+        // publish the pinned binaries beside those chunks explicitly.
+        const hasherAssets = [
+          ['light_wasm_hasher_bg.wasm', 1_990_996, 'f845fad50c34b4630e72521712335c309f760c10bdf91db49016ee310b25d5f0'],
+          ['hasher_wasm_simd_bg.wasm', 1_282_379, 'e4fd61543f3d35a5f913d65bbb181fafee833415b8c0cfa8c4390314ee8df431'],
+        ] as const
+        for (const [name, expectedSize, expectedHash] of hasherAssets) {
+          const source = readFileSync(new URL(`./node_modules/@lightprotocol/hasher.rs/dist/${name}`, import.meta.url))
+          const digest = createHash('sha256').update(source).digest('hex')
+          if (source.byteLength !== expectedSize || digest !== expectedHash) {
+            this.error(`Pinned privacy prover asset changed: ${name}`)
+          }
+          this.emitFile({ type: 'asset', fileName: `assets/${name}`, source })
+        }
       },
     }, {
       name: 'walletconnect-pay-browser',

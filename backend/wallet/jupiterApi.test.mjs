@@ -3,10 +3,12 @@ import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bundleWalletBackend } from '../../scripts/lib/bundle-wallet-backend.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const template = JSON.parse(execFileSync(process.execPath,
   ['scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json'], { cwd: root, encoding: 'utf8' }))
+const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const path = '/v1/trade/jupiter'
 const key = 'jup_fixture_key_0123456789'
@@ -25,7 +27,7 @@ function packaged(upstream = vi.fn(async () => Response.json({ ok: true })), env
   const logs = vi.fn(), exports = {}
   class Command { constructor(input) { this.input = input } }
   class SecretsManagerClient { send(command) { return secret(command.input) } }
-  runInNewContext(template.Resources.WalletFunction.Properties.Code.ZipFile, {
+  runInNewContext(source, {
     exports, Buffer, URL, URLSearchParams, AbortSignal, fetch: upstream, console: { info: logs, error: logs, warn: logs },
     process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: audience, BILLING_HUMAN_CLIENT_IDS: 'wallet-client',
       JUPITER_API_SECRET_ARN: arn, ...env } },
@@ -47,8 +49,9 @@ describe('Wallet Jupiter API proxy', () => {
   it('renders an optional JWT route and exact secret read permission', () => {
     expect(template.Resources.PostJupiterApiRoute.Condition).toBe('HasJupiterApi')
     expect(template.Resources.PostJupiterApiRoute.Properties).toMatchObject({
-      RouteKey: `POST ${path}`, AuthorizationType: 'JWT', AuthorizerId: 'u6xyq5',
+      RouteKey: `POST ${path}`, AuthorizationType: 'JWT', AuthorizerId: { Ref: 'WalletJwtAuthorizerId' },
     })
+    expect(template.Resources).not.toHaveProperty('WalletAuth0JwtAuthorizer')
     const policy = template.Resources.WalletApiRole.Properties.Policies.map(p => p['Fn::If']).find(p => p?.[0] === 'HasJupiterApi')
     expect(policy[1].PolicyDocument.Statement).toEqual([{
       Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: { Ref: 'JupiterApiSecretArn' },

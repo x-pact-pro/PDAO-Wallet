@@ -1,0 +1,72 @@
+{
+  "manifest_version": 3,
+  "name": "PrivateDAO Wallet",
+  "version": "1.0.1",
+  "description": "Your self-custody wallet, markets and intelligence workspace.",
+  "permissions": ["identity"],
+  "host_permissions": [
+    "https://auth.pdaowallet.com/*",
+    "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*",
+    "https://agent.pdaowallet.com/*",
+    "https://api.coingecko.com/*",
+    "https://api.dexscreener.com/*",
+    "https://api.geckoterminal.com/*",
+    "https://api.exchange.coinbase.com/*",
+    "https://api.kraken.com/*",
+    "https://api.jup.ag/*",
+    "https://api.pay.walletconnect.com/*",
+    "https://relay.walletconnect.org/*",
+    "https://api-public.streamflow.finance/*",
+    "https://eth.blockscout.com/*",
+    "https://iris-api.circle.com/*",
+    "https://ethereum-rpc.publicnode.com/*",
+    "https://cloudflare-eth.com/*",
+    "https://mainnet.base.org/*",
+    "https://base-rpc.publicnode.com/*",
+    "https://arb1.arbitrum.io/*",
+    "https://arbitrum-one-rpc.publicnode.com/*",
+    "https://rpc.mainnet.chain.robinhood.com/*",
+    "https://rpc.mainnet.arc.io/*",
+    "https://api.mainnet-beta.solana.com/*",
+    "https://api.mainnet.solana.com/*",
+    "https://solana-rpc.publicnode.com/*",
+    "https://dln-api.debridge.finance/*"
+  ],
+  "icons": {
+    "16": "icons/pdao-16.png",
+    "32": "icons/pdao-32.png",
+    "48": "icons/pdao-48.png",
+    "128": "icons/pdao-128.png"
+  },
+  "action": {
+    "default_title": "Open PrivateDAO Wallet",
+    "default_icon": {
+      "16": "icons/pdao-16.png",
+      "32": "icons/pdao-32.png",
+      "48": "icons/pdao-48.png"
+    }
+  },
+  "background": {
+    "scripts": ["open-wallet.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "wallet@pdaowallet.com",
+      "strict_min_version": "154.0",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "financialAndPaymentInfo",
+          "personallyIdentifyingInfo"
+        ]
+      }
+    }
+  },
+  "sandbox": {
+    "pages": ["spr-prover/sandbox.html"]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; default-src 'none'; connect-src 'none'; script-src 'sha256-9SqZX1SjVRZZWNzH4EcOvZ3wMVnqbVIBo1O0V1wtk9k=' 'wasm-unsafe-eval'; worker-src blob:; child-src 'none'; base-uri 'none'; form-action 'none'",
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'"
+  }
+}

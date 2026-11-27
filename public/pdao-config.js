@@ -3,10 +3,10 @@ window.PDAO_CONFIG = Object.freeze({
     enabled: true,
     environment: 'production',
     productionHostname: 'pdaowallet.com',
-    domain: 'dev-xojmajo443e15z7n.us.auth0.com',
+    domain: 'auth.pdaowallet.com',
     clientId: 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh',
     nativeClientId: 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5',
-    nativeRedirectUri: 'org.privatedao.wallet://dev-xojmajo443e15z7n.us.auth0.com/capacitor/org.privatedao.wallet/callback',
+    nativeRedirectUri: 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback',
     callbackPath: '/auth/callback',
     dockConnection: '',
   }),
@@ -35,5 +35,7 @@ window.PDAO_CONFIG = Object.freeze({
   }),
   alchemy: Object.freeze({
     ethereumRpc: 'https://ethereum-rpc.publicnode.com',
+    robinhoodRpc: 'https://rpc.mainnet.chain.robinhood.com',
+    arcRpc: 'https://rpc.mainnet.arc.io',
   }),
 })

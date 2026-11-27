@@ -50,6 +50,16 @@
                     android:pathPrefix="/capacitor/org.privatedao.wallet/callback" />
             </intent-filter>
 
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="org.privatedao.wallet"
+                    android:host="auth.pdaowallet.com"
+                    android:pathPrefix="/capacitor/org.privatedao.wallet/callback" />
+            </intent-filter>
+
         </activity>
 
         <provider

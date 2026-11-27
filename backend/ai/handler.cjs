@@ -19,6 +19,9 @@ const GUARDRAIL_VERSION = process.env.PDAO_AI_GUARDRAIL_VERSION;
 const MAX_INPUT = 4000;
 const QUOTA_TABLE = process.env.PDAO_AI_QUOTA_TABLE;
 const AUTH_ISSUER = (process.env.AUTH_ISSUER || '').replace(/\/+$/, '');
+const AUTH_ISSUER_ALIASES = String(process.env.AUTH_ISSUER_ALIASES || '')
+  .split(',').map(issuer => issuer.trim().replace(/\/+$/, '')).filter(Boolean);
+const AUTH_ISSUERS = [...new Set([AUTH_ISSUER, ...AUTH_ISSUER_ALIASES].filter(Boolean))];
 const AUTH_AUDIENCE = process.env.AUTH_AUDIENCE || '';
 const QUOTA_LIMITS = { userMinute: 6, userDay: 60, allMinute: 100, allDay: 4000 };
 const ALLOWED = new Set(['market_summary', 'token_risk_explanation', 'portfolio_explanation', 'trade_plan_review', 'bot_policy_review']);
@@ -33,6 +36,7 @@ const ASK_ALLOWED_ORIGINS = new Set([
   'https://localhost',
   'chrome-extension://abaojepdpaahppmjjiaclbpldkccpide',
 ]);
+const MOZ_EXTENSION_ORIGIN = /^moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ASK_QUOTA_LIMITS = { userMinute: 3, userDay: 30, allMinute: 60, allDay: 1200 };
 const ASK_HISTORY_MAX_MESSAGES = 6;
 const ASK_HISTORY_MAX_CONTENT_LENGTH = 700;
@@ -493,7 +497,7 @@ function verifiedSubject(claims) {
     typeof claims?.aud === 'string' ? claims.aud.split(/[\s,]+/) : [];
   const issuer = typeof claims?.iss === 'string' ? claims.iss.replace(/\/+$/, '') : '';
   const expiry = Number(claims?.exp);
-  return AUTH_ISSUER && AUTH_AUDIENCE && issuer === AUTH_ISSUER &&
+  return AUTH_ISSUERS.length > 0 && AUTH_AUDIENCE && AUTH_ISSUERS.includes(issuer) &&
     audience.includes(AUTH_AUDIENCE) && Number.isFinite(expiry) &&
     expiry > Date.now() / 1000 && typeof claims?.sub === 'string' &&
     claims.sub.length > 0 && claims.sub.length <= 256 ? claims.sub : '';
@@ -510,7 +514,7 @@ async function askPdao(event, runtime) {
   if (typeof sourceIp !== 'string' || !/^[a-f0-9:.]{3,48}$/i.test(sourceIp))
     return reply(403, { error: 'Gateway identity required' });
   const origin = event?.headers?.origin || event?.headers?.Origin;
-  if (origin && !ASK_ALLOWED_ORIGINS.has(origin))
+  if (origin && !ASK_ALLOWED_ORIGINS.has(origin) && !MOZ_EXTENSION_ORIGIN.test(origin))
     return reply(403, { error: 'Unrecognized application origin' });
   const raw = typeof event?.body === 'string' ? event.body : '';
   if (!raw || raw.length > 9000) return reply(413, { error: 'Message too large' });

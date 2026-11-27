@@ -48,7 +48,8 @@ const gatewayOrigins = [
 assert.deepEqual([...stack.Resources.WalletHttpApi.Properties.CorsConfiguration.AllowOrigins].sort(), [...gatewayOrigins].sort())
 // The managed HTTP API rejected chrome-extension origins. Ask still validates the
 // canonical extension ID when the request reaches the Lambda through a supported path.
-const allowedOrigins = [...gatewayOrigins, extensionOrigin]
+const firefoxExtensionOrigin = 'moz-extension://8f2d1a7c-34b9-4b72-9bc1-a8f4f5c7d012'
+const allowedOrigins = [...gatewayOrigins, extensionOrigin, firefoxExtensionOrigin]
 for (const [index, origin] of allowedOrigins.entries()) {
   const response = await moduleExports.handler({
     rawPath: '/v1/ai/ask',
@@ -62,7 +63,7 @@ for (const [index, origin] of allowedOrigins.entries()) {
 
 const rejected = await moduleExports.handler({
   rawPath: '/v1/ai/ask',
-  headers: { origin: 'https://attacker.example' },
+  headers: { origin: 'moz-extension://not-a-firefox-uuid' },
   requestContext: { http: { method: 'POST', sourceIp: '203.0.113.20' } },
   body: JSON.stringify({ message: 'Review a proposed swap.' }),
 })

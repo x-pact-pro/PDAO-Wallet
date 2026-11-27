@@ -1,30 +1,20 @@
-name: Auth0 Deploy
+name: Sync production Wallet Auth0 settings
 
 on:
   push:
     paths:
-      - 'auth0/**'
+      - 'auth0/config.json'
+      - 'scripts/register-wallet-web-origins.mjs'
+      - '.github/workflows/auth0-deploy.yml'
     branches: [main]
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Target environment'
-        required: true
-        default: 'dev'
-        type: choice
-        options: [dev]
-      scope:
-        description: 'Configuration to apply'
-        required: true
-        default: 'tenant'
-        type: choice
-        options: [tenant, wallet-web-origins]
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
+  sync-production-wallet-auth:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,21 +22,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Enforce Node.js 24.10.0
+        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
       - name: Enforce official provider contract
         run: npm run provider:gate -- --surface auth0
-      - name: Install Auth0 Deploy CLI
-        if: inputs.scope != 'wallet-web-origins'
-        run: npm install -g auth0-deploy-cli@9.4.0
-      - name: Deploy Auth0 configuration
-        if: inputs.scope != 'wallet-web-origins'
-        env:
-          AUTH0_CLIENT_SECRET: ${{ secrets.AUTH0_DEPLOY_CLIENT_SECRET }}
-        run: |
-          a0deploy import \
-            --config_file auth0/config.json \
-            --input_file auth0/tenant.yaml
-      - name: Register the Wallet web origins
-        if: github.event_name == 'workflow_dispatch' && inputs.scope == 'wallet-web-origins'
+      - name: Reconcile Wallet web origins and login connections
         env:
           AUTH0_CLIENT_SECRET: ${{ secrets.AUTH0_DEPLOY_CLIENT_SECRET }}
         run: node scripts/register-wallet-web-origins.mjs

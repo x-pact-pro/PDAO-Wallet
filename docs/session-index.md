@@ -1,9 +1,8 @@
 # PDAO Wallet session index
 
-Updated: 2026-11-19 (r22). This index reconciles the original brief with the current
-independent product, repositories, deployed AWS resources, and verified gaps.
-It is a navigation/handoff aid, not proof that unfinished product features are
-complete.
+Updated: 2026-11-26. This index reconciles the original brief with the current
+Wallet source, deployed AWS resources, and verified gaps. It is a navigation
+and handoff aid, not proof that unfinished product features are complete.
 
 ## Objective
 
@@ -23,31 +22,29 @@ by the repository and deployment map below.
 
 | Project | Source | Hosting | Rule |
 |---|---|---|---|
-| Existing PDAO Wallet | `x-pact-pro/PDAO-Wallet` (original repository) | Original AWS Amplify app `d1yr54h1b2l04l` in `us-east-1` | This is the pre-existing wallet project; keep separate from Atelier. |
-| New Wallet Atelier | `x-pact-pro/PDAO-Wallet-Experience`; local `/home/x-pact/PDAO-Wallet-Atelier` | New Amplify app `d2iwf2bo6lci0r`, `us-east-1` | Shared source for web, Chrome, and Android. Auto-build is off; deploy manually. |
+| PDAO Wallet canonical source | `x-pact-pro/PDAO-Wallet`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Live/Wallet-Core` | Amplify app `d2iwf2bo6lci0r` in `us-east-1` | Current source for web, Chrome, and Android. This Amplify app is not GitHub-connected and is deployed manually. |
+| Older static app | `x-pact-pro/PDAO-Wallet` | Amplify app `d1yr54h1b2l04l` in `us-east-1` | Separate older hosting app; it is not the `pdaowallet.com` domain target. |
 
 GitHub Pages is a secondary preview. Vercel is not the production target.
 
 ### Official hostname status
 
-`wallet.privatedao.org` is the official wallet hostname. The original
-`x-pact-pro/PDAO-Wallet` repository remains paired with its original Amplify
-app `d1yr54h1b2l04l`; the intended hostname target is the new Atelier app
-`d2iwf2bo6lci0r`. Its Amplify domain association is `PENDING_VERIFICATION` and
-requires the Namecheap CNAME `wallet CNAME d3girmftahg4rp.cloudfront.net`.
-Namecheap is authoritative; the AWS Route 53 zone is not delegated. Its
-published CNAME currently resolves to `d16o6udopifxas.cloudfront.net`, so the
-hostname cutover is incomplete. Auth0's Atelier web client now allows
-`https://wallet.privatedao.org/auth/callback`, the origin, and logout URL; the
-older `PDAO Wallet` Auth0 client was not modified.
+`pdaowallet.com` is the current wallet hostname. The active Amplify domain
+association is on app `d2iwf2bo6lci0r` and points to CloudFront
+`d30aw3cxe4s0hr.cloudfront.net`; `www.pdaowallet.com` is verified, while the
+Amplify domain status is still `AVAILABLE` and the apex subdomain is not
+verified. The apex currently resolves to that CloudFront distribution and
+returns the production wallet config. The older `wallet.privatedao.org`
+hostname remains in some Auth0 callback allowlists and is not the current
+website target.
 
 ## Service and region boundaries
 
 | System | Current authority |
 |---|---|
-| Human authentication | Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com`; new SPA and native clients belong to the new app. |
+| Human authentication | Auth0 production tenant `dev-xojmajo443e15z7n.us.auth0.com`, with wallet tokens issued at `https://auth.pdaowallet.com/`; current SPA and Android clients are Wallet Atelier. |
 | Agent identity | Descope project `PrivateDAO`, project ID `P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`; separate from Auth0. |
-| Agent identity gateway | New PDAO-owned API Gateway + Lambda in AWS `us-east-1`; current URL `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. CloudFormation source: `infra/agent-gateway/template.yaml`. |
+| Agent identity gateway | New PDAO-owned API Gateway + Lambda in AWS `us-east-1`; current URL `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. CloudFormation source: `infra/template.yaml`; browser CORS is restricted to `https://pdaowallet.com`. |
 | Agent Exchange and PrivatePAY | Existing source `x-pact-pro/PrivateDAO-Agent-Exchange`, live Lambda in `eu-north-1` (Stockholm). Keep its route contract; do not deploy or modify it from this wallet repo. Read `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md` before relevant changes. |
 | Wallet AI API | Existing wallet analysis API in AWS `us-east-1`; it receives questions and public catalog context, not wallet secrets. |
 | Web hosting | New Amplify app `d2iwf2bo6lci0r`; current URL `https://main.d2iwf2bo6lci0r.amplifyapp.com/`. |
@@ -56,30 +53,25 @@ older `PDAO Wallet` Auth0 client was not modified.
 
 - Auth0 handles people. Browser token storage stays in memory; private keys and
   recovery phrases never go to Auth0 or an API.
-- The current Auth0 tenant shown in the supplied dashboard screenshot is the
-  staging tenant. The app's public config marks this release as `staging` so the
-  configured web preview and native Android client can test human sign-in. The
-  official production hostname still needs a separately verified production
-  tenant before a production claim is made. Do not relabel staging as
-  production.
+- The owner confirmed that Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com` is
+  the production tenant; the tenant hostname is for management, while wallet
+  tokens use `https://auth.pdaowallet.com/`. Both current Wallet clients have Google, Twitter,
+  and username/password connections enabled. The wallet's email action uses
+  the standard username/password login; it does not use a separate
+  passwordless email flow. The web and Android runtime use the verified custom
+  issuer. The production API Gateway authorizer and Wallet/AI Lambdas were last
+  observed on the tenant issuer and still need cutover.
 - Descope handles machine-agent identity and authorization. The UI carries the
   Descope wordmark and distinguishes project connection, gateway deployment,
   and actually authorized access.
 - The AWS HTTP API has a Descope JWT authorizer for issuer
   `https://api.descope.com/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`, exact audience equal
   to its API URL, and `agent.identity.read` on `GET /v1/agent/identity`.
-- Verified live: `/health` returns 200; identity without a bearer token returns
-  401. Descope has no API Resource or agentic client yet; its FGA schema is
-  empty. Acceptance of a valid audience/scope token is not verified.
-- On 2026-11-19, after the user explicitly approved the exact
-  `connect_write.CreateResource` operation, Descope write elevation succeeded
-  in the `PrivateDAO` project. The MCP connector then rejected the operation
-  locally because `CreateResource` is missing from its executable operation
-  enum; no Resource was created. An earlier direct Management API attempt was
-  blocked by Cloudflare Error 1010 (`browser_signature_banned`) and was not
-  retried. No key value was printed. Continue through the Descope Console or a
-  corrected official MCP path, then configure an approved client and verify
-  allowed and rejected JWTs.
+- The Resource `PDAO Wallet Agent Gateway` exists with scope
+  `agent.identity.read`; an approved agent-client policy and valid scoped-token
+  acceptance have not been verified. The live gateway allows the production
+  Wallet origin only. `/health` is public and identity without a bearer token
+  returns 401.
 - Do not turn on `descope.enabled` or claim “secured by Descope” until the
   Resource, client policy/grant, and positive/negative token checks pass.
 - Existing Agent Exchange/x402 payment requests remain governed by their

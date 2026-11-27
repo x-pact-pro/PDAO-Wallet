@@ -16,14 +16,14 @@ import './index.css'
 import App from './App.tsx'
 import { listenForNativeAuth } from './authNative'
 import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
-import { chromeAuthRedirectUri, isChromeExtensionRuntime } from './lib/chromeAuth'
+import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
 
 const auth0 = window.PDAO_CONFIG.auth0
 const nativeRuntime = Capacitor.isNativePlatform()
-const extensionRuntime = isChromeExtensionRuntime()
+const extensionRuntime = isExtensionRuntime()
 const callbackUri = nativeRuntime ? auth0.nativeRedirectUri
-  : extensionRuntime ? chromeAuthRedirectUri()!
+  : extensionRuntime ? extensionAuthRedirectUri()!
     : `${window.location.origin}${import.meta.env.BASE_URL}auth/callback`
 
 function NativeAuthRedirectHandler() {
@@ -48,7 +48,7 @@ createRoot(document.getElementById('root')!).render(
       domain={auth0.domain}
       clientId={nativeRuntime ? auth0.nativeClientId : auth0.clientId}
       cacheLocation="memory"
-      useRefreshTokens={nativeRuntime}
+      useRefreshTokens={nativeRuntime || extensionRuntime}
       // Native callbacks are consumed exactly once by NativeAuthRedirectHandler.
       // Prevent the provider from attempting a second callback transaction when
       // the Capacitor app is resumed after Google/email authentication.

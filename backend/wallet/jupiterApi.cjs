@@ -95,10 +95,10 @@ async function readText(response, key) {
   if (raw.includes(key)) throw Error()
   return raw
 }
-async function proxy(event, { issuer, audience, reply }) {
+async function proxy(event, { issuer, identityIssuer, audience, reply }) {
   try {
     principalFromVerifiedAuthorizer(event, {
-      issuer, audience,
+      issuer, identityIssuer, audience,
       publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',').map(id => id.trim()),
     })
   } catch (e) { return reply(e.statusCode === 401 ? 401 : 503, { error: 'jupiter_authorization_required' }) }

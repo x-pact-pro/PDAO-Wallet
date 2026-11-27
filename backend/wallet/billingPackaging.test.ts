@@ -15,7 +15,7 @@ const template = JSON.parse(execFileSync(process.execPath, [
   'scripts/render-cloudformation.mjs', 'infra/stacks/pdao-wallet-beta-backend.template.json',
 ], { cwd: root, encoding: 'utf8' }))
 const lambda = Object.values(template.Resources).find((r: any) => r.Type === 'AWS::Lambda::Function') as any
-const source = lambda.Properties.Code.ZipFile
+const source = bundleWalletBackend(join(root, 'backend/wallet/handler.cjs'))
 const issuer = 'https://issuer.example/'
 const walletWindow = { PDAO_CONFIG: { auth0: { clientId: '', nativeClientId: '' } } }
 runInNewContext(readFileSync(join(root, 'public/pdao-config.js'), 'utf8'), { window: walletWindow })
@@ -29,7 +29,8 @@ function packaged(env = {}) {
   const exports: any = {}
   runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, Date, fetch: io, console: { info: vi.fn(), error: vi.fn() },
-    process: { env: { ...lambda.Properties.Environment.Variables, AUTH_ISSUER: issuer, ...env } },
+    process: { env: { ...lambda.Properties.Environment.Variables, AUTH_ISSUER: issuer,
+      AUTH_ISSUER_ALIASES: '', ...env } },
     require: (name: string) => {
       if (name === 'node:crypto') return nodeRequire(name)
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, PutItemCommand, GetItemCommand }

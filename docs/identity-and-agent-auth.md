@@ -8,24 +8,25 @@
 
 ## Current rollout state
 
-The current Auth0 clients belong to the `dev-xojmajo443e15z7n` tenant. The
-wallet runtime is configured for its production deployment target and includes
-the web, Amplify, GitHub Pages, and Android callback forms. This does not by
-itself prove that the custom hostname or a separately named production tenant
-is serving the same artifact. Recheck the live callback and logout paths
-before making a public production certification.
+The owner confirmed that the Auth0 tenant `dev-xojmajo443e15z7n.us.auth0.com`
+is the production tenant. The current web client is
+`PrivateDAO Wallet Atelier — Web`; the separate Android client is
+`PrivateDAO Wallet Atelier — Android`. Both clients enable Google, Twitter,
+and username/password sign-in. The wallet's production web origin is
+`https://pdaowallet.com` (plus `www`). The wallet uses the standard
+username/password Universal Login for its email action; the separate
+passwordless email connection is not used by this client.
 
-Before public certification, recheck the production Auth0 tenant and its
-separate web and native clients. Confirm the production
-domain/client IDs, callback and logout URLs, and Android deep link. Run Auth0
-Production Readiness Checks before public certification. The web callback must include
-`https://wallet.privatedao.org/auth/callback`; the native callback must match
-the Android package and Auth0 native-client settings. Never put a client
-secret in this public runtime file.
+The Auth0-managed `auth.pdaowallet.com` domain is verified and its TLS
+certificate is active. The browser and Android app use it; the production API
+Gateway authorizer and Wallet/AI Lambda issuers still require coordinated
+reconciliation. See
+[the production Auth0 runbook](AUTH0_MAINNET_RUNBOOK.md) for the single
+production sign-in path. Never put a client secret in the public runtime file.
 
-The connected Descope project is named `PrivateDAO` and is confirmed as a production project in the United States. It currently has SSO, flows, roles, permissions, and access keys; tenant setup is listed as a gap. The API Resource `RS3MMqZWGRlX86xgpf8MzQ30nqSJp` is now registered for the Virginia gateway with `agent.identity.read`, `clientAccess: allowViaPolicy`, and `userAccess: deny`. No agentic client or scoped-token acceptance check is configured yet. Runtime `descope.enabled` remains `false` in `public/pdao-config.js`.
+The connected Descope project is named `PrivateDAO` (`P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`) and is the production project for agent identity, separate from wallet human sign-in. Do not add Descope to the wallet login flow. Verify its agent client and scoped-token policy against the Agent Exchange source before describing agent authorization as active. Runtime `descope.enabled` remains `false` in the human-wallet configuration.
 
-A PDAO-owned HTTP API is deployed in AWS `us-east-1` at `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. API Gateway has a native Descope JWT authorizer configured with issuer `https://api.descope.com/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`, the API URL as the exact audience, and a protected `GET /v1/agent/identity` route requiring `agent.identity.read`. Live evidence: `GET /health` returns 200; the protected identity route returns 401 without a bearer token. The Resource is now registered, but an approved client policy and valid scoped-token acceptance check are still pending; the UI reports **Resource created · client policy pending**. The official creation route is `POST /v1/mgmt/resource/create`, and the resource was finalized through `POST /v1/mgmt/resource/update` after the initial create response was inconsistent.
+A PDAO-owned HTTP API is deployed in AWS `us-east-1` at `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. API Gateway has a native Descope JWT authorizer configured with issuer `https://api.descope.com/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`, the API URL as the exact audience, and a protected `GET /v1/agent/identity` route requiring `agent.identity.read`. The API's only allowed browser origin is now `https://pdaowallet.com`; this updates the stale Amplify-preview origin without changing authentication. Live evidence: `GET /health` returns 200; the protected identity route returns 401 without a bearer token. The Resource exists, but an approved client policy and valid scoped-token acceptance check are still pending. The UI should report **Resource created · client policy pending**.
 
 The existing Stockholm Agent Exchange API owns its route contract. Public catalog and x402 payment flows retain their current behavior; wallet-signed x402 authorization remains separate from agent identity. Do not attach a mandatory Descope check to those user payment routes or change the Stockholm Lambda as part of this wallet release.
 

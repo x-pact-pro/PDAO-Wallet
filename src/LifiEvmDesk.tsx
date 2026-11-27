@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { Interface, ZeroAddress, formatUnits, getAddress, parseUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
@@ -13,6 +14,9 @@ import {
 } from './lib/lifiEvm'
 import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './lib/walletConnectSigner'
 import { LocalWalletSetup } from './LocalWalletSetup'
+import {
+  evmFeeRpcFields, evmFeeTransactionFields, maxEvmFeePerGas, reviewEvmFees, type EvmFeeReview,
+} from './lib/evmFees'
 import './LifiEvmDesk.css'
 
 type Wallet = {
@@ -27,6 +31,7 @@ type Props = {
   connectedWallets: ConnectedExternalWallet[]
   onOpenWallets: () => void
   onRefreshBalances: () => void
+  onSignIn?: () => void
 }
 
 const erc20 = new Interface([
@@ -42,6 +47,11 @@ function asHex(value: unknown, label: string): string {
 }
 
 function rpcUrl(chain: LifiEvmChain): string {
+  if (chain.id === 5042) {
+    const configured = window.PDAO_CONFIG.alchemy.arcRpc
+    if (configured === 'https://rpc.mainnet.arc.io') return configured
+    throw new Error('The configured Arc Mainnet RPC is unavailable.')
+  }
   const url = chain.metamask.rpcUrls.find(value => {
     try { return new URL(value).protocol === 'https:' } catch { return false }
   })
@@ -96,7 +106,7 @@ function feeAmount(amount: string, token: LifiEvmToken) {
   return formatUnits(BigInt(amount), token.decimals)
 }
 
-function actionTransaction(quote: LifiEvmQuote, gas: string, gasPrice: string, nonce: string) {
+function actionTransaction(quote: LifiEvmQuote, gas: string, fee: EvmFeeReview, nonce: string) {
   const request = quote.transactionRequest!
   const chainId = quote.action.fromChainId
   return {
@@ -105,13 +115,14 @@ function actionTransaction(quote: LifiEvmQuote, gas: string, gasPrice: string, n
     data: request.data!,
     value: asHex(request.value ?? '0x0', 'transaction value'),
     gas,
-    gasPrice,
+    ...evmFeeRpcFields(fee),
     nonce,
     chainId: `0x${chainId.toString(16)}`,
   }
 }
 
-export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefreshBalances }: Props) {
+export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const [chains, setChains] = useState<LifiEvmChain[]>([])
   const [chainError, setChainError] = useState('')
   const [walletRecords, setWalletRecords] = useState<WalletRecord[]>([])
@@ -252,13 +263,14 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
     }
     const tolerance = Number(slippage)
     if (!Number.isFinite(tolerance) || tolerance < 0.05 || tolerance > 5) throw new Error('Slippage must be between 0.05% and 5%.')
+    if (!isAuthenticated) throw new Error('Sign in to request a protected quote that includes the PDAO routing fee.')
     await assertWalletNetwork(selected, fromChain)
     const route = await requestLifiEvmQuote({
       fromChainId, toChainId, fromToken, toToken, fromAmount, owner: selected.address,
       slippage: tolerance / 100,
       trustedExecutionTargets: [fromChain.diamondAddress],
       trustedApprovalSpenders: [fromChain.diamondAddress, fromChain.permit2, fromChain.permit2Proxy].filter((value): value is string => !!value),
-    })
+    }, { getToken: options => getAccessTokenSilently(options) })
     const tx = route.transactionRequest!
     const call = {
       from: selected.address,
@@ -267,22 +279,20 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       value: asHex(tx.value ?? '0x0', 'transaction value'),
     }
     await readRpc(fromChain, selected, 'eth_call', [call, 'latest'])
-    const [rawGas, rawGasPrice, rawNonce, rawBalance] = await Promise.all([
+    const [rawGas, fee, rawNonce, rawBalance] = await Promise.all([
       readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-      readRpc(fromChain, selected, 'eth_gasPrice', []),
+      reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
       readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
       readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']),
     ])
     const estimatedGas = BigInt(asHex(rawGas, 'gas estimate'))
     if (estimatedGas === 0n || estimatedGas > 10_000_000n) throw new Error('The source transaction gas estimate is outside the wallet safety limit.')
     const gas = `0x${((estimatedGas * 120n + 99n) / 100n).toString(16)}`
-    const gasPrice = asHex(rawGasPrice, 'gas price')
-    if (BigInt(gasPrice) === 0n) throw new Error('The source chain returned a zero gas price.')
     const nonce = BigInt(asHex(rawNonce, 'transaction nonce'))
     if (nonce > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('The source transaction nonce is out of range.')
     const txValue = BigInt(asHex(call.value, 'transaction value'))
     const balance = BigInt(asHex(rawBalance, 'native balance'))
-    const networkFee = BigInt(gas) * BigInt(gasPrice)
+    const networkFee = BigInt(gas) * maxEvmFeePerGas(fee)
     if (balance < txValue + networkFee) throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the transaction and estimated network fee.`)
     if (fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase()) {
       const balanceData = erc20.encodeFunctionData('balanceOf', [selected.address])
@@ -302,10 +312,10 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       setNeedsApproval(false)
     }
     setQuote(route)
-    setSourceGasFee(formatUnits(networkFee, fromChain.nativeToken.decimals))
+    setSourceGasFee(formatUnits(networkFee, fromChain.metamask.nativeCurrency.decimals))
     setStatus('')
     setApprovalHash('')
-    return { route, gas, gasPrice, nonce: asHex(rawNonce, 'transaction nonce') }
+    return { route, gas, fee, nonce: asHex(rawNonce, 'transaction nonce') }
   }
 
   async function reviewQuote() {
@@ -336,16 +346,15 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       if (typeof simulation !== 'string' || simulation === '0x') throw new Error('The token did not return a successful approval simulation.')
       const [approvalResult] = erc20.decodeFunctionResult('approve', simulation)
       if (approvalResult !== true) throw new Error('The token rejected the exact approval simulation.')
-      const [gasResult, priceResult, nonceResult, nativeBalanceResult] = await Promise.all([
+      const [gasResult, fee, nonceResult, nativeBalanceResult] = await Promise.all([
         readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-        readRpc(fromChain, selected, 'eth_gasPrice', []),
+        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
         readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
         readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']),
       ])
       const gas = `0x${((BigInt(asHex(gasResult, 'approval gas estimate')) * 120n + 99n) / 100n).toString(16)}`
-      const gasPrice = asHex(priceResult, 'gas price')
       const nonce = asHex(nonceResult, 'transaction nonce')
-      if (BigInt(asHex(nativeBalanceResult, 'native balance')) < BigInt(gas) * BigInt(gasPrice)) {
+      if (BigInt(asHex(nativeBalanceResult, 'native balance')) < BigInt(gas) * maxEvmFeePerGas(fee)) {
         throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the approval network fee.`)
       }
       const allowanceData = erc20.encodeFunctionData('allowance', [selected.address, spender])
@@ -360,11 +369,14 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       await assertWalletNetwork(selected, fromChain)
       const localTx = {
         from: getAddress(selected.address), to: getAddress(fromToken.address), data, value: 0n,
-        gasLimit: BigInt(gas), gasPrice: BigInt(gasPrice), nonce: Number(BigInt(nonce)), chainId: fromChain.id,
+        gasLimit: BigInt(gas), ...evmFeeTransactionFields(fee), nonce: Number(BigInt(nonce)), chainId: fromChain.id,
       }
       let result: unknown
       if (selected.external) {
-        const tx = { from: localTx.from, to: localTx.to, data, value: '0x0', gas, gasPrice, nonce, chainId: `0x${fromChain.id.toString(16)}` }
+        const tx = {
+          from: localTx.from, to: localTx.to, data, value: '0x0', gas, ...evmFeeRpcFields(fee), nonce,
+          chainId: `0x${fromChain.id.toString(16)}`,
+        }
         if (isWalletConnectSigner(selected.external.provider)) {
           authorizeWalletConnectTransaction(selected.external.provider, tx, Date.now() + 300_000)
         }
@@ -386,7 +398,9 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         const signed = await import('ethers').then(({ Transaction }) => Transaction.from(wire))
         if (!signed.hash || signed.from?.toLowerCase() !== selected.address.toLowerCase() ||
             signed.to?.toLowerCase() !== localTx.to.toLowerCase() || signed.data !== data ||
-            signed.value !== 0n || signed.gasLimit !== BigInt(gas) || signed.gasPrice !== BigInt(gasPrice) ||
+            signed.value !== 0n || signed.gasLimit !== BigInt(gas) || signed.type !== fee.type ||
+            (fee.type === 0 ? signed.gasPrice !== fee.gasPrice
+              : signed.maxFeePerGas !== fee.maxFeePerGas || signed.maxPriorityFeePerGas !== fee.maxPriorityFeePerGas) ||
             signed.nonce !== Number(BigInt(nonce)) || signed.chainId !== BigInt(fromChain.id)) {
           throw new Error('The locally signed approval differs from the exact amount and spender review.')
         }
@@ -419,7 +433,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         slippage: Number(slippage) / 100,
         trustedExecutionTargets: [fromChain.diamondAddress],
         trustedApprovalSpenders: [fromChain.diamondAddress, fromChain.permit2, fromChain.permit2Proxy].filter((value): value is string => !!value),
-      })
+      }, { getToken: options => getAccessTokenSilently(options) })
       if (route.estimate.toAmountMin !== quote.estimate.toAmountMin ||
           route.transactionRequest?.to?.toLowerCase() !== quote.transactionRequest?.to?.toLowerCase() ||
           route.transactionRequest?.data !== quote.transactionRequest?.data) {
@@ -432,24 +446,23 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         value: asHex(tx.value ?? '0x0', 'transaction value'),
       }
       await readRpc(fromChain, selected, 'eth_call', [call, 'latest'])
-      const [gasResult, priceResult, nonceResult] = await Promise.all([
+      const [gasResult, fee, nonceResult] = await Promise.all([
         readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-        readRpc(fromChain, selected, 'eth_gasPrice', []),
+        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
         readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
       ])
       const estimatedGas = BigInt(asHex(gasResult, 'gas estimate'))
       if (estimatedGas === 0n || estimatedGas > 10_000_000n) throw new Error('The source transaction gas estimate is outside the wallet safety limit.')
       const gas = `0x${((estimatedGas * 120n + 99n) / 100n).toString(16)}`
-      const gasPrice = asHex(priceResult, 'gas price')
       const nonce = asHex(nonceResult, 'transaction nonce')
-      if (BigInt(gasPrice) === 0n || BigInt(nonce) > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('The source chain returned an invalid gas price or transaction nonce.')
-      const networkFee = BigInt(gas) * BigInt(gasPrice)
+      if (BigInt(nonce) > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('The source chain returned an invalid transaction nonce.')
+      const networkFee = BigInt(gas) * maxEvmFeePerGas(fee)
       const nativeBalance = BigInt(asHex(await readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']), 'native balance'))
       const txValue = BigInt(asHex(call.value, 'transaction value'))
       if (nativeBalance < txValue + networkFee) throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the transaction and estimated network fee.`)
-      if (sourceGasFee && networkFee > BigInt(parseUnits(sourceGasFee, fromChain.nativeToken.decimals)) * 105n / 100n) {
+      if (sourceGasFee && networkFee > BigInt(parseUnits(sourceGasFee, fromChain.metamask.nativeCurrency.decimals)) * 105n / 100n) {
         setQuote(route)
-        setSourceGasFee(formatUnits(networkFee, fromChain.nativeToken.decimals))
+        setSourceGasFee(formatUnits(networkFee, fromChain.metamask.nativeCurrency.decimals))
         throw new Error('The maximum network fee increased by more than 5%. Review the updated fee before signing.')
       }
       if (fromToken!.address.toLowerCase() !== ZeroAddress.toLowerCase()) {
@@ -469,7 +482,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
           throw new Error('The exact token allowance is no longer available. Approve and review a fresh route.')
         }
       }
-      const txForWallet = actionTransaction(route, gas, gasPrice, nonce)
+      const txForWallet = actionTransaction(route, gas, fee, nonce)
       await assertWalletNetwork(selected, fromChain)
       if (selected.external) {
         if (isWalletConnectSigner(selected.external.provider)) {
@@ -500,7 +513,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         if (!pass) throw new Error('Enter the local wallet passphrase to sign this transaction.')
         const localTx = {
           from: getAddress(selected.address), to: getAddress(txForWallet.to), data: txForWallet.data,
-          value: BigInt(txForWallet.value), gasLimit: BigInt(txForWallet.gas), gasPrice: BigInt(txForWallet.gasPrice),
+          value: BigInt(txForWallet.value), gasLimit: BigInt(txForWallet.gas), ...evmFeeTransactionFields(fee),
           nonce: Number(BigInt(txForWallet.nonce)), chainId: fromChain.id,
         }
         const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(selected.local!, pass, localTx)
@@ -508,7 +521,10 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         if (!signed.hash || signed.from?.toLowerCase() !== selected.address.toLowerCase() ||
             signed.to?.toLowerCase() !== txForWallet.to.toLowerCase() || signed.data !== txForWallet.data ||
             signed.value !== BigInt(txForWallet.value) || signed.gasLimit !== BigInt(txForWallet.gas) ||
-            signed.gasPrice !== BigInt(txForWallet.gasPrice) || signed.nonce !== Number(BigInt(txForWallet.nonce)) ||
+            signed.type !== fee.type ||
+            (fee.type === 0 ? signed.gasPrice !== fee.gasPrice
+              : signed.maxFeePerGas !== fee.maxFeePerGas || signed.maxPriorityFeePerGas !== fee.maxPriorityFeePerGas) ||
+            signed.nonce !== Number(BigInt(txForWallet.nonce)) ||
             signed.chainId !== BigInt(fromChain.id)) throw new Error('The locally signed transaction differs from the reviewed route.')
         setTransactionHash(signed.hash)
         setStatusHashInput(signed.hash)
@@ -531,11 +547,18 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
 
   async function inspectStatus() {
     if (!fromChain || !toChain || busy) return
+    if (!isAuthenticated) {
+      onSignIn?.()
+      return
+    }
     const hash = (statusHashInput || transactionHash).trim()
     setBusy(true)
     setError('')
     try {
-      const result = await readLifiEvmStatus({ txHash: hash, fromChainId: fromChainId, toChainId: toChainId })
+      const result = await readLifiEvmStatus(
+        { txHash: hash, fromChainId: fromChainId, toChainId: toChainId },
+        { getToken: options => getAccessTokenSilently(options) },
+      )
       const receiving = 'receiving' in result ? result.receiving : undefined
       const destinationHash = receiving && 'txHash' in receiving ? receiving.txHash : undefined
       setStatus(`${result.status}${result.substatus ? ` · ${result.substatus}` : ''}${destinationHash ? ` · destination ${destinationHash}` : ''}`)
@@ -566,7 +589,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         throw new Error('The exact token approval reverted. Review the route again before retrying.')
       }
       if (typeof receipt.blockNumber !== 'string') throw new Error('The approval receipt has no inclusion block.')
-      const [head] = await Promise.all([readRpc(fromChain, selected, 'eth_blockNumber', [])])
+      const head = await readRpc(fromChain, selected, 'eth_blockNumber', [])
       if (BigInt(asHex(head, 'latest block')) < BigInt(asHex(receipt.blockNumber, 'approval block')) + 1n) {
         setStatus('Approval is included. Waiting for another block before using it.')
         return
@@ -613,12 +636,13 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       </select></label>
     </div>
     {selected?.external && !walletIsOnSource && fromChain && <p role="status">Switch the connected wallet to {fromChain.name}. This form will not switch networks or sign on another chain.</p>}
+    {!isAuthenticated && onSignIn && <button type="button" className="button-secondary" disabled={busy || executionPending} onClick={onSignIn}>Sign in to review a fee-bearing route</button>}
     {!selected && <div className="lifi-wallet-actions"><button type="button" className="button-secondary" onClick={onOpenWallets}>Connect an EVM wallet</button>
       <LocalWalletSetup compact={wallets.length > 0} onConnect={wallets.length ? undefined : onOpenWallets} onSaved={record => {
         setWalletRecords(rows => [...rows.filter(row => row.id !== record.id), record])
         setWalletId(`local:${record.id}`)
       }} /></div>}
-    <button type="button" className="button-primary" disabled={busy || executionPending || !selected || !fromChain || !toChain || !fromToken || !toToken || !fromAmount || !walletIsOnSource || !chainHasTokens(fromChainId) || !chainHasTokens(toChainId)} onClick={() => void reviewQuote()}>
+    <button type="button" className="button-primary" disabled={busy || executionPending || !isAuthenticated || !selected || !fromChain || !toChain || !fromToken || !toToken || !fromAmount || !walletIsOnSource || !chainHasTokens(fromChainId) || !chainHasTokens(toChainId)} onClick={() => void reviewQuote()}>
       {executionPending ? 'Resolve previous route first' : busy ? 'Checking route…' : 'Review route'}
     </button>
     {selected?.local && <label className="lifi-passphrase">Wallet passphrase
@@ -648,7 +672,9 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
     {(transactionHash || statusHashInput || executionPending) && <section className="lifi-route-review" aria-live="polite">
       <h3>Route status</h3>
       <label>Source transaction hash<input value={statusHashInput} onChange={event => setStatusHashInput(event.target.value)} placeholder="0x…" /></label>
-      <button type="button" className="button-secondary" disabled={busy || !hashPattern.test(statusHashInput)} onClick={() => void inspectStatus()}>Refresh delivery status</button>
+      <button type="button" className="button-secondary" disabled={busy || !hashPattern.test(statusHashInput)} onClick={() => void inspectStatus()}>
+        {isAuthenticated ? 'Refresh delivery status' : 'Sign in to refresh delivery status'}
+      </button>
       {status && <p role="status">{status}</p>}
       {transactionHash && fromChain?.metamask.blockExplorerUrls[0] && <a href={`${fromChain.metamask.blockExplorerUrls[0].replace(/\/$/, '')}/tx/${transactionHash}`} target="_blank" rel="noreferrer">View source transaction</a>}
     </section>}

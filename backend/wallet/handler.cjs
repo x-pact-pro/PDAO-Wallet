@@ -12,7 +12,16 @@ function audit(action, outcome, sub) {
   // Known event vocabulary only. Never log URLs, email, ciphertext, bearer tokens, mnemonic or vaultId.
   console.info(JSON.stringify({ type: 'PDAO_WALLET_SECURITY_EVENT', action, outcome, subjectTag }))
 }
-const AUTH_ISSUER = String(process.env.AUTH_ISSUER || '').replace(/\/+$/, '')
+const normalizeIssuer = value => String(value || '').replace(/\/+$/, '')
+const AUTH_ISSUER = normalizeIssuer(process.env.AUTH_ISSUER)
+const AUTH_ISSUER_ALIASES = String(process.env.AUTH_ISSUER_ALIASES || '')
+  .split(',').map(normalizeIssuer).filter(Boolean)
+const AUTH_ISSUERS = [...new Set([AUTH_ISSUER, ...AUTH_ISSUER_ALIASES].filter(Boolean))]
+// Keep the original Auth0 tenant as the stable DynamoDB owner-key namespace.
+// This affects account-key continuity only when the issuer itself is verified.
+const AUTH_IDENTITY_ISSUER = normalizeIssuer(process.env.AUTH_IDENTITY_ISSUER || AUTH_ISSUER)
+const AUTH_ISSUER_URLS = AUTH_ISSUERS.map(issuer => `${issuer}/`)
+const AUTH_IDENTITY_ISSUER_URL = AUTH_IDENTITY_ISSUER ? `${AUTH_IDENTITY_ISSUER}/` : ''
 const AUTH_AUDIENCE = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api'
 const reply = (statusCode, data) => ({ statusCode,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
@@ -26,7 +35,7 @@ const authSubject = event => {
   const issuer = typeof claims?.iss === 'string' ? claims.iss.replace(/\/+$/, '') : ''
   const audience = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
   const expiry = Number(claims?.exp)
-  if (!AUTH_ISSUER || issuer !== AUTH_ISSUER || !audience.includes(AUTH_AUDIENCE) || !Number.isFinite(expiry) || expiry <= Date.now() / 1000) return ''
+  if (!AUTH_ISSUERS.includes(issuer) || !audience.includes(AUTH_AUDIENCE) || !Number.isFinite(expiry) || expiry <= Date.now() / 1000) return ''
   return typeof sub === 'string' && sub.length > 0 && sub.length <= 256 ? sub : ''
 }
 const vaultKey = (sub, vaultId) => 'VAULT#' + createHash('sha256').update(sub).digest('hex') + '#' + vaultId
@@ -56,23 +65,31 @@ exports.handler = async event => {
   try {
     if (method === 'POST' && path === '/v1/trade/solana-rpc') {
       const { jupiterRead } = require('./jupiterRpc.cjs')
-      return await jupiterRead(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+      return await jupiterRead(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
     }
     if (method === 'POST' && path === '/v1/trade/jupiter') {
       const { proxy } = require('./jupiterApi.cjs')
-      return await proxy(event, { issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+    }
+    if ((method === 'GET' && path === '/v1/market/networks') ||
+        (method === 'POST' && [
+          '/v1/market/assets', '/v1/market/prices', '/v1/market/transfers',
+          '/v1/trade/lifi/quote', '/v1/trade/lifi/status',
+        ].includes(path))) {
+      const { evmMarket } = require('./evmMarket.cjs')
+      return await evmMarket(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
     }
     if (method === 'POST' && path.startsWith('/v1/spr/')) {
       const { sprRead } = require('./sprGateway.cjs')
       return await sprRead(event, path.slice('/v1/spr/'.length), { db, table: TABLE,
-        issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE, reply })
+        issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
     }
     if (method === 'GET' && path === '/v1/billing/status') {
       // API Gateway verifies the JWT. Never trust a principal, receipt or paid
       // flag from the body/headers. No simulation service or database is invoked.
       try {
         principalFromVerifiedAuthorizer(event, {
-          issuer: `${AUTH_ISSUER}/`, audience: AUTH_AUDIENCE,
+          issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE,
           publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS || '').split(',').map(id => id.trim()),
         })
       } catch (error) {

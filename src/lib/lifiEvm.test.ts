@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { validateLifiEvmQuote, type LifiEvmQuote, type LifiEvmToken } from './lifiEvm'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
+import {
+  readLifiEvmStatus, requestLifiEvmQuote, validateLifiEvmQuote,
+  type LifiEvmQuote, type LifiEvmToken,
+} from './lifiEvm'
 
 const owner = '0x1111111111111111111111111111111111111111'
 const diamond = '0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE'
@@ -16,6 +20,7 @@ const input = {
   trustedExecutionTargets: [diamond],
   trustedApprovalSpenders: [diamond, permit2],
 }
+const txHash = `0x${'a'.repeat(64)}`
 
 function quote(overrides: Partial<LifiEvmQuote> = {}): LifiEvmQuote {
   return {
@@ -36,6 +41,8 @@ function quote(overrides: Partial<LifiEvmQuote> = {}): LifiEvmQuote {
     ...overrides,
   }
 }
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('LI.FI EVM quote validation', () => {
   it('accepts the selected owner, networks, tokens, amount and registered execution contract', () => {
@@ -71,5 +78,58 @@ describe('LI.FI EVM quote validation', () => {
     expect(validateLifiEvmQuote(expected, erc20Input)).toMatchObject({ estimate: { approvalAddress: permit2 } })
     const malicious = { ...expected, estimate: { ...expected.estimate, approvalAddress: owner } }
     expect(() => validateLifiEvmQuote(malicious, erc20Input)).toThrow('approval address')
+  })
+})
+
+describe('protected Wallet LI.FI routes', () => {
+  it('requests a fee-bearing quote through the authenticated Wallet API', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: { origin: BILLING_API_ORIGIN } } })
+    const getToken = vi.fn(async () => 'wallet-access-token')
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({
+      provider: 'lifi', preparedForUserSigning: true, simulationRequired: true, quote: quote(),
+    }))
+
+    const result = await requestLifiEvmQuote({ ...input, slippage: 0.005 }, { getToken, fetchImpl })
+
+    expect(result.id).toBe('route-1')
+    expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, request] = fetchImpl.mock.calls[0]
+    if (!request) throw new Error('Missing Wallet API request options.')
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/lifi/quote`)
+    expect(request.headers).toMatchObject({ Authorization: 'Bearer wallet-access-token' })
+    expect(JSON.parse(String(request.body))).toEqual({
+      fromChainId: 1, toChainId: 8453, fromToken: native.address, toToken: baseNative.address,
+      fromAddress: owner, toAddress: owner, fromAmount: input.fromAmount, slippage: 0.005,
+    })
+  })
+
+  it('verifies bridge status through the authenticated Wallet API and binds it to the sent hash and chains', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: { origin: BILLING_API_ORIGIN } } })
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({
+      provider: 'lifi', txHash, fromChainId: 1, toChainId: 8453, status: 'DONE',
+      sending: { txHash }, receiving: { txHash: `0x${'b'.repeat(64)}` },
+    }))
+
+    const result = await readLifiEvmStatus({ txHash, fromChainId: 1, toChainId: 8453 }, {
+      getToken: async () => 'wallet-access-token', fetchImpl,
+    })
+
+    expect(result.status).toBe('DONE')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, request] = fetchImpl.mock.calls[0]
+    if (!request) throw new Error('Missing Wallet API request options.')
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/lifi/status`)
+    expect(JSON.parse(String(request.body))).toEqual({ txHash, fromChainId: 1, toChainId: 8453 })
+  })
+
+  it('does not call the API when the wallet access token cannot be obtained', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: { origin: BILLING_API_ORIGIN } } })
+    const fetchImpl = vi.fn()
+    await expect(requestLifiEvmQuote({ ...input, slippage: 0.005 }, {
+      getToken: async () => { throw { error: 'consent_required' } },
+      fetchImpl,
+    })).rejects.toThrow('Sign in again')
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 })
