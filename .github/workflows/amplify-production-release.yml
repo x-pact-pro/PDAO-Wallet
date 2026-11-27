@@ -49,7 +49,7 @@ jobs:
           smoke = jobs.get("android-candidate-smoke")
           if smoke != "success":
               print("::warning::Android emulator smoke result is " + str(smoke) +
-                    "; its focus failure remains visible and does not block the separately verified web release.")
+                    "; package builds remain required, while device smoke is reported separately and does not block the web release.")
           PY
 
       - name: Check out the exact verified main commit
