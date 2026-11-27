@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-27 — 36e118a
+
+**Commit:** `36e118a` — Restore direct EVM trade entry and auth-safe draft recovery
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — b8fc1bf
 
 **Commit:** `b8fc1bf` — Update sign-in fixture for trade venue state
