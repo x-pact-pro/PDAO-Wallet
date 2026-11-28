@@ -828,7 +828,6 @@ function App() {
           authenticated={isAuthenticated}
           connectedWalletCount={connectedWallets.length}
           onNavigate={changeSection}
-          onRpcChange={() => setPortfolioRefreshNonce(current => current + 1)}
         />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}

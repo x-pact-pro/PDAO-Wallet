@@ -3,7 +3,6 @@ import { effectiveContractPrice, readContractPrices, tokenImageUrl, type Contrac
 import { USDC_MINT } from './jupiterOrder'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
-import { readRpcEndpoints, saveReadRpcEndpoint, type ReadRpcNetwork } from './readRpcSettings'
 
 export type EvmPortfolioNetwork =
   | 'ethereum-mainnet' | 'base-mainnet' | 'arbitrum-mainnet' | 'robinhood-mainnet' | 'arc-mainnet'
@@ -140,31 +139,10 @@ const RPCS: Record<EvmPortfolioNetwork, string[]> = {
   'arc-mainnet': [window.PDAO_CONFIG.alchemy.arcRpc],
 }
 const SOLANA_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
-const DEFAULT_RPCS: Record<ReadRpcNetwork, string[]> = {
-  'solana-mainnet': [...SOLANA_RPCS],
-  'ethereum-mainnet': [...RPCS['ethereum-mainnet']],
-  'base-mainnet': [...RPCS['base-mainnet']],
-  'arbitrum-mainnet': [...RPCS['arbitrum-mainnet']],
-  'robinhood-mainnet': [...RPCS['robinhood-mainnet']],
-  'arc-mainnet': [...RPCS['arc-mainnet']],
-}
-
-function replaceEndpoints(target: string[], custom: string | undefined, defaults: string[]) {
-  target.splice(0, target.length, ...(custom ? [custom] : []), ...defaults.filter(url => url !== custom))
-}
-
-function configureReadRpcEndpoints(preferences = readRpcEndpoints()) {
-  replaceEndpoints(SOLANA_RPCS, preferences['solana-mainnet'], DEFAULT_RPCS['solana-mainnet'])
-  for (const network of Object.keys(RPCS) as EvmPortfolioNetwork[]) {
-    replaceEndpoints(RPCS[network], preferences[network], DEFAULT_RPCS[network])
-  }
-}
-
-configureReadRpcEndpoints()
-
-export function setPortfolioReadRpc(network: ReadRpcNetwork, endpoint: string | null) {
-  const preferences = saveReadRpcEndpoint(network, endpoint)
-  configureReadRpcEndpoints(preferences)
+try {
+  window.sessionStorage?.removeItem('pdao.read-rpc-endpoints.session.v1')
+} catch {
+  // Ignore unavailable session storage.
 }
 
 const networkRpc = createNativeRpc({
