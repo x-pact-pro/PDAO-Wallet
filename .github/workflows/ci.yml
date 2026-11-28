@@ -156,7 +156,7 @@ jobs:
     if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     needs: verify
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
       artifact_available: ${{ steps.upload_review_apk.outcome == 'success' }}
