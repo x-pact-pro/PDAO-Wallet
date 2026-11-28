@@ -164,6 +164,22 @@ describe('Wallet Jupiter Trade RPC', () => {
     ])
     expect(p.logs).not.toHaveBeenCalled()
   })
+  it('accepts and URL-encodes printable Shyft API keys', async () => {
+    const shyftKey = 'fixture.shyft+key/012345'
+    const p = packaged()
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
+      HELIUS_API_KEY: keys.HELIUS_API_KEY,
+      ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+      SHYFT_API_KEY: shyftKey,
+    }) })
+    p.upstream.mockResolvedValueOnce(new Response('limited', { status: 429 }))
+      .mockResolvedValueOnce(ok('1', genesis))
+    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
+    expect(p.upstream.mock.calls.map(([url]) => url)).toContain(
+      'https://rpc.shyft.to/?api_key=fixture.shyft%2Bkey%2F012345',
+    )
+    expect(p.logs).not.toHaveBeenCalled()
+  })
   it.each([301, 400, 401, 403, 500, 503])('does not fail over for HTTP %d', async status => {
     const p = packaged(); p.upstream.mockResolvedValueOnce(new Response(keys.HELIUS_API_KEY, { status }))
     const reply = await p.call(event(envelope('getGenesisHash')))

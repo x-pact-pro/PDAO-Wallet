@@ -167,7 +167,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
 
   it('accepts the shared Shyft and Alchemy secret without exposing either key in EVM balance responses', async () => {
     const alchemyKey = 'fixture_alchemy_key_0123456789'
-    const shyftKey = 'fixture_shyft_key_0123456789'
+    const shyftKey = 'fixture.shyft+key/012345'
     const requests = []
     const upstream = vi.fn(async (url, init) => {
       requests.push({ url, request: JSON.parse(init.body) })

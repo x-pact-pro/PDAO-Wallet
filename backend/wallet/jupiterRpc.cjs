@@ -5,6 +5,7 @@ const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+|pdao\/agent-exchange\/solana-rpc)-[A-Za-z0-9]{6}$/
 const HELIUS_SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const KEY = /^[A-Za-z0-9_-]{16,256}$/
+const SHYFT_KEY = /^[\x21-\x7e]{1,512}$/
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 const LIMIT = 512 * 1024
@@ -98,7 +99,7 @@ async function loadKeys(arn) {
   const quicknode = value.AGENT_GATEWAY_SOLANA_RPC_PRIMARY
   if (helius !== undefined && (typeof helius !== 'string' || !KEY.test(helius))) throw Error()
   if (typeof alchemy !== 'string' || !KEY.test(alchemy)) throw Error()
-  if (shyft !== undefined && (typeof shyft !== 'string' || !KEY.test(shyft))) throw Error()
+  if (shyft !== undefined && (typeof shyft !== 'string' || !SHYFT_KEY.test(shyft))) throw Error()
   if (quicknode !== undefined) {
     if (typeof quicknode !== 'string') throw Error()
     const endpoint = new URL(quicknode)
@@ -178,7 +179,7 @@ async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
   try {
     const providers = [
       ...(keys.helius ? [`https://mainnet.helius-rpc.com/?api-key=${keys.helius}`] : []),
-      ...(keys.shyft ? [`https://rpc.shyft.to/?api_key=${keys.shyft}`] : []),
+      ...(keys.shyft ? [`https://rpc.shyft.to/?api_key=${encodeURIComponent(keys.shyft)}`] : []),
       ...(keys.quicknode ? [keys.quicknode] : []),
       `https://solana-mainnet.g.alchemy.com/v2/${keys.alchemy}`,
     ]
