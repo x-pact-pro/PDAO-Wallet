@@ -1,0 +1,15 @@
+[Unit]
+Description=PrivateDAO Wallet one-job GitHub Actions runner
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=%t
+ExecStart=%h/.local/libexec/pdao-wallet-ephemeral-runner.py
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

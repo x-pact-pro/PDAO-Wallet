@@ -1,6 +1,6 @@
 # PDAO Wallet session index
 
-Updated: 2026-11-27. This index reconciles the original brief with the current
+Updated: 2026-11-28. This index reconciles the original brief with the current
 Wallet source, deployed AWS resources, and verified gaps. It is a navigation
 and handoff aid, not proof that unfinished product features are complete.
 
@@ -12,6 +12,34 @@ feel like a quiet premium financial institution, with vivid live-market and
 trading surfaces. Keep the three distributions aligned while adapting to each
 platform. The Android app is rebuilt in this repo, with target SDK 35; do not
 base it on an old local Android project.
+
+## Current release gate — 2026-11-28
+
+- Production Wallet source remains `main` at `39e2cdd3721e0595738c03bc16d2dba6908edaec`.
+  PR [#27](https://github.com/x-pact-pro/PDAO-Wallet/pull/27) is open and has
+  not been merged or deployed. Its changes remove the retired Android Auth0
+  tenant callback, clarify protected-quote sign-in copy, and add Arc to the EVM
+  network inventory test.
+- Local checks on Node `24.10.0` passed for TypeScript, web build, Firefox
+  packaging, security-boundary checks, and the focused EVM tests; `npm audit`
+  reported zero vulnerabilities. The latest GitHub `verify` job never started:
+  GitHub rejected it because of failed account payments or the Actions spending
+  limit. The Android jobs were consequently skipped. The CI/release gate must
+  be restored before merging or deploying this PR.
+- This repository is private. Do not make it public to avoid hosted-runner
+  charges. GitHub documents self-hosted runners as free of GitHub Actions
+  runner-minute charges, but currently no runner is registered. Do not enable
+  self-hosted jobs on a developer workstation without an isolated runner
+  environment and workflow access review.
+- The live Wallet Lambda exposes JWT-protected EVM market and LI.FI routes for
+  Ethereum, Base, Arbitrum, Robinhood Chain, and Arc. Unauthenticated route
+  access returns `401`; a signed-in user quote has not been verified in the
+  shared browser session yet. Wallet signing remains an explicit user action.
+- A reproducible Firefox XPI was built with Node `24.10.0` from the PR source;
+  its source archive and AMO handoff are documented in
+  [AMO_SUBMISSION.md](AMO_SUBMISSION.md). AMO account submission is pending.
+  The public privacy policy still labels itself a draft and must be finalized
+  before listing.
 
 The source brief is [PDAO-WALLET-CODEX-BRIEF.md](</home/x-pact/Desktop/PDAO-WALLET-CODEX-BRIEF.md>).
 It remains a product reference, but its original single-repo deployment
@@ -34,11 +62,20 @@ association is on app `d2iwf2bo6lci0r` and points to CloudFront
 `d30aw3cxe4s0hr.cloudfront.net`; `www.pdaowallet.com` is verified, while the
 Amplify domain status is still `AVAILABLE` and the apex subdomain is not
 verified. The apex currently resolves to that CloudFront distribution and
-returns the production wallet config. On 2026-11-27, source app job `137`
-succeeded for commit `b8fc1bf8a035458fdff7ea7414cf28799339873d`, and domain-app
-mirror job `154` succeeded immediately afterward. The public HTML,
-`pdao-config.js`, and main JavaScript bundle on `pdaowallet.com` matched the
-source app's hosted bytes by SHA-256. The older `wallet.privatedao.org`
+returns the production wallet config. On 2026-11-28, source app job `147`
+succeeded for commit `39e2cdd3721e0595738c03bc16d2dba6908edaec`, and domain-app
+mirror job `164` succeeded immediately afterward. The source app, domain app,
+apex, and `www` all returned HTTP 200 and the same `index.html` SHA-256
+`1c2e6efb97dd4580178f555e4f56b9ea272eb602e6c4735b4084a105224993b5`.
+Previously checked asset hashes also matched across those targets:
+`pdao-config.js`
+`d3fb1bb38c7f30447d8e4b1afcc1b90f815dab0c84c21f850c87cea1f04178f9`,
+main JavaScript bundle
+`b36dd349134bbffb14d4762696ae88dc7bce6d63e95303ff9c430406ed8d3c50`, and
+CSS `bc7a3cbf83d880bdb7e730ffeb0e250b3dd1a43fc99fa6de2833550e9050a839`.
+The apex still reports `verified: false` in the Amplify domain association
+even though it resolves and serves the same production bytes; `www` reports
+verified. The older `wallet.privatedao.org`
 hostname remains in some Auth0 callback allowlists and is not the current
 website target.
 
@@ -49,9 +86,10 @@ website target.
 | Human authentication | Auth0 production tenant managed through its custom issuer `https://auth.pdaowallet.com/`; current SPA and Android clients are Wallet Atelier. Google still uses Auth0 shared Developer Keys, so Google returns through an Auth0 shared callback and the tenant-hosted MFA page. See [the current runbook](AUTH0_MAINNET_RUNBOOK.md). |
 | Agent identity | Descope project `PrivateDAO`, project ID `P3LeEm9CWaHUiGrt0hNS1Xglk2Mt`; separate from Auth0. |
 | Agent identity gateway | New PDAO-owned API Gateway + Lambda in AWS `us-east-1`; current URL `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com`. CloudFormation source: `infra/template.yaml`; browser CORS is restricted to `https://pdaowallet.com`. |
-| Agent Exchange and PrivatePAY | Existing source `x-pact-pro/PrivateDAO-Agent-Exchange`, live Lambda in `eu-north-1` (Stockholm). Keep its route contract; do not deploy or modify it from this wallet repo. Read `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md` before relevant changes. |
+| Agent Exchange and PrivatePAY | Canonical source `x-pact-pro/PrivateDAO-Agent-Exchange`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Live/Agent-Exchange-Live`, branch `main` at `825af95599953d70f05c3e47a91c670977d577bf`. Production is Virginia (`us-east-1`), Lambda `PrivateDAOAgentExchange-Virginia-Standby`, AWS runtime `nodejs24.x`. `agents.privatedao.org` resolves to the Virginia API Gateway; live `/api/health` returned 200 with service version 1.7.6 on 2026-11-28. Keep its backend deployment in its own repository. This is the PrivatePAY/x402 and MagicBlock settlement backend; the `/auctions` product is separate. Read `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md` before relevant changes. |
 | Wallet AI API | Existing wallet analysis API in AWS `us-east-1`; it receives questions and public catalog context, not wallet secrets. |
-| Wallet API and EVM routes | API Gateway `rhp4rjefsk` and Lambda `pdao-wallet-beta-api` in `us-east-1`; Lambda runtime `nodejs24.x`; API JWT authorizer issuer `https://auth.pdaowallet.com/`, audience `https://wallet.privatedao.org/api`. EVM market and LI.FI quote/status routes are deployed and JWT-protected. |
+| Wallet API and EVM routes | API Gateway `rhp4rjefsk` and Lambda `pdao-wallet-beta-api` in `us-east-1`; Lambda runtime `nodejs24.x`; API JWT authorizer issuer `https://auth.pdaowallet.com/`, audience `https://wallet.privatedao.org/api`. EVM market-assets, market-prices, LI.FI quote/status, and transfer routes are deployed and JWT-protected. On 2026-11-28 the local reproducible backend package, CloudFormation `WalletFunctionCodeS3Key`, and live Lambda `CodeSha256` all matched SHA-256 `c06d9e03ed5f6ce1ea3832eca913ba5016ac0eff3d18732fe7cb92d6705964a6`; the backend stack is `UPDATE_COMPLETE`. EVM asset reads use `JUPITER_TRADE_RPC_SECRET_ARN`, resolving to `privatedao/wallet/solana-mainnet-rpc`; its metadata describes the shared Alchemy credential and the code accepts `ALCHEMY_API_KEY` plus optional `SHYFT_API_KEY`. No separate `ALCHEMY_API_SECRET_ARN` is required by this implementation. The Lambda also references `privatedao/wallet/lifi-api-key`; its description is “PDAO Wallet LI.FI API key” with no temporary marker. The code requires JSON field `LIFI_API_KEY` and sends it as `x-lifi-api-key`. The similarly named `pdao/wallet/lifi-api-key` secret does not exist. Secret values were not read. API routes return 401 without a JWT; authenticated market/quote operation still requires a signed-in wallet session to verify end-to-end. |
+| Runtime pinning | Wallet `.nvmrc`, package engine, CI and Amplify build commands pin Node `24.10.0`. The live Virginia Wallet and Agent Exchange Lambda configurations report AWS runtime `nodejs24.x`. |
 | Web hosting | Source build app `d1yr54h1b2l04l`; domain artifact app `d2iwf2bo6lci0r`; public custom domain `https://pdaowallet.com/`. Both receive the same CI-verified release artifact through the rollback-capable GitHub Actions workflow. |
 
 ## Identity and authorization status

@@ -103,7 +103,7 @@ export function SettingsPage({
             <span className="settings-card-icon"><ShieldCheck size={18} aria-hidden="true" /></span>
             <div><h2>Sign-in and data</h2><p>{authenticated
               ? 'You are signed in to your PDAO account.'
-              : 'Wallet features remain available without an account sign-in.'}</p></div>
+              : 'Browsing is available without sign-in; protected quotes and account tools require it.'}</p></div>
           </div>
           <div className="settings-security-note">
             <ShieldCheck size={17} aria-hidden="true" />
