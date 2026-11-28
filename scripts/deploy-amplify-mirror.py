@@ -75,7 +75,40 @@ def start_source_release(commit: str, reason: str) -> str:
     job_id = summary.get("jobId")
     if not job_id:
         raise RuntimeError("Amplify did not return a source release job ID.")
-    print(f"Started source Amplify job {job_id} for commit {commit}.")
+    print(f"Started source Amplify job {job_id}; checking its resolved source commit.")
+    return job_id
+
+
+def assert_job_commit(job: dict, expected_commit: str, purpose: str) -> None:
+    summary = job.get("summary", job)
+    actual_commit = summary.get("commitId", "")
+    if not isinstance(actual_commit, str) or actual_commit.lower() != expected_commit.lower():
+        raise RuntimeError(
+            f"Amplify {purpose} resolved commit {actual_commit or 'missing'}, "
+            f"expected {expected_commit}."
+        )
+
+
+def retry_source_release(previous: dict, expected_commit: str) -> str:
+    previous_job_id = previous.get("jobId")
+    if not previous_job_id:
+        raise RuntimeError("The previous successful Amplify release has no job ID.")
+    previous_commit = previous.get("commitId", "")
+    if not isinstance(previous_commit, str) or previous_commit.lower() != expected_commit.lower():
+        raise RuntimeError("The rollback source does not match the previous release commit.")
+    response = amplify.start_job(
+        appId=SOURCE_APP,
+        branchName=BRANCH,
+        jobType="RETRY",
+        jobId=previous_job_id,
+        jobReason=f"Rollback to verified Amplify job {previous_job_id}"[:255],
+    )
+    summary = response.get("jobSummary", {})
+    job_id = summary.get("jobId")
+    if not job_id:
+        raise RuntimeError("Amplify did not return a rollback retry job ID.")
+    assert_job_commit(summary, expected_commit, "rollback retry")
+    print(f"Started rollback retry job {job_id} from verified job {previous_job_id}.")
     return job_id
 
 
@@ -147,9 +180,21 @@ def deploy_commit(commit: str, reason: str) -> None:
     expected_digest, _ = source_config_digest(commit)
     source_job_id = start_source_release(commit, reason)
     source_job = wait_for_job(SOURCE_APP, source_job_id)
+    assert_job_commit(source_job, commit, "source release")
     mirror_job_id = deploy_mirror(build_artifact_url(source_job))
     wait_for_job(DOMAIN_APP, mirror_job_id)
     verify_public_config(expected_digest, commit)
+
+
+def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
+    expected_digest, _ = source_config_digest(previous_commit)
+    retry_job_id = retry_source_release(previous, previous_commit)
+    source_job = wait_for_job(SOURCE_APP, retry_job_id)
+    assert_job_commit(source_job, previous_commit, "rollback retry")
+    mirror_job_id = deploy_mirror(build_artifact_url(source_job))
+    wait_for_job(DOMAIN_APP, mirror_job_id)
+    verify_public_config(expected_digest, previous_commit)
+    print(f"Restored both Amplify apps from the successful source job for {previous_commit}.")
 
 
 def main() -> int:
@@ -174,7 +219,7 @@ def main() -> int:
             flush=True,
         )
         try:
-            deploy_commit(previous_commit, f"Rollback after failed wallet release {commit}")
+            rollback_to_previous_release(previous, previous_commit)
         except Exception as rollback_error:
             print(
                 f"::error::Automatic rollback also failed ({type(rollback_error).__name__}). "
