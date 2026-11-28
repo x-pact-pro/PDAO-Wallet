@@ -5,6 +5,7 @@ const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
 const nativeClientId = 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5'
 const nativeCallback = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
+const obsoleteNativeCallback = `org.privatedao.wallet://${tenant}/capacitor/org.privatedao.wallet/callback`
 const origins = [
   'https://pdaowallet.com',
   'https://www.pdaowallet.com',
@@ -100,12 +101,20 @@ const nativeAdditions = {
   callbacks: [nativeCallback],
   allowed_logout_urls: [nativeCallback],
 }
+const nativeObsoleteValues = {
+  callbacks: [obsoleteNativeCallback],
+  allowed_logout_urls: [obsoleteNativeCallback],
+}
 const nativePatch = {}
 for (const [field, wanted] of Object.entries(nativeAdditions)) {
   const existing = nativeCurrent[field] ?? []
   assert.ok(Array.isArray(existing) && existing.every(value => typeof value === 'string'))
-  const missing = wanted.filter(value => !existing.includes(value))
-  if (missing.length) nativePatch[field] = [...existing, ...missing]
+  const obsolete = new Set(nativeObsoleteValues[field])
+  const retained = existing.filter(value => !obsolete.has(value))
+  const missing = wanted.filter(value => !retained.includes(value))
+  if (missing.length || retained.length !== existing.length) {
+    nativePatch[field] = [...retained, ...missing]
+  }
 }
 if (Object.keys(nativePatch).length) {
   assert.deepEqual(await readNative(), nativeCurrent, 'Wallet Android application changed during review')
@@ -117,7 +126,9 @@ if (Object.keys(nativePatch).length) {
 }
 const nativeFinal = await readNative()
 for (const [field, wanted] of Object.entries(nativeAdditions)) {
-  assert.deepEqual(new Set(nativeFinal[field]), new Set([...(nativeCurrent[field] ?? []), ...wanted]))
+  const obsolete = new Set(nativeObsoleteValues[field])
+  const expected = [...(nativeCurrent[field] ?? []).filter(value => !obsolete.has(value)), ...wanted]
+  assert.deepEqual(new Set(nativeFinal[field]), new Set(expected))
 }
 
 for (const connection of loginConnections) {

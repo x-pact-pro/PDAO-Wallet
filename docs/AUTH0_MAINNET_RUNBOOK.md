@@ -66,7 +66,9 @@ Test the connection in Auth0, then verify a fresh sign-in from
 on `auth.pdaowallet.com`.
 
 The existing web and Android clients remain enabled on Google, Twitter, and
-username/password. No Auth0 connection or MFA policy should be weakened to
+username/password. The Android client must allow only the branded Auth0
+callback; the retired tenant-host callback has been removed and is pruned by
+the production reconciliation script. No Auth0 connection or MFA policy should be weakened to
 work around the redirect defect.
 
 The web runtime, Android app, Wallet API Gateway JWT authorizer, Wallet Lambda,
