@@ -50,8 +50,9 @@ python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
 
 ## Remaining release steps
 
-1. `public/privacy.html` is still labeled as a launch draft. The product owner
-   must approve the final policy before submission.
+1. The product owner approved the updated privacy policy wording on 28 November
+   2026. Production still serves the prior page with its draft banner; deploy
+   the approved version before submitting the listing.
 2. The account owner signs in to Mozilla Add-ons, uploads the XPI and matching
    source archive, completes the data-collection disclosure, and submits the
    listing. The account owner completes any CAPTCHA in the browser.
