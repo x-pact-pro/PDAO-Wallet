@@ -9,6 +9,11 @@ import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.PDAO_GITHUB_PAGES === '1' ? '/PDAO-Wallet-Experience/' : '/',
+  resolve: {
+    alias: [
+      { find: /^@lightprotocol\/hasher\.rs$/, replacement: '@lightprotocol/hasher.rs/slim' },
+    ],
+  },
   plugins: [react(), localVoiceDevPlugin(process.env.PDAO_VOICE_LOCAL_DEV === '1'),
     voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN), {
       name: 'spr-hosted-bootstrap',
@@ -63,14 +68,28 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          maxSize: 3_500_000,
           groups: [
             { name: 'walletconnect-pay-sdk', test: /node_modules[\\/](?:@walletconnect[\\/]pay|brotli)[\\/]/, priority: 37, includeDependenciesRecursively: false },
-            { name: 'privacy-rings', test: /node_modules[\\/](?:@heliuslabs[\\/]spr|@lightprotocol[\\/]hasher\.rs|@phala[\\/]dcap-qvl)[\\/]/, priority: 36, includeDependenciesRecursively: false },
+            { name: 'privacy-rings', test: /node_modules[\\/](?:@heliuslabs[\\/]spr|@lightprotocol[\\/]hasher\.rs|@phala[\\/]dcap-qvl)[\\/]/, priority: 36, maxSize: 3_500_000, includeDependenciesRecursively: false },
             { name: 'mobile-wallet', test: /node_modules[\\/](?:@solana-mobile[\\/]|@solana[\\/]wallet-standard-chains[\\/]|@wallet-standard[\\/]wallet[\\/]|lit[\\/]|qrcode[\\/])/, priority: 35 },
             { name: 'react-core', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
             { name: 'auth0', test: /node_modules[\\/]@auth0[\\/]/, priority: 25 },
             { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 20 },
-            { name: 'vendor', test: /node_modules[\\/]/, priority: 10 },
+            { name: 'vendor', test: /node_modules[\\/]/, priority: 10, maxSize: 3_500_000 },
+          ],
+        },
+      },
+    },
+  },
+  worker: {
+    format: 'es',
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          maxSize: 3_500_000,
+          groups: [
+            { name: 'privacy-worker-provider', test: /node_modules[\\/](?:@heliuslabs[\\/]spr|@lightprotocol[\\/]hasher\.rs|@phala[\\/]dcap-qvl)[\\/]/, priority: 10, maxSize: 3_500_000, includeDependenciesRecursively: false },
           ],
         },
       },
