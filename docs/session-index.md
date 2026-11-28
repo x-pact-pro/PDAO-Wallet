@@ -1,6 +1,6 @@
 # PDAO Wallet session index
 
-Updated: 2026-11-27. This index reconciles the original brief with the current
+Updated: 2026-11-28. This index reconciles the original brief with the current
 Wallet source, deployed AWS resources, and verified gaps. It is a navigation
 and handoff aid, not proof that unfinished product features are complete.
 
@@ -12,6 +12,34 @@ feel like a quiet premium financial institution, with vivid live-market and
 trading surfaces. Keep the three distributions aligned while adapting to each
 platform. The Android app is rebuilt in this repo, with target SDK 35; do not
 base it on an old local Android project.
+
+## Current release gate — 2026-11-28
+
+- Production Wallet source remains `main` at `39e2cdd3721e0595738c03bc16d2dba6908edaec`.
+  PR [#27](https://github.com/x-pact-pro/PDAO-Wallet/pull/27) is open and has
+  not been merged or deployed. Its changes remove the retired Android Auth0
+  tenant callback, clarify protected-quote sign-in copy, and add Arc to the EVM
+  network inventory test.
+- Local checks on Node `24.10.0` passed for TypeScript, web build, Firefox
+  packaging, security-boundary checks, and the focused EVM tests; `npm audit`
+  reported zero vulnerabilities. The latest GitHub `verify` job never started:
+  GitHub rejected it because of failed account payments or the Actions spending
+  limit. The Android jobs were consequently skipped. The CI/release gate must
+  be restored before merging or deploying this PR.
+- This repository is private. Do not make it public to avoid hosted-runner
+  charges. GitHub documents self-hosted runners as free of GitHub Actions
+  runner-minute charges, but currently no runner is registered. Do not enable
+  self-hosted jobs on a developer workstation without an isolated runner
+  environment and workflow access review.
+- The live Wallet Lambda exposes JWT-protected EVM market and LI.FI routes for
+  Ethereum, Base, Arbitrum, Robinhood Chain, and Arc. Unauthenticated route
+  access returns `401`; a signed-in user quote has not been verified in the
+  shared browser session yet. Wallet signing remains an explicit user action.
+- A reproducible Firefox XPI was built with Node `24.10.0` from the PR source;
+  its source archive and AMO handoff are documented in
+  [AMO_SUBMISSION.md](AMO_SUBMISSION.md). AMO account submission is pending.
+  The public privacy policy still labels itself a draft and must be finalized
+  before listing.
 
 The source brief is [PDAO-WALLET-CODEX-BRIEF.md](</home/x-pact/Desktop/PDAO-WALLET-CODEX-BRIEF.md>).
 It remains a product reference, but its original single-repo deployment
