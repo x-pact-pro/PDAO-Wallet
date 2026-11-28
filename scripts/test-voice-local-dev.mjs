@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { get } from 'node:http'
+import { request } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build, createServer, resolveConfig } from 'vite'
@@ -28,28 +28,45 @@ test('explicit dev option overlays only the exact localhost response without cha
   const server = await createServer({ root, configFile: false, logLevel: 'silent', plugins: [localVoiceDevPlugin(true)] })
   servers.push(server)
   await server.listen()
-  const response = await fetch('http://localhost:5173/pdao-config.js?cache=fixture')
+  const address = server.httpServer.address()
+  assert.ok(address && typeof address === 'object')
+  assert.ok(address.address === '127.0.0.1' || address.address === '::1')
+  const requestLocal = (path, method = 'GET', host = `localhost:${address.port}`) => new Promise((resolve, reject) => {
+    const req = request({
+      hostname: address.address,
+      family: address.family === 'IPv6' ? 6 : 4,
+      port: address.port,
+      path,
+      method,
+      headers: { Host: host },
+    }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(chunk))
+      response.on('end', () => resolve({
+        status: response.statusCode,
+        headers: response.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+  const response = await requestLocal('/pdao-config.js?cache=fixture')
   assert.equal(response.status, 200)
-  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.equal(response.headers['cache-control'], 'no-store')
   const sandbox = { window: {} }
-  runInNewContext(await response.text(), sandbox)
+  runInNewContext(response.body, sandbox)
   assert.equal(sandbox.window.PDAO_CONFIG.voice.origin, 'http://127.0.0.1:8787')
   assert.equal(sandbox.window.PDAO_CONFIG.voice.retained, true)
   assert.equal(sandbox.window.PDAO_CONFIG.auth0.clientId, 'public-fixture')
   assert.ok(Object.isFrozen(sandbox.window.PDAO_CONFIG))
   assert.ok(Object.isFrozen(sandbox.window.PDAO_CONFIG.voice))
   assert.equal(await readFile(join(root, 'public/pdao-config.js'), 'utf8'), original)
-  assert.equal((await fetch('http://localhost:5173/pdao-config.js', { method: 'HEAD' })).status, 200)
-  assert.equal((await fetch('http://localhost:5173/pdao-config.js', { method: 'POST' })).status, 405)
-  const otherHostStatus = await new Promise((resolve, reject) => {
-    get('http://localhost:5173/pdao-config.js', { headers: { Host: '127.0.0.1:5173' } }, result => {
-      result.resume()
-      resolve(result.statusCode)
-    }).on('error', reject)
-  })
-  assert.equal(otherHostStatus, 403)
+  assert.equal((await requestLocal('/pdao-config.js', 'HEAD')).status, 200)
+  assert.equal((await requestLocal('/pdao-config.js', 'POST')).status, 405)
+  assert.equal((await requestLocal('/pdao-config.js', 'GET', `127.0.0.1:${address.port}`)).status, 403)
   await rm(join(root, 'public/pdao-config.js'))
-  assert.equal((await fetch('http://localhost:5173/pdao-config.js')).status, 503)
+  assert.equal((await requestLocal('/pdao-config.js')).status, 503)
 })
 
 test('ordinary unconfigured dev remains unchanged', async t => {
