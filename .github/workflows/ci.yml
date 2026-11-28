@@ -5,6 +5,7 @@ on:
     branches: [main, codex/unified-product-repair]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
