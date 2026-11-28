@@ -141,7 +141,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
-  settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Market quotes require sign-in; transactions still need your wallet’s approval.' },
+  settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Protected quotes require sign-in; transactions still need your wallet’s approval.' },
   ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
 }
 
