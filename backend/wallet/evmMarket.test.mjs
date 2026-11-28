@@ -46,6 +46,9 @@ const chains = {
       nativeToken: { chainId: 42161, address: destinationToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
     { id: 4663, chainType: 'EVM', mainnet: true, name: 'Robinhood Chain', diamondAddress: router,
       nativeToken: { chainId: 4663, address: destinationToken, decimals: 18, name: 'Ether', symbol: 'ETH' } },
+    { id: 5042, chainType: 'EVM', mainnet: true, name: 'Arc', diamondAddress: router,
+      nativeToken: { chainId: 5042, address: '0x3600000000000000000000000000000000000000',
+        decimals: 6, name: 'USD Coin', symbol: 'USDC' } },
   ],
 }
 const quoteResponse = (feeCost = {}) => ({
@@ -153,7 +156,7 @@ function quoteUpstream(quote = quoteResponse()) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Wallet EVM market and LI.FI backend', () => {
-  it('keeps the EVM market and route network list aligned across all four supported mainnets', async () => {
+  it('keeps the EVM market and route network list aligned across all five supported mainnets', async () => {
     const p = packaged(quoteUpstream())
     const result = await p.call(event('GET', '/v1/market/networks'))
     expect(result.statusCode).toBe(200)
@@ -162,6 +165,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
       { chainId: 8453, name: 'Base', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
       { chainId: 42161, name: 'Arbitrum One', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
       { chainId: 4663, name: 'Robinhood Chain', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+      { chainId: 5042, name: 'Arc', nativeSymbol: 'USDC', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
     ]))
   })
 
