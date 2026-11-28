@@ -97,8 +97,9 @@ jobs:
             SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -path '*/cmdline-tools/*/bin/sdkmanager' -type f 2>/dev/null | head -n 1)"
           fi
           test -x "$SDKMANAGER" || { echo "Android command-line SDK tools unavailable"; exit 1; }
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;35.0.0"
       - name: Set up Gradle wrapper caching
         uses: gradle/actions/setup-gradle@v4
       - name: Build twice and compare candidate artifacts
@@ -183,8 +184,9 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" 'platforms;android-36' 'build-tools;35.0.0'
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build debug APK and check packaged candidate assets
         id: package_apk
         run: |
@@ -263,8 +265,9 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           image='system-images;android-36;default;x86_64'
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" 'platform-tools' 'emulator' "$image"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' "$image"
           export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-android-user"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"

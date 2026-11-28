@@ -18,7 +18,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash runner \
-    && install -d -o runner -g runner "${RUNNER_HOME}" "${ANDROID_HOME}/cmdline-tools" /tmp/android-cli \
+    && install -d -o runner -g runner "${RUNNER_HOME}" "${ANDROID_HOME}" "${ANDROID_HOME}/cmdline-tools" /tmp/android-cli \
     && curl -fsSL \
        "https://github.com/actions/runner/releases/download/v${ACTIONS_RUNNER_VERSION}/actions-runner-linux-x64-${ACTIONS_RUNNER_VERSION}.tar.gz" \
        -o /tmp/actions-runner.tar.gz \
