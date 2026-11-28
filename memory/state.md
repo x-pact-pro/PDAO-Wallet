@@ -5,6 +5,15 @@ Most recent state is always at the top.
 
 ---
 
+## 2026-11-28 — a162b06
+
+**Commit:** `a162b06` — Verify exact Amplify release provenance and rollback
+**auth0Enabled:** true
+**Triggered by:** X-PACT
+
+---
+
+
 ## 2026-11-27 — b921b24
 
 **Commit:** `b921b24` — fix: improve EVM token selection and Arc precision

@@ -1,17 +1,17 @@
 {
   "_meta": {
-    "generated": "2026-11-27T23:22:00Z",
+    "generated": "2026-11-28T00:46:12Z",
     "generator": "memory/update.sh",
     "schema": "1.0"
   },
   "commit": {
-    "sha": "b921b24143c3f4b33e79903fb9b409dd247e6c6c",
-    "short": "b921b24",
-    "message": "fix: improve EVM token selection and Arc precision",
-    "date": "2026-11-28T01:21:39+02:00",
+    "sha": "a162b060b7b9b415dad4d27b3822a0e0fdc49d20",
+    "short": "a162b06",
+    "message": "Verify exact Amplify release provenance and rollback",
+    "date": "2026-11-28T02:45:52+02:00",
     "branch": "main",
     "author": "X-PACT Agent",
-    "files_changed": 7
+    "files_changed": 3
   },
   "deployment": {
     "amplify_app_id": "d1yr54h1b2l04l",
