@@ -5,6 +5,7 @@ on:
     paths:
       - 'auth0/config.json'
       - 'scripts/register-wallet-web-origins.mjs'
+      - 'scripts/auth0-wallet-origin-reconcile.mjs'
       - 'android/app/src/main/AndroidManifest.xml'
       - '.github/workflows/auth0-deploy.yml'
     branches: [main]

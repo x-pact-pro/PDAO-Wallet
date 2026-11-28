@@ -89,9 +89,12 @@ needed to reach an authenticated EVM quote.
 
 `.github/workflows/auth0-deploy.yml` runs only on `main` and uses the protected
 GitHub secret `AUTH0_DEPLOY_CLIENT_SECRET`. It runs
-`scripts/register-wallet-web-origins.mjs`, which merges the production web
+`scripts/register-wallet-web-origins.mjs`, which reconciles the production web
 callbacks/origins/logout URLs, the Android custom-domain callback, and the
-approved sign-in connections into the two current clients.
+approved sign-in connections in the two current clients. The web client
+reconciliation removes only the verified retired
+`wallet.privatedao.org` and GitHub Pages wallet origins while preserving active
+production, Amplify, Firefox, Chrome, localhost, and Android callbacks.
 
 The workflow deliberately does not run a tenant-wide Auth0 Deploy import.
 `auth0/tenant.yaml` is an older export containing the legacy SPA and stale

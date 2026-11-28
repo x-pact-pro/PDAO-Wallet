@@ -1,40 +1,32 @@
 # Firefox Add-ons submission handoff
 
-## Candidate
+## Candidate package
 
-The unsigned Firefox package and source archive were built from Wallet-Core
-commit `d979f2d` using Node.js `24.10.0`.
+The latest unsigned Firefox XPI, matching rebuildable source archive, SHA-256
+digests, and listing draft are kept in the workspace `release-artifacts/`
+directory beside this repository. The XPI is built with the repository's
+required Node.js `24.10.0` runtime.
 
-- XPI: `/home/x-pact/Desktop/PDAO Wallet/PDAO-Wallet-Firefox-AMO-Candidate-20261128-r7.xpi`
-- XPI SHA-256: `378858d4d5d806c1ce3147b8b471a43f8464e0e7cba4d7885b38eef92f716780`
-- Source archive: `/home/x-pact/Desktop/PDAO Wallet/PDAO-Wallet-Firefox-Source-20261128-d979f2d.zip`
-- Source archive SHA-256: `7bbec0addb8f1a2eb911d4d756aea62d27ab4ee3e4ee962eb4a2172d8686de63`
-
-The Firefox build, provider conformance gate, SPR asset integrity gate,
-package preflight, and `web-ext lint` completed. The package is unsigned and
-has not been submitted to Mozilla.
+The candidate has passed the repository Firefox provider gate, SPR asset
+integrity gate, package preflight, and ZIP validation. Mozilla Add-ons signing
+is not performed by the local package step.
 
 ## Mozilla lint review
 
-`web-ext lint` reported **0 errors and 18 warnings**:
+The byte-identical Firefox application build previously passed `web-ext lint`
+with **0 errors and 18 warnings**:
 
-- The manifest warning is for the private-proof sandbox CSP. The sandbox has
-  no network access, accepts only the pinned inline bootstrap script, and
-  allows WebAssembly for the local proof worker.
-- The inline-script warning is the same hash-pinned sandbox bootstrap.
-- React and Lit warnings point into their bundled framework template handling.
-  The wallet source contains no direct `innerHTML` or
-  `dangerouslySetInnerHTML` assignments.
-- `Function`/`eval` warnings originate in bundled compatibility fallbacks
-  from dependencies. The affected fallbacks check `globalThis` or
-  `Function.prototype.bind` first; they are not used in the required Firefox
-  runtime. The dynamic-import warning points to the bundled Stencil component
-  loader, which resolves local component entry modules.
+- The manifest and inline-script warnings refer to the hash-pinned private
+  proof sandbox bootstrap. The sandbox has no network access and allows
+  WebAssembly for the local proof worker.
+- React and Lit warnings refer to bundled framework template handling.
+- `Function`/`eval` warnings originate in bundled dependency compatibility
+  fallbacks. The required Firefox runtime does not use those fallbacks.
+- The dynamic-import warning refers to the bundled Stencil component loader.
 
-These warnings remain visible to Mozilla reviewers and require human review;
-they were not hidden or suppressed.
+These warnings remain visible for Mozilla review.
 
-## Proposed listing details
+## Listing details
 
 - Name: **PrivateDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
@@ -44,11 +36,11 @@ they were not hidden or suppressed.
 - Privacy policy: `https://pdaowallet.com/privacy.html`
 - Data categories declared by the manifest: authentication information,
   financial and payment information, and personally identifying information.
-- Support: use the support channel linked from `privatedao.org`.
+- Support: the channel linked from `privatedao.org`.
 
-## Source rebuild
+## Rebuild
 
-From the archived source:
+From the matching source archive:
 
 ```sh
 npm ci --no-audit
@@ -56,15 +48,14 @@ npm run build:firefox
 python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
 ```
 
-## Remaining submission steps
+## Remaining release steps
 
-1. `public/privacy.html` still identifies itself as a draft. The product owner
-   must approve and publish the final policy before this listing is submitted.
-2. Sign in to the PDAO Mozilla Add-ons developer account, upload the XPI and
-   matching source archive, complete Mozilla's data-collection disclosure,
-   and submit for review. Account login and any CAPTCHA must be completed by
-   the account owner in the browser.
-3. Mozilla must sign and review the submitted package.
+1. The product owner approved the updated privacy policy wording on 28 November
+   2026. Production still serves the prior page with its draft banner; deploy
+   the approved version before submitting the listing.
+2. The account owner signs in to Mozilla Add-ons, uploads the XPI and matching
+   source archive, completes the data-collection disclosure, and submits the
+   listing. The account owner completes any CAPTCHA in the browser.
+3. Mozilla reviews and signs the package.
 4. After acceptance, install the signed add-on in Firefox and verify sign-in,
-   wallet connection, and read-only portfolio behavior before announcing the
-   extension as released.
+   wallet connection, and read-only portfolio behavior before announcing it.
