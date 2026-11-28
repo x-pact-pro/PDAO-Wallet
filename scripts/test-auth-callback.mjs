@@ -6,6 +6,7 @@ import {
   openChromeAuthUrl, openExtensionAuthUrl,
 } from '../src/lib/chromeAuth.ts'
 import { finishManualSignIn, signInSection } from '../src/lib/signInDestination.ts'
+import { reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
 
 const redirect = 'org.privatedao.wallet://tenant.us.auth0.com/capacitor/org.privatedao.wallet/callback'
 assert.equal(isNativeAuthCallback(`${redirect}?code=example&state=transaction`, redirect), true)
@@ -35,6 +36,50 @@ assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.c
 assert.match(firefoxRegistration, /firefoxRedirect = 'https:\/\/b5e8c2353dc9056fa1e75970e29862c4ae66729a\.extensions\.allizom\.org'/)
 assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
 assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
+
+const originAdditions = {
+  callbacks: ['https://pdaowallet.com/auth/callback', 'https://firefox-extension.example/callback'],
+  web_origins: ['https://pdaowallet.com'],
+  allowed_logout_urls: ['https://pdaowallet.com/'],
+}
+const retiredOrigins = {
+  callbacks: ['https://wallet.privatedao.org/auth/callback', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback'],
+  web_origins: ['https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
+  allowed_origins: ['https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
+  allowed_logout_urls: ['https://wallet.privatedao.org/', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/'],
+}
+const existingOrigins = {
+  callbacks: [
+    'http://localhost:5173/auth/callback',
+    'https://wallet.privatedao.org/auth/callback',
+    'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
+  ],
+  web_origins: ['https://x-pact-pro.github.io', 'https://wallet.privatedao.org'],
+  allowed_origins: ['https://wallet.privatedao.org', 'https://agent.privatedao.org'],
+  allowed_logout_urls: [
+    'http://localhost:5173/',
+    'https://wallet.privatedao.org/',
+    'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
+  ],
+}
+const reconciledOrigins = reconcileWalletOrigins(existingOrigins, originAdditions, retiredOrigins)
+assert.deepEqual(reconciledOrigins.patch.callbacks, [
+  'http://localhost:5173/auth/callback',
+  'https://pdaowallet.com/auth/callback',
+  'https://firefox-extension.example/callback',
+])
+assert.deepEqual(reconciledOrigins.patch.web_origins, ['https://pdaowallet.com'])
+assert.deepEqual(reconciledOrigins.patch.allowed_origins, ['https://agent.privatedao.org'])
+assert.deepEqual(reconciledOrigins.patch.allowed_logout_urls, [
+  'http://localhost:5173/',
+  'https://pdaowallet.com/',
+])
+assert.deepEqual(
+  reconcileWalletOrigins(reconciledOrigins.expected, originAdditions, retiredOrigins).patch,
+  {},
+  'Origin reconciliation must be idempotent',
+)
+assert.throws(() => reconcileWalletOrigins({ callbacks: 'not-an-array' }, originAdditions, retiredOrigins), /array of strings/)
 
 globalThis.window = { location: { protocol: 'chrome-extension:' } }
 let nextCallback = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/callback?code=example&state=transaction'

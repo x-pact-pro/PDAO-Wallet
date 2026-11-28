@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
 
 const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
@@ -23,6 +24,24 @@ const additions = {
   web_origins: origins,
   allowed_logout_urls: [...origins.map(origin => `${origin}/`), `${firefoxRedirect}/`],
 }
+const retired = {
+  callbacks: [
+    'https://wallet.privatedao.org/auth/callback',
+    'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
+  ],
+  web_origins: [
+    'https://wallet.privatedao.org',
+    'https://x-pact-pro.github.io',
+  ],
+  allowed_origins: [
+    'https://wallet.privatedao.org',
+    'https://x-pact-pro.github.io',
+  ],
+  allowed_logout_urls: [
+    'https://wallet.privatedao.org/',
+    'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
+  ],
+}
 const publicRuntimeConfig = await readFile(new URL('../public/pdao-config.js', import.meta.url), 'utf8')
 const androidManifest = await readFile(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8')
 assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/,
@@ -33,7 +52,7 @@ assert.match(androidManifest, /android:host="auth\.pdaowallet\.com"/,
   'The Android Auth0 callback must use the branded Auth0 custom domain.')
 assert.doesNotMatch(androidManifest, /android:host="dev-xojmajo443e15z7n\.us\.auth0\.com"/,
   'The Auth0 tenant hostname must not be registered as an Android login callback.')
-const fields = ['client_id', 'app_type', ...Object.keys(additions)].join(',')
+const fields = ['client_id', 'app_type', ...new Set([...Object.keys(additions), ...Object.keys(retired)])].join(',')
 const management = `https://${tenant}/api/v2`
 const target = `${management}/clients/${walletClientId}`
 const config = JSON.parse(await readFile(new URL('../auth0/config.json', import.meta.url), 'utf8'))
@@ -67,13 +86,7 @@ const read = () => request(`${target}?fields=${fields}&include_fields=true`, { h
 const current = await read()
 assert.equal(current.client_id, walletClientId)
 assert.equal(current.app_type, 'spa')
-const patch = {}
-for (const [field, wanted] of Object.entries(additions)) {
-  const existing = current[field] ?? []
-  assert.ok(Array.isArray(existing) && existing.every(value => typeof value === 'string'))
-  const missing = wanted.filter(value => !existing.includes(value))
-  if (missing.length) patch[field] = [...existing, ...missing]
-}
+const { patch, expected } = reconcileWalletOrigins(current, additions, retired)
 if (Object.keys(patch).length) {
   assert.deepEqual(await read(), current, 'Wallet application changed during review')
   await request(target, {
@@ -83,8 +96,11 @@ if (Object.keys(patch).length) {
   }, 'Update Wallet origins')
 }
 const final = await read()
-for (const [field, wanted] of Object.entries(additions)) {
-  assert.deepEqual(new Set(final[field]), new Set([...(current[field] ?? []), ...wanted]))
+for (const [field, wanted] of Object.entries(expected)) {
+  assert.deepEqual(new Set(final[field]), new Set(wanted), `Unexpected Auth0 Wallet ${field}`)
+  for (const obsolete of retired[field] ?? []) {
+    assert.ok(!final[field].includes(obsolete), `Retired Auth0 Wallet origin remained in ${field}`)
+  }
 }
 
 const nativeTarget = `${management}/clients/${nativeClientId}`
@@ -159,4 +175,4 @@ for (const connection of loginConnections) {
   assert.ok(enabledIds.has(nativeClientId), `${connection.name} is not enabled for Wallet Android`)
 }
 
-console.log('Verified Wallet web origins, Android callbacks, and three Auth0 login connections for web and Android.')
+console.log('Reconciled Wallet web origins, removed verified retired hosts, and verified Android callbacks and three Auth0 login connections.')
