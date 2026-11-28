@@ -486,8 +486,9 @@ async function quote(event, reply) {
       toToken: body.toToken,
       fromAddress: body.fromAddress,
       toAddress: body.toAddress,
+      // The pdao-wallet integrator is configured for 25 bps by default.
+      // Passing `fee=0.0025` adds another 25 bps and double-charges the user.
       integrator: LIFI_INTEGRATOR,
-      fee: LIFI_INTEGRATOR_FEE,
       slippage: String(body.slippage ?? 0.005),
     }
     if (body.fromAmount !== undefined) params.fromAmount = body.fromAmount

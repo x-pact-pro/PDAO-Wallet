@@ -143,7 +143,7 @@ function quoteUpstream(quote = quoteResponse()) {
     if (parsed.pathname === '/v1/quote') {
       expect(init.headers['x-lifi-api-key']).toBe(apiKey)
       expect(parsed.searchParams.get('integrator')).toBe('pdao-wallet')
-      expect(parsed.searchParams.get('fee')).toBe('0.0025')
+      expect(parsed.searchParams.has('fee')).toBe(false)
       return Response.json(quote)
     }
     throw Error(`Unexpected upstream path ${parsed.pathname}`)
@@ -216,7 +216,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(upstream).not.toHaveBeenCalled()
   })
 
-  it('uses the LI.FI secret header and returns a validated fee-bearing quote for explicit wallet review', async () => {
+  it('uses the LI.FI configured 25 bps fee once and returns a validated quote for wallet review', async () => {
     const upstream = quoteUpstream()
     const p = packaged(upstream)
     const result = await p.call(event('POST', '/v1/trade/lifi/quote', {
