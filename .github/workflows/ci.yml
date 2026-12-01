@@ -265,7 +265,9 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          image='system-images;android-36;default;x86_64'
+          # API 35 is the installed runtime smoke target; Android release still compiles against SDK 36.
+          # Keep the emulator in the isolated offline namespace.
+          image='system-images;android-35;default;x86_64'
           python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' "$image"
