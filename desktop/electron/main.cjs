@@ -1,55 +1,50 @@
 'use strict'
 const { app, BrowserWindow, shell, session } = require('electron')
-const path = require('node:path')
-const fs = require('node:fs')
 
-const ALLOWED_ORIGINS = new Set([
-  'https://pdaowallet.com',
-  'https://www.pdaowallet.com',
-  'https://auth.pdaowallet.com',
-  'https://main.d1yr54h1b2l04l.amplifyapp.com',
-  'https://main.d2iwf2bo6lci0r.amplifyapp.com'
-])
-function isAllowedExternal(url) {
+const WALLET_URL = 'https://pdaowallet.com/'
+const APP_ORIGINS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com', 'https://auth.pdaowallet.com'])
+function safeUrl(raw) {
   try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'https:' && ALLOWED_ORIGINS.has(parsed.origin)
-  } catch { return false }
+    const url = new URL(raw)
+    return url.protocol === 'https:' ? url : null
+  } catch { return null }
 }
-function createWindow() {
+function openSafeExternal(raw) {
+  const url = safeUrl(raw)
+  if (url) void shell.openExternal(url.href)
+}
+function makeWindow() {
   const win = new BrowserWindow({
-    width: 1200, height: 900, minWidth: 900, minHeight: 620,
-    title: 'PDAO Wallet — Linux Beta',
-    show: false,
+    width: 1200, height: 900, minWidth: 920, minHeight: 640,
+    title: 'PDAO Wallet — Linux Beta', show: false,
+    backgroundColor: '#130e11',
     webPreferences: {
       partition: 'persist:pdao-wallet-linux',
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      webSecurity: true,
+      sandbox: true, contextIsolation: true,
+      nodeIntegration: false, webSecurity: true,
       allowRunningInsecureContent: false
     }
   })
   win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternal(url)) shell.openExternal(url)
+    openSafeExternal(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) {
-      event.preventDefault()
-      if (isAllowedExternal(url)) shell.openExternal(url)
-    }
+  win.webContents.on('will-navigate', (event, raw) => {
+    const url = safeUrl(raw)
+    if (url && APP_ORIGINS.has(url.origin)) return
+    event.preventDefault()
+    openSafeExternal(raw)
   })
-  win.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(false)
-  })
-  win.webContents.session.setPermissionCheckHandler((_wc, permission) => false)
-  win.loadFile(path.join(__dirname, '..', 'dist-linux', 'index.html'))
+  void win.loadURL(WALLET_URL)
 }
 app.whenReady().then(() => {
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
-  createWindow()
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
+  const walletSession = session.fromPartition('persist:pdao-wallet-linux')
+  walletSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  walletSession.setPermissionCheckHandler(() => false)
+  makeWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) makeWindow()
+  })
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('window-all-closed', () => app.quit())
