@@ -290,6 +290,13 @@ jobs:
           sudo ip netns add pdao-candidate
           trap 'sudo ip netns delete pdao-candidate' EXIT
           sudo ip -n pdao-candidate link set lo up
+          # Android emulator communicates with its local modem on ::1.
+          # A non-loopback, unroutable dummy IPv6 address lets getaddrinfo(AI_ADDRCONFIG)
+          # resolve IPv6 loopback without giving the namespace any egress path.
+          sudo ip -n pdao-candidate link add pdao-local type dummy
+          sudo ip -n pdao-candidate -6 addr add fd42:7064:616f::1/128 dev pdao-local
+          sudo ip -n pdao-candidate link set pdao-local up
+          sudo ip netns exec pdao-candidate getent ahostsv6 ::1
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
