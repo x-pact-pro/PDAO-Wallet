@@ -16,7 +16,7 @@ env:
 
 jobs:
   verify:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    runs-on: ${{ 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -67,7 +67,7 @@ jobs:
 
   android-debug:
     needs: verify
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    runs-on: ${{ 'ubuntu-24.04' }}
     timeout-minutes: 180
     steps:
       - name: Checkout
@@ -154,9 +154,9 @@ jobs:
           echo 'Both Android builds and package comparison passed. GitHub Actions storage quota prevented retaining the review bundle.' >> "$GITHUB_STEP_SUMMARY"
 
   android-candidate-apk:
-    if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     needs: verify
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    runs-on: ${{ 'ubuntu-24.04' }}
     timeout-minutes: 60
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
