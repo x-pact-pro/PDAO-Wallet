@@ -90,7 +90,7 @@ writeFileSync(join(destination, 'artifact.json'), JSON.stringify({
 }, null, 2) + '\n')
 writeFileSync(join(destination, 'AFTER-TOUR-COMMANDS.txt'), [
   'Prepared only. No adb commands have run. Do not execute during the user tour.',
-  'Use Node.js 24.10.0 and the normal credential chain for the real gateway.',
+  'Use Node.js 24.23.0 and the normal credential chain for the real gateway.',
   `cd ${root}`,
   'PDAO_VOICE_ANDROID_USB_QA=1 node scripts/dev-voice.mjs',
   `PDAO_VOICE_ANDROID_USB_QA=1 node scripts/voice-usb-qa/proxy.mjs ${join(destination, 'certificates')}`,

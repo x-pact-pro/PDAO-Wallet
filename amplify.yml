@@ -6,8 +6,8 @@ frontend:
         - sudo yum install -y libatomic
         - nvm install "$(cat .nvmrc)"
         - nvm use "$(cat .nvmrc)"
-        - test "$(node --version)" = "v24.10.0"
-        - test "$(cat .nvmrc)" = "24.10.0"
+        - test "$(node --version)" = "v24.23.0"
+        - test "$(cat .nvmrc)" = "24.23.0"
         - npm --version
         - npm ci
         - npm run provider:gate -- --surface web

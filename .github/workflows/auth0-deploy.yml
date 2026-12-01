@@ -24,8 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Enforce Node.js 24.10.0
-        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
+      - name: Enforce Node.js 24.23.0
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
       - name: Enforce official provider contract
         run: npm run provider:gate -- --surface auth0
       - name: Reconcile Wallet web origins and login connections

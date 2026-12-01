@@ -24,7 +24,7 @@ unset.
   three required checks consumed by the production deploy workflow.
 
 The workstation must remain online for queued GitHub jobs to run. The container
-uses the project-required Node.js `24.10.0` through `actions/setup-node`; Java
+uses the project-required Node.js `24.23.0` through `actions/setup-node`; Java
 and Android SDK packages are installed by the existing workflow.
 
 ## Enable

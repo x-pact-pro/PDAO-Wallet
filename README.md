@@ -34,7 +34,7 @@ selected implementation, deployed versions and remaining provider gaps.
 
 ## Development and verification
 
-Requirements: Node.js 24.10.0 (Node 24 line), npm 10+, and JDK 17+ for Android.
+Requirements: Node.js 24.23.0 (Node 24 line), npm 10+, and JDK 17+ for Android.
 
 ```sh
 npm ci
