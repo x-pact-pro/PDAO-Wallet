@@ -20,11 +20,14 @@ case "${1:-}" in
     python3 scripts/android_web_assets.py "$apk" "$package" "${3:-dist}"
     ;;
   run)
-    # Refuse to launch the app anywhere that has an interface besides loopback.
-    if [[ "$(ip -o link show | awk -F ': ' '{ print $2 }')" != lo ]]; then
-      echo 'Android smoke requires a loopback-only network namespace' >&2
+    # The dummy interface has only an unroutable IPv6 /128 for the emulator's
+    # localhost modem. Reject real network adapters and any default egress route.
+    interfaces="$(ip -o link show | awk -F ': ' '{ print $2 }' | paste -sd , -)"
+    if [[ "$interfaces" != "lo,pdao-local" ]] || [[ -n "$(ip route show default; ip -6 route show default)" ]]; then
+      echo 'Android smoke requires the isolated loopback and unroutable dummy interface only' >&2
       exit 1
     fi
+    getent ahostsv6 ::1 >/dev/null || { echo 'IPv6 loopback unavailable inside isolated emulator namespace' >&2; exit 1; }
     export PATH="$ANDROID_HOME/platform-tools:$PATH"
     export ANDROID_SERIAL=emulator-5554
     emulator_log="$RUNNER_TEMP/pdao-candidate-emulator.log"
