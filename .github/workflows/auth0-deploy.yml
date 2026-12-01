@@ -17,7 +17,7 @@ permissions:
 jobs:
   sync-production-wallet-auth:
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
