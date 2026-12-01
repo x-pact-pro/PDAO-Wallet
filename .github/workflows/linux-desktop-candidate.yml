@@ -1,0 +1,60 @@
+name: PDAO Wallet Linux Desktop candidate
+
+on:
+  push:
+    branches: [release/linux-desktop-candidate]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.10.0'
+          cache: npm
+      - name: Install dependency graph
+        run: npm ci --no-audit
+      - name: Verify wallet code
+        run: |
+          npm run provider:gate -- --surface web
+          npm run typecheck
+          npm run lint
+          npm test
+          npm audit --omit=dev --audit-level=critical
+      - name: Build wallet assets
+        run: |
+          npm run build
+          node scripts/build-linux-desktop.mjs
+      - name: Install isolated Electron tooling
+        run: |
+          cd desktop/electron
+          npm install --no-save --package-lock=false electron@33 electron-builder@25
+      - name: Build Linux AppImage and DEB
+        env:
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'false'
+        run: |
+          cd desktop/electron
+          npx electron-builder --linux AppImage deb --x64 --publish never
+          ls -lh ../../release-linux
+      - name: Record package digest
+        run: |
+          cd release-linux
+          sha256sum *.AppImage *.deb > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdao-wallet-linux-0.1.2-beta
+          path: |
+            release-linux/*.AppImage
+            release-linux/*.deb
+            release-linux/SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error
