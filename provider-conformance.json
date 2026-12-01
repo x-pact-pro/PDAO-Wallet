@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "critical": true,
   "nodeMajor": 24,
-  "nodeVersion": "24.10.0",
+  "nodeVersion": "24.23.0",
   "toolchains": {
     "rust": {
       "required": false,
@@ -94,7 +94,7 @@
     },
     {
       "file": ".nvmrc",
-      "contains": "24.10.0"
+      "contains": "24.23.0"
     },
     {
       "file": "amplify.yml",
