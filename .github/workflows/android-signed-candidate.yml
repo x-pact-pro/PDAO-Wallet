@@ -42,8 +42,8 @@ jobs:
           npm test
           npm audit --omit=dev --audit-level=critical
           npm run android:sync
+          ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleDebug :app:assembleRelease :app:bundleRelease
           bash scripts/android-candidate-smoke.sh check
-          ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
       - name: Sign release and verify signatures
         run: |
           set -euo pipefail
