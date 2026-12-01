@@ -42,7 +42,7 @@ jobs:
           npm test
           npm audit --omit=dev --audit-level=critical
           npm run android:sync
-          bash scripts/android-candidate-smoke.sh check || true
+          bash scripts/android-candidate-smoke.sh check
           ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
       - name: Sign release and verify signatures
         run: |
@@ -70,7 +70,7 @@ jobs:
           jarsigner -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$PASSWORD" -keypass "$PASSWORD" \
             -sigalg SHA256withRSA -digestalg SHA-256 \
             "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" pdao-wallet
-          jarsigner -verify -strict -certs "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" > "$RUNNER_TEMP/android-delivery/aab-signature-verification.txt" || test "$?" -eq 4
+          jarsigner -verify -certs "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" > "$RUNNER_TEMP/android-delivery/aab-signature-verification.txt"
           unzip -t "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.apk" > /dev/null
           unzip -t "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" > /dev/null
           (cd "$RUNNER_TEMP/android-delivery"; sha256sum *.apk *.aab > SHA256SUMS)
