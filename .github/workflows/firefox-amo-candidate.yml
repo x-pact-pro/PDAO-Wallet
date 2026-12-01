@@ -22,6 +22,7 @@ jobs:
       - name: Build and validate
         run: |
           set -euo pipefail
+          npm run build
           npm run build:firefox
           node scripts/spr-prover/verify.mjs dist-firefox dist-firefox/manifest.json
           mkdir -p "$RUNNER_TEMP/amo"
