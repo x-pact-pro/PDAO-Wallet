@@ -32,11 +32,10 @@ jobs:
       - name: Build wallet assets
         run: |
           npm run build
-          node scripts/build-linux-desktop.mjs
       - name: Install isolated Electron tooling
         run: |
           cd desktop/electron
-          npm install --no-save --package-lock=false electron@33 electron-builder@25
+          npm install --no-save --package-lock=false electron@45.5.0 electron-builder@26.18.0
       - name: Build Linux AppImage and DEB
         env:
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'false'
