@@ -13,7 +13,7 @@ The build produces `dist-firefox`. CI packages that exact output as
 `firefox-mv3.xpi` and includes its hash in the candidate release manifest.
 Firefox 154 or later is required for the isolated local prover sandbox. Firefox
 uses the Manifest V3 `background.scripts` form and the stable add-on identity
-`wallet@pdaowallet.com`; it does not reuse Chrome's extension key. The install
+`firefox-wallet@pdaowallet.com`; it does not reuse Chrome's extension key. The install
 prompt discloses that the wallet sends authentication data to its identity/API
 services and wallet/transaction data to the selected RPC and quote providers.
 
