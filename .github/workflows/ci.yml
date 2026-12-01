@@ -16,7 +16,7 @@ env:
 
 jobs:
   verify:
-    runs-on: ${{ 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -67,7 +67,7 @@ jobs:
 
   android-debug:
     needs: verify
-    runs-on: ${{ 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - name: Checkout
@@ -156,7 +156,7 @@ jobs:
   android-candidate-apk:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     needs: verify
-    runs-on: ${{ 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
