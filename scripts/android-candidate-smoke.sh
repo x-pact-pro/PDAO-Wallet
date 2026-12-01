@@ -30,7 +30,7 @@ case "${1:-}" in
     emulator_log="$RUNNER_TEMP/pdao-candidate-emulator.log"
     adb start-server
     "$ANDROID_HOME/emulator/emulator" -avd pdao-candidate -port 5554 -no-window \
-      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 2 -memory 2048 \
+      -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
       >"$emulator_log" 2>&1 &
     emulator_pid=$!
     cleanup() {
@@ -56,6 +56,12 @@ case "${1:-}" in
       (( SECONDS < deadline )) || { echo 'Android emulator boot timed out' >&2; exit 1; }
       sleep 2
     done
+    # sys.boot_completed may precede SystemUI readiness on a cold API 36 VM.
+    # Keep the production smoke strict while allowing the emulator to stabilize.
+    adb shell settings put global window_animation_scale 0
+    adb shell settings put global transition_animation_scale 0
+    adb shell settings put global animator_duration_scale 0
+    sleep 15
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
     adb install "$apk"
