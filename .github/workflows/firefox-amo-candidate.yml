@@ -1,0 +1,42 @@
+name: Firefox AMO candidate
+on:
+  push:
+    branches: [release/firefox-amo-candidate]
+permissions:
+  contents: read
+jobs:
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.10.0'
+          cache: npm
+      - run: npm ci --no-audit
+      - run: npm run typecheck && npm run lint && npm run provider:gate -- --surface firefox
+      - run: npm test && npm audit --omit=dev --audit-level=critical
+      - name: Build and validate
+        run: |
+          set -euo pipefail
+          npm run build:firefox
+          node scripts/spr-prover/verify.mjs dist-firefox dist-firefox/manifest.json
+          mkdir -p "$RUNNER_TEMP/amo"
+          npx --yes web-ext lint --source-dir dist-firefox | tee "$RUNNER_TEMP/amo/lint.log"
+          python3 scripts/package-firefox.py "$RUNNER_TEMP/amo/firefox-mv3.xpi"
+          unzip -t "$RUNNER_TEMP/amo/firefox-mv3.xpi"
+          test "$(stat -c%s "$RUNNER_TEMP/amo/firefox-mv3.xpi")" -le 200000000
+          # Source archive requires separate review for secrets and Mozilla submission scope.
+          git archive --format=zip --output="$RUNNER_TEMP/amo/source-review-private.zip" HEAD
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/amo/commit.txt"
+          cd "$RUNNER_TEMP/amo"
+          sha256sum *.xpi *.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firefox-amo-review
+          path: ${{ runner.temp }}/amo/
+          retention-days: 7
+          if-no-files-found: error
