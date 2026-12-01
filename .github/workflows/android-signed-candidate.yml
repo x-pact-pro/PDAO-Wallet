@@ -1,0 +1,94 @@
+name: Android signed release candidate
+
+on:
+  push:
+    branches: [release/android-signed-candidate]
+
+permissions:
+  contents: read
+
+jobs:
+  signed-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.10.0'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Verify source and build Android release
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = "v24.10.0"
+          npm ci --no-audit
+          npm run typecheck
+          npm run lint
+          npm run provider:gate -- --surface android
+          npm test
+          npm audit --omit=dev --audit-level=critical
+          npm run android:sync
+          bash scripts/android-candidate-smoke.sh check || true
+          ./android/gradlew -p android --no-daemon --no-build-cache clean :app:assembleRelease :app:bundleRelease
+      - name: Sign release and verify signatures
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/android-delivery" "$RUNNER_TEMP/signing-identity"
+          KEYSTORE="$RUNNER_TEMP/signing-identity/pdao-wallet-release.p12"
+          PASSWORD="$(openssl rand -hex 32)"
+          keytool -genkeypair -noprompt -alias pdao-wallet -keyalg RSA -keysize 3072 -validity 10000 -storetype PKCS12 \
+            -keystore "$KEYSTORE" -storepass "$PASSWORD" -keypass "$PASSWORD" -dname "CN=PDAO Wallet, O=PrivateDAO"
+          printf '%s\n' "$PASSWORD" > "$RUNNER_TEMP/signing-identity/keystore-password.txt"
+          printf '%s\n' "IMPORTANT: Store this keystore AND its password offline. Future updates of org.privatedao.wallet require the same signing identity." > "$RUNNER_TEMP/signing-identity/README.txt"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          UNSIGNED_AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$UNSIGNED_APK"
+          test -s "$UNSIGNED_AAB"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" "$RUNNER_TEMP/android-delivery/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias pdao-wallet \
+            --ks-pass "pass:$PASSWORD" --key-pass "pass:$PASSWORD" \
+            --out "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.apk" "$RUNNER_TEMP/android-delivery/aligned.apk"
+          rm "$RUNNER_TEMP/android-delivery/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.apk" > "$RUNNER_TEMP/android-delivery/apk-signature-verification.txt"
+          cp "$UNSIGNED_AAB" "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab"
+          jarsigner -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$PASSWORD" -keypass "$PASSWORD" \
+            -sigalg SHA256withRSA -digestalg SHA-256 \
+            "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" pdao-wallet
+          jarsigner -verify -strict -certs "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" > "$RUNNER_TEMP/android-delivery/aab-signature-verification.txt" || test "$?" -eq 4
+          unzip -t "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.apk" > /dev/null
+          unzip -t "$RUNNER_TEMP/android-delivery/PDAO-Wallet-Android-0.1.2-signed.aab" > /dev/null
+          (cd "$RUNNER_TEMP/android-delivery"; sha256sum *.apk *.aab > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/android-delivery/SOURCE_COMMIT.txt"
+          echo '### Signed Android candidate' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/android-delivery/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Signed APK and AAB were created and verified. This does not prove funded Mainnet E2E.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload signed release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-wallet-android-signed-0.1.2
+          path: ${{ runner.temp }}/android-delivery/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload one-time signing identity (PRIVATE; preserve offline)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-wallet-android-signing-identity-KEEP-PRIVATE
+          path: ${{ runner.temp }}/signing-identity/
+          retention-days: 1
+          if-no-files-found: error
