@@ -1,0 +1,30 @@
+{
+  "name": "pdao-wallet-linux",
+  "productName": "PDAO Wallet",
+  "version": "0.1.2",
+  "private": true,
+  "description": "PDAO Wallet Linux desktop beta",
+  "main": "main.cjs",
+  "author": "PrivateDAO",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "org.privatedao.wallet",
+    "productName": "PDAO Wallet",
+    "directories": {
+      "output": "../../release-linux"
+    },
+    "files": [
+      "main.cjs",
+      "../../dist-linux/**/*"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Finance",
+      "icon": "../../public/icons/pdao-512.png",
+      "artifactName": "PDAO-Wallet-Linux-0.1.2-${arch}.${ext}"
+    }
+  }
+}
