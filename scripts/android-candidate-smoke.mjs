@@ -396,7 +396,7 @@ export function offlinePrivatePayGuestGate(root = document) {
   const available = control => visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
 
   const payer = field(panel, 'select', 'Paying wallet')
-  const service = field(panel, 'select', 'Agent Exchange service')
+  const service = field(panel, 'select', 'Marketplace service')
   const openWallets = named(panel, 'button', 'Open wallets')
   const link = field(merchant, 'input', 'Merchant payment link')
   const reviewLink = named(merchant, 'button', 'Review link')

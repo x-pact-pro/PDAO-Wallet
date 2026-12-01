@@ -16,7 +16,7 @@ env:
 
 jobs:
   verify:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -67,7 +67,7 @@ jobs:
 
   android-debug:
     needs: verify
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - name: Checkout
@@ -154,9 +154,9 @@ jobs:
           echo 'Both Android builds and package comparison passed. GitHub Actions storage quota prevented retaining the review bundle.' >> "$GITHUB_STEP_SUMMARY"
 
   android-candidate-apk:
-    if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     needs: verify
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.PDAO_WALLET_CI_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
@@ -265,7 +265,9 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          image='system-images;android-36;default;x86_64'
+          # API 35 is the installed runtime smoke target; Android release still compiles against SDK 36.
+          # Keep the emulator in the isolated offline namespace.
+          image='system-images;android-35;default;x86_64'
           python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' "$image"
@@ -290,6 +292,13 @@ jobs:
           sudo ip netns add pdao-candidate
           trap 'sudo ip netns delete pdao-candidate' EXIT
           sudo ip -n pdao-candidate link set lo up
+          # Android emulator communicates with its local modem on ::1.
+          # A non-loopback, unroutable dummy IPv6 address lets getaddrinfo(AI_ADDRCONFIG)
+          # resolve IPv6 loopback without giving the namespace any egress path.
+          sudo ip -n pdao-candidate link add pdao-local type dummy
+          sudo ip -n pdao-candidate -6 addr add fd42:7064:616f::1/128 dev pdao-local
+          sudo ip -n pdao-candidate link set pdao-local up
+          sudo ip netns exec pdao-candidate getent ahostsv6 ::1
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \

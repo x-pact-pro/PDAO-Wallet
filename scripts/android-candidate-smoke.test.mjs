@@ -229,7 +229,7 @@ function guestField(tag, label, properties) {
 
 function privatePayGuestFixture() {
   const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }] })
-  const service = guestField('select', 'Agent Exchange service', { options: [{ value: '' }, { value: 'verify.basic' }] })
+  const service = guestField('select', 'Marketplace service', { options: [{ value: '' }, { value: 'verify.basic' }] })
   const openWallets = guestControl('button', 'Open wallets')
   const notice = { textContent: 'Connect or select a Solana wallet to pay.' }
   openWallets.closest = selector => selector === '.wallet-needed' ? { querySelector: () => notice } : null
