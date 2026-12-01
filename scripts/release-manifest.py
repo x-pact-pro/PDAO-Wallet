@@ -57,7 +57,7 @@ def check_firefox():
     source = json.loads(Path("platforms/firefox/manifest.json").read_bytes())
     if manifest != source or manifest.get("manifest_version") != 3:
         raise ValueError("Firefox package must contain the reviewed MV3 manifest")
-    if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "wallet@pdaowallet.com":
+    if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "firefox-wallet@pdaowallet.com":
         raise ValueError("Firefox package must retain its stable, registered extension ID")
     if manifest.get("background", {}).get("scripts") != ["open-wallet.js"]:
         raise ValueError("Firefox package must use its local background script")
