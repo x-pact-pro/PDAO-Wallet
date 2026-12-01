@@ -57,3 +57,25 @@ jobs:
             release-linux/SHA256SUMS
           retention-days: 7
           if-no-files-found: error
+
+  publish-beta:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/linux-desktop-candidate'
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pdao-wallet-linux-0.1.2-beta
+          path: release-linux
+      - name: Verify checksums and publish immutable beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          cd release-linux
+          sha256sum -c SHA256SUMS
+          TAG="v0.1.2-linux-beta-${RELEASE_SHA:0:12}"
+          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --title "PDAO Wallet Linux 0.1.2 Beta" --notes "HTTPS desktop shell. Build checks passed; desktop Mainnet E2E and package signing are not yet verified. Verify SHA256SUMS before installation." *.AppImage *.deb SHA256SUMS
