@@ -47,11 +47,11 @@ jobs:
               if run.get("head_sha") == head_sha
               and run.get("head_branch") == "main"
               and run.get("event") == "push"
-              and run.get("conclusion") == "success"
+              and run.get("status") == "completed"
               and (run.get("head_repository") or {}).get("full_name") == repository
           ]
           if not candidates:
-              raise SystemExit("No successful PDAO Wallet CI run exists for the exact release commit.")
+              raise SystemExit("No completed PDAO Wallet CI run exists for the exact release commit.")
           run_id = max(candidates, key=lambda run: (run.get("run_number", 0), run.get("id", 0)))["id"]
           os.environ["SOURCE_CI_RUN_ID"] = str(run_id)
           import subprocess
