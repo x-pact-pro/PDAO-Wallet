@@ -53,6 +53,33 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             }},
         ]))
 
+    def test_change_summary_reports_only_property_names_not_values(self):
+        changes = [{
+            "Type": "Resource",
+            "ResourceChange": {
+                "Action": "Modify",
+                "LogicalResourceId": "WalletFunction",
+                "ResourceType": "AWS::Lambda::Function",
+                "Replacement": "Conditional",
+                "Scope": ["Properties"],
+                "Details": [{
+                    "Target": {
+                        "Attribute": "Properties",
+                        "Name": "Code.S3Key",
+                        "RequiresRecreation": "Never",
+                    },
+                    "Evaluation": "Static",
+                    "ChangeSource": "ParameterReference",
+                    "CausingEntity": "WalletFunctionCodeS3Key",
+                }],
+            },
+        }]
+        summary = DEPLOY.summarize_changes(changes)
+        self.assertEqual(summary[0]["replacement"], "Conditional")
+        self.assertEqual(summary[0]["details"][0]["name"], "Code.S3Key")
+        self.assertNotIn("Value", repr(summary))
+        self.assertNotIn("zip", repr(summary))
+
 
 if __name__ == "__main__":
     unittest.main()

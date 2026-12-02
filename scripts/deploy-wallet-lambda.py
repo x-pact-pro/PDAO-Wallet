@@ -44,6 +44,31 @@ def allowed_change_set(changes: list[dict]) -> bool:
     )
 
 
+def summarize_changes(changes: list[dict]) -> list[dict]:
+    """Return reviewable CloudFormation change metadata without property values."""
+    summary = []
+    for change in changes:
+        resource = change.get("ResourceChange", {})
+        details = []
+        for detail in resource.get("Details", []):
+            target = detail.get("Target", {})
+            details.append({
+                "attribute": target.get("Attribute"),
+                "name": target.get("Name"),
+                "requiresRecreation": target.get("RequiresRecreation"),
+            })
+        summary.append({
+            "type": change.get("Type"),
+            "action": resource.get("Action"),
+            "logicalResourceId": resource.get("LogicalResourceId"),
+            "resourceType": resource.get("ResourceType"),
+            "replacement": resource.get("Replacement"),
+            "scope": resource.get("Scope", []),
+            "details": details,
+        })
+    return summary
+
+
 def main(archive_path: Path, template_path: Path) -> None:
     import boto3
     from botocore.exceptions import WaiterError
@@ -141,9 +166,14 @@ def main(archive_path: Path, template_path: Path) -> None:
         raise
 
     detail = cloudformation.describe_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
-    if not allowed_change_set(detail.get("Changes", [])):
+    changes = detail.get("Changes", [])
+    if not allowed_change_set(changes):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
-        raise SystemExit("Refusing the change set: it must modify only WalletFunction without replacement.")
+        raise SystemExit(
+            "Refusing the change set: it must modify only WalletFunction without replacement. "
+            "Safe change summary: "
+            + json.dumps(summarize_changes(changes), sort_keys=True)
+        )
 
     cloudformation.execute_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
     try:
