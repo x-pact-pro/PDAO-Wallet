@@ -785,13 +785,12 @@ async function solanaAssets(body, reply) {
   catch { return reply(503, { error: 'market_backend_unavailable' }) }
   const page = body.page ?? 1
   try {
-    const inventory = await heliusRequest('getAssetsByOwner', {
-        ownerAddress: body.address,
-        page,
-        limit: SOLANA_ASSET_PAGE_SIZE,
-        tokenType: 'fungible',
-        options: { showFungible: true, showNativeBalance: false, showZeroBalance: false },
-      }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
+    const inventory = await heliusRequest('searchAssets', {
+      ownerAddress: body.address,
+      tokenType: 'fungible',
+      page,
+      limit: SOLANA_ASSET_PAGE_SIZE,
+    }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
     if (!isObject(inventory) || !Array.isArray(inventory.items) ||
         inventory.items.length > SOLANA_ASSET_PAGE_SIZE ||
         !Number.isSafeInteger(inventory.page) || inventory.page !== page ||

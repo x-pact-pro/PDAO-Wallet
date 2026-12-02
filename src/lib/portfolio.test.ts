@@ -152,7 +152,7 @@ it.each(['stale', 'error', 'repeat', 'page limit', 'conflict', 'malformed'])('ru
   if (mode === 'conflict') expect(result.holdings.some(t => t.contract === otherToken)).toBe(false)
 })
 
-it('binds metadata and fresh market prices by network, token address and decimals, never by ticker', async () => {
+it('binds fresh market prices by network, token address and decimals without using market-provider metadata', async () => {
   const dexLogo = `https://cdn.dexscreener.com/cms/images/${'f4'.repeat(32)}`
   const requests: string[] = []
   vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
@@ -180,8 +180,12 @@ it('binds metadata and fresh market prices by network, token address and decimal
   const result = await portfolio.readPortfolioTokens([owner], [ethOwner])
   expect(result.notes).toEqual([])
   const held = result.tokens.find(t => t.contract === tokenAccount)!
-  expect(held).toMatchObject({ source: 'Token-2022', owner, name: 'Test coin', image: dexLogo, fallbackImage: 'https://coin-images.coingecko.com/coins/images/fixture.png', scaledUnits: false,
+  expect(held).toMatchObject({ source: 'Token-2022', owner, scaledUnits: false,
     contractPrice: { network: 'solana', address: tokenAccount, status: 'single-source', priceUsd: 2 } })
+  expect(held.name).toBeUndefined()
+  expect(held.symbol).toBeUndefined()
+  expect(held.image).toBeUndefined()
+  expect(held.fallbackImage).toBeUndefined()
   expect(portfolio.valuePortfolioToken(held).usd).toBe(50.000002)
   expect(portfolio.valuePortfolioToken({ ...held, network: 'ethereum-mainnet' }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, contract: mint }).usd).toBeNull()

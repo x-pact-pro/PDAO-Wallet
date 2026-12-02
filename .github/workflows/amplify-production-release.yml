@@ -90,12 +90,35 @@ jobs:
       - name: Install AWS SDK
         run: python -m pip install --disable-pip-version-check "boto3>=1.35,<2"
 
+      - name: Configure Node.js for the wallet backend artifact
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Enforce the pinned Node.js toolchain
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+
       - name: Assume the branch-scoped AWS deployment role
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::535182441609:role/github-actions/PDAOWalletAmplifyRelease
           aws-region: us-east-1
           role-session-name: pdao-wallet-${{ github.event.workflow_run.head_sha }}
+
+      - name: Deploy and verify the content-addressed Wallet Lambda
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          node scripts/render-cloudformation.mjs \
+            infra/stacks/pdao-wallet-beta-backend.template.json \
+            "$RUNNER_TEMP/pdao-wallet-beta-backend.rendered.json"
+          node scripts/package-wallet-backend.mjs "$RUNNER_TEMP/pdao-wallet-api.zip"
+          python3 scripts/deploy-wallet-lambda.py \
+            "$RUNNER_TEMP/pdao-wallet-api.zip" \
+            "$RUNNER_TEMP/pdao-wallet-beta-backend.rendered.json"
 
       - name: Deploy and verify both Virginia Amplify apps
         env:
