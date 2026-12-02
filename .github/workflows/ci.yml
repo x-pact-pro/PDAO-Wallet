@@ -13,6 +13,7 @@ permissions:
 env:
   TZ: UTC
   LC_ALL: C.UTF-8
+  PDAO_RELEASE_RUN_NUMBER: ${{ github.run_number }}
 
 jobs:
   verify:
@@ -31,6 +32,8 @@ jobs:
           cache: npm
       - name: Enforce Node.js 24.23.0
         run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Resolve the shared release version
+        run: node scripts/release-version.mjs "$PDAO_RELEASE_RUN_NUMBER" --github-env >> "$GITHUB_ENV"
       - name: Install
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -42,6 +45,9 @@ jobs:
       - name: Wallet boundary checks
         run: |
           npm test
+          node --test scripts/release-version.test.mjs
+          node --test scripts/publish-chrome-store.test.mjs
+          python3 scripts/test-verify-client-release.py
           node --test scripts/android-candidate-smoke.test.mjs
           python3 scripts/test-android-web-assets.py
           python3 scripts/test-deploy-amplify-mirror.py
@@ -83,6 +89,8 @@ jobs:
           cache: npm
       - name: Enforce Node.js 24.23.0
         run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Resolve the shared release version
+        run: node scripts/release-version.mjs "$PDAO_RELEASE_RUN_NUMBER" --github-env >> "$GITHUB_ENV"
       - name: Install web dependencies from lockfile
         run: npm ci --no-audit
       - name: Enforce official provider contracts
@@ -104,6 +112,12 @@ jobs:
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;35.0.0"
       - name: Set up Gradle wrapper caching
         uses: gradle/actions/setup-gradle@v4
+      - name: Set up Python for the canonical artwork generator
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned artwork generator
+        run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
       - name: Build twice and compare candidate artifacts
         run: |
           set -euo pipefail
@@ -128,7 +142,7 @@ jobs:
           diff -u "$RUNNER_TEMP/pdao-first/release-manifest.json" "$RUNNER_TEMP/pdao-second/release-manifest.json" \
             || { echo "::error::Candidate artifact inventories differ between builds"; exit 1; }
       - name: Record matched artifact inventory
-        if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           {
             echo '### Candidate artifact inventory'
@@ -137,13 +151,17 @@ jobs:
             cat "$RUNNER_TEMP/pdao-first/release-manifest.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload candidate to private repository Actions
+      - name: Upload verified release candidate for the production release workflow
         id: upload_review_bundle
-        continue-on-error: true
-        if: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        # A main release cannot update the browser stores or create its
+        # source-matched public bundle unless this exact candidate is retained.
+        # Pull requests may still report code/build checks when artifact
+        # storage is unavailable.
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4
         with:
-          name: pdao-wallet-review-${{ github.sha }}
+          name: pdao-wallet-release-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/pdao-first/
           if-no-files-found: error
           retention-days: 7
@@ -182,6 +200,12 @@ jobs:
           java-version: '21'
       - name: Gradle wrapper caching
         uses: gradle/actions/setup-gradle@v4
+      - name: Set up Python for the canonical artwork generator
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned artwork generator
+        run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
       - name: Install Android SDK for the build
         run: |
           set -euo pipefail

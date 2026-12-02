@@ -1,10 +1,13 @@
 # PDAO Wallet release and publishing guide
 
-All three artifacts are built from the canonical `x-pact-pro/PDAO-Wallet`
-repository. Release the same reviewed commit to each destination and record
-the commit and artifact checksums.
+The automated release sequence is documented in
+[ONE-SOURCE-CLIENT-RELEASE.md](ONE-SOURCE-CLIENT-RELEASE.md). It builds all
+platform packages from the same reviewed commit, verifies their release
+version and digests, deploys the Wallet Lambda and Virginia Amplify apps, then
+submits the store packages when protected store credentials are configured.
+Use the following manual commands only for local review and recovery.
 
-## Chrome Web Store
+## Chrome Web Store local review
 
 The current extension source is `platforms/chrome/`; the build output is
 `dist-chrome/`. Package that output only; do not use older website-wrapper
@@ -34,11 +37,11 @@ public wallet domain and support URL must be verified before listing them.
 Submit through the Chrome Web Store Developer Dashboard and track Google's
 review result. A successful local package build is not publication approval.
 
-## Android and F-Droid
+## Android local build and F-Droid
 
 The canonical Android project is `android/`, with application ID
-`org.privatedao.wallet`, version `0.1.1` / version code `2`, min SDK `26`,
-target SDK `36`, and compile SDK `36`.
+`org.privatedao.wallet`, version and versionCode resolved from the shared
+release version, min SDK `26`, target SDK `36`, and compile SDK `36`.
 
 ```sh
 npm ci
@@ -60,12 +63,10 @@ the existing debug APK as a device-test build only.
 
 ## AWS Amplify web app
 
-The web SPA is built with `npm run build` and published to the canonical
-Amplify app in `us-east-1` from the reviewed `main` commit. Auto-build is
-disabled, so use the repository's documented manual Amplify release job only
-after the branch is merged and the production Auth0 app/client settings are
-confirmed. Verify the deployed commit and custom-domain TLS/DNS separately;
-the current custom domain is not yet proven active.
+The web SPA is built with `npm run build` and published to the two Virginia
+Amplify apps by `amplify-production-release.yml`. Auto-build remains disabled
+so the release workflow controls ordering with the content-addressed Wallet
+Lambda. Verify each production run before treating a failed deploy as live.
 
 ## Evidence to attach to a release
 

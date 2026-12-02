@@ -1,5 +1,23 @@
 # PDAO Wallet source of truth
 
+## Current release control
+
+The current canonical checkout is the repository
+`x-pact-pro/PDAO-Wallet`, branch `main`. CI and the production release workflow
+are configured to use the same reviewed commit for the Virginia Wallet Lambda,
+both Amplify apps, and every client package. Web, Chrome, Firefox and Android
+packages receive one CI-derived release version and a SHA-256 manifest.
+Client icons and Android launcher/splash art are generated from
+`scripts/artwork/private-dao-symbol.png` during the same package builds.
+The latest Lambda deployment attempt was safely blocked by an overly strict
+change-set guard; the current repair permits only the Wallet function code and
+its direct API integration to change without replacement.
+
+See [the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
+automatic deployment order, platform update channels, and missing store
+credentials. The legacy dated paths and release observations below are
+historical records, not current deployment evidence.
+
 As of 2026-11-24 the development checkout is `~/PDAO-Live/Wallet-Core`.
 It shares the Git database of `~/PDAO-Wallet-Unified`. `~/PDAO-Live/Wallet`
 is the production reference checked against the hosted web files. Use the

@@ -59,6 +59,10 @@ export function tokenImageUrl(value: unknown, provider?: Provider): string | und
     const url = new URL(value)
     if (url.username || url.password || url.hash) return
     if (provider !== 'DEX Screener' && geckoImageOrigins.has(url.origin)) return url.href
+    // Helius DAS supplies image thumbnails through its own CDN, wrapping the
+    // original asset URI as /cdn-cgi/image//https://<asset-host>/<path>.
+    if (url.origin === 'https://cdn.helius-rpc.com' && !url.search &&
+        /^\/cdn-cgi\/image\/\/https:\/\/[A-Za-z0-9.-]+\/[^?#]*$/.test(url.pathname)) return url.href
     // Accept the publisher's content-addressed images, excluding its arbitrary URL proxy.
     if (provider !== 'GeckoTerminal' && url.origin === 'https://cdn.dexscreener.com' &&
         /^\/cms\/images\/[a-f0-9]{64}$/i.test(url.pathname) &&

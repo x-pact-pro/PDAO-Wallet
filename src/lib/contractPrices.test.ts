@@ -63,6 +63,7 @@ it('rejects thin, inactive, wrong-chain, unrelated and quote-side-only DEX rows'
 
 const dexLogo = 'https://cdn.dexscreener.com/cms/images/' + 'e7'.repeat(32) + '?width=800&height=800&quality=95&format=auto'
 const geckoLogo = 'https://coin-images.coingecko.com/coins/images/29850/large/pepe-token.jpeg?1696528776'
+const heliusLogo = 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/token.png'
 
 it('gets artwork from the exact DEX base token, even without a qualified USD price, and retains the Gecko alternative', async () => {
   const g = gecko()
@@ -105,12 +106,15 @@ it('keeps a Solana mint case-sensitive and selects artwork from the most liquid 
 it('accepts only publisher-bound HTTPS artwork and rejects credentials, proxies and untrusted URLs', () => {
   expect(tokenImageUrl(dexLogo, 'DEX Screener')).toBe(dexLogo)
   expect(tokenImageUrl(geckoLogo, 'GeckoTerminal')).toBe(geckoLogo)
+  expect(tokenImageUrl(heliusLogo)).toBe(heliusLogo)
   expect(tokenImageUrl(dexLogo, 'GeckoTerminal')).toBeUndefined()
   expect(tokenImageUrl(geckoLogo, 'DEX Screener')).toBeUndefined()
   for (const bad of [dexLogo.replace('https:', 'http:'), dexLogo.replace('//', '//user:password@'),
     dexLogo.replace('.com/', '.com.example/'), dexLogo.replace('.com/', '.com:8081/'), dexLogo.replace('/cms/images/', '/proxy/'),
     dexLogo + '&url=https://other.example', dexLogo + '&apiKey=test', dexLogo + '#fragment', 'data:image/svg+xml,test', 'blob:https://example/a',
-    'https://coin-images.coingecko.com@example.org/image.png', 'https://user:pass@assets.geckoterminal.com/image.png']) {
+    'https://coin-images.coingecko.com@example.org/image.png', 'https://user:pass@assets.geckoterminal.com/image.png',
+    heliusLogo.replace('cdn.helius-rpc.com', 'cdn.helius-rpc.com.example'),
+    heliusLogo.replace('/cdn-cgi/image//https://', '/proxy//https://'), heliusLogo + '?url=https://outside.example/image.png']) {
     expect(tokenImageUrl(bad)).toBeUndefined()
   }
 })

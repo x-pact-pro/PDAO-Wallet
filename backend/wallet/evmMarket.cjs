@@ -721,17 +721,22 @@ function dasBalance(value) {
   return typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) ? value : undefined
 }
 function dasMetadata(asset) {
-  const metadata = object(object(asset?.content).metadata)
+  const content = object(asset?.content)
+  const metadata = object(content.metadata)
   const info = object(asset?.token_info)
   const symbol = safeName(info.symbol || metadata.symbol, 32)
   const name = safeName(metadata.name || info.name, 100)
-  const image = safeString(object(asset?.content).links?.image, 2048)
-    ? object(asset.content).links.image
-    : ''
+  const files = Array.isArray(content.files) ? content.files : []
+  const imageCandidates = [
+    object(content.links).image,
+    metadata.image,
+    ...files.flatMap(file => [object(file).cdn_uri, object(file).uri]),
+  ]
+  const image = imageCandidates.find(value => safeString(value, 2048) && value.startsWith('https://')) || ''
   return {
     ...(name ? { name } : {}),
     ...(symbol ? { symbol } : {}),
-    ...(image.startsWith('https://') ? { imageUrl: image } : {}),
+    ...(image ? { imageUrl: image } : {}),
   }
 }
 function sanitizeDasAsset(asset, owner) {
@@ -785,18 +790,23 @@ async function solanaAssets(body, reply) {
   catch { return reply(503, { error: 'market_backend_unavailable' }) }
   const page = body.page ?? 1
   try {
-    const inventory = await heliusRequest('searchAssets', {
+    const result = await heliusRequest('searchAssets', {
       ownerAddress: body.address,
       tokenType: 'fungible',
       page,
       limit: SOLANA_ASSET_PAGE_SIZE,
     }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
+    // Helius's current searchAssets response nests pagination and items under
+    // result.assets. Keep accepting the earlier result.items form as well.
+    const inventory = isObject(result?.assets) ? result.assets : result
+    const lastIndexedSlot = inventory?.last_indexed_slot ?? result?.last_indexed_slot
     if (!isObject(inventory) || !Array.isArray(inventory.items) ||
         inventory.items.length > SOLANA_ASSET_PAGE_SIZE ||
         !Number.isSafeInteger(inventory.page) || inventory.page !== page ||
         !Number.isSafeInteger(inventory.limit) || inventory.limit < 1 || inventory.limit > SOLANA_ASSET_PAGE_SIZE ||
         !Number.isSafeInteger(inventory.total) || inventory.total < 0 ||
-        !Number.isSafeInteger(inventory.last_indexed_slot) || inventory.last_indexed_slot < 0)
+        (lastIndexedSlot !== undefined &&
+          (!Number.isSafeInteger(lastIndexedSlot) || lastIndexedSlot < 0)))
       throw Error()
     const assets = []
     let invalid = 0
@@ -813,7 +823,7 @@ async function solanaAssets(body, reply) {
       provider: 'helius-das',
       page,
       total: inventory.total,
-      lastIndexedSlot: inventory.last_indexed_slot,
+      ...(lastIndexedSlot !== undefined ? { lastIndexedSlot } : {}),
       assets,
       ...(nextPage ? { nextPage } : {}),
       ...(invalid ? { partial: true } : {}),

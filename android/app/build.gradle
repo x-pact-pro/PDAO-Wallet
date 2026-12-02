@@ -1,15 +1,49 @@
 apply plugin: 'com.android.application'
 
+def walletPackage = new groovy.json.JsonSlurper().parse(
+    new File(rootProject.projectDir.parentFile, 'package.json')
+)
+def walletVersion = System.getenv('PDAO_RELEASE_VERSION') ?: walletPackage.version
+def walletVersionParts = walletVersion.tokenize('.').collect { it.toInteger() }
+if (walletVersionParts.size() != 3 || walletVersionParts.any { it < 0 || it > 65535 }) {
+    throw new GradleException('PDAO_RELEASE_VERSION must use three numeric components from 0 to 65535.')
+}
+def derivedAndroidVersionCode =
+    walletVersionParts[0] * 100000000L + walletVersionParts[1] * 65536L + walletVersionParts[2]
+if (derivedAndroidVersionCode < 1 || derivedAndroidVersionCode > 2100000000L) {
+    throw new GradleException('PDAO_RELEASE_VERSION cannot be encoded as a supported Android versionCode.')
+}
+def walletAndroidVersionCode = System.getenv('PDAO_ANDROID_VERSION_CODE') != null
+    ? System.getenv('PDAO_ANDROID_VERSION_CODE').toInteger()
+    : derivedAndroidVersionCode.toInteger()
+if (walletAndroidVersionCode < 1 || walletAndroidVersionCode > 2100000000) {
+    throw new GradleException('PDAO_ANDROID_VERSION_CODE is outside the supported Android range.')
+}
+if (walletAndroidVersionCode != derivedAndroidVersionCode) {
+    throw new GradleException('PDAO_ANDROID_VERSION_CODE must be derived from the shared PDAO_RELEASE_VERSION.')
+}
+
 android {
     namespace = "org.privatedao.wallet"
     compileSdk = rootProject.ext.compileSdkVersion
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     defaultConfig {
         applicationId "org.privatedao.wallet"
         // Wallet distribution targets Android 8.0+; keep the app floor explicit.
         minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "0.1.2"
+        versionCode walletAndroidVersionCode
+        versionName walletVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             // Keep the public .well-known directory copied from the web build.
@@ -20,6 +54,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            if (System.getenv('ANDROID_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

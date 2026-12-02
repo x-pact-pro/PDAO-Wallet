@@ -1,0 +1,378 @@
+name: PDAO Wallet One-Source Client Release
+
+on:
+  workflow_run:
+    workflows: ["PDAO Wallet Amplify Production Release"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: pdao-wallet-client-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      release_version: ${{ steps.validate.outputs.release_version }}
+      ci_run_id: ${{ steps.source_ci.outputs.run_id }}
+      ci_run_number: ${{ steps.source_ci.outputs.run_number }}
+      amo_ready: ${{ steps.channel_gates.outputs.amo_ready }}
+      chrome_ready: ${{ steps.channel_gates.outputs.chrome_ready }}
+      play_ready: ${{ steps.channel_gates.outputs.play_ready }}
+      missing_channels: ${{ steps.channel_gates.outputs.missing_channels }}
+    steps:
+      - name: Locate the successful source CI run for this production commit
+        id: source_ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPOSITORY/actions/runs?head_sha=$RELEASE_SHA&per_page=100" > "$RUNNER_TEMP/source-runs.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          rows = json.loads(Path(os.environ["RUNNER_TEMP"] + "/source-runs.json").read_text()).get("workflow_runs", [])
+          candidates = [
+              run for run in rows
+              if run.get("head_sha") == os.environ["RELEASE_SHA"]
+              and run.get("name") == "PDAO Wallet CI"
+              and run.get("head_branch") == "main"
+              and run.get("event") == "push"
+              and run.get("status") == "completed"
+              and run.get("conclusion") == "success"
+              and (run.get("head_repository") or {}).get("full_name") == os.environ["REPOSITORY"]
+          ]
+          if not candidates:
+              raise SystemExit("No successful CI run exists for this exact production commit.")
+          run = max(candidates, key=lambda item: item.get("run_number", 0))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"run_id={run['id']}\n")
+              output.write(f"run_number={run['run_number']}\n")
+          PY
+
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Set up the pinned Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve the release version from the source CI sequence
+        env:
+          SOURCE_CI_RUN_NUMBER: ${{ steps.source_ci.outputs.run_number }}
+        run: node scripts/release-version.mjs "$SOURCE_CI_RUN_NUMBER" --github-env >> "$GITHUB_ENV"
+
+      - name: Download and verify the exact CI client bundle
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN_ID: ${{ steps.source_ci.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          node --version
+          gh run download "$CI_RUN_ID" \
+            --name "pdao-wallet-release-candidate-$RELEASE_SHA" \
+            --dir "$RUNNER_TEMP/pdao-client-release"
+          python3 scripts/verify-client-release.py \
+            "$RUNNER_TEMP/pdao-client-release" "$RELEASE_SHA" "$PDAO_RELEASE_VERSION" \
+            > "$RUNNER_TEMP/pdao-client-release-verified.json"
+          release_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseVersion"])' "$RUNNER_TEMP/pdao-client-release-verified.json")"
+          echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Verified one-source client release'
+            echo "Production source: \`$RELEASE_SHA\`"
+            echo "Shared release version: \`$release_version\`"
+            echo "CI run: \`$CI_RUN_ID\`"
+            echo 'All platform artifacts passed commit, version, size, and SHA-256 checks.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain the verified bundle for platform publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-client-release/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Detect configured official store credentials without displaying values
+        id: channel_gates
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          AMO_NETWORK_BLOCK_CLEARED: ${{ vars.AMO_NETWORK_BLOCK_CLEARED }}
+          CHROME_WEBSTORE_PUBLISHER_ID: ${{ secrets.CHROME_WEBSTORE_PUBLISHER_ID }}
+          CHROME_WEBSTORE_EXTENSION_ID: ${{ secrets.CHROME_WEBSTORE_EXTENSION_ID }}
+          CHROME_WEBSTORE_CLIENT_ID: ${{ secrets.CHROME_WEBSTORE_CLIENT_ID }}
+          CHROME_WEBSTORE_CLIENT_SECRET: ${{ secrets.CHROME_WEBSTORE_CLIENT_SECRET }}
+          CHROME_WEBSTORE_REFRESH_TOKEN: ${{ secrets.CHROME_WEBSTORE_REFRESH_TOKEN }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os
+          gates = {
+              "amo_ready": ("AMO_API_KEY", "AMO_API_SECRET"),
+              "chrome_ready": (
+                  "CHROME_WEBSTORE_PUBLISHER_ID", "CHROME_WEBSTORE_EXTENSION_ID",
+                  "CHROME_WEBSTORE_CLIENT_ID", "CHROME_WEBSTORE_CLIENT_SECRET",
+                  "CHROME_WEBSTORE_REFRESH_TOKEN",
+              ),
+              "play_ready": (
+                  "ANDROID_UPLOAD_KEYSTORE_BASE64", "ANDROID_UPLOAD_KEYSTORE_PASSWORD",
+                  "ANDROID_UPLOAD_KEY_ALIAS", "ANDROID_UPLOAD_KEY_PASSWORD",
+                  "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
+              ),
+          }
+          missing = []
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              for name, required in gates.items():
+                  ready = all(os.environ.get(key) for key in required)
+                  if name == "amo_ready":
+                      ready = ready and os.environ.get("AMO_NETWORK_BLOCK_CLEARED") == "true"
+                  output.write(f"{name}={str(ready).lower()}\n")
+                  if not ready:
+                      missing.append(name.removesuffix("_ready"))
+              output.write("missing_channels=" + (", ".join(missing) if missing else "none") + "\n")
+          PY
+
+      - name: Report platform store credential gates
+        env:
+          MISSING_CHANNELS: ${{ steps.channel_gates.outputs.missing_channels }}
+        run: |
+          {
+            echo '### Automatic store update readiness'
+            echo "Store channels missing configuration: \`$MISSING_CHANNELS\`."
+            echo 'The production web/PWA release already updates from the same commit. Store jobs publish only after their official credentials and signing material are configured.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  web_release:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Download the verified release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-client-release
+      - name: Create or refresh the source-matched GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          tag="wallet-v$RELEASE_VERSION"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          PDAO Wallet $RELEASE_VERSION was built from \`$RELEASE_SHA\`.
+
+          The production web/PWA and Linux browser install update from [pdaowallet.com](https://pdaowallet.com).
+          Android and browser-extension store updates are submitted through their official channels when the required signing and publisher credentials are configured.
+
+          This release includes the exact web bundle and SHA-256 source manifest. Unsigned native packages are kept out of public download releases.
+          EOF
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$RUNNER_TEMP/pdao-client-release/release-manifest.json" \
+              "$RUNNER_TEMP/pdao-client-release/web.zip" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" \
+              "$RUNNER_TEMP/pdao-client-release/release-manifest.json" \
+              "$RUNNER_TEMP/pdao-client-release/web.zip" \
+              --target "$RELEASE_SHA" \
+              --title "PDAO Wallet $RELEASE_VERSION" \
+              --notes-file "$notes" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+          {
+            echo '### Public web release'
+            echo "Tag: \`$tag\`"
+            echo "Source: \`$RELEASE_SHA\`"
+            echo 'The website deploy is already live; installed PWAs and Linux browser installs receive the same hosted client on refresh.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish_firefox:
+    needs: prepare
+    if: needs.prepare.outputs.amo_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Set up the pinned Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Download the verified Firefox package
+        uses: actions/download-artifact@v4
+        with:
+          name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-client-release
+      - name: Submit the source-matched version to Mozilla AMO
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/firefox-source" "$RUNNER_TEMP/firefox-signed"
+          unzip -q "$RUNNER_TEMP/pdao-client-release/firefox-mv3.xpi" -d "$RUNNER_TEMP/firefox-source"
+          npx --yes --package=web-ext@10.8.0 web-ext sign \
+            --source-dir "$RUNNER_TEMP/firefox-source" \
+            --artifacts-dir "$RUNNER_TEMP/firefox-signed" \
+            --channel listed \
+            --api-key "$AMO_API_KEY" \
+            --api-secret "$AMO_API_SECRET"
+          test -n "$(find "$RUNNER_TEMP/firefox-signed" -maxdepth 1 -name '*.xpi' -print -quit)"
+          sha256sum "$RUNNER_TEMP"/firefox-signed/*.xpi
+          {
+            echo '### Firefox AMO submission'
+            echo 'The signed source-matched extension package was submitted to Mozilla AMO; store review controls availability to users.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain the Mozilla-signed extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-firefox-signed-${{ needs.prepare.outputs.release_version }}
+          path: ${{ runner.temp }}/firefox-signed/*.xpi
+          if-no-files-found: error
+          retention-days: 30
+
+  publish_chrome:
+    needs: prepare
+    if: needs.prepare.outputs.chrome_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Set up the pinned Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Download the verified Chrome package
+        uses: actions/download-artifact@v4
+        with:
+          name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-client-release
+      - name: Upload and submit to the Chrome Web Store v2 API
+        env:
+          CHROME_WEBSTORE_PUBLISHER_ID: ${{ secrets.CHROME_WEBSTORE_PUBLISHER_ID }}
+          CHROME_WEBSTORE_EXTENSION_ID: ${{ secrets.CHROME_WEBSTORE_EXTENSION_ID }}
+          CHROME_WEBSTORE_CLIENT_ID: ${{ secrets.CHROME_WEBSTORE_CLIENT_ID }}
+          CHROME_WEBSTORE_CLIENT_SECRET: ${{ secrets.CHROME_WEBSTORE_CLIENT_SECRET }}
+          CHROME_WEBSTORE_REFRESH_TOKEN: ${{ secrets.CHROME_WEBSTORE_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/publish-chrome-store.mjs "$RUNNER_TEMP/pdao-client-release/chrome-mv3.zip"
+
+  publish_google_play:
+    needs: prepare
+    if: needs.prepare.outputs.play_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Set up the pinned Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Python for the canonical artwork generator
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned artwork generator
+        run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
+      - name: Set up Android Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+      - name: Configure Android SDK 36
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Resolve the same CI release version and prepare the signing key
+        env:
+          SOURCE_CI_RUN_NUMBER: ${{ needs.prepare.outputs.ci_run_number }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          node scripts/release-version.mjs "$SOURCE_CI_RUN_NUMBER" --github-env >> "$GITHUB_ENV"
+          key_path="$RUNNER_TEMP/pdao-android-upload-key.jks"
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$key_path"
+          chmod 600 "$key_path"
+          test -s "$key_path"
+          echo "ANDROID_KEYSTORE_PATH=$key_path" >> "$GITHUB_ENV"
+      - name: Build the signed App Bundle from the same web source
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npm ci --no-audit
+          npm run provider:gate -- --surface android
+          npm run android:sync
+          ./android/gradlew -p android --no-daemon :app:bundleRelease
+          bundle="android/app/build/outputs/bundle/release/app-release.aab"
+          jarsigner -verify "$bundle" 2>&1 | grep -Eiq '^jar verified\.$'
+          sha256sum "$bundle"
+      - name: Submit the signed AAB to Google Play
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_PLAY_TRACK: ${{ vars.PDAO_GOOGLE_PLAY_TRACK || 'production' }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'google-auth>=2.40,<3'
+          python3 scripts/publish-google-play.py \
+            android/app/build/outputs/bundle/release/app-release.aab \
+            "$PDAO_ANDROID_VERSION_CODE"
+          {
+            echo '### Google Play submission'
+            echo "Version: \`$PDAO_RELEASE_VERSION\`"
+            echo "Track: \`$GOOGLE_PLAY_TRACK\`"
+            echo 'The signed AAB was submitted to the configured Google Play track.'
+          } >> "$GITHUB_STEP_SUMMARY"
