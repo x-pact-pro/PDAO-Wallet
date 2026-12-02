@@ -307,10 +307,9 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(requests).toEqual([{
       url: `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`,
       request: {
-        jsonrpc: '2.0', id: expect.any(Number), method: 'getAssetsByOwner',
+        jsonrpc: '2.0', id: expect.any(Number), method: 'searchAssets',
         params: {
-          ownerAddress: owner, page: 1, limit: 1000, tokenType: 'fungible',
-          options: { showFungible: true, showNativeBalance: false, showZeroBalance: false },
+          ownerAddress: owner, tokenType: 'fungible', page: 1, limit: 1000,
         },
       },
     }])
@@ -360,7 +359,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(second.statusCode, second.body).toBe(200)
     expect(JSON.parse(second.body).nextPage).toBeUndefined()
     expect(requests.map(call => call.params.page)).toEqual([1, 2])
-    expect(requests.every(call => call.method === 'getAssetsByOwner')).toBe(true)
+    expect(requests.every(call => call.method === 'searchAssets')).toBe(true)
     expect(p.secret).toHaveBeenCalledTimes(1)
   })
 

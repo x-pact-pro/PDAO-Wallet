@@ -57,6 +57,37 @@ Resources:
                 Action:
                   - amplify:GetJob
                 Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/jobs/*
+              - Sid: UploadContentAddressedWalletLambdaArtifacts
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: arn:aws:s3:::pdao-wallet-prod/codex-evm-lifi-20261126/wallet-api-bundle-*.zip
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
+              - Sid: ReadContentAddressedWalletLambdaArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: arn:aws:s3:::pdao-wallet-prod/codex-evm-lifi-20261126/wallet-api-bundle-*.zip
+              - Sid: PrepareOnlyWalletBackendChangeSets
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:ListChangeSets
+                Resource: arn:aws:cloudformation:us-east-1:535182441609:stack/pdao-wallet-beta-backend/*
+              - Sid: UpdateOnlyWalletMarketLambda
+                Effect: Allow
+                Action:
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:UpdateFunctionCode
+                Resource: arn:aws:lambda:us-east-1:535182441609:function:pdao-wallet-beta-api
 
 Outputs:
   RoleArn:

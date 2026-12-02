@@ -917,16 +917,6 @@ async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsse
       if (token.decimals === null || quote.decimals !== token.decimals) continue
       if (token.contract === (network === 'ethereum' ? ETH_USDC : USDC_MINT) && token.decimals === 6) {
         if (token.source !== 'Helius DAS') { token.name = 'USD Coin'; token.symbol = 'USDC' }
-      } else if (token.source !== 'Helius DAS') {
-        token.name = quote.metadata?.name ?? token.name
-        token.symbol = quote.metadata?.symbol ?? token.symbol
-      }
-      if (token.source !== 'Helius DAS') {
-        token.image = tokenImageUrl(quote.metadata?.imageUrl)
-        token.fallbackImage = tokenImageUrl(quote.metadata?.fallbackImageUrl)
-      } else {
-        token.image ??= tokenImageUrl(quote.metadata?.imageUrl)
-        token.fallbackImage ??= tokenImageUrl(quote.metadata?.fallbackImageUrl)
       }
     }
   }

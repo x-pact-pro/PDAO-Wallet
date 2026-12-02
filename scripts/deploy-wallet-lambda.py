@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Deploy the CI-verified wallet Lambda package through a guarded CFN change set."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+REGION = "us-east-1"
+ACCOUNT = "535182441609"
+STACK_NAME = "pdao-wallet-beta-backend"
+FUNCTION_NAME = "pdao-wallet-beta-api"
+BUCKET = "pdao-wallet-prod"
+PREFIX = "codex-evm-lifi-20261126"
+CHANGE_SET_PREFIX = "wallet-api-"
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def artifact_identity(archive: bytes) -> tuple[str, str, str]:
+    digest = hashlib.sha256(archive).digest()
+    hex_digest = digest.hex()
+    return (
+        hex_digest,
+        base64.b64encode(digest).decode("ascii"),
+        f"{PREFIX}/wallet-api-bundle-{hex_digest}.zip",
+    )
+
+
+def allowed_change_set(changes: list[dict]) -> bool:
+    if len(changes) != 1:
+        return False
+    change = changes[0]
+    resource = change.get("ResourceChange", {})
+    return (
+        change.get("Type") == "Resource"
+        and resource.get("Action") == "Modify"
+        and resource.get("LogicalResourceId") == "WalletFunction"
+        and resource.get("ResourceType") == "AWS::Lambda::Function"
+        and resource.get("Replacement") in ("False", False)
+    )
+
+
+def main(archive_path: Path, template_path: Path) -> None:
+    import boto3
+    from botocore.exceptions import WaiterError
+
+    archive = archive_path.read_bytes()
+    if not archive or len(archive) > 50 * 1024 * 1024:
+        raise SystemExit("Wallet Lambda archive is empty or exceeds 50 MiB.")
+    sha256, expected_code_hash, s3_key = artifact_identity(archive)
+    template = template_path.read_text(encoding="utf-8")
+    if len(template.encode("utf-8")) > 51_200:
+        raise SystemExit("Rendered CloudFormation template exceeds the TemplateBody limit.")
+    decoded_template = json.loads(template)
+    function = decoded_template.get("Resources", {}).get("WalletFunction", {})
+    code = function.get("Properties", {}).get("Code", {})
+    if (
+        function.get("Type") != "AWS::Lambda::Function"
+        or code.get("S3Bucket") != BUCKET
+        or code.get("S3Key", {}).get("Ref") != "WalletFunctionCodeS3Key"
+        or decoded_template.get("Parameters", {}).get("WalletFunctionCodeS3Key", {}).get("AllowedPattern")
+        != r"^codex-[a-z0-9-]+/wallet-api-bundle-[0-9a-f]{64}\.zip$"
+    ):
+        raise SystemExit("Wallet backend template does not match the reviewed artifact contract.")
+
+    cloudformation = boto3.client("cloudformation", region_name=REGION)
+    s3 = boto3.client("s3", region_name=REGION)
+    lamb = boto3.client("lambda", region_name=REGION)
+    stack_response = cloudformation.describe_stacks(StackName=STACK_NAME)
+    stack = stack_response["Stacks"][0]
+    expected_stack_arn = f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK_NAME}/"
+    if not stack["StackId"].startswith(expected_stack_arn):
+        raise SystemExit("The existing Wallet backend stack ARN did not match the pinned account and region.")
+    if stack["StackStatus"] not in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
+        raise SystemExit(f"Wallet backend stack is not stable: {stack['StackStatus']}.")
+    current_parameters = {
+        row["ParameterKey"]: row["ParameterValue"]
+        for row in stack.get("Parameters", [])
+        if "ParameterValue" in row
+    }
+    if "WalletFunctionCodeS3Key" not in current_parameters:
+        raise SystemExit("The Wallet backend stack has no tracked Lambda artifact parameter.")
+
+    live = lamb.get_function_configuration(FunctionName=FUNCTION_NAME)
+    if live.get("Runtime") != "nodejs24.x":
+        raise SystemExit(f"Refusing to deploy to unexpected Lambda runtime {live.get('Runtime')!r}.")
+    if current_parameters["WalletFunctionCodeS3Key"] == s3_key:
+        if live.get("CodeSha256") != expected_code_hash:
+            raise SystemExit("Wallet Lambda code drift detected; refusing an implicit deployment.")
+        print(json.dumps({
+            "status": "already_current",
+            "stack": STACK_NAME,
+            "function": FUNCTION_NAME,
+            "runtime": live["Runtime"],
+            "sha256": sha256,
+            "s3Key": s3_key,
+        }))
+        return
+
+    s3.put_object(
+        Bucket=BUCKET,
+        Key=s3_key,
+        Body=archive,
+        ContentType="application/zip",
+        ServerSideEncryption="AES256",
+    )
+    parameters = [
+        {"ParameterKey": key, "UsePreviousValue": True}
+        for key in sorted(current_parameters)
+        if key != "WalletFunctionCodeS3Key"
+    ]
+    parameters.append({"ParameterKey": "WalletFunctionCodeS3Key", "ParameterValue": s3_key})
+    change_set_name = CHANGE_SET_PREFIX + sha256[:24]
+    created = cloudformation.create_change_set(
+        StackName=STACK_NAME,
+        ChangeSetName=change_set_name,
+        ChangeSetType="UPDATE",
+        TemplateBody=template,
+        Parameters=parameters,
+        Capabilities=["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
+        Description=f"CI-verified PDAO Wallet Lambda release {sha256}",
+    )
+    change_set_id = created["Id"]
+    try:
+        cloudformation.get_waiter("change_set_create_complete").wait(
+            StackName=STACK_NAME,
+            ChangeSetName=change_set_id,
+            WaiterConfig={"Delay": 5, "MaxAttempts": 60},
+        )
+    except WaiterError:
+        detail = cloudformation.describe_change_set(
+            StackName=STACK_NAME, ChangeSetName=change_set_id
+        )
+        if detail.get("StatusReason", "").startswith("The submitted information didn't contain changes"):
+            cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
+            raise SystemExit("CloudFormation reported no stack changes; deployment stopped for drift review.")
+        raise
+
+    detail = cloudformation.describe_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
+    if not allowed_change_set(detail.get("Changes", [])):
+        cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
+        raise SystemExit("Refusing the change set: it must modify only WalletFunction without replacement.")
+
+    cloudformation.execute_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
+    try:
+        cloudformation.get_waiter("stack_update_complete").wait(
+            StackName=STACK_NAME,
+            WaiterConfig={"Delay": 10, "MaxAttempts": 180},
+        )
+    except WaiterError as error:
+        status = cloudformation.describe_stacks(StackName=STACK_NAME)["Stacks"][0]["StackStatus"]
+        raise SystemExit(f"Wallet Lambda stack update failed and CloudFormation reported {status}.") from error
+
+    final_stack = cloudformation.describe_stacks(StackName=STACK_NAME)["Stacks"][0]
+    final_key = next(
+        (row["ParameterValue"] for row in final_stack["Parameters"]
+         if row["ParameterKey"] == "WalletFunctionCodeS3Key"),
+        None,
+    )
+    final_function = lamb.get_function_configuration(FunctionName=FUNCTION_NAME)
+    if final_key != s3_key or final_function.get("Runtime") != "nodejs24.x" or \
+            final_function.get("CodeSha256") != expected_code_hash:
+        raise SystemExit("Post-deploy Lambda or CloudFormation artifact verification failed.")
+
+    print(json.dumps({
+        "status": final_stack["StackStatus"],
+        "stack": STACK_NAME,
+        "function": FUNCTION_NAME,
+        "runtime": final_function["Runtime"],
+        "sha256": sha256,
+        "s3Key": s3_key,
+        "changeSet": change_set_id,
+    }))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: deploy-wallet-lambda.py <wallet-api.zip> <rendered-template.json>")
+    main(Path(sys.argv[1]), Path(sys.argv[2]))
