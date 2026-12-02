@@ -30,7 +30,7 @@ These warnings remain visible for Mozilla review.
 
 - Name: **PrivateDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
-- Gecko add-on ID: `firefox-wallet@pdaowallet.com`
+- Gecko add-on ID: `wallet@pdaowallet.com`
 - Minimum Firefox version: `154.0`
 - License: MIT
 - Privacy policy: `https://pdaowallet.com/privacy.html`
