@@ -27,25 +27,48 @@ jobs:
       - name: Require source, Android package, and Android build checks
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs" \
-            --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv' \
-            > "$RUNNER_TEMP/upstream-jobs.tsv"
+          WORKFLOW_ID="$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml" --jq '.id')"
+          gh api "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?head_sha=$HEAD_SHA&per_page=100" \
+            > "$RUNNER_TEMP/source-runs.json"
           python3 - <<'PY'
+          import json
           import os
           from pathlib import Path
 
-          rows = Path(os.environ["RUNNER_TEMP"] + "/upstream-jobs.tsv").read_text().splitlines()
-          jobs = {name: conclusion for row in rows if (parts := row.split("\t", 1))
-                  for name, conclusion in [parts]}
+          repository = os.environ["REPOSITORY"]
+          head_sha = os.environ["HEAD_SHA"]
+          runs = json.loads(Path(os.environ["RUNNER_TEMP"] + "/source-runs.json").read_text())
+          candidates = [
+              run for run in runs.get("workflow_runs", [])
+              if run.get("head_sha") == head_sha
+              and run.get("head_branch") == "main"
+              and run.get("event") == "push"
+              and run.get("conclusion") == "success"
+              and (run.get("head_repository") or {}).get("full_name") == repository
+          ]
+          if not candidates:
+              raise SystemExit("No successful PDAO Wallet CI run exists for the exact release commit.")
+          run_id = max(candidates, key=lambda run: (run.get("run_number", 0), run.get("id", 0)))["id"]
+          os.environ["SOURCE_CI_RUN_ID"] = str(run_id)
+          import subprocess
+          response = subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/runs/{run_id}/jobs"],
+              check=True, capture_output=True, text=True,
+          )
+          jobs_payload = json.loads(response.stdout)
+          jobs = {job.get("name"): job.get("conclusion") for job in jobs_payload.get("jobs", [])}
           required = ("verify", "android-candidate-apk", "android-debug")
           failed = [name for name in required if jobs.get(name) != "success"]
           if failed:
-              raise SystemExit("Required PDAO Wallet CI jobs did not succeed: " + ", ".join(failed))
-          print("Required verification and platform packaging jobs succeeded.")
+              raise SystemExit(
+                  f"Required PDAO Wallet CI jobs did not succeed for {head_sha} "
+                  f"(run {run_id}): " + ", ".join(failed)
+              )
+          print(f"Required verification and platform packaging jobs succeeded for {head_sha} (run {run_id}).")
           smoke = jobs.get("android-candidate-smoke")
           if smoke != "success":
               print("::warning::Android emulator smoke result is " + str(smoke) +

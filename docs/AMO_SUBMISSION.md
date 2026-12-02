@@ -5,7 +5,7 @@
 The latest unsigned Firefox XPI, matching rebuildable source archive, SHA-256
 digests, and listing draft are kept in the workspace `release-artifacts/`
 directory beside this repository. The XPI is built with the repository's
-required Node.js `24.10.0` runtime.
+required Node.js `24.23.0` runtime.
 
 The candidate has passed the repository Firefox provider gate, SPR asset
 integrity gate, package preflight, and ZIP validation. Mozilla Add-ons signing
