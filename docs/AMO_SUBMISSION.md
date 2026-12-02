@@ -5,7 +5,7 @@
 The latest unsigned Firefox XPI, matching rebuildable source archive, SHA-256
 digests, and listing draft are kept in the workspace `release-artifacts/`
 directory beside this repository. The XPI is built with the repository's
-required Node.js `24.10.0` runtime.
+required Node.js `24.23.0` runtime.
 
 The candidate has passed the repository Firefox provider gate, SPR asset
 integrity gate, package preflight, and ZIP validation. Mozilla Add-ons signing
@@ -30,7 +30,7 @@ These warnings remain visible for Mozilla review.
 
 - Name: **PrivateDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
-- Gecko add-on ID: `wallet@pdaowallet.com`
+- Gecko add-on ID: `firefox-wallet@pdaowallet.com`
 - Minimum Firefox version: `154.0`
 - License: MIT
 - Privacy policy: `https://pdaowallet.com/privacy.html`

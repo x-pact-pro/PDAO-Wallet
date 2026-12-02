@@ -215,7 +215,7 @@ five Virginia PDAO wallet/Agent Exchange Lambda functions on AWS-managed
 `nodejs24.x`, Active, and `LastUpdateStatus=Successful`, with update mode
 `Auto`. This aligns the production runtime major. AWS controls the exact
 managed runtime version, so this does not claim that Lambda runs precisely
-Node 24.10.0; local verification and CI use that exact version.
+Node 24.23.0; local verification and CI use that exact version.
 
 ## Identity separation
 
