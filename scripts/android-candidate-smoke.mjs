@@ -373,6 +373,11 @@ async function nativeGuestTap(appPid, readTarget) {
 }
 
 async function navigate(click, label, hash) {
+  if (label === 'PDAO Agent') {
+    await click(label, '.mobile-tabs button[aria-label="PDAO Agent"]')
+    await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
+    return
+  }
   await click('mobile menu', 'button[aria-label="Open navigation"]')
   await click(label, '.sidebar.sidebar-open nav button', label)
   await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
