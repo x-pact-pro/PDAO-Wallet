@@ -189,8 +189,8 @@ jobs:
         run: |
           set -euo pipefail
           NODE_VERSION="$(tr -d '[:space:]v' < .nvmrc)"
-          [[ "$NODE_VERSION" == "24.10.0" ]] || {
-            echo "::error::.nvmrc must pin Node.js 24.10.0 exactly."
+          [[ "$NODE_VERSION" == "24.23.0" ]] || {
+            echo "::error::.nvmrc must pin Node.js 24.23.0 exactly."
             exit 1
           }
           echo "LAMBDA_RUNTIME=nodejs${NODE_VERSION%%.*}.x" >> "$GITHUB_ENV"

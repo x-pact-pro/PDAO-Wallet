@@ -14,7 +14,7 @@ const requiredFragments = [
   'echo "should_deploy=true" >> "$GITHUB_OUTPUT"',
   "Successful main CI: automatically deploying the verified main revision.",
   "node-version-file: .nvmrc",
-  '[[ "$NODE_VERSION" == "24.10.0" ]]',
+  '[[ "$NODE_VERSION" == "24.23.0" ]]',
   'test "$AWS_REGION" = "us-east-1"',
   'test "$FUNCTION_NAME" = "PrivateDAOAgentExchange-Virginia-Standby"',
   'test "$API_NAME" = "PrivateDAO-AgentExchange-Virginia-Standby"',
@@ -48,12 +48,12 @@ if (workflow.includes("nodejs26.x")) {
   throw new Error("production deployment must reject Lambda runtimes outside nodejs24.x");
 }
 
-if (nodePin.trim() !== "24.10.0" || packageJson.engines?.node !== "24.10.0") {
-  throw new Error("the Agent Exchange toolchain and package engine must both pin Node.js 24.10.0");
+if (nodePin.trim() !== "24.23.0" || packageJson.engines?.node !== "24.23.0") {
+  throw new Error("the Agent Exchange toolchain and package engine must both pin Node.js 24.23.0");
 }
 if (!verificationWorkflow.includes("node-version-file: .nvmrc")
-  || !verificationWorkflow.includes('test "$(node --version)" = "v24.10.0"')) {
-  throw new Error("CI is not enforcing the shared Node.js 24.10.0 pin");
+  || !verificationWorkflow.includes('test "$(node --version)" = "v24.23.0"')) {
+  throw new Error("CI is not enforcing the shared Node.js 24.23.0 pin");
 }
 if (workflow.includes('echo "should_deploy=false"')) {
   throw new Error("successful main CI is still configured as verification-only");
@@ -92,4 +92,4 @@ if (!environmentUpdateBlock.includes('--revision-id "$DEPLOYED_REVISION"')
   throw new Error("the payout environment update must use the refreshed Lambda revision after the runtime update");
 }
 
-console.log(`Deployment workflow verification: PASS (${requiredFragments.length} release and rollback guards; Node.js 24.10.0; Virginia only)`);
+console.log(`Deployment workflow verification: PASS (${requiredFragments.length} release and rollback guards; Node.js 24.23.0; Virginia only)`);

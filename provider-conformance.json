@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "critical": true,
   "nodeMajor": 24,
-  "nodeVersion": "24.10.0",
+  "nodeVersion": "24.23.0",
   "toolchains": {
     "rust": {
       "required": false,
@@ -36,7 +36,7 @@
         "installedSdk": "0.18.0",
         "quickstartRecommended": {
           "rust": "1.89.0",
-          "node": "24.10.0",
+          "node": "24.23.0",
           "solana": "3.1.9",
           "anchor": "1.0.2"
         },
@@ -98,7 +98,7 @@
     },
     {
       "file": ".nvmrc",
-      "contains": "24.10.0"
+      "contains": "24.23.0"
     },
     {
       "file": "scripts/package-lambda.sh",

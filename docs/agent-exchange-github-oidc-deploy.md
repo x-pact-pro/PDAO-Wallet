@@ -79,7 +79,7 @@ Secrets Manager values, write DynamoDB data, administer IAM, or deploy to
 Stockholm.
 
 AWS-managed Lambda uses runtime identifier `nodejs24.x`; GitHub Actions and
-local builds pin exactly Node.js `24.10.0`. AWS controls the patch version of
+local builds pin exactly Node.js `24.23.0`. AWS controls the patch version of
 the managed Lambda runtime and applies its runtime updates.
 
 ## Deployment gate

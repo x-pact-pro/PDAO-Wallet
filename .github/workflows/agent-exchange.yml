@@ -31,8 +31,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Enforce Node.js 24.10.0
-        run: test "$(node --version)" = "v24.10.0" && test "$(cat .nvmrc)" = "24.10.0"
+      - name: Enforce Node.js 24.23.0
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
 
       - name: Install Lambda dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund

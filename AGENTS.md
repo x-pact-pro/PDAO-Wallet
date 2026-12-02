@@ -4,7 +4,7 @@
 
 - This repository is the standalone PDAO Wallet Agent Exchange and PrivatePAY
   x402 service. Do not copy it into the Wallet repository.
-- Use Node.js 24.10.0 for local verification, packaging and CI. AWS Lambda uses
+- Use Node.js 24.23.0 for local verification, packaging and CI. AWS Lambda uses
   the managed `nodejs24.x` runtime; AWS controls its patch/minor runtime version
   and automatic security updates.
 - For provider-dependent architecture, repair, integration and UX, the

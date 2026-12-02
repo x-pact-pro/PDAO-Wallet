@@ -17,7 +17,7 @@ quote-first job and x402 surfaces covered by the integration tests in `test/`.
 
 - Function: `PrivateDAOAgentExchange-Virginia-Standby`
 - Runtime: AWS-managed Node.js 24 (`nodejs24.x`, automatic runtime updates);
-  local and CI toolchain pin `24.10.0`
+  local and CI toolchain pin `24.23.0`
 - Handler: `src/handler.handler`
 - Release: `1.7.6` (main is deployed automatically after same-commit CI checks pass)
 - Domains: `agent.pdaowallet.com` and `agents.privatedao.org`, both mapped to
