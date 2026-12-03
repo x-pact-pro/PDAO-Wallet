@@ -61,6 +61,7 @@
 .wallet-entry-local button:hover, .wallet-entry-account button:hover { background: var(--panel-2); }
 .wallet-entry-account { padding-block-start: 10px; border-block-start: 1px solid var(--line); }
 .wallet-entry-account button { background: transparent; border-radius: 7px; color: var(--text); }
+.wallet-entry-account button:last-child { grid-column: 1 / -1; }
 .wallet-google-initial { line-height: 1; font-size: 1.12rem; font-weight: 700; }
 .wallet-entry-controls .wallet-entry-guest { color: var(--brand-focus); background: transparent; padding-inline: 0; margin-block-start: 4px; font-weight: 500; }
 .wallet-entry-guest:hover, .portfolio-ledger button:hover, .portfolio-create:hover { text-decoration: underline; }

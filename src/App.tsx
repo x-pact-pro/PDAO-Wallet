@@ -1,5 +1,5 @@
 import { PRIVATEPAY_ORIGIN } from './lib/exchangeOrigin'
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
@@ -626,8 +626,16 @@ function App() {
     if (destination || !entry) changeSection(destination ?? section)
     setWelcome(false)
   }
-  const startHumanSignIn = (connection?: string, destination: SignInSection = 'overview') => {
-    const walletApiAccess = destination === 'cards' || destination === 'ask' || destination === 'bots' || destination === 'trade' || destination === 'wallet'
+  const startHumanSignIn = (
+    connection?: string,
+    destination: SignInSection = 'overview',
+    screenHint?: 'signup',
+  ) => {
+    // A wallet sign-in must request its API audience up front. Otherwise the
+    // post-login portfolio silently falls back to public RPC reads without
+    // indexed token metadata and the protected quote routes need a second
+    // silent authorization that can fail under MFA or a fresh browser session.
+    const walletApiAccess = destination !== 'identity'
     if (authRequestInFlight.current || authLoading || (isAuthenticated && !walletApiAccess)) return
     if (authEnvironmentMismatch) { setToast('Secure sign-in is not configured for this release environment.'); return }
     if (!authEnabled) { setToast('Sign-in is unavailable in this release. You can continue with a wallet directly.'); return }
@@ -635,6 +643,7 @@ function App() {
     void loginWithRedirect({
       authorizationParams: {
         ...(connection ? { connection } : {}),
+        ...(screenHint ? { screen_hint: screenHint } : {}),
         ...(walletApiAccess ? { audience: CARD_API_AUDIENCE } : {}),
         ...(extensionRuntime ? { redirect_uri: extensionAuthRedirectUri() } : {}),
       },
@@ -685,7 +694,15 @@ function App() {
       setOpenOnDeviceTools(true)
       enter('wallet')
     }
-    return <Welcome onEnter={() => enter()} onGoogle={() => startHumanSignIn('google-oauth2')} onEmail={() => startHumanSignIn('Username-Password-Authentication')} onCreateWallet={() => enterOnDeviceWallets('create')} onRestoreWallet={() => enterOnDeviceWallets('restore')} onConnectWeb3={() => enter('wallet')} />
+    return <Welcome
+      onEnter={() => enter()}
+      onGoogle={() => startHumanSignIn('google-oauth2')}
+      onEmail={() => startHumanSignIn('Username-Password-Authentication')}
+      onCreateAccount={() => startHumanSignIn(undefined, 'overview', 'signup')}
+      onCreateWallet={() => enterOnDeviceWallets('create')}
+      onRestoreWallet={() => enterOnDeviceWallets('restore')}
+      onConnectWeb3={() => enter('wallet')}
+    />
   }
 
   const toggleSidebar = () => setSidebarCollapsed(current => {
@@ -893,7 +910,7 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
   </div>
 }
 
-function Welcome({ onEnter, onGoogle, onEmail, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onEmail: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
+function Welcome({ onEnter, onGoogle, onEmail, onCreateAccount, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onEmail: () => void; onCreateAccount: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
   return <main className="welcome-screen portfolio-welcome">
     <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={36} detail="Wallet" /></div></header>
     <section className="wallet-entry" aria-labelledby="wallet-entry-title">
@@ -914,6 +931,7 @@ function Welcome({ onEnter, onGoogle, onEmail, onCreateWallet, onRestoreWallet, 
         <div className="wallet-entry-account" role="group" aria-label="Workspace sign-in">
           <button type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span>Continue with Google</button>
           <button type="button" onClick={onEmail}><Mail size={16} aria-hidden="true" />Continue with email</button>
+          <button type="button" onClick={onCreateAccount}><Plus size={16} aria-hidden="true" />Create an account</button>
         </div>
         <button className="wallet-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in<ArrowRight size={15} aria-hidden="true" /></button>
       </div>
@@ -995,6 +1013,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     setLoadingTokens(true)
     const getMarketToken = isAuthenticated ? portfolioToken : undefined
     try {
+      let lastTokenSnapshot: TokenSnapshot | undefined
       await Promise.all([
       readPortfolioBalances({ solana: solanaAddresses, ethereum: ethereumAddresses }, getMarketToken, controller.signal).then(result => {
         if (request !== balanceRead.current) return
@@ -1006,11 +1025,38 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         if (request !== balanceRead.current) return
         setBalances([]); setObserved(''); setBalanceState('unavailable')
       }),
-      readPortfolioTokens(solanaAddresses, ethereumAddresses, controller.signal, getMarketToken).then(snapshot => {
+      (async () => {
+        let snapshot = await readPortfolioTokens(solanaAddresses, ethereumAddresses, controller.signal, getMarketToken)
+        lastTokenSnapshot = snapshot
+        let pages = 0
         if (request === balanceRead.current) setTokenSnapshot({ ...snapshot, owner: addressKey })
-      }).catch(() => {
-        if (request === balanceRead.current) setTokenSnapshot({ owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'] })
-      }).finally(() => { if (request === balanceRead.current) setLoadingTokens(false) }),
+        while (snapshot.loadMore && pages < 100) {
+          setLoadingMore(true)
+          snapshot = await snapshot.loadMore()
+          lastTokenSnapshot = snapshot
+          pages++
+          if (request !== balanceRead.current) return
+          setTokenSnapshot({ ...snapshot, owner: addressKey })
+        }
+        if (request === balanceRead.current && snapshot.loadMore) {
+          setTokenSnapshot({
+            ...snapshot,
+            owner: addressKey,
+            notes: [...snapshot.notes, 'Automatic token paging reached its safety limit. Use Load more to continue reading the remaining pages.'],
+          })
+        }
+      })().catch(() => {
+        if (request === balanceRead.current) {
+          setTokenSnapshot(lastTokenSnapshot
+            ? { ...lastTokenSnapshot, owner: addressKey, notes: [...lastTokenSnapshot.notes, 'Some token pages could not be read. Balances already retrieved are still shown.'] }
+            : { owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'] })
+        }
+      }).finally(() => {
+        if (request === balanceRead.current) {
+          setLoadingTokens(false)
+          setLoadingMore(false)
+        }
+      }),
       ])
     } finally {
       if (request === balanceRead.current) portfolioRefreshBusy.current = false
@@ -1109,15 +1155,12 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
             <h3>{streamed ? (priced ? 'Streamflow balances' : 'Unpriced Streamflow balances') : (priced ? 'Priced tokens' : 'Unpriced tokens')}</h3>
             {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
               <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} fallback={token.fallbackImage} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small></span></span>
-                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.quote?.status === 'divergent' ? 'Prices disagree' : token.quote?.status === 'stale' ? 'Price is stale' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? 'LI.FI price is stale' : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
               <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
                 <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
-                {token.quote && <><dt>USD per token</dt><dd>{token.quote.status === 'verified' ? 'Cross-checked' : token.quote.status === 'single-source' ? 'One provider' : token.quote.status === 'divergent' ? 'Providers differ by more than 10%' : token.quote.status === 'stale' ? 'Stale' : 'Unavailable'}{token.quote.priceUsd !== null && ` · ${formatUsdPrice(token.quote.priceUsd)}`}</dd>
-                  {token.quote.sources.map(source => <Fragment key={source.provider}><dt>{source.provider}</dt><dd>{source.priceUsd === null ? 'No qualifying price' : <>{formatUsdPrice(source.priceUsd)}{source.venue && ` · ${source.venue}`}{source.observedAt !== null && <> · {source.status === 'stale' ? 'Stale · ' : ''}Read <time dateTime={new Date(source.observedAt).toISOString()}>{new Date(source.observedAt).toLocaleString()}</time></>}{source.poolAddress && <><br />Pool <bdi>{source.poolAddress}</bdi></>}</>}</dd></Fragment>)}
-                </>}
-                {(!token.quote || token.quote.priceUsd === null) && token.marketPrice && <><dt>USD per token</dt><dd>LI.FI · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
+                {token.marketPrice && <><dt>USD per token</dt><dd>LI.FI · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
             </details>)}
           </section>

@@ -1,6 +1,5 @@
 import bs58 from 'bs58'
-import { effectiveContractPrice, readContractPrices, tokenImageUrl, type ContractPrice, type ContractPriceAsset } from './contractPrices'
-import { USDC_MINT } from './jupiterOrder'
+import { tokenImageUrl } from './contractPrices'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
 
@@ -43,7 +42,6 @@ export type PortfolioToken = {
   symbol?: string
   image?: string
   fallbackImage?: string
-  contractPrice?: ContractPrice
   marketPrice?: { network: EvmPortfolioNetwork; address: string; priceUsd: number; observedAt: number; provider: 'lifi' }
   scaledUnits?: boolean
   streamflow?: boolean
@@ -76,8 +74,6 @@ const MAX_STREAMFLOW_CONTRACTS = 500
 const MAX_STREAMFLOW_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAX_INDEX_PAGES = 4
 const MAX_PAGE_SIZE = 50
-const METADATA_BATCH = 30
-const MAX_METADATA_BATCHES = 3
 const MAX_SOLANA_ASSET_PAGE = 100
 const PRICE_TOKEN_LIMIT = 20
 
@@ -447,15 +443,19 @@ type SolanaTokenBatch = {
   addresses: number
   checked: number
   failed: number
+  fallbackReads: number
   successfulReads: number
   nextPages?: Map<string, number>
+  partialOwners?: Set<string>
+  fallbackOwners?: Set<string>
 }
 
 export async function readSolanaTokenBalances(
   addressesInput: string[], getToken?: PortfolioGetToken, signal?: AbortSignal, requestedPages?: Map<string, number>,
+  previousPartialOwners?: Set<string>, previousFallbackOwners?: Set<string>,
 ) {
   return getToken
-    ? readSolanaDASBalances(addressesInput, getToken, signal, requestedPages)
+    ? readSolanaDASBalances(addressesInput, getToken, signal, requestedPages, previousPartialOwners, previousFallbackOwners)
     : readSolanaRpcTokenBalances(addressesInput)
 }
 
@@ -494,24 +494,57 @@ async function readSolanaDASOwnerPage(
         nextPage !== page + 1 || nextPage > MAX_SOLANA_ASSET_PAGE) partial = true
     else nextPageNumber = nextPage
   }
-  return { holdings, partial, nextPage: partial ? undefined : nextPageNumber }
+  // A malformed token row marks the inventory partial, but does not invalidate
+  // a separately validated page cursor. Continue reading later pages.
+  return { holdings, partial, nextPage: nextPageNumber }
 }
 
 async function readSolanaDASBalances(
   addressesInput: string[], getToken: PortfolioGetToken, signal?: AbortSignal, requestedPages?: Map<string, number>,
+  previousPartialOwners = new Set<string>(), previousFallbackOwners = new Set<string>(),
 ) {
   const addresses = [...new Set(addressesInput.filter(Boolean))]
   const pending = addresses.filter(owner => !requestedPages || requestedPages.has(owner))
   const results = await readOwnerGroups(pending, async owner => {
-    try { return { owner, ...(await readSolanaDASOwnerPage(owner, requestedPages?.get(owner) ?? 1, getToken, signal)) } }
+    try {
+      const page = await readSolanaDASOwnerPage(owner, requestedPages?.get(owner) ?? 1, getToken, signal)
+      if (!page.partial || previousFallbackOwners.has(owner)) return { owner, ...page }
+      // Helius can return a valid page cursor alongside a malformed asset row.
+      // Keep reading DAS pages for identity/metadata, and use the on-chain
+      // account scan to fill mints the incomplete page could not validate.
+      try {
+        const fallback = await solanaOwnerTokens(owner)
+        const knownMints = new Set(page.holdings.map(token => token.contract))
+        return {
+          owner,
+          ...page,
+          holdings: [...page.holdings, ...fallback.holdings.filter(token => !knownMints.has(token.contract))],
+          fallbackRead: true,
+        }
+      } catch {
+        signal?.throwIfAborted()
+        return { owner, ...page }
+      }
+    }
     catch {
       signal?.throwIfAborted()
-      return { owner, holdings: [] as PortfolioToken[], partial: true, nextPage: undefined }
+      try {
+        const fallback = await solanaOwnerTokens(owner)
+        return { owner, holdings: fallback.holdings, partial: true, nextPage: undefined, fallbackRead: true }
+      } catch {
+        return { owner, holdings: [] as PortfolioToken[], partial: true, nextPage: undefined }
+      }
     }
   })
   const holdings = results.flatMap(result => result.holdings)
   const nextPages = new Map<string, number>()
   for (const result of results) if (result.nextPage !== undefined) nextPages.set(result.owner, result.nextPage)
+  const partialOwners = new Set(previousPartialOwners)
+  const fallbackOwners = new Set(previousFallbackOwners)
+  for (const result of results) {
+    if (result.partial) partialOwners.add(result.owner)
+    if ('fallbackRead' in result && result.fallbackRead) fallbackOwners.add(result.owner)
+  }
   const totals = new Map<string, { raw: bigint; decimals: number | null; accounts: number; owners: number }>()
   const invalid = new Set<string>()
   for (const token of holdings) {
@@ -523,19 +556,25 @@ async function readSolanaDASBalances(
     total.owners++
     totals.set(token.contract, total)
   }
+  for (const result of results) {
+    if (result.holdings.some(token => invalid.has(token.contract))) partialOwners.add(result.owner)
+  }
   const tokens: SolanaTokenBalance[] = Array.from(totals, ([mint, total]) => ({
     mint, amount: total.decimals === null ? null : units(total.raw, total.decimals),
     decimals: total.decimals, accounts: total.accounts, owners: total.owners,
   })).filter(token => !invalid.has(token.mint))
-  const failed = results.filter(result => result.partial || result.holdings.some(token => invalid.has(token.contract))).length
+  const failed = partialOwners.size
   return {
     holdings: holdings.filter(token => !invalid.has(token.contract)),
     tokens: tokens.sort((a, b) => a.mint.localeCompare(b.mint)),
     addresses: pending.length,
     checked: Math.max(0, pending.length - failed),
     failed,
+    fallbackReads: fallbackOwners.size,
     successfulReads: results.length - results.filter(result => result.partial).length,
     nextPages,
+    partialOwners,
+    fallbackOwners,
   }
 }
 
@@ -556,7 +595,7 @@ async function readSolanaRpcTokenBalances(addressesInput: string[]) {
   const tokens: SolanaTokenBalance[] = Array.from(totals, ([mint, t]) => ({ mint, amount: t.decimals === null ? null : units(t.raw, t.decimals), decimals: t.decimals, accounts: t.accounts, owners: t.owners })).filter(t => !invalid.has(t.mint))
   const failed = results.filter(result => result.partial || result.holdings.some(token => invalid.has(token.contract))).length
   return { holdings: holdings.filter(token => !invalid.has(token.contract)), tokens: tokens.sort((a, b) => a.mint.localeCompare(b.mint)), addresses: addresses.length, checked: addresses.length - failed,
-    failed, successfulReads: results.reduce((n, result) => n + result.successfulReads, 0) }
+    failed, fallbackReads: 0, successfulReads: results.reduce((n, result) => n + result.successfulReads, 0) }
 }
 
 async function streamflowContracts(owner: string, signal?: AbortSignal) {
@@ -769,6 +808,7 @@ async function advanceEthereumIndex(index: EthereumOwnerIndex, head: number | nu
 
 type EthereumTokenBatch = {
   holdings: PortfolioToken[]; failed: number; fallbackReads: number; indexHead: number | null
+  partialOwners?: Set<string>
   loadMore?: () => Promise<EthereumTokenBatch>
 }
 export async function readEthereumTokenBalances(addresses: string[]) {
@@ -842,14 +882,17 @@ async function readAlchemyEvmOwnerPage(
   if (value.nextPageKey !== undefined &&
       (typeof value.nextPageKey !== 'string' || !value.nextPageKey || value.nextPageKey.length > 4096 ||
         /[^\x21-\x7e]/.test(value.nextPageKey))) partial = true
+  // Keep a structurally valid Alchemy cursor even when this page contains a
+  // token with missing metadata. That token remains marked partial, while the
+  // rest of the owner's pages can still contribute their balances.
   const next = typeof value.nextPageKey === 'string' && value.nextPageKey.length > 0
     ? { network, owner, pageKey: value.nextPageKey } : undefined
-  return { holdings, next: partial ? undefined : next, partial }
+  return { holdings, next, partial }
 }
 
 async function readAlchemyEvmTokenBalances(
   addressesInput: string[], getToken: PortfolioGetToken, signal?: AbortSignal,
-  requested?: Map<string, EvmAssetCursor>, previous: PortfolioToken[] = [],
+  requested?: Map<string, EvmAssetCursor>, previous: PortfolioToken[] = [], previousPartialOwners = new Set<string>(),
 ): Promise<EthereumTokenBatch> {
   const owners = [...new Set(addressesInput.filter(address => ETH_ADDRESS.test(address)).map(address => address.toLowerCase()))]
   const tasks = requested
@@ -870,57 +913,31 @@ async function readAlchemyEvmTokenBalances(
   const holdings = [...holdingsByKey.values()]
   const nextPages = new Map<string, EvmAssetCursor>()
   for (const result of results) if (result.next) nextPages.set(`${result.next.network}:${result.next.owner}`, result.next)
+  const partialOwners = new Set(previousPartialOwners)
+  for (const result of results) {
+    if (result.partial) partialOwners.add(`${result.task.network}:${result.task.owner}`)
+  }
   let next: Promise<EthereumTokenBatch> | undefined
   return {
     holdings,
-    failed: results.filter(result => result.partial).length,
+    failed: partialOwners.size,
     fallbackReads: 0,
     indexHead: null,
-    ...(nextPages.size ? { loadMore: () => next ??= readAlchemyEvmTokenBalances(owners, getToken, signal, nextPages, holdings) } : {}),
+    partialOwners,
+    ...(nextPages.size ? { loadMore: () => next ??= readAlchemyEvmTokenBalances(owners, getToken, signal, nextPages, holdings, partialOwners) } : {}),
   }
 }
 
 export function valuePortfolioToken(token: PortfolioToken, now = Date.now()) {
   const fresh = freshPortfolioObservation(token.observedAt, now)
-  const expectedNetwork = token.network === 'solana-mainnet' ? 'solana'
-    : token.network === 'ethereum-mainnet' ? 'ethereum' : undefined
-  const bound = token.contractPrice
-  const quote = expectedNetwork && bound && bound.address === token.contract && bound.network === expectedNetwork &&
-    (token.decimals === null || bound.decimals === token.decimals) ? effectiveContractPrice(bound, now) : undefined
   const market = token.marketPrice
   const marketPrice = market && token.network !== 'solana-mainnet' && market.network === token.network &&
     market.address === token.contract && freshPortfolioObservation(market.observedAt, now) ? market.priceUsd : undefined
-  const priceUsd = quote?.priceUsd ?? marketPrice
+  const priceUsd = marketPrice
   const value = fresh && !token.scaledUnits && token.decimals !== null && token.amount !== null && priceUsd != null
     ? Number(token.amount) * priceUsd : null
   const usd = value !== null && Number.isFinite(value) && (value > 0 || token.raw === '0') ? value : null
-  return { ...token, fresh, quote, usd }
-}
-
-async function enrichTokens(tokens: PortfolioToken[], network: ContractPriceAsset['network'], attempted: WeakSet<PortfolioToken>, signal?: AbortSignal) {
-  const groups = new Map<string, PortfolioToken[]>()
-  for (const token of tokens) {
-    if (attempted.has(token)) continue
-    const key = `${token.contract}:${token.decimals}`
-    const rows = groups.get(key) ?? []
-    rows.push(token)
-    groups.set(key, rows)
-  }
-  const pending = [...groups.values()].slice(0, METADATA_BATCH * MAX_METADATA_BATCHES)
-  const results = await readContractPrices(pending.map(([token]) => ({ network, address: token.contract, decimals: token.decimals })), signal)
-  for (const [i, rows] of pending.entries()) {
-    const quote = results[i]
-    for (const token of rows) {
-      attempted.add(token)
-      if (quote.network !== network || quote.address !== token.contract) continue
-      token.contractPrice = quote
-      if (token.decimals === null || quote.decimals !== token.decimals) continue
-      if (token.contract === (network === 'ethereum' ? ETH_USDC : USDC_MINT) && token.decimals === 6) {
-        if (token.source !== 'Helius DAS') { token.name = 'USD Coin'; token.symbol = 'USDC' }
-      }
-    }
-  }
-  return pending.length < groups.size
+  return { ...token, fresh, usd }
 }
 
 async function enrichEvmMarketPrices(
@@ -999,13 +1016,13 @@ export async function readPortfolioTokens(
   const solanaHoldings = [...spl.holdings, ...streamflow.holdings]
   const attempted = new WeakSet<PortfolioToken>()
   async function snapshot(evm: EthereumTokenBatch): Promise<TokenSnapshot> {
-    const [solanaMore, ethereumMore, evmPricingFailures] = await Promise.all([
-      enrichTokens(solanaHoldings, 'solana', attempted, signal),
-      enrichTokens(evm.holdings.filter(token => token.network === 'ethereum-mainnet'), 'ethereum', attempted, signal),
-      enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal),
-    ])
+    // Token balances and identity come from Helius DAS / Alchemy. Do not make
+    // portfolio completeness depend on DEX, oracle, or NFT marketplace APIs.
+    // LI.FI prices are optional valuation data for EVM holdings only.
+    const evmPricingFailures = await enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal)
     const notes: string[] = []
     if (solanaInventory.failed) notes.push(`Solana token reads were incomplete for ${solanaInventory.failed} ${solanaInventory.failed === 1 ? 'address' : 'addresses'}.`)
+    if (solanaInventory.fallbackReads) notes.push(`Direct Solana RPC supplemented incomplete Helius inventory for ${solanaInventory.fallbackReads} ${solanaInventory.fallbackReads === 1 ? 'address' : 'addresses'}; recovered tokens may have no name or artwork.`)
     if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
     if (evmPricingFailures) notes.push(`LI.FI prices were unavailable for ${evmPricingFailures} EVM token batch${evmPricingFailures === 1 ? '' : 'es'}.`)
@@ -1022,14 +1039,17 @@ export async function readPortfolioTokens(
     const label = solanaInventory.nextPages?.size
       ? 'Load more Solana tokens'
       : evm.loadMore ? getToken ? 'Load more EVM tokens' : 'Load more Ethereum tokens'
-        : solanaMore || ethereumMore ? 'Load more token details' : undefined
+        : undefined
     let next: Promise<TokenSnapshot> | undefined
     const loadMore = () => {
       signal?.throwIfAborted()
       if (!next) {
         next = Promise.all([
           solanaInventory.nextPages?.size
-            ? readSolanaTokenBalances(solana, getToken, signal, solanaInventory.nextPages)
+            ? readSolanaTokenBalances(
+              solana, getToken, signal, solanaInventory.nextPages,
+              solanaInventory.partialOwners, solanaInventory.fallbackOwners,
+            )
             : Promise.resolve(null),
           evm.loadMore ? evm.loadMore() : Promise.resolve(evm),
         ]).then(([solanaPage, nextEvm]) => {

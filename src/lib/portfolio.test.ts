@@ -152,8 +152,7 @@ it.each(['stale', 'error', 'repeat', 'page limit', 'conflict', 'malformed'])('ru
   if (mode === 'conflict') expect(result.holdings.some(t => t.contract === otherToken)).toBe(false)
 })
 
-it('binds fresh market prices by network, token address and decimals without using market-provider metadata', async () => {
-  const dexLogo = `https://cdn.dexscreener.com/cms/images/${'f4'.repeat(32)}`
+it('keeps token inventory independent of DEX and oracle metadata or price services', async () => {
   const requests: string[] = []
   vi.stubGlobal('fetch', async (input: string | URL, options: RequestInit) => {
     const url = new URL(input); requests.push(url.href)
@@ -168,7 +167,8 @@ it('binds fresh market prices by network, token address and decimals without usi
     if (url.hostname === 'api.dexscreener.com') {
       if (!url.pathname.includes('/solana/')) return reply([])
       return reply([{ chainId: 'solana', baseToken: { address: tokenAccount }, quoteToken: { address: mint }, pairAddress: owner,
-        dexId: 'orca', priceUsd: '2', liquidity: { usd: 90000 }, txns: { m5: { buys: 1, sells: 2 } }, info: { imageUrl: dexLogo } }])
+        dexId: 'orca', priceUsd: '2', liquidity: { usd: 90000 }, txns: { m5: { buys: 1, sells: 2 } },
+        info: { imageUrl: `https://cdn.dexscreener.com/cms/images/${'f4'.repeat(32)}` } }])
     }
     const call = JSON.parse(String(options.body))
     if (call.method === 'getGenesisHash') return reply({ jsonrpc: '2.0', id: 1, result: solanaMainnet })
@@ -180,28 +180,26 @@ it('binds fresh market prices by network, token address and decimals without usi
   const result = await portfolio.readPortfolioTokens([owner], [ethOwner])
   expect(result.notes).toEqual([])
   const held = result.tokens.find(t => t.contract === tokenAccount)!
-  expect(held).toMatchObject({ source: 'Token-2022', owner, scaledUnits: false,
-    contractPrice: { network: 'solana', address: tokenAccount, status: 'single-source', priceUsd: 2 } })
+  expect(held).toMatchObject({ source: 'Token-2022', owner, scaledUnits: false, amount: '25.000001' })
   expect(held.name).toBeUndefined()
   expect(held.symbol).toBeUndefined()
   expect(held.image).toBeUndefined()
   expect(held.fallbackImage).toBeUndefined()
-  expect(portfolio.valuePortfolioToken(held).usd).toBe(50.000002)
+  expect(portfolio.valuePortfolioToken(held).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, network: 'ethereum-mainnet' }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, contract: mint }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, decimals: 9 }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, scaledUnits: true }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken({ ...held, amount: null, decimals: null }).usd).toBeNull()
   expect(portfolio.valuePortfolioToken(held, Date.now() + 301000).usd).toBeNull()
-  expect(result.tokens.find(t => t.contract === otherToken)?.contractPrice).toMatchObject({ status: 'unavailable' })
+  expect(result.tokens.find(t => t.contract === otherToken)?.amount).toBe('1')
   expect(result.tokens.find(t => t.contract === otherToken)?.image).toBeUndefined()
-  expect(result.tokens.find(t => t.contract === usdc)).toMatchObject({ name: 'USD Coin', contractPrice: { status: 'unavailable', priceUsd: null } })
+  expect(result.tokens.find(t => t.contract === usdc)).toMatchObject({ name: 'USDC', amount: '25.000001' })
   expect(portfolio.portfolioAssetUsd('25.000001', price)).toBeCloseTo(24.25000097)
   expect(portfolio.portfolioAssetUsd('0', price)).toBe(0)
   expect(portfolio.portfolioAssetUsd(null, price)).toBeNull()
   expect(portfolio.portfolioAssetUsd('25', { ...price, observedAt: Date.now() - 600_000 })).toBeNull()
-  expect(requests.filter(u => u.includes('api.coingecko.com'))).toHaveLength(0)
-  expect(requests.filter(u => /geckoterminal|dexscreener/.test(u)).every(u => !u.includes(ethOwner) && !u.includes(owner))).toBe(true)
+  expect(requests.filter(u => /coingecko|geckoterminal|dexscreener|opensea/.test(u))).toHaveLength(0)
 })
 
 it.each([true, false])('distinguishes an on-chain USDC zero from an unreadable fallback (readable=%s)', async readable => {
@@ -239,7 +237,7 @@ it('keeps exact Token-2022 base quantity when display units differ and ignores a
   })
   const result = await portfolio.readPortfolioTokens([owner], [])
   expect(result.tokens).toMatchObject([{ raw: '25000001', amount: '25.000001', scaledUnits: true }])
-  expect(result.tokens[0].contractPrice?.metadata).toBeUndefined()
+  expect(result.tokens[0]).not.toHaveProperty('contractPrice')
   expect(portfolio.valuePortfolioToken(result.tokens[0]).usd).toBeNull()
   expect(portfolio.portfolioLogoUrl('https://coin-images.coingecko.com/coins/images/fixture.png')).toBeTruthy()
   expect(portfolio.portfolioLogoUrl('https://coin-images.coingecko.com.example.org/logo.png')).toBeUndefined()
@@ -325,7 +323,7 @@ it('detects a cross-batch cursor cycle, and completes on a terminal page indepen
   expect(requests).toHaveLength(10)
 })
 
-it('reads both SPL programs with one parsed inventory per program', async () => {
+it('reads both SPL programs without fetching unrelated DEX metadata pages', async () => {
   const key = (i: number) => {
     const bytes = new Uint8Array(32)
     new DataView(bytes.buffer).setUint32(28, i)
@@ -357,16 +355,9 @@ it('reads both SPL programs with one parsed inventory per program', async () => 
   let result = await portfolio.readPortfolioTokens([owner], [])
   expect(result.notes).toEqual([])
   expect(result.tokens).toHaveLength(220)
-  let more = 0
-  while (result.loadMore) {
-    expect(result.loadMoreLabel).toBe('Load more token details')
-    expect(++more).toBeLessThanOrEqual(2)
-    result = await result.loadMore()
-  }
-  expect(metadataBatchSizes.reduce((a, b) => a + b, 0)).toBe(220)
-  expect(Math.max(...metadataBatchSizes)).toBe(30)
+  expect(result.loadMore).toBeUndefined()
+  expect(metadataBatchSizes).toEqual([])
   expect(requests).toBe(2)
-  expect(result.tokens.every(t => t.contractPrice?.priceUsd === null)).toBe(true)
 })
 
 it('never reads native or SPL holdings from a wrong-genesis Solana endpoint', async () => {
