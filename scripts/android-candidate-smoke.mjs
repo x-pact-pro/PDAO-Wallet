@@ -378,9 +378,19 @@ async function navigate(click, label, hash) {
     await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
     return
   }
-  await click('mobile menu', 'button[aria-label="Open navigation"]')
-  await click(label, '.sidebar.sidebar-open nav button', label)
-  await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash))
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const drawerOpen = await evaluate(() =>
+      document.querySelector('#wallet-navigation')?.classList.contains('sidebar-open') === true)
+    if (!drawerOpen) await click('mobile menu', 'button[aria-label="Open navigation"]')
+    await click(label, '.sidebar.sidebar-open nav button', label)
+    try {
+      await waitFor(`${label} navigation`, () => evaluate(expected => location.hash === expected, hash), 5_000)
+      return
+    } catch (error) {
+      if (attempt === 2) throw error
+      console.warn(`${label} navigation did not complete on native tap 1; retrying once`)
+    }
+  }
 }
 
 export function offlinePrivatePayGuestGate(root = document) {
