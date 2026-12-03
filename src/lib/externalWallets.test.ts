@@ -7,7 +7,7 @@ import { StandardConnect, StandardDisconnect, StandardEvents, type StandardConne
 import bs58 from 'bs58'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, subscribeToEmbeddedWalletChanges } from './embeddedWallet'
-import { connectEvmWallet, connectSolanaWallet, createExternalWalletSessions, discoverEvmWallets, disconnectSolanaWallet, getExistingEvmAccount, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, subscribeToStandardAccountChanges, type ConnectedExternalWallet, type Eip1193Provider, type EvmProviderOption } from './externalWallets'
+import { connectEvmWallet, connectEvmWalletAccounts, connectSolanaWallet, connectSolanaWalletAccounts, createExternalWalletSessions, discoverEvmWallets, disconnectSolanaWallet, getExistingEvmAccount, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, subscribeToStandardAccountChanges, type ConnectedExternalWallet, type Eip1193Provider, type EvmProviderOption } from './externalWallets'
 
 const mainnet = ['solana:mainnet'] as const
 const devnet = ['solana:devnet'] as const
@@ -55,9 +55,9 @@ function standardFixture(accounts: Wallet['accounts'], options: {
 const addressA = '0x00000000000000000000000000000000000000AA'
 const addressB = '0x00000000000000000000000000000000000000Bb'
 
-function evmFixture() {
+function evmFixture(initialAccounts: unknown = [addressA]) {
   const callbacks = new Map<string, Set<(...args: unknown[]) => void>>()
-  let accounts: unknown = [addressA]
+  let accounts = initialAccounts
   let chain: unknown = '0x1'
   const provider = {
     request: vi.fn<Eip1193Provider['request']>(async ({ method }) => {
@@ -154,6 +154,24 @@ it('keys sessions by wallet object and requires explicit reconnect after revocat
   expect(first.callbacks.size).toBe(0)
   sessions.dispose()
   expect(second.callbacks.size).toBe(0)
+})
+
+it('keeps every user-authorized Solana account in the portfolio session', async () => {
+  const a = await solanaAccount(31)
+  const b = await solanaAccount(32)
+  const fixture = standardFixture([a, b])
+  const connected = await connectSolanaWalletAccounts(fixture.wallet)
+  expect(connected.map(wallet => wallet.address)).toEqual([a.address, b.address])
+
+  const listener = vi.fn<(wallets: ConnectedExternalWallet[]) => void>()
+  const sessions = createExternalWalletSessions(listener)
+  sessions.addMany(connected)
+  await Promise.resolve()
+  expect(listener.mock.lastCall?.[0].map(wallet => wallet.address)).toEqual([a.address, b.address])
+
+  fixture.emit({ accounts: [b] })
+  expect(listener.mock.lastCall?.[0].map(wallet => wallet.address)).toEqual([b.address])
+  sessions.dispose()
 })
 
 it('dedupes injected objects across fallback and announcements, preserving independent providers with colliding metadata', () => {
@@ -266,6 +284,21 @@ it('accepts valid EVM RPC responses, preserves address display and rejects malfo
   await expect(getExistingEvmAccount(option)).resolves.toBeNull()
 })
 
+it('keeps every EVM account returned by the wallet and follows account changes', async () => {
+  const { option, provider, emit } = evmFixture([addressA, addressB, addressA.toLowerCase()])
+  const connected = await connectEvmWalletAccounts(option)
+  expect(connected.map(wallet => wallet.address)).toEqual([addressA, addressB])
+
+  const listener = vi.fn<(wallets: ConnectedExternalWallet[]) => void>()
+  const sessions = createExternalWalletSessions(listener)
+  sessions.addMany(connected)
+  expect(listener.mock.lastCall?.[0].map(wallet => wallet.address)).toEqual([addressA, addressB])
+  emit('accountsChanged', [addressB])
+  expect(listener.mock.lastCall?.[0].map(wallet => wallet.address)).toEqual([addressB])
+  sessions.dispose()
+  expect(provider.removeListener).toBeDefined()
+})
+
 it('handles injected events, stale reads, explicit detach and rediscovery without reconnecting', async () => {
   const { option, provider, callbacks, emit } = evmFixture()
   const initial = await connectEvmWallet(option)
@@ -322,6 +355,25 @@ async function transactionFixture(version: 'legacy' | 'v0', sponsor: 'signed' | 
   const prepared = { transactionBase64: toBase64(transaction.serialize()), version, requiredSigners: [payer.address, user.address] }
   return { payer, user, transaction, prepared }
 }
+
+it('can select and sign with an authorized Solana account after the first account', async () => {
+  const { payer, user, prepared } = await transactionFixture('v0')
+  const fixture = standardFixture([payer, user], {
+    sign: async ({ transaction, account }) => {
+      const tx = VersionedTransaction.deserialize(transaction)
+      const index = account.address === payer.address ? 0 : account.address === user.address ? 1 : -1
+      if (index < 0) throw new Error('Unexpected signer account.')
+      tx.signatures[index] = await signAsync(tx.message.serialize(), seed(index + 1))
+      return [{ signedTransaction: tx.serialize() }]
+    },
+  })
+  const accounts = await connectSolanaWalletAccounts(fixture.wallet)
+  expect(accounts).toHaveLength(2)
+  const signed = await signWithExternalSolanaWallet(accounts[1], prepared)
+  const transaction = VersionedTransaction.deserialize(toBytes(signed))
+  expect(transaction.signatures.every(signature => signature.some(byte => byte !== 0))).toBe(true)
+  expect(fixture.sign).toHaveBeenCalledOnce()
+})
 
 const signUser: SolanaSignTransactionMethod = async ({ transaction }) => {
   const wire = VersionedTransaction.deserialize(transaction)

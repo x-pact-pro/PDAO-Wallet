@@ -218,6 +218,14 @@ describe('Wallet EVM market and LI.FI backend', () => {
     }
     expect(p.secret).not.toHaveBeenCalled()
     expect(upstream).not.toHaveBeenCalled()
+    expect(p.logs).toHaveBeenCalledTimes(4)
+    expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual(
+      Array.from({ length: 4 }, () => ({
+        type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'authentication_required',
+      })),
+    )
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(fromAddress)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(audience)
   })
 
   it('uses the LI.FI configured 25 bps fee once and returns a validated quote for wallet review', async () => {
@@ -332,6 +340,39 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.secret).toHaveBeenCalledWith({ SecretId: heliusArn })
     expect(result.body).not.toContain(heliusKey)
     expect(p.logs).not.toHaveBeenCalled()
+  })
+
+  it('records a safe diagnostic for invalid Solana inventory requests without logging submitted values', async () => {
+    const p = packaged(quoteUpstream())
+    const invalidAddress = 'invalid-public-address'
+    const result = await p.call(event('POST', '/v1/market/assets', {
+      network: 'solana', address: invalidAddress, extra: heliusKey,
+    }))
+    expect(result.statusCode).toBe(400)
+    expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{
+      type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'request', reason: 'invalid_solana_assets_request',
+    }])
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(invalidAddress)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(heliusKey)
+  })
+
+  it('classifies Helius rate limiting without logging the wallet or API key', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const upstream = vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({
+        jsonrpc: '2.0', id: request.id,
+        error: { code: -32005, message: `rate limited ${owner}` },
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(result.statusCode).toBe(429)
+    expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{
+      type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'helius_das', reason: 'provider_throttled',
+    }])
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(owner)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(heliusKey)
   })
 
   it('ignores known non-fungible DAS assets without marking fungible inventory incomplete', async () => {
