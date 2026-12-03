@@ -10,6 +10,7 @@ frontend:
         - test "$(cat .nvmrc)" = "24.23.0"
         - npm --version
         - npm ci
+        - python3 --version
         - python3 -m pip install --user --disable-pip-version-check -r requirements-client-assets.txt
         - python3 -c 'import PIL; print(PIL.__version__)'
         - npm run provider:gate -- --surface web
