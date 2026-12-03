@@ -47,6 +47,15 @@ function audiencesFromClaim(value) {
         return { values: parsed.filter(item => typeof item === 'string'), shape: 'json_array' }
       }
     } catch {}
+    // API Gateway can stringify a verified audience array using the
+    // collection form `[https://api.example, https://issuer.example/userinfo]`
+    // instead of JSON. Accept only a bracketed list of complete HTTPS URLs;
+    // the caller still requires an exact match for its configured audience.
+    if (normalized.endsWith(']')) {
+      const values = normalized.slice(1, -1).split(',').map(item => item.trim())
+      if (values.length && values.every(item => /^https:\/\/[^\s,\[\]"']+$/.test(item)))
+        return { values, shape: 'bracket_list' }
+    }
     return { values: [], shape: 'invalid_json_array' }
   }
   const values = normalized.split(/\s+/).filter(Boolean)
@@ -69,7 +78,8 @@ function principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audien
   if (!issuers.includes(claims.iss)) rejectAuthentication('auth_issuer_rejected')
   if (!aud.values.includes(audience)) {
     const shape = aud.shape
-    const diagnosticCode = shape === 'array' || shape === 'json_array' || shape === 'space_list' || shape === 'string'
+    const diagnosticCode = shape === 'array' || shape === 'json_array' || shape === 'bracket_list' ||
+      shape === 'space_list' || shape === 'string'
       ? `auth_audience_rejected_${shape}`
       : `auth_audience_${shape}`
     rejectAuthentication(diagnosticCode)
