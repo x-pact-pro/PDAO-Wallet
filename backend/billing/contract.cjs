@@ -53,7 +53,7 @@ function audiencesFromClaim(value) {
     // the caller still requires an exact match for its configured audience.
     if (normalized.endsWith(']')) {
       const values = normalized.slice(1, -1).split(',').map(item => item.trim())
-      if (values.length && values.every(item => /^https:\/\/[^\s,\[\]"']+$/.test(item)))
+      if (values.length && values.every(item => /^https:\/\/[^\s,"']+$/.test(item)))
         return { values, shape: 'bracket_list' }
     }
     return { values: [], shape: 'invalid_json_array' }

@@ -47,5 +47,6 @@ describe('LI.FI EVM sign-in draft', () => {
     storage.setItem('pdao-lifi-evm-draft-v1', 'x'.repeat(2049))
     expect(readLifiEvmDraft(storage)).toBeNull()
     expect(() => saveLifiEvmDraft({ ...draft, walletId: '\u0000' }, storage)).not.toThrow()
+    expect(readLifiEvmDraft(storage)).toBeNull()
   })
 })

@@ -23,6 +23,14 @@ function sessionStorageOrUndefined(): DraftStorage | undefined {
   }
 }
 
+function hasAsciiControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 function validDraft(value: unknown): value is LifiEvmDraft {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const draft = value as Partial<LifiEvmDraft>
@@ -34,7 +42,7 @@ function validDraft(value: unknown): value is LifiEvmDraft {
     typeof draft.amount === 'string' && draft.amount.length <= 160 &&
     typeof draft.slippage === 'string' && draft.slippage.length <= 16 &&
     typeof draft.walletId === 'string' && draft.walletId.length <= 256 &&
-    !/[\u0000-\u001f\u007f]/.test(draft.walletId)
+    !hasAsciiControlCharacter(draft.walletId)
 }
 
 function copyDraft(draft: LifiEvmDraft): LifiEvmDraft {
