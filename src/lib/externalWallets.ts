@@ -64,9 +64,15 @@ export function onSolanaWalletsChanged(listener: (wallets: readonly Wallet[]) =>
   }
 }
 
-function accountOnChain(accounts: Wallet['accounts'], chains: Wallet['chains'], chain: SolanaChain): WalletAccount | undefined {
-  return chains.includes(chain) && Array.isArray(accounts) ? accounts.find(account => account?.chains?.includes(chain) &&
-    account.publicKey instanceof Uint8Array && account.publicKey.length === 32 && bs58.encode(account.publicKey) === account.address) : undefined
+function accountsOnChain(accounts: Wallet['accounts'], chains: Wallet['chains'], chain: SolanaChain): WalletAccount[] {
+  if (!chains.includes(chain) || !Array.isArray(accounts)) return []
+  const seen = new Set<string>()
+  return accounts.filter(account => {
+    if (!account?.chains?.includes(chain) || !(account.publicKey instanceof Uint8Array) ||
+        account.publicKey.length !== 32 || bs58.encode(account.publicKey) !== account.address || seen.has(account.address)) return false
+    seen.add(account.address)
+    return true
+  })
 }
 
 function connectionError(error: unknown, name: string): Error {
@@ -102,6 +108,14 @@ export function subscribeToStandardAccountChanges(
   listener: (account: WalletAccount | null) => void,
   chain: SolanaChain = 'solana:mainnet',
 ): () => void {
+  return subscribeToStandardAccountsChanges(wallet, accounts => listener(accounts[0] ?? null), chain)
+}
+
+export function subscribeToStandardAccountsChanges(
+  wallet: Wallet,
+  listener: (accounts: WalletAccount[]) => void,
+  chain: SolanaChain = 'solana:mainnet',
+): () => void {
   const events = wallet.features[StandardEvents] as StandardEventsFeature[typeof StandardEvents] | undefined
   let { accounts, chains } = wallet
   let active = true
@@ -109,17 +123,17 @@ export function subscribeToStandardAccountChanges(
     accounts = change.accounts ?? accounts
     chains = change.chains ?? chains
     if (active && (change.accounts !== undefined || change.chains !== undefined)) {
-      listener(accountOnChain(accounts, chains, chain) ?? null)
+      listener(accountsOnChain(accounts, chains, chain))
     }
   }) : undefined
-  queueMicrotask(() => { if (active) listener(accountOnChain(accounts, chains, chain) ?? null) })
+  queueMicrotask(() => { if (active) listener(accountsOnChain(accounts, chains, chain)) })
   return () => { active = false; off?.() }
 }
 
-export async function connectSolanaWallet(
+export async function connectSolanaWalletAccounts(
   wallet: Wallet,
   options?: boolean | { silent?: boolean; authorizedNetworks?: Partial<Record<SolanaNetwork, boolean>> },
-): Promise<SolanaConnection> {
+): Promise<SolanaConnection[]> {
   const connect = wallet.features[StandardConnect] as StandardConnectFeature[typeof StandardConnect] | undefined
   if (typeof connect?.connect !== 'function') {
     throw new Error(`${wallet.name} does not expose the standard wallet connection feature.`)
@@ -140,10 +154,19 @@ export async function connectSolanaWallet(
     throw connectionError(error, wallet.name)
   }
   for (const chain of available) {
-    const account = accountOnChain(accounts, wallet.chains, chain)
-    if (account) return withSolanaAccount({ name: wallet.name, icon: wallet.icon, wallet, solanaChain: chain }, account)
+    const authorized = accountsOnChain(accounts, wallet.chains, chain)
+    if (authorized.length) {
+      return authorized.map(account => withSolanaAccount({ name: wallet.name, icon: wallet.icon, wallet, solanaChain: chain }, account))
+    }
   }
   throw new Error(`${wallet.name} did not authorize a Solana account on ${requested.join(', ') || 'an enabled network'}.`)
+}
+
+export async function connectSolanaWallet(
+  wallet: Wallet,
+  options?: boolean | { silent?: boolean; authorizedNetworks?: Partial<Record<SolanaNetwork, boolean>> },
+): Promise<SolanaConnection> {
+  return (await connectSolanaWalletAccounts(wallet, options))[0]
 }
 
 function withSolanaAccount(connection: Pick<SolanaConnection, 'wallet' | 'name' | 'icon' | 'solanaChain'> & { id?: string }, account: WalletAccount): SolanaConnection {
@@ -217,10 +240,12 @@ export async function signWithExternalSolanaWallet(
 
   const checkAccount = (account: WalletAccount | null | undefined): account is WalletAccount => account?.address === connected.address &&
     sameBytes(signerKey, account.publicKey) && account.features.includes(SolanaSignTransaction)
-  const account = accountOnChain(wallet.accounts, wallet.chains, chain)
+  const account = accountsOnChain(wallet.accounts, wallet.chains, chain).find(candidate => candidate.address === connected.address)
   if (!checkAccount(account)) throw new Error('The selected Solana account or network is no longer authorized.')
   let authorizationChanged = false
-  const unsubscribe = subscribeToStandardAccountChanges(wallet, next => { authorizationChanged ||= !checkAccount(next) }, chain)
+  const unsubscribe = subscribeToStandardAccountsChanges(wallet, next => {
+    authorizationChanged ||= !next.some(checkAccount)
+  }, chain)
   try {
     const [signed, extra] = await feature.signTransaction({ account, transaction: wire.slice(), chain })
     if (extra || !(signed?.signedTransaction instanceof Uint8Array)) throw new Error(`${connected.name} did not return one signed transaction.`)
@@ -232,7 +257,7 @@ export async function signWithExternalSolanaWallet(
     }
     const signature = result.signatures[signerIndex]
     if (!hasSignature(signature) || !await verify(signature, signerIndex)) throw new Error('The wallet returned an invalid signature for the selected account.')
-    if (authorizationChanged || !checkAccount(accountOnChain(wallet.accounts, wallet.chains, chain))) {
+    if (authorizationChanged || !checkAccount(accountsOnChain(wallet.accounts, wallet.chains, chain).find(candidate => candidate.address === connected.address))) {
       throw new Error('The selected Solana account or network changed during signing.')
     }
     return encodeBase64(signedWire)
@@ -299,6 +324,16 @@ function evmAccounts(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((address): address is string => typeof address === 'string' && /^0x[0-9a-f]{40}$/i.test(address)) : []
 }
 
+function uniqueEvmAccounts(value: unknown): string[] {
+  const seen = new Set<string>()
+  return evmAccounts(value).filter(address => {
+    const normalized = address.toLowerCase()
+    if (seen.has(normalized)) return false
+    seen.add(normalized)
+    return true
+  })
+}
+
 function evmChainId(value: unknown): string | null {
   return typeof value === 'string' && /^0x[0-9a-f]+$/i.test(value) && BigInt(value) > 0n ? `0x${BigInt(value).toString(16)}` : null
 }
@@ -319,44 +354,60 @@ function withEvmAccount(connection: Pick<EvmConnection, 'provider' | 'name' | 'i
   return { ...connection, chain: 'evm', address, chainId, id: `${prefix}evm:${getWalletProviderId(connection.provider)}:${address.toLowerCase()}` }
 }
 
-async function readEvmAccount(option: EvmProviderOption, method: 'eth_accounts' | 'eth_requestAccounts'): Promise<EvmConnection> {
+async function readEvmAccounts(option: EvmProviderOption, method: 'eth_accounts' | 'eth_requestAccounts'): Promise<EvmConnection[]> {
   const { provider, info: { name, icon } } = option
   const request = async (rpcMethod: typeof method | 'eth_chainId') => {
     try { return await provider.request({ method: rpcMethod }) } catch (error) { throw connectionError(error, name) }
   }
-  const [address] = evmAccounts(await request(method))
-  if (!address) throw new Error(`${name} did not authorize a valid EVM account.`)
+  const addresses = uniqueEvmAccounts(await request(method))
+  if (!addresses.length) throw new Error(`${name} did not authorize a valid EVM account.`)
   const chainId = evmChainId(await request('eth_chainId'))
   if (!chainId) throw new Error(`${name} did not return a valid EVM chain ID.`)
-  return withEvmAccount({ provider, name, icon }, address, chainId)
+  return addresses.map(address => withEvmAccount({ provider, name, icon }, address, chainId))
 }
 
-export function connectEvmWallet(option: EvmProviderOption): Promise<EvmConnection> {
-  return readEvmAccount(option, 'eth_requestAccounts')
+export function connectEvmWalletAccounts(option: EvmProviderOption): Promise<EvmConnection[]> {
+  return readEvmAccounts(option, 'eth_requestAccounts')
+}
+
+export async function connectEvmWallet(option: EvmProviderOption): Promise<EvmConnection> {
+  return (await connectEvmWalletAccounts(option))[0]
 }
 
 export async function getExistingEvmAccount(option: EvmProviderOption): Promise<EvmConnection | null> {
-  try { return await readEvmAccount(option, 'eth_accounts') } catch { return null }
+  try { return (await readEvmAccounts(option, 'eth_accounts'))[0] ?? null } catch { return null }
 }
 
-function watchEvmWallet(wallet: EvmConnection, listener: (wallet: EvmConnection | null) => void): () => void {
+export async function getExistingEvmAccounts(option: EvmProviderOption): Promise<EvmConnection[]> {
+  try { return await readEvmAccounts(option, 'eth_accounts') } catch { return [] }
+}
+
+function watchEvmWallet(wallet: EvmConnection, listener: (wallets: EvmConnection[]) => void): () => void {
   const { provider } = wallet
-  let address: string | undefined = wallet.address
+  let addresses = [wallet.address]
   let chainId: string | null = wallet.chainId
   let sawAccounts = false
   let sawChain = false
   let active = true
-  const publish = () => { if (active) listener(address && chainId ? withEvmAccount(wallet, address, chainId) : null) }
+  const publish = () => {
+    if (active) listener(chainId ? addresses.map(address => withEvmAccount(wallet, address, chainId!)) : [])
+  }
   const cleanup = [
-    subscribeToEip1193AccountChanges(provider, accounts => { sawAccounts = true; [address] = accounts; publish() }),
+    subscribeToEip1193AccountChanges(provider, accounts => {
+      sawAccounts = true
+      addresses = uniqueEvmAccounts(accounts)
+      publish()
+    }),
     subscribeEvm(provider, 'chainChanged', value => { sawChain = true; chainId = evmChainId(value); publish() }),
-    subscribeEvm(provider, 'disconnect', () => { sawAccounts = true; sawChain = true; address = undefined; publish() }),
+    subscribeEvm(provider, 'disconnect', () => { sawAccounts = true; sawChain = true; addresses = []; publish() }),
   ]
   // Reconcile changes that fell between explicit connect and listener setup. Each event supersedes its own pending read.
   const read = (method: string) => Promise.resolve().then(() => provider.request({ method }))
   void Promise.allSettled([read('eth_accounts'), read('eth_chainId')]).then(([accounts, chain]) => {
     if (!active) return
-    if (!sawAccounts) [address] = accounts.status === 'fulfilled' ? evmAccounts(accounts.value) : []
+    if (!sawAccounts) addresses = accounts.status === 'fulfilled'
+      ? uniqueEvmAccounts(accounts.value)
+      : []
     if (!sawChain) chainId = chain.status === 'fulfilled' ? evmChainId(chain.value) : null
     publish()
   })
@@ -364,8 +415,8 @@ function watchEvmWallet(wallet: EvmConnection, listener: (wallet: EvmConnection 
 }
 
 export function createExternalWalletSessions(listener: (wallets: ConnectedExternalWallet[]) => void) {
-  const sessions = new Map<Wallet | Eip1193Provider, { wallet: ConnectedExternalWallet; stop: () => void }>()
-  const publish = () => listener(Array.from(sessions.values(), session => session.wallet))
+  const sessions = new Map<Wallet | Eip1193Provider, { wallets: ConnectedExternalWallet[]; stop: () => void }>()
+  const publish = () => listener(Array.from(sessions.values()).flatMap(session => session.wallets))
   const remove = (provider: Wallet | Eip1193Provider) => {
     const session = sessions.get(provider)
     if (!session) return
@@ -376,22 +427,44 @@ export function createExternalWalletSessions(listener: (wallets: ConnectedExtern
   return {
     add(wallet: ConnectedExternalWallet) {
       const provider = getExternalWalletProvider(wallet)
-      sessions.get(provider)?.stop()
-      const session = { wallet, stop: () => {} }
+      const existing = sessions.get(provider)
+      existing?.stop()
+      const session = { wallets: [wallet], stop: () => {} }
       sessions.set(provider, session)
-      const update = (next: ConnectedExternalWallet | null) => {
+      const update = (next: ConnectedExternalWallet[]) => {
         if (sessions.get(provider) !== session) return
-        if (next) { session.wallet = next; publish() } else remove(provider)
+        if (next.length) { session.wallets = next; publish() } else remove(provider)
       }
       session.stop = wallet.chain === 'solana'
-        ? subscribeToStandardAccountChanges(wallet.wallet, account => update(account ? withSolanaAccount(wallet, account) : null), wallet.solanaChain)
+        ? subscribeToStandardAccountsChanges(wallet.wallet, accounts => update(accounts.map(account => withSolanaAccount(wallet, account))), wallet.solanaChain)
         : watchEvmWallet(wallet, update)
+      if (sessions.get(provider) !== session) session.stop()
+      publish()
+    },
+    addMany(wallets: ConnectedExternalWallet[]) {
+      if (!wallets.length) return
+      const provider = getExternalWalletProvider(wallets[0])
+      if (wallets.some(wallet => getExternalWalletProvider(wallet) !== provider)) {
+        throw new Error('One wallet session can only contain accounts from the same provider.')
+      }
+      const existing = sessions.get(provider)
+      existing?.stop()
+      const session = { wallets: [...new Map(wallets.map(wallet => [wallet.id, wallet])).values()], stop: () => {} }
+      sessions.set(provider, session)
+      const update = (next: ConnectedExternalWallet[]) => {
+        if (sessions.get(provider) !== session) return
+        if (next.length) { session.wallets = next; publish() } else remove(provider)
+      }
+      const first = session.wallets[0]
+      session.stop = first.chain === 'solana'
+        ? subscribeToStandardAccountsChanges(first.wallet, accounts => update(accounts.map(account => withSolanaAccount(first, account))), first.solanaChain)
+        : watchEvmWallet(first, update)
       if (sessions.get(provider) !== session) session.stop()
       publish()
     },
     remove,
     removeMatching(matches: (wallet: ConnectedExternalWallet) => boolean) {
-      for (const [provider, session] of sessions) if (matches(session.wallet)) remove(provider)
+      for (const [provider, session] of sessions) if (session.wallets.some(matches)) remove(provider)
     },
     dispose() {
       for (const session of sessions.values()) session.stop()

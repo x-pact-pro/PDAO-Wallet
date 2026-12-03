@@ -533,6 +533,7 @@ async function readSolanaDASBalances(
           ...page,
           holdings: [...page.holdings, ...fallback.holdings.filter(token => !knownMints.has(token.contract))],
           fallbackRead: true,
+          partial: fallback.partial,
         }
       } catch {
         signal?.throwIfAborted()
@@ -543,7 +544,7 @@ async function readSolanaDASBalances(
       signal?.throwIfAborted()
       try {
         const fallback = await solanaOwnerTokens(owner)
-        return { owner, holdings: fallback.holdings, partial: true, nextPage: undefined, fallbackRead: true }
+        return { owner, holdings: fallback.holdings, partial: fallback.partial, nextPage: undefined, fallbackRead: true }
       } catch {
         return { owner, holdings: [] as PortfolioToken[], partial: true, nextPage: undefined }
       }
@@ -556,6 +557,7 @@ async function readSolanaDASBalances(
   const fallbackOwners = new Set(previousFallbackOwners)
   for (const result of results) {
     if (result.partial) partialOwners.add(result.owner)
+    else partialOwners.delete(result.owner)
     if ('fallbackRead' in result && result.fallbackRead) fallbackOwners.add(result.owner)
   }
   const totals = new Map<string, { raw: bigint; decimals: number | null; accounts: number; owners: number }>()
@@ -1035,7 +1037,7 @@ export async function readPortfolioTokens(
     const evmPricingFailures = await enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal)
     const notes: string[] = []
     if (solanaInventory.failed) notes.push(`Solana token reads were incomplete for ${solanaInventory.failed} ${solanaInventory.failed === 1 ? 'address' : 'addresses'}.`)
-    if (solanaInventory.fallbackReads) notes.push(`Direct Solana RPC supplemented incomplete Helius inventory for ${solanaInventory.fallbackReads} ${solanaInventory.fallbackReads === 1 ? 'address' : 'addresses'}; recovered tokens may have no name or artwork.`)
+    if (solanaInventory.fallbackReads) notes.push(`Direct Solana RPC supplied token balances for ${solanaInventory.fallbackReads} ${solanaInventory.fallbackReads === 1 ? 'address' : 'addresses'} because Helius inventory was unavailable or incomplete; token names or artwork may be missing.`)
     if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
     if (evmPricingFailures) notes.push(`LI.FI prices were unavailable for ${evmPricingFailures} EVM token batch${evmPricingFailures === 1 ? '' : 'es'}.`)

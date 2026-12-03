@@ -264,10 +264,22 @@ function authorize(event, { issuer, identityIssuer, audience }) {
       publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS || '').split(',').map(id => id.trim()),
     })
     return 0
-  } catch (error) { return error?.statusCode === 401 ? 401 : 503 }
+  } catch (error) {
+    marketDiagnostic('auth', error?.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required')
+    return error?.statusCode === 401 ? 401 : 503
+  }
 }
 function authError(status, reply) {
   return reply(status, { error: status === 401 ? 'authentication_required' : 'market_backend_unavailable' })
+}
+function marketDiagnostic(phase, reason) {
+  // Diagnostic vocabulary is intentionally fixed. Never log a request, address,
+  // token, claim, provider URL, key, or raw upstream error.
+  console.warn(JSON.stringify({
+    type: 'PDAO_WALLET_MARKET_DIAGNOSTIC',
+    phase,
+    reason,
+  }))
 }
 async function alchemyForRequest() {
   try { return await alchemyKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
@@ -789,11 +801,16 @@ async function heliusRequest(method, params, key, { limit = MAX_UPSTREAM_BYTES, 
 }
 async function solanaAssets(body, reply) {
   if (!exactFields(body, ['network', 'address', 'page']) || !validSolanaAddress(body?.address) ||
-      (body?.page !== undefined && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > SOLANA_ASSET_MAX_PAGE)))
+      (body?.page !== undefined && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > SOLANA_ASSET_MAX_PAGE))) {
+    marketDiagnostic('request', 'invalid_solana_assets_request')
     return reply(400, { error: 'market_assets_invalid_request' })
+  }
   let helius
   try { helius = await heliusKey() }
-  catch { return reply(503, { error: 'market_backend_unavailable' }) }
+  catch {
+    marketDiagnostic('provider_setup', 'helius_secret_unavailable')
+    return reply(503, { error: 'market_backend_unavailable' })
+  }
   const page = body.page ?? 1
   try {
     const result = await heliusRequest('getAssetsByOwner', {
@@ -841,6 +858,11 @@ async function solanaAssets(body, reply) {
       capturedAt: new Date().toISOString(),
     })
   } catch (error) {
+    marketDiagnostic('helius_das', error?.providerStatus === 429
+      ? 'provider_throttled'
+      : error?.providerStatus === 400 ? 'provider_rejected_request'
+        : error?.providerFailure ? 'provider_network_failure'
+          : 'provider_response_invalid')
     return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_assets_unavailable' })
   }
 }

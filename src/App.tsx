@@ -15,7 +15,7 @@ import type { WalletConnectSignerHandle } from './lib/walletConnectSigner'
 import { LocalWalletDialog, LocalWalletSetup, type VaultAction } from './LocalWalletSetup'
 import type { WalletRecord } from './lib/walletVault'
 import { freshPortfolioObservation, portfolioNetworkLabel, valuePortfolioToken, readPortfolioBalances, readPortfolioTokens, type PortfolioBalance, type TokenSnapshot } from './lib/portfolio'
-import { canSignMainnetSwap, connectEvmWallet, connectSolanaWallet, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
+import { canSignMainnetSwap, connectEvmWallet, connectEvmWalletAccounts, connectSolanaWalletAccounts, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowDownUp, ArrowLeftRight, ArrowRight, ArrowUpRight, SlidersHorizontal,
   BookOpen, Bot, ChevronDown, CircleHelp, Coins, Command, Compass, Copy, CreditCard, ExternalLink,
@@ -334,7 +334,7 @@ function App() {
   const connectExternal = async (
     provider: ReturnType<typeof getExternalWalletProvider>,
     name: string,
-    connect: () => Promise<ConnectedExternalWallet>,
+    connect: () => Promise<ConnectedExternalWallet[]>,
   ) => {
     const sessions = walletSessions.current
     if (!sessions || pendingWallets.current.has(provider)) return
@@ -345,15 +345,18 @@ function App() {
     setConnectionAttempts(current => ({ ...current, [providerId]: { state: 'pending' } }))
     let failure: string | undefined
     try {
-      const wallet = await connect()
+      const wallets = await connect()
       if (walletSessions.current !== sessions) return
-      if (wallet.chain === 'solana' && !discoverSolanaWallets().includes(wallet.wallet)) {
+      if (wallets.some(wallet => wallet.chain === 'solana' && !discoverSolanaWallets().includes(wallet.wallet))) {
         failure = `${name} is no longer available. Rescan and reconnect.`
         setToast(failure)
         return
       }
-      sessions.add(wallet)
-      setToast(wallet.chain === 'solana' ? `${name} connected. Signing stays inside its wallet approval.` : `${name} connected.`)
+      sessions.addMany(wallets)
+      const accountCount = wallets.length
+      setToast(wallets[0]?.chain === 'solana'
+        ? `${name} connected ${accountCount} authorized ${accountCount === 1 ? 'account' : 'accounts'}. Signing stays inside its wallet approval.`
+        : `${name} connected ${accountCount} authorized ${accountCount === 1 ? 'account' : 'accounts'}.`)
     } catch (reason) {
       if (walletSessions.current === sessions) {
         failure = (nativeWallet && nativeMobileWalletFailure(reason)?.message) || walletConnectionError(reason, `Could not connect ${name}.`)
@@ -365,8 +368,8 @@ function App() {
       }
     }
   }
-  const connectStandard = (wallet: StandardWallet) => connectExternal(wallet, wallet.name, () => connectSolanaWallet(wallet))
-  const connectEvm = (option: EvmProviderOption) => connectExternal(option.provider, option.info.name, () => connectEvmWallet(option))
+  const connectStandard = (wallet: StandardWallet) => connectExternal(wallet, wallet.name, () => connectSolanaWalletAccounts(wallet))
+  const connectEvm = (option: EvmProviderOption) => connectExternal(option.provider, option.info.name, () => connectEvmWalletAccounts(option))
   const adoptRemoteSession = async (handle: WalletConnectSignerHandle) => {
     const owner = remoteSessions.current
     const sessions = walletSessions.current
