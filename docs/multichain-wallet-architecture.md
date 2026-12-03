@@ -251,28 +251,26 @@ server-side Helius `getAssetsByOwner` request using the configured production
 credential returned five DAS rows, including fungible PDAO and JV1. This
 proves those balances exist in the inventory source.
 
-The production API Gateway reported 152 4xx responses for
-`POST /v1/market/assets` in the observed 24-hour window; the Lambda reported
-150 invocations in that window. Its JWT authorizer is configured with the
-production Auth0 custom-domain issuer, the Wallet API audience, and the
-`POST /v1/market/assets` route. The stage has no access-log destination, so the
-available telemetry does not identify whether the Lambda rejects its verified
-JWT context, the request validation rejects the body, or the provider returns
-a 4xx such as throttling. Do not change Auth0 or weaken authorization based
-only on aggregate 4xx metrics.
+The Virginia API Gateway and Lambda now write bounded diagnostics. A captured
+`POST /v1/market/assets` request returned 401 with `integrationStatus=200`;
+the Lambda emitted `authentication_required`. This places that request's
+rejection inside the handler's verified-principal checks, after API Gateway
+invoked the Lambda. A separate unauthenticated control request returned 401
+with no integration status, as expected at the JWT authorizer. The Lambda's
+additional human-client allowlist contains the current Wallet Web and Android
+client IDs; do not remove that control to make requests pass.
 
-The local branch now adds fixed, credential-free Lambda reason codes for
-authentication rejection, invalid Solana inventory requests, missing Helius
-secret access, Helius throttling, upstream network failures, and invalid
-upstream responses. These diagnostics are tested to exclude wallet addresses,
-JWT data, and provider keys. They are **not in production yet**. After this
-change is released, read the reason for `/v1/market/assets`, fix the owning
-layer, and verify the same address through the authenticated production route.
-If the API Gateway authorizer accounts for the remaining non-Lambda 4xx
-responses, add stage access logs containing only request ID, route key,
-response status, integration status and latency. Never log authorization
-headers, JWT claims, wallet addresses, token amounts, query values, or provider
-URLs containing keys. Keep log retention bounded.
+The production Auth0 custom-domain issuer and Wallet API audience match the
+Lambda and API Gateway configuration. The present diagnostic is too broad to
+distinguish issuer, audience, expiry, subject, or client-allowlist rejection.
+The next source revision keeps the external 401 response unchanged while
+recording only a fixed reason code for those cases. It never logs a JWT,
+claim value, client ID, wallet address, or provider credential. After release,
+read the reason for `/v1/market/assets` and Jupiter requests, correct the
+specific configuration or request path, and verify the same address through
+the authenticated production route. Never log authorization headers, JWT
+claims, wallet addresses, token amounts, query values, or provider URLs
+containing keys; retain access logs for a bounded period.
 
 ## Delivery sequence and acceptance
 

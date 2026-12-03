@@ -219,11 +219,12 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.secret).not.toHaveBeenCalled()
     expect(upstream).not.toHaveBeenCalled()
     expect(p.logs).toHaveBeenCalledTimes(4)
-    expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual(
-      Array.from({ length: 4 }, () => ({
-        type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'authentication_required',
-      })),
-    )
+    expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      { type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'auth_claims_missing' },
+      { type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'auth_audience_rejected' },
+      { type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'auth_client_rejected' },
+      { type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'auth', reason: 'auth_machine_principal_rejected' },
+    ])
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain(fromAddress)
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain(audience)
   })

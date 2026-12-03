@@ -265,7 +265,11 @@ function authorize(event, { issuer, identityIssuer, audience }) {
     })
     return 0
   } catch (error) {
-    marketDiagnostic('auth', error?.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required')
+    const reason = typeof error?.diagnosticCode === 'string' &&
+      /^auth_[a-z_]+$/.test(error.diagnosticCode)
+      ? error.diagnosticCode
+      : error?.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
+    marketDiagnostic('auth', reason)
     return error?.statusCode === 401 ? 401 : 503
   }
 }

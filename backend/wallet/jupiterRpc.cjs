@@ -170,7 +170,12 @@ async function providerRead(url, request, keys) {
 }
 async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
   try { principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
-  catch (e) { return reply(e.statusCode === 401 ? 401 : 503, { error: 'trade_rpc_authorization_required' }) }
+  catch (e) {
+    const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
+      ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
+    console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'solana-rpc', reason }))
+    return reply(e.statusCode === 401 ? 401 : 503, { error: 'trade_rpc_authorization_required' })
+  }
   const request = parseRequest(event)
   if (!request) return reply(400, { error: 'trade_rpc_invalid_request' })
   let keys

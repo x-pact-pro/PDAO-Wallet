@@ -101,7 +101,12 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
       issuer, identityIssuer, audience,
       publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',').map(id => id.trim()),
     })
-  } catch (e) { return reply(e.statusCode === 401 ? 401 : 503, { error: 'jupiter_authorization_required' }) }
+  } catch (e) {
+    const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
+      ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
+    console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'jupiter', reason }))
+    return reply(e.statusCode === 401 ? 401 : 503, { error: 'jupiter_authorization_required' })
+  }
 
   const body = loadBody(event)
   if (!validRequest(body)) return reply(400, { error: 'jupiter_invalid_request' })

@@ -8,6 +8,13 @@ const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$/
 function fail(code, statusCode = 400) {
   throw Object.assign(new Error(code), { code, statusCode })
 }
+function rejectAuthentication(diagnosticCode) {
+  throw Object.assign(new Error('authentication_required'), {
+    code: 'authentication_required',
+    statusCode: 401,
+    diagnosticCode,
+  })
+}
 function id(value) {
   if (typeof value !== 'string' || !idPattern.test(value)) fail('invalid_identifier')
   return value
@@ -38,12 +45,17 @@ function principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audien
       typeof value !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(value)) ||
       typeof ownerNamespace !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(ownerNamespace) ||
       typeof audience !== 'string' || !audience) fail('auth_configuration_required', 503)
+  if (!claims || typeof claims !== 'object' || Array.isArray(claims)) rejectAuthentication('auth_claims_missing')
   const aud = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
   const expiresAt = Number(claims?.exp) * 1000
-  if (!issuers.includes(claims?.iss) || !aud.includes(audience) ||
-      typeof claims?.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255 ||
-      claims.gty === 'client-credentials' || claims.sub.endsWith('@clients') ||
-      !Number.isSafeInteger(expiresAt) || expiresAt <= timestamp(now)) fail('authentication_required', 401)
+  if (!issuers.includes(claims.iss)) rejectAuthentication('auth_issuer_rejected')
+  if (!aud.includes(audience)) rejectAuthentication('auth_audience_rejected')
+  if (typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255)
+    rejectAuthentication('auth_subject_rejected')
+  if (claims.gty === 'client-credentials' || claims.sub.endsWith('@clients'))
+    rejectAuthentication('auth_machine_principal_rejected')
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= timestamp(now))
+    rejectAuthentication('auth_expired')
   if (publicClientIds !== undefined) {
     if (!Array.isArray(publicClientIds) || !publicClientIds.length ||
         !publicClientIds.every(value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value))) {
@@ -51,9 +63,11 @@ function principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audien
     }
     // Auth0 uses azp in its default access tokens and client_id in RFC 9068.
     const clientId = claims.azp === undefined ? claims.client_id : claims.azp
-    if (!publicClientIds.includes(clientId) || claims.sub === clientId || claims.gty === 'client_credentials' ||
+    if (!publicClientIds.includes(clientId)) rejectAuthentication('auth_client_rejected')
+    if (claims.sub === clientId || claims.gty === 'client_credentials' ||
         (claims.sub_profile !== undefined && claims.sub_profile !== 'user') || claims.act !== undefined ||
-        (claims.client_id !== undefined && claims.client_id !== clientId)) fail('authentication_required', 401)
+        (claims.client_id !== undefined && claims.client_id !== clientId))
+      rejectAuthentication('auth_client_claims_rejected')
   }
   // Keep the established identity namespace while Auth0 moves from its tenant
   // hostname to the verified custom domain, so existing owner keys stay stable.

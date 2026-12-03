@@ -36,9 +36,23 @@ test('raw owner, forged body claims, wrong audience, machine and expired princip
   const config = { issuer: 'https://identity.example.invalid/', audience: 'local-billing', now: epoch }
   const claims = { iss: config.issuer, aud: config.audience, sub: 'human', exp: epoch / 1000 + 20 }
   assert.throws(() => principalFromVerifiedAuthorizer({ body: JSON.stringify(claims) }, config))
-  for (const override of [{ aud: 'other' }, { iss: 'https://other.invalid/' }, { exp: epoch / 1000 }, { sub: 'a@clients' }, { gty: 'client-credentials' }]) {
-    assert.throws(() => principalFromVerifiedAuthorizer({ requestContext: { authorizer: { jwt: { claims: { ...claims, ...override } } } } }, config))
+  const rejected = override => {
+    try {
+      principalFromVerifiedAuthorizer({
+        requestContext: { authorizer: { jwt: { claims: { ...claims, ...override } } } },
+      }, config)
+      assert.fail('invalid claims were accepted')
+    } catch (error) {
+      assert.equal(error.code, 'authentication_required')
+      assert.equal(error.statusCode, 401)
+      return error.diagnosticCode
+    }
   }
+  assert.equal(rejected({ aud: 'other' }), 'auth_audience_rejected')
+  assert.equal(rejected({ iss: 'https://other.invalid/' }), 'auth_issuer_rejected')
+  assert.equal(rejected({ exp: epoch / 1000 }), 'auth_expired')
+  assert.equal(rejected({ sub: 'a@clients' }), 'auth_machine_principal_rejected')
+  assert.equal(rejected({ gty: 'client-credentials' }), 'auth_machine_principal_rejected')
 })
 test('Auth0 custom-domain cutover trusts only the production issuer and preserves the owner namespace', () => {
   const legacyIssuer = 'https://dev-xojmajo443e15z7n.us.auth0.com/'
