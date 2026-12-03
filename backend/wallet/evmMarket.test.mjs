@@ -285,24 +285,21 @@ describe('Wallet EVM market and LI.FI backend', () => {
       requests.push({ url, request })
       const response = {
         jsonrpc: '2.0', id: request.id, result: {
-          assets: {
-            page: 1, limit: 1000, total: 1, last_indexed_slot: 320000000,
-            items: [{
-              id: mint, interface: 'FungibleToken',
-              content: {
-                metadata: { name: 'USD Coin', symbol: 'USDC' },
-                files: [{
-                  uri: 'https://assets.example/usdc-file.png',
-                  cdn_uri: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
-                }],
-              },
-              token_info: {
-                balance: 'exact-large-integer-fixture', decimals: 6,
-                token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-              },
-            }],
-          },
-          nativeBalance: { lamports: 123 },
+          page: 1, limit: 1000, total: 1, last_indexed_slot: 320000000,
+          items: [{
+            id: mint, interface: 'FungibleToken',
+            content: {
+              metadata: { name: 'USD Coin', symbol: 'USDC' },
+              files: [{
+                uri: 'https://assets.example/usdc-file.png',
+                cdn_uri: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
+              }],
+            },
+            token_info: {
+              balance: 'exact-large-integer-fixture', decimals: 6,
+              token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+            },
+          }],
         },
       }
       return new Response(JSON.stringify(response).replace('"exact-large-integer-fixture"', '9007199254740993'), {
@@ -316,9 +313,10 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(requests).toEqual([{
       url: `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`,
       request: {
-        jsonrpc: '2.0', id: expect.any(Number), method: 'searchAssets',
+        jsonrpc: '2.0', id: expect.any(Number), method: 'getAssetsByOwner',
         params: {
-          ownerAddress: owner, tokenType: 'fungible', page: 1, limit: 1000,
+          ownerAddress: owner, page: 1, limit: 1000,
+          options: { showFungible: true, showGrandTotal: true, showZeroBalance: false },
         },
       },
     }])
@@ -348,16 +346,14 @@ describe('Wallet EVM market and LI.FI backend', () => {
         const page = request.params.page
         return Response.json({
           jsonrpc: '2.0', id: request.id, result: {
-            assets: {
-              page, limit: 1, total: 2,
-              items: [{
-                id: mint, interface: 'FungibleToken',
-                token_info: {
-                  balance: String(page), decimals: 6,
-                  token_program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
-                },
-              }],
-            },
+            page, limit: 1, total: 2,
+            items: [{
+              id: mint, interface: 'FungibleToken',
+              token_info: {
+                balance: String(page), decimals: 6,
+                token_program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+              },
+            }],
           },
         })
       }
@@ -371,7 +367,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(second.statusCode, second.body).toBe(200)
     expect(JSON.parse(second.body).nextPage).toBeUndefined()
     expect(requests.map(call => call.params.page)).toEqual([1, 2])
-    expect(requests.every(call => call.method === 'searchAssets')).toBe(true)
+    expect(requests.every(call => call.method === 'getAssetsByOwner')).toBe(true)
     expect(p.secret).toHaveBeenCalledTimes(1)
   })
 

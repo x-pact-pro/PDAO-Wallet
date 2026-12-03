@@ -100,6 +100,11 @@
 .portfolio-ledger { padding-block: 10px 0; min-width: 0; }
 .portfolio-ledger-head { min-height: 54px; }
 .portfolio-ledger-head h2 { margin: 0; font: 500 clamp(1.35rem,2vw,1.65rem)/1.18 var(--serif); letter-spacing: -.025em; }
+.portfolio-token-count { color: var(--muted); font-size: .76rem; font-weight: 500; line-height: 1.2; letter-spacing: 0; }
+.portfolio-auth-prompt { display: grid; justify-items: start; gap: 6px; margin-block: 10px; padding: 13px 15px; border: 1px solid var(--brand-edge); border-radius: 12px; background: #25313b; }
+.portfolio-auth-prompt p { margin: 0; color: #c4d0da; font-size: .8rem; line-height: 1.5; }
+.portfolio-overview .portfolio-auth-prompt button { min-height: 38px; padding-inline: 12px; border: 1px solid #d94359; border-radius: 8px; background: var(--brand-action); color: var(--brand-on-action); font-size: .78rem; }
+.portfolio-overview .portfolio-auth-prompt button:hover { background: var(--brand-action-hover); }
 .portfolio-ledger-head small, .portfolio-asset small, .portfolio-coin small, .portfolio-read-note, .portfolio-feed-status { color: #a2b3c4; font-size: .78rem; line-height: 1.4; }
 .portfolio-asset, .portfolio-feed-status { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding-block: 12px; border-top: 1px solid var(--wallet-edge); }
 .portfolio-asset > div { min-width: 0; }

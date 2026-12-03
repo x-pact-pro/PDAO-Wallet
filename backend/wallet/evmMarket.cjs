@@ -745,7 +745,8 @@ function sanitizeDasAsset(asset, owner) {
   const info = object(asset.token_info)
   const balanceRaw = dasBalance(info.balance)
   const decimals = info.decimals
-  if (balanceRaw === undefined || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 ||
+  if (balanceRaw === undefined || (decimals !== undefined &&
+      (!Number.isInteger(decimals) || decimals < 0 || decimals > 255)) ||
       !Object.hasOwn(SOLANA_TOKEN_PROGRAMS, info.token_program)) return null
   const cacheKey = asset.id
   const freshMetadata = dasMetadata(asset)
@@ -760,7 +761,7 @@ function sanitizeDasAsset(asset, owner) {
   return {
     mint: asset.id,
     balanceRaw,
-    decimals,
+    ...(Number.isInteger(decimals) ? { decimals } : {}),
     source: SOLANA_TOKEN_PROGRAMS[info.token_program],
     ...(metadata.name ? { name: metadata.name } : {}),
     ...(metadata.symbol ? { symbol: metadata.symbol } : {}),
@@ -790,14 +791,14 @@ async function solanaAssets(body, reply) {
   catch { return reply(503, { error: 'market_backend_unavailable' }) }
   const page = body.page ?? 1
   try {
-    const result = await heliusRequest('searchAssets', {
+    const result = await heliusRequest('getAssetsByOwner', {
       ownerAddress: body.address,
-      tokenType: 'fungible',
       page,
       limit: SOLANA_ASSET_PAGE_SIZE,
+      options: { showFungible: true, showGrandTotal: true, showZeroBalance: false },
     }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
-    // Helius's current searchAssets response nests pagination and items under
-    // result.assets. Keep accepting the earlier result.items form as well.
+    // Keep accepting both DAS response envelopes while using getAssetsByOwner
+    // as the canonical wallet inventory method.
     const inventory = isObject(result?.assets) ? result.assets : result
     const lastIndexedSlot = inventory?.last_indexed_slot ?? result?.last_indexed_slot
     if (!isObject(inventory) || !Array.isArray(inventory.items) ||

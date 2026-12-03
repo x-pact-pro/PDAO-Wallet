@@ -473,19 +473,32 @@ async function readSolanaDASOwnerPage(
     const row = object(item)
     const raw = rawAmount(row.balanceRaw, 64)
     const decimals = decimalPlaces(row.decimals)
-    if (!solanaKey(row.mint) || row.owner !== owner || raw === undefined || decimals === undefined ||
+    if (!solanaKey(row.mint) || row.owner !== owner || raw === undefined ||
         !['SPL Token', 'Token-2022'].includes(String(row.source))) {
       partial = true
       continue
     }
     if (raw === 0n) continue
     holdings.push({
-      network: 'solana-mainnet', owner, contract: row.mint, raw: String(raw), amount: units(raw, decimals),
-      decimals, accounts: 1, source: 'Helius DAS', observedAt: Date.parse(value.capturedAt),
+      network: 'solana-mainnet', owner, contract: row.mint, raw: String(raw),
+      amount: decimals === undefined ? null : units(raw, decimals),
+      decimals: decimals ?? null, accounts: 1, source: 'Helius DAS', observedAt: Date.parse(value.capturedAt),
       ...(displayText(row.name) ? { name: displayText(row.name) } : {}),
       ...(displayText(row.symbol) ? { symbol: displayText(row.symbol) } : {}),
       ...(tokenImageUrl(row.imageUrl) ? { image: tokenImageUrl(row.imageUrl) } : {}),
     })
+  }
+  const missingDecimals = holdings.filter(token => token.decimals === null)
+  if (missingDecimals.length) {
+    const mintMetadata = await readSolanaMintDecimals(missingDecimals.map(token => token.contract))
+    for (const token of missingDecimals) {
+      const decimals = mintMetadata.decimals.get(token.contract)
+      if (decimals !== undefined) {
+        token.decimals = decimals
+        token.amount = units(BigInt(token.raw), decimals)
+      }
+    }
+    if (missingDecimals.some(token => token.decimals === null)) partial = true
   }
   const nextPage = value.nextPage
   let nextPageNumber: number | undefined

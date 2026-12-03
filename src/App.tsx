@@ -766,7 +766,7 @@ function App() {
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}`}>
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
-        {section === 'overview' && <Overview prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={id => id === 'trade' ? openTradeDesk('jupiter') : changeSection(id)} onOpenWallet={openWalletFromPortfolio} onBuy={(chain?: 'solana' | 'ethereum') => {
+        {section === 'overview' && <Overview prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={id => id === 'trade' ? openTradeDesk('jupiter') : changeSection(id)} onOpenWallet={openWalletFromPortfolio} onSignIn={() => startHumanSignIn('google-oauth2')} onBuy={(chain?: 'solana' | 'ethereum') => {
           tradeWalletReturnDraft = undefined
           if (chain === 'ethereum') {
             setEthereumDirection('USDC to ETH')
@@ -967,7 +967,7 @@ function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: str
     </div>)}<button className="ticker-refresh" onClick={refresh}><RefreshCw size={14} /> Refresh</button></div>
 }
 
-function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, onBuy, refresh, marketWatchlist, refreshNonce }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; onBuy?: (network?: 'solana' | 'ethereum') => void; refresh: () => void; marketWatchlist: MarketWatchlist; refreshNonce: number }) {
+function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWallet, onSignIn, onBuy, refresh, marketWatchlist, refreshNonce }: { prices: Market[]; priceState: string; connectedWallets: ConnectedExternalWallet[]; onNavigate: (s: Section) => void; onOpenWallet: (action: PortfolioWalletAction) => void; onSignIn: () => void; onBuy?: (network?: 'solana' | 'ethereum') => void; refresh: () => void; marketWatchlist: MarketWatchlist; refreshNonce: number }) {
   const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const portfolioToken = useCallback(
     (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options),
@@ -1141,13 +1141,18 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     {view.selected?.group === 'Read-only accounts' && <p className="home-read-only">Read-only account. Choose a signing wallet in Buy, Swap or Send.</p>}
     <div className="portfolio-ledgers">
       <section className="portfolio-ledger home-tokens" aria-label="Balances by network">
-        <header className="portfolio-ledger-head"><h2>Tokens</h2>{snapshot ? <small>As of <time dateTime={snapshot.asOf}>{new Date(snapshot.asOf).toLocaleDateString(undefined, { timeZone: 'UTC' })}</time></small> : addressKey && observedOwner === addressKey && observed && <small>Checked {observed}</small>}</header>
+        <header className="portfolio-ledger-head"><h2>Tokens <span className="portfolio-token-count">{tokens.length ? `${tokens.length} found` : ''}</span></h2>{snapshot ? <small>As of <time dateTime={snapshot.asOf}>{new Date(snapshot.asOf).toLocaleDateString(undefined, { timeZone: 'UTC' })}</time></small> : addressKey && observedOwner === addressKey && observed && <small>Checked {observed}</small>}</header>
         {snapshot ? <PortfolioSnapshotRows snapshot={snapshot} /> : !addressKey && <p className="home-empty-tokens">{view.selected || view.hasWallet ? 'Token balances are unavailable for this network.' : view.accounts.length ? 'Select an account above to view tokens.' : 'Your tokens will appear here.'}</p>}
+        {addressKey && !isAuthenticated && <div className="portfolio-auth-prompt" role="note">
+          <p>Guest mode can show native balances and public Solana reads, but it may omit token metadata and EVM token balances on Base, Arbitrum, Robinhood and Arc.</p>
+          <button type="button" onClick={onSignIn}>Sign in with Google to load the complete token inventory</button>
+        </div>}
         {assets.map(asset => <article className="portfolio-asset" key={asset.network}>
           <div className="portfolio-token-identity"><TokenArtwork image={asset.quote?.image || getCatalogTradeToken(asset.symbol === 'SOL' ? 'solana' : 'ethereum', asset.symbol === 'SOL' ? SOL_MINT : NATIVE_ETH_ADDRESS)?.image} label={asset.symbol} address={asset.network} /><div><b>{portfolioNetworkLabel(asset.network)}</b><small>Mainnet · {asset.checked}/{asset.addresses} read</small></div></div>
           <div className="portfolio-quantity"><b dir="ltr">{asset.usd !== null ? formatUsdPrice(asset.usd) : asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.amount === null ? 'Balance unavailable' : !asset.fresh ? 'Balance is stale' : asset.usd !== null ? `${asset.amount} ${asset.symbol}` : marketStatusLabel(asset.quote?.status ?? 'unavailable')}</small></div>
         </article>)}
         {tokens.some(token => token.streamflow) && <p className="portfolio-read-note">Streamflow amounts are included in the estimate when priced. They remain in their streams and are not spendable until withdrawn; an amount may already be claimable.</p>}
+        {tokens.some(token => token.usd === null) && <p className="portfolio-read-note">The USD figure includes only assets with a current supported price. {tokens.filter(token => token.usd === null).length} token balances are shown below and excluded from that estimate until a price is available.</p>}
         {[false, true].flatMap(streamed => [true, false].map(priced => {
           const group = tokens.filter(token => Boolean(token.streamflow) === streamed && (token.usd !== null) === priced)
           if (!group.length) return null
