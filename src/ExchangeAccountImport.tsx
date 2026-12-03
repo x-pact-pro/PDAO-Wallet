@@ -15,6 +15,7 @@ import {
   parseCoinbaseConsentMessage, parseCoinbaseConsentReturn, parseCoinbaseWebReturn,
   validateCoinbaseLaunch, type AccountImportAttempt,
 } from './lib/exchangeAccountClient'
+import type { PortfolioToken } from './lib/portfolio'
 import { extensionIdentityRuntime, isExtensionRuntime } from './lib/chromeAuth'
 import './ExchangeAccountImport.css'
 
@@ -59,7 +60,10 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
   const [attemptId, setAttemptId] = useState('')
   const [consent, setConsent] = useState<{ attemptId: string; proof: string } | null>(null)
   const popup = useRef<Window | null>(null)
-  const [watchResults, setWatchResults] = useState<Record<string, { amount: string | null; symbol: string; observedAt: string; error?: string }>>({})
+  const [watchResults, setWatchResults] = useState<Record<string, {
+    amount: string | null; symbol: string; observedAt: string; tokens: PortfolioToken[]; notes: string[]
+  }>>({})
+  const autoWatchStarted = useRef(new Set<string>())
   const guard = useRef(createImportRequestGuard())
   const currentScope = useRef(accountScope)
   const mounted = useRef(true)
@@ -261,20 +265,63 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     // Clear earlier success while checking; never present a stale balance as a new read.
     setWatchResults(current => { const next = { ...current }; delete next[record.id]; return next })
     try {
-      const { readPortfolioBalances } = await import('./lib/portfolio')
+      const { readPortfolioBalances, readPortfolioTokens } = await import('./lib/portfolio')
       assertActive(request)
-      const balances = await readPortfolioBalances({
-        solana: record.network === 'solana-mainnet' ? [record.address] : [],
-        ethereum: record.network === 'ethereum-mainnet' ? [record.address] : [],
-      })
+      const solana = record.network === 'solana-mainnet' ? [record.address] : []
+      const ethereum = record.network === 'ethereum-mainnet' ? [record.address] : []
+      const getMarketToken = identity.current.isAuthenticated && identity.current.sub === accountScope
+        ? (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options)
+        : undefined
+      const [balances, initialTokens] = await Promise.all([
+        readPortfolioBalances({ solana, ethereum }, getMarketToken, request.signal),
+        readPortfolioTokens(solana, ethereum, request.signal, getMarketToken),
+      ])
       assertActive(request)
       const balance = balances[0]
       if (!balance) throw new Error('No balance response was returned.')
-      setWatchResults(current => ({ ...current, [record.id]: balance }))
+      let tokens = initialTokens
+      let pages = 0
+      while (tokens.loadMore && pages < 100) {
+        tokens = await tokens.loadMore()
+        pages++
+        assertActive(request)
+      }
+      const notes = [...tokens.notes]
+      if (tokens.loadMore) notes.push('Automatic token paging reached its safety limit. Refresh to continue reading the remaining pages.')
+      setWatchResults(current => ({
+        ...current,
+        [record.id]: { ...balance, tokens: tokens.tokens, notes },
+      }))
     } catch (reason) {
       if (!request.signal.aborted && mounted.current) setError(message(reason))
     } finally { if (!request.signal.aborted && mounted.current) setBusy(false) }
   }
+  useEffect(() => {
+    if (busy) return
+    const record = records.find(item => item.kind === 'watch-address' && !autoWatchStarted.current.has(item.id))
+    if (!record || record.kind !== 'watch-address') return
+    autoWatchStarted.current.add(record.id)
+    void refreshWatch(record)
+  }, [records, busy])
+  useEffect(() => {
+    const refreshDueWatch = () => {
+      if (busy || document.visibilityState !== 'visible') return
+      const now = Date.now()
+      const record = records.find(item => item.kind === 'watch-address' &&
+        (!watchResults[item.id] || now - Date.parse(watchResults[item.id].observedAt) >= 60_000))
+      if (record?.kind === 'watch-address') void refreshWatch(record)
+    }
+    const timer = window.setInterval(refreshDueWatch, 60_000)
+    window.addEventListener('focus', refreshDueWatch)
+    window.addEventListener('online', refreshDueWatch)
+    document.addEventListener('visibilitychange', refreshDueWatch)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshDueWatch)
+      window.removeEventListener('online', refreshDueWatch)
+      document.removeEventListener('visibilitychange', refreshDueWatch)
+    }
+  }, [records, busy, watchResults])
   const mapColumn = (key: keyof CsvColumns, value: string) => {
     setPreview(null); setColumns(current => ({ ...current, [key]: value === '' && key === 'account' ? null : Number(value) }))
   }
@@ -372,12 +419,30 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
         <h4>{record.label}</h4><p>{kindLabel(record)} · {providerNames[record.provider]}</p>
         <RecordContents record={record} />
         {record.kind === 'watch-address' && <>
-          <button className="button-secondary" type="button" disabled={busy} onClick={() => void refreshWatch(record)}>Read public native balance</button>
-          <p>Queries the configured mainnet RPCs for native {record.network === 'solana-mainnet' ? 'SOL' : 'ETH'} only.</p>
-          {watchResults[record.id] && <p role="status">{watchResults[record.id].amount === null
-            ? 'Balance unavailable' : `${watchResults[record.id].amount} ${watchResults[record.id].symbol}`}
-            {' · Checked '}{new Date(watchResults[record.id].observedAt).toLocaleString()}
-            {watchResults[record.id].error && ` · ${watchResults[record.id].error}`}</p>}
+          <button className="button-secondary" type="button" disabled={busy} onClick={() => void refreshWatch(record)}>
+            {busy ? 'Reading balances…' : 'Refresh all public balances'}
+          </button>
+          <p>Reads native and token balances for this address. Watch-only imports cannot sign or trade.</p>
+          {watchResults[record.id] && <div className="exchange-watch-results">
+            <p role="status">{watchResults[record.id].amount === null
+              ? `${watchResults[record.id].symbol} balance unavailable`
+              : `${watchResults[record.id].amount} ${watchResults[record.id].symbol}`}
+              {' · Checked '}{new Date(watchResults[record.id].observedAt).toLocaleString()}</p>
+            {watchResults[record.id].tokens.length
+              ? <div className="exchange-import-table"><table>
+                <caption>{record.network === 'solana-mainnet' ? 'Token and Streamflow balances' : 'ERC-20 balances'}</caption>
+                <thead><tr><th>Asset</th><th>Balance</th><th>Address</th></tr></thead>
+                <tbody>{watchResults[record.id].tokens.map(token => <tr key={`${token.network}:${token.owner}:${token.contract}`}>
+                  <td>{token.name || token.symbol || (token.streamflow ? 'Streamflow balance' : 'Token')}
+                    {token.symbol && token.name && <small className="exchange-watch-symbol"> {token.symbol}</small>}
+                    {token.streamflow && <small className="exchange-watch-symbol"> · Streamflow</small>}</td>
+                  <td>{token.amount === null ? 'Amount unavailable' : token.amount}</td>
+                  <td><code>{token.contract}</code></td>
+                </tr>)}</tbody>
+              </table></div>
+              : <p>No token balances were found in the completed inventory.</p>}
+            {watchResults[record.id].notes.map((note, index) => <p className="exchange-watch-note" key={`${index}:${note}`}>{note}</p>)}
+          </div>}
         </>}
         <button className="button-secondary" type="button" onClick={() => remove(record.id)} aria-label={`Remove import ${record.label}`}>Remove import</button>
       </article>)}

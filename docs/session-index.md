@@ -1,6 +1,6 @@
 # PDAO Wallet session index
 
-Updated: 2026-11-28. This index reconciles the original brief with the current
+Updated: 2026-12-03. This index reconciles the original brief with the current
 Wallet source, deployed AWS resources, and verified gaps. It is a navigation
 and handoff aid, not proof that unfinished product features are complete.
 
@@ -13,7 +13,34 @@ trading surfaces. Keep the three distributions aligned while adapting to each
 platform. The Android app is rebuilt in this repo, with target SDK 35; do not
 base it on an old local Android project.
 
-## Current release gate — 2026-11-28
+## Current release state — 2026-12-03
+
+- The synchronized local checkout and GitHub `main` are at
+  `84bf6e01df3b270d6953c3ed01cc01f187307335`. The Virginia production release
+  workflow passed for that commit; the next UI change is being prepared against
+  this source and must pass CI and the guarded release workflow before it is
+  called deployed.
+- Amplify source app `d1yr54h1b2l04l` and domain app `d2iwf2bo6lci0r` both
+  received the same verified release artifact. The release workflow checked
+  the runtime configuration on `pdaowallet.com` and `www.pdaowallet.com`.
+- Wallet API Lambda `pdao-wallet-beta-api` runs `nodejs24.x` in `us-east-1`.
+  Its package matched the checked-out source at the release checkpoint.
+- Solana DAS inventory for a user-provided public address returned fungible
+  assets through Helius. The read-only address-import screen previously
+  requested native balances only; the pending local UI change adds token and
+  Streamflow holdings plus metadata through the existing portfolio path, with
+  automatic refresh while open. The watch-only flow remains unable to sign or
+  trade. This UI change is not in the deployed release until its workflow
+  completes.
+- Local TypeScript, lint and 72 focused web tests pass for the current changes.
+  A successful build or quote does not establish a funded Mainnet transaction.
+  No transaction signing or broadcasting occurred.
+- The current platform bundle is
+  `/home/x-pact/PDAO-Wallet-Release-1.0.385-84bf6e0/`; Firefox is a validated
+  candidate but not yet listed. Store publication and funded Mainnet testing
+  remain separate gates.
+
+## Historical release gate — 2026-11-28
 
 - Production Wallet source remains `main` at `39e2cdd3721e0595738c03bc16d2dba6908edaec`.
   PR [#27](https://github.com/x-pact-pro/PDAO-Wallet/pull/27) is open and has

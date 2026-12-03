@@ -1,17 +1,31 @@
 # PDAO Wallet source of truth
 
-## Current release control
+## Current release control — 2026-12-03
 
-The current canonical checkout is the repository
-`x-pact-pro/PDAO-Wallet`, branch `main`. CI and the production release workflow
-are configured to use the same reviewed commit for the Virginia Wallet Lambda,
-both Amplify apps, and every client package. Web, Chrome, Firefox and Android
-packages receive one CI-derived release version and a SHA-256 manifest.
-Client icons and Android launcher/splash art are generated from
-`scripts/artwork/private-dao-symbol.png` during the same package builds.
-The latest Lambda deployment attempt was safely blocked by an overly strict
-change-set guard; the current repair permits only the Wallet function code and
-its direct API integration to change without replacement.
+The canonical checkout is `x-pact-pro/PDAO-Wallet`, branch `main`, at deployed
+baseline `84bf6e01df3b270d6953c3ed01cc01f187307335`. The local workspace is
+`/home/x-pact/Desktop/PDAO Wallet/PDAO-Production-Workspace-2026-12-02/PDAO-Wallet`.
+Its local `main` was fetched from GitHub and is clean before the current
+read-only portfolio UI work. The release workflow deploys the same reviewed
+commit to the Virginia Wallet Lambda and both Amplify apps; platform packages
+are built from the same source and carry a SHA-256 manifest.
+
+At the deployed baseline, the Wallet Lambda `pdao-wallet-beta-api` runs
+`nodejs24.x`, and its code package matched the source package. The Amplify
+source app `d1yr54h1b2l04l` and custom-domain mirror `d2iwf2bo6lci0r` both
+completed the guarded release. The mirror workflow verified runtime config on
+the apex and `www.pdaowallet.com`.
+
+Firefox `1.0.385` passed validator checks but has not been published. Android
+APK/AAB candidates are unsigned, and Chrome store publication is pending
+publisher credentials. Funded Mainnet execution has not been established by
+these deployment checks.
+
+The current pending change extends read-only watch-address results to include
+token and Streamflow balances and metadata through the existing portfolio
+readers. It preserves the boundary that watch-only imports cannot sign or
+trade. Do not treat it as production until CI and the guarded deployment have
+passed.
 
 See [the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
 automatic deployment order, platform update channels, and missing store
