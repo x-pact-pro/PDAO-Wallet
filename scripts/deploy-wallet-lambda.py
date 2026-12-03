@@ -18,6 +18,11 @@ BUCKET = "pdao-wallet-prod"
 PREFIX = "codex-evm-lifi-20261126"
 CHANGE_SET_PREFIX = "wallet-api-"
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+STABLE_STACK_STATUSES = (
+    "CREATE_COMPLETE",
+    "UPDATE_COMPLETE",
+    "UPDATE_ROLLBACK_COMPLETE",
+)
 
 
 def artifact_identity(archive: bytes) -> tuple[str, str, str]:
@@ -157,7 +162,7 @@ def main(archive_path: Path, template_path: Path) -> None:
     expected_stack_arn = f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK_NAME}/"
     if not stack["StackId"].startswith(expected_stack_arn):
         raise SystemExit("The existing Wallet backend stack ARN did not match the pinned account and region.")
-    if stack["StackStatus"] not in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
+    if stack["StackStatus"] not in STABLE_STACK_STATUSES:
         raise SystemExit(f"Wallet backend stack is not stable: {stack['StackStatus']}.")
     current_parameters = {
         row["ParameterKey"]: row["ParameterValue"]

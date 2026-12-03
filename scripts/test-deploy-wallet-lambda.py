@@ -13,6 +13,13 @@ SPEC.loader.exec_module(DEPLOY)
 
 
 class WalletLambdaReleaseGuardTests(unittest.TestCase):
+    def test_completed_rollback_is_a_stable_recoverable_stack_state(self):
+        self.assertIn("CREATE_COMPLETE", DEPLOY.STABLE_STACK_STATUSES)
+        self.assertIn("UPDATE_COMPLETE", DEPLOY.STABLE_STACK_STATUSES)
+        self.assertIn("UPDATE_ROLLBACK_COMPLETE", DEPLOY.STABLE_STACK_STATUSES)
+        self.assertNotIn("UPDATE_ROLLBACK_IN_PROGRESS", DEPLOY.STABLE_STACK_STATUSES)
+        self.assertNotIn("UPDATE_ROLLBACK_FAILED", DEPLOY.STABLE_STACK_STATUSES)
+
     def test_artifact_key_is_content_addressed_and_sha256_is_lambda_encoded(self):
         hex_digest, code_hash, s3_key = DEPLOY.artifact_identity(b"wallet-lambda-fixture")
         self.assertRegex(hex_digest, r"^[0-9a-f]{64}$")
