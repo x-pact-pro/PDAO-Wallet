@@ -24,7 +24,9 @@ try {
   writeFileSync(indexPath, bundleWalletBackend(resolve(root, 'backend/wallet/handler.cjs')), { mode: 0o600 })
   const reproducibleTime = new Date('2026-01-01T00:00:00.000Z')
   utimesSync(indexPath, reproducibleTime, reproducibleTime)
-  execFileSync('zip', ['-X', '-q', '-j', archivePath, indexPath])
+  execFileSync('zip', ['-X', '-q', '-j', archivePath, indexPath], {
+    env: { ...process.env, TZ: 'UTC' },
+  })
   const bytes = readFileSync(archivePath)
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   await import('node:fs/promises').then(({ mkdir }) => mkdir(dirname(outputPath), { recursive: true }))
