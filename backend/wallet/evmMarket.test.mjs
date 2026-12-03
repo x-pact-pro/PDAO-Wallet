@@ -68,10 +68,18 @@ const quoteResponse = (feeCost = {}) => ({
     approvalAddress: router,
     feeCosts: [{
       name: 'LIFI Fixed Fee',
-      amount: '2500000000000000',
+      amount: '5000000000000000',
       token: { chainId: 1, address: sourceToken },
-      percentage: '0.0025',
+      percentage: '0.005',
       included: true,
+      feeSplit: {
+        lifiFee: '2500000000000000',
+        integratorFee: '2500000000000000',
+        recipients: [
+          { name: 'lifi', type: 'FIXED', fee: '2500000000000000' },
+          { name: 'pdao-wallet', type: 'FIXED', fee: '2500000000000000' },
+        ],
+      },
       ...feeCost,
     }],
   },
@@ -146,7 +154,7 @@ function quoteUpstream(quote = quoteResponse()) {
     if (parsed.pathname === '/v1/quote') {
       expect(init.headers['x-lifi-api-key']).toBe(apiKey)
       expect(parsed.searchParams.get('integrator')).toBe('pdao-wallet')
-      expect(parsed.searchParams.has('fee')).toBe(false)
+      expect(parsed.searchParams.get('fee')).toBe('0.0025')
       return Response.json(quote)
     }
     throw Error(`Unexpected upstream path ${parsed.pathname}`)
@@ -229,7 +237,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain(audience)
   })
 
-  it('uses the LI.FI configured 25 bps fee once and returns a validated quote for wallet review', async () => {
+  it('requests PDAO’s configured 25 bps integrator share and returns LI.FI’s fee split for wallet review', async () => {
     const upstream = quoteUpstream()
     const p = packaged(upstream)
     const result = await p.call(event('POST', '/v1/trade/lifi/quote', {
@@ -247,7 +255,11 @@ describe('Wallet EVM market and LI.FI backend', () => {
       provider: 'lifi',
       preparedForUserSigning: true,
       simulationRequired: true,
-      quote: { estimate: { feeCosts: [{ name: 'LIFI Fixed Fee', percentage: '0.0025' }] } },
+      quote: { estimate: { feeCosts: [{
+        name: 'LIFI Fixed Fee',
+        percentage: '0.005',
+        feeSplit: { integratorFee: '2500000000000000' },
+      }] } },
     })
     expect(p.secret).toHaveBeenCalledWith({ SecretId: secretArn })
     expect(upstream).toHaveBeenCalledTimes(4)
@@ -259,6 +271,9 @@ describe('Wallet EVM market and LI.FI backend', () => {
     { name: 'fee not included', value: { included: false } },
     { name: 'fee token mismatch', value: { token: { chainId: 8453, address: destinationToken } } },
     { name: 'zero fee', value: { amount: '0' } },
+    { name: 'missing verified recipient split', value: {
+      amount: '2500000000000000', percentage: '0.0025', feeSplit: undefined,
+    } },
   ])('rejects a LI.FI quote with $name', async ({ value }) => {
     const p = packaged(quoteUpstream(quoteResponse(value)))
     const result = await p.call(event('POST', '/v1/trade/lifi/quote', {

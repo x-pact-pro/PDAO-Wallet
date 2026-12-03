@@ -50,8 +50,8 @@ by the repository and deployment map below.
 
 | Project | Source | Hosting | Rule |
 |---|---|---|---|
-| PDAO Wallet canonical source | `x-pact-pro/PDAO-Wallet`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Live/Wallet-Core`, branch `main` | Amplify app `d1yr54h1b2l04l` in `us-east-1` | GitHub-linked source build. `.github/workflows/amplify-production-release.yml` starts a release after required Wallet CI jobs succeed, then mirrors that exact artifact to the domain app. Amplify auto-build is intentionally off. |
-| PDAO Wallet production domain | Same canonical repository and commit as above | Amplify app `d2iwf2bo6lci0r` in `us-east-1` | Holds `pdaowallet.com` and `www.pdaowallet.com`; receives the verified ZIP from the source build through the GitHub Actions release workflow. It is not linked directly to GitHub. |
+| PDAO Wallet canonical source | `x-pact-pro/PDAO-Wallet`; local `/home/x-pact/Desktop/PDAO Wallet/PDAO-Production-Workspace-2026-12-02/PDAO-Wallet`, branch `main` | Amplify app `d1yr54h1b2l04l` (`PDAO-Wallet-Release-Source`) in `us-east-1` | GitHub-linked source build. `.github/workflows/amplify-production-release.yml` starts a release after required Wallet CI jobs succeed, then mirrors that exact artifact to the domain app. Amplify auto-build is intentionally off. |
+| PDAO Wallet production domain | Same canonical repository and commit as above | Amplify app `d2iwf2bo6lci0r` (`PDAO-Wallet-Domain-Production`) in `us-east-1` | Holds `pdaowallet.com` and `www.pdaowallet.com`; receives the verified ZIP from the source build through the GitHub Actions release workflow. It is not linked directly to GitHub. |
 
 GitHub Pages is a secondary preview. Vercel is not the production target.
 

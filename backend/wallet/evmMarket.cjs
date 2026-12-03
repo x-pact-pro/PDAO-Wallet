@@ -433,7 +433,9 @@ function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
     return true
   }
 
-  return Number(cost.percentage) === Number(LIFI_INTEGRATOR_FEE)
+  // A combined percentage without its fee split cannot prove that PDAO is
+  // the recipient. Do not present LI.FI's provider fee as PDAO revenue.
+  return false
 }
 function validQuote(value, body, fromChain, fromToken, toToken) {
   const action = value?.action
@@ -507,9 +509,11 @@ async function quote(event, reply) {
       toToken: body.toToken,
       fromAddress: body.fromAddress,
       toAddress: body.toAddress,
-      // The pdao-wallet integrator is configured for 25 bps by default.
-      // Passing `fee=0.0025` adds another 25 bps and double-charges the user.
+      // Request the configured 25 bps PDAO share explicitly. LI.FI's own
+      // provider fee is reported separately in feeCosts and remains visible
+      // to the user in the quote review.
       integrator: LIFI_INTEGRATOR,
+      fee: LIFI_INTEGRATOR_FEE,
       slippage: String(body.slippage ?? 0.005),
     }
     if (body.fromAmount !== undefined) params.fromAmount = body.fromAmount

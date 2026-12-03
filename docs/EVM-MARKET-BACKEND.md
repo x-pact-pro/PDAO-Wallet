@@ -96,8 +96,11 @@ wallet before broadcast.
   Lambda role can read only that configured secret ARN. Quotes include the
   configured 25 bps integrator fee; the API rejects a quote if LI.FI omits or
   changes that fee. The Virginia production Lambda is wired to this secret.
-  Its provider acceptance has not yet been verified with an authenticated
-  Mainnet quote.
+  On 3 December 2026, a read-only provider quote for 1 USDC from Ethereum to
+  Base returned HTTP 200 with the 25 bps PDAO integrator share and LI.FI's
+  separate provider fee in its fee split. This verifies the credential and
+  provider request shape; the JWT-protected production Wallet route still
+  needs an authenticated UI quote check.
 - LI.FI's token endpoint supplies `priceUSD` but no source timestamp. Each
   returned price has `observedAt`, the time the Wallet API fetched it; the
   in-memory value is reused for at most 15 seconds. The response-level
