@@ -31,47 +31,61 @@ def artifact_identity(archive: bytes) -> tuple[str, str, str]:
 
 
 def allowed_change_set(changes: list[dict]) -> bool:
-    if len(changes) != 2:
-        return False
-    by_id = {
-        change.get("ResourceChange", {}).get("LogicalResourceId"): change
-        for change in changes
-    }
-    if set(by_id) != {"WalletFunction", "WalletIntegration"}:
+    """Allow only non-replacement Lambda Code and its direct API URI updates.
+
+    CloudFormation may report a Lambda Code update as multiple change records
+    for the same logical resource (for example, S3Key and object version). All
+    records must still be confined to the reviewed Code property.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for change in changes:
+        resource = change.get("ResourceChange", {})
+        logical_id = resource.get("LogicalResourceId")
+        if not logical_id:
+            return False
+        grouped.setdefault(logical_id, []).append(change)
+
+    if set(grouped) != {"WalletFunction", "WalletIntegration"}:
         return False
 
-    function = by_id["WalletFunction"]
-    function_resource = function.get("ResourceChange", {})
-    function_details = function_resource.get("Details", [])
-    if (
-        function.get("Type") != "Resource"
-        or function_resource.get("Action") != "Modify"
-        or function_resource.get("ResourceType") != "AWS::Lambda::Function"
-        or function_resource.get("Replacement") not in ("False", False)
-        or function_resource.get("Scope") != ["Properties"]
-        or not function_details
-        or any(
-            detail.get("Target", {}).get("Attribute") != "Properties"
-            or detail.get("Target", {}).get("Name") != "Code"
-            or detail.get("Target", {}).get("RequiresRecreation") != "Never"
-            for detail in function_details
-        )
-    ):
+    function_changes = grouped["WalletFunction"]
+    if not function_changes:
         return False
+    for function in function_changes:
+        resource = function.get("ResourceChange", {})
+        details = resource.get("Details", [])
+        if (
+            function.get("Type") != "Resource"
+            or resource.get("Action") != "Modify"
+            or resource.get("ResourceType") != "AWS::Lambda::Function"
+            or resource.get("Replacement") not in ("False", False)
+            or resource.get("Scope") != ["Properties"]
+            or not details
+            or any(
+                detail.get("Target", {}).get("Attribute") != "Properties"
+                or detail.get("Target", {}).get("Name") != "Code"
+                or detail.get("Target", {}).get("RequiresRecreation") != "Never"
+                for detail in details
+            )
+        ):
+            return False
 
-    integration = by_id["WalletIntegration"]
-    integration_resource = integration.get("ResourceChange", {})
-    integration_targets = integration_resource.get("Details", [])
+    integration_changes = grouped["WalletIntegration"]
+    if len(integration_changes) != 1:
+        return False
+    integration = integration_changes[0]
+    resource = integration.get("ResourceChange", {})
+    details = resource.get("Details", [])
     return (
         integration.get("Type") == "Resource"
-        and integration_resource.get("Action") == "Modify"
-        and integration_resource.get("ResourceType") == "AWS::ApiGatewayV2::Integration"
-        and integration_resource.get("Replacement") in ("False", False)
-        and integration_resource.get("Scope") == ["Properties"]
-        and len(integration_targets) == 1
-        and integration_targets[0].get("Target", {}).get("Attribute") == "Properties"
-        and integration_targets[0].get("Target", {}).get("Name") == "IntegrationUri"
-        and integration_targets[0].get("Target", {}).get("RequiresRecreation") == "Never"
+        and resource.get("Action") == "Modify"
+        and resource.get("ResourceType") == "AWS::ApiGatewayV2::Integration"
+        and resource.get("Replacement") in ("False", False)
+        and resource.get("Scope") == ["Properties"]
+        and len(details) == 1
+        and details[0].get("Target", {}).get("Attribute") == "Properties"
+        and details[0].get("Target", {}).get("Name") == "IntegrationUri"
+        and details[0].get("Target", {}).get("RequiresRecreation") == "Never"
     )
 
 

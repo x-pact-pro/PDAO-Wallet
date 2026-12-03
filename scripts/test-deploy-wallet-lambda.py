@@ -53,6 +53,56 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
                 }],
             },
         }]))
+        # CloudFormation can split one Lambda Code update into multiple
+        # change records for the same logical resource. Permit only Code-only
+        # records while retaining the integration and replacement constraints.
+        lambda_code_change = {
+            "Type": "Resource",
+            "ResourceChange": {
+                "Action": "Modify",
+                "LogicalResourceId": "WalletFunction",
+                "ResourceType": "AWS::Lambda::Function",
+                "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{
+                    "Target": {
+                        "Attribute": "Properties",
+                        "Name": "Code",
+                        "RequiresRecreation": "Never",
+                    },
+                }],
+            },
+        }
+        integration_uri_change = {
+            "Type": "Resource",
+            "ResourceChange": {
+                "Action": "Modify",
+                "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration",
+                "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{
+                    "Target": {
+                        "Attribute": "Properties",
+                        "Name": "IntegrationUri",
+                        "RequiresRecreation": "Never",
+                    },
+                }],
+            },
+        }
+        self.assertTrue(DEPLOY.allowed_change_set([
+            lambda_code_change, dict(lambda_code_change), integration_uri_change,
+        ]))
+        self.assertFalse(DEPLOY.allowed_change_set([
+            lambda_code_change,
+            {"Type": "Resource", "ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "WalletFunction",
+                "ResourceType": "AWS::Lambda::Function", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "Runtime", "RequiresRecreation": "Never"}}],
+            }},
+            integration_uri_change,
+        ]))
         self.assertFalse(DEPLOY.allowed_change_set([]))
         self.assertFalse(DEPLOY.allowed_change_set([
             {"Type": "Resource", "ResourceChange": {
