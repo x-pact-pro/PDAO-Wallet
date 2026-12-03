@@ -2,14 +2,21 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SOL_MINT, USDC_MINT } from './lib/jupiterOrder'
+import type { JupiterApi } from './lib/jupiterApi'
 import { useJupiterEstimate } from './useJupiterEstimate'
 
 let root: ReturnType<typeof createRoot>
 let preview: ReturnType<typeof useJupiterEstimate>
 const request = vi.fn<typeof fetch>()
+const fixtureApi: JupiterApi = {
+  request,
+  order(params, signal) {
+    return request(`https://fixture.jupiter.invalid/swap/v2/order?${params}`, { signal, credentials: 'omit' })
+  },
+}
 
 function Preview({ amount, paused = false, bps }: { amount: string; paused?: boolean; bps?: number }) {
-  preview = useJupiterEstimate(SOL_MINT, USDC_MINT, amount, paused, bps)
+  preview = useJupiterEstimate(SOL_MINT, USDC_MINT, amount, paused, bps, undefined, fixtureApi)
   return null
 }
 
@@ -34,7 +41,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('quotes a guest amount without a payer, expires it, and retries without changing the draft', async () => {
+it('previews a quote-only amount, expires it, and retries without changing the draft', async () => {
   request.mockResolvedValueOnce(quote('5000000', '360000')).mockResolvedValueOnce(quote('5000000', '365000'))
   await act(() => root.render(<Preview amount="0.005" />))
   await act(() => vi.advanceTimersByTimeAsync(450))
