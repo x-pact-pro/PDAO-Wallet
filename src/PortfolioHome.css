@@ -16,6 +16,22 @@
 .home-account-empty { gap: .5rem; font-size: .88rem; }
 .home-account-picker { position: relative; }
 .home-account-picker > svg { position: absolute; inset-inline-start: .8rem; z-index: 1; pointer-events: none; }
+.home-account-scope {
+  max-inline-size: 100%;
+  margin-block-start: .5rem;
+  color: var(--muted);
+  font-size: .72rem;
+  line-height: 1.5;
+}
+.home-account-scope summary {
+  overflow: hidden;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-account-scope ul { display: grid; gap: .35rem; margin: .4rem 0 0; padding: .55rem .7rem; border: 1px solid var(--wallet-edge); border-radius: .65rem; list-style: none; }
+.home-account-scope li { display: grid; gap: .1rem; min-inline-size: 0; }
+.home-account-scope code { overflow-wrap: anywhere; color: var(--text); font: .7rem/1.45 var(--mono); }
 .app-shell .portfolio-home .home-account-picker select:not([multiple]) {
   border-radius: 2rem;
   border-color: var(--wallet-edge);

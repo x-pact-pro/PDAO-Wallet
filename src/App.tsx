@@ -92,7 +92,7 @@ import './PortfolioPresentation.css'
 import './SectionInteraction.css'
 import './ChoicePresentation.css'
 import './SwapWorkspace.css'
-import { PortfolioAccountPicker, PortfolioSnapshotRows, usePortfolioAccounts } from './PortfolioHome'
+import { PortfolioAccountPicker, PortfolioAccountScope, PortfolioSnapshotRows, usePortfolioAccounts } from './PortfolioHome'
 
 const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
@@ -1128,6 +1128,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         <PortfolioAccountPicker view={view} />
         <button type="button" className="portfolio-refresh" aria-label="Refresh portfolio balances and market prices" title="Refresh balances and prices" onClick={() => { void refreshBalances(); refresh() }}><RefreshCw size={17} aria-hidden="true" /></button>
       </div>
+      {addressKey && !snapshot && <PortfolioAccountScope view={view} />}
       <h2 id="portfolio-value-label">{valueLabel} <span>USD</span></h2>
       <div className="portfolio-value" dir="ltr" aria-label={canDisplayTotal ? undefined : `${valueLabel} unavailable`}>{incomplete && displayedValue !== '—' && <span>≈ </span>}{displayedValue}</div>
       <p className="portfolio-status" role="status">{balanceMessage}</p>

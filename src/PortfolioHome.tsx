@@ -90,6 +90,21 @@ export function PortfolioAccountPicker({ view }: { view: ReturnType<typeof usePo
   </select></label>
 }
 
+export function PortfolioAccountScope({ view }: { view: ReturnType<typeof usePortfolioAccounts> }) {
+  const addresses = [
+    ...view.solana.map(address => ({ network: 'Solana Mainnet', address })),
+    ...view.ethereum.map(address => ({ network: 'EVM Mainnets', address })),
+  ]
+  if (!addresses.length) return null
+  const label = addresses.map(({ network, address }) => `${network} ${short(address)}`).join(' · ')
+  return <details className="home-account-scope">
+    <summary title={label}>Checking {addresses.length} {addresses.length === 1 ? 'address' : 'addresses'} · {label}</summary>
+    <ul>{addresses.map(({ network, address }) => <li key={`${network}:${address}`}>
+      <span>{network}</span><code dir="ltr">{address}</code>
+    </li>)}</ul>
+  </details>
+}
+
 export function PortfolioSnapshotRows({ snapshot }: { snapshot: BalanceSnapshot }) {
   return <>{snapshot.holdings.map(holding => <article className="portfolio-asset" key={JSON.stringify([holding.account, holding.asset])}>
     <div className="portfolio-token-identity"><span className="home-snapshot-icon" aria-hidden="true">{holding.asset.slice(0, 2)}</span><div><b dir="auto">{holding.asset}</b><small dir="auto">{holding.account}</small></div></div>
