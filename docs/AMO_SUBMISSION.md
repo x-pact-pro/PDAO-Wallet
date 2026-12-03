@@ -50,9 +50,9 @@ python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
 
 ## Remaining release steps
 
-1. The product owner approved the updated privacy policy wording on 28 November
-   2026. Production still serves the prior page with its draft banner; deploy
-   the approved version before submitting the listing.
+1. The approved privacy policy is live at
+   `https://pdaowallet.com/privacy.html` (verified 3 December 2026; effective
+   19 November 2026). Recheck that URL before submitting the listing.
 2. The account owner signs in to Mozilla Add-ons, uploads the XPI and matching
    source archive, completes the data-collection disclosure, and submits the
    listing. The account owner completes any CAPTCHA in the browser.
