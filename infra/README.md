@@ -39,6 +39,15 @@ authorizer while updating the Lambda stack. Do not create a duplicate
 authorizer as part of unrelated API work. If the Auth0 custom domain changes,
 update and verify the authorizer issuer and the backend token issuer together.
 
+The Wallet HTTP API `$default` stage writes access diagnostics to
+`/aws/apigateway/pdao-wallet-api-access`, retained for 14 days. Its format is
+limited to the request ID, fixed route key, response status, integration status,
+and integration latency. Never add client IPs, request paths with parameters,
+headers, JWT claims, wallet addresses, request bodies, or provider URLs. An
+empty integration status on a 4xx indicates the request did not reach the
+Lambda integration; inspect the Auth0 token issuer/audience and API Gateway JWT
+authorizer configuration without logging or copying the token.
+
 ## Wallet backend stack ownership
 
 | Stack | Template | Lambda source | Live function |
