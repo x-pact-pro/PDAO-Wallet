@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BILLING_API_ORIGIN } from './assistantBilling'
-import { createJupiterApi } from './jupiterApi'
+import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './jupiterApi'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -26,16 +26,34 @@ describe('Jupiter API routing', () => {
     expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
   })
 
-  it('keeps unauthenticated estimates on the provider public endpoint', async () => {
+  it('does not send keyless Mainnet requests directly to Jupiter', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const api = createJupiterApi(undefined, { origin: BILLING_API_ORIGIN, jupiterApi: true })
 
-    await api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' }))
+    await expect(api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })))
+      .rejects.toThrow(JUPITER_AUTH_REQUIRED)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, request] = fetchMock.mock.calls[0]
-    expect(String(url)).toMatch(/^https:\/\/api\.jup\.ag\/swap\/v2\/order\?/)
-    expect(request?.headers).toEqual({ accept: 'application/json' })
+  it('turns an expired Auth0 session into a clear sign-in prompt', async () => {
+    const getToken = vi.fn(async () => { throw new Error('login_required') })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(getToken, { origin: BILLING_API_ORIGIN, jupiterApi: true })
+
+    await expect(api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })))
+      .rejects.toThrow(JUPITER_AUTH_REQUIRED)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('fails closed when the protected Jupiter backend is not configured', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(undefined, { origin: BILLING_API_ORIGIN, jupiterApi: false })
+
+    await expect(api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })))
+      .rejects.toThrow('Secure Jupiter Trade API is not configured.')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

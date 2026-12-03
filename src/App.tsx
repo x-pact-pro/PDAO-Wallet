@@ -41,7 +41,7 @@ import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMes
 import { inspectJupiterSwap, type InspectedSwap } from './lib/solanaTransactionSecurity'
 import { JupiterInstructionReviewError, JupiterSimulationError } from './lib/jupiterSimulationError'
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
-import { createJupiterApi } from './lib/jupiterApi'
+import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
@@ -804,7 +804,8 @@ function App() {
             </> : <>
             {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${entry ? routeHash : `${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`}`} initialToken={entry?.kind === 'jupiter' ? entry : routedToken} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
               prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection} onToast={setToast}
-              onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
+              onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined}
+              onAuthorizeTrade={authEnabled ? () => startHumanSignIn('google-oauth2', 'trade') : undefined} />}
             {tradeVenue === 'pump' && <PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
                 onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} />}
             {tradeVenue === 'ethereum' && <EthereumSwapDesk key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} accountScope={user?.sub ?? 'guest'}
@@ -1300,7 +1301,7 @@ let tradeWalletReturnDraft: {
   slippageBps: 0 | 50 | 100
 } | undefined
 
-export function Trade({ prices, priceState, connectedWallets, onNavigate, onToast, initialToken, onSignInForVoice, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
+export function Trade({ prices, priceState, connectedWallets, onNavigate, onToast, initialToken, onSignInForVoice, onAuthorizeTrade, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
   prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'
   connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void
   onToast?: (message: string) => void
@@ -1309,6 +1310,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   onPickerOpened?: () => void
   onMarketPair?: (pair: MarketPair) => void
   onSignInForVoice?: () => void
+  onAuthorizeTrade?: () => void
 }) {
   const { user, isAuthenticated, getAccessTokenSilently } = useAuth0()
   const tradeRpc = useMemo(
@@ -1585,6 +1587,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const requestedAt = Date.now()
       const response = await tradeApi.order(params, signal)
       const body: unknown = await response.json()
+      if (response.status === 401) throw new Error(JUPITER_AUTH_REQUIRED)
       if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
       const quote = readJupiterIntent(body, selection, requestedAt)
       const usesPump = pumpAmmInRoutePlan(body)
@@ -1769,6 +1772,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       </details>
     </div>}
     {error && <div className="form-error" role="alert">{quoteRejected ? error.message : error}</div>}
+    {error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
+      onClick={onAuthorizeTrade}>Sign in with Google to trade</button>}
     {priceFloorRejected && <button type="button" className="button-secondary" onClick={() => {
       if (swapSettings.current) swapSettings.current.open = true
       priceTolerance.current?.focus()
