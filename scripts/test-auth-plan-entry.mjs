@@ -32,11 +32,15 @@ for (const connection of ['google-oauth2', 'Username-Password-Authentication']) 
   assert.equal(f.calls.length, 1)
   assert.equal(f.calls[0].appState.walletSection, 'overview')
   assert.equal(f.calls[0].authorizationParams.connection, connection)
-  assert.equal(f.calls[0].authorizationParams.audience, undefined)
+  assert.equal(f.calls[0].authorizationParams.audience, audience)
 }
+const signup = fixture()
+signup.invoke(undefined, 'overview', 'signup')
+assert.equal(signup.calls[0].authorizationParams.screen_hint, 'signup')
+assert.equal(signup.calls[0].authorizationParams.audience, audience)
 assert.match(source, /onEmail=\{\(\) => startHumanSignIn\('Username-Password-Authentication'\)\}/,
   'The email sign-in action must use the wallet password connection, not Auth0 passwordless email.')
-for (const destination of ['cards', 'ask', 'bots', 'trade', 'wallet']) {
+for (const destination of ['overview', 'markets', 'cards', 'ask', 'bots', 'trade', 'wallet']) {
   const f = fixture({ isAuthenticated: true })
   assert.equal(f.calls.length, 0, 'Rendering does not authorize')
   f.invoke(undefined, destination)
@@ -45,7 +49,7 @@ for (const destination of ['cards', 'ask', 'bots', 'trade', 'wallet']) {
   assert.equal(f.calls[0].appState.walletSection, destination)
   assert.equal(f.calls[0].authorizationParams.audience, audience)
 }
-for (const destination of ['overview', 'identity', 'markets']) {
+for (const destination of ['identity']) {
   const f = fixture({ isAuthenticated: true })
   f.invoke(undefined, destination)
   assert.equal(f.calls.length, 0, 'No unrelated account reauthorization')
