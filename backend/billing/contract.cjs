@@ -44,23 +44,33 @@ function audiencesFromClaim(value) {
     return { values: [], shape: value === undefined || value === null ? 'missing' : 'invalid' }
   }
   const original = value.trim()
+  if (original.length > 8192) return { values: [], shape: 'invalid' }
   let normalized = original
   let decodedArrayString = false
-  // API Gateway integrations can preserve an array claim as a JSON string,
-  // including one extra JSON-string encoding layer. Decode at most two layers.
-  // The configured audience is still matched exactly by the caller.
-  for (let depth = 0; depth < 2; depth++) {
-    if (!normalized.startsWith('[') && !(depth === 0 && normalized.startsWith('"'))) break
+  // HTTP API authorizer claims may arrive as JSON arrays or as JSON-encoded
+  // strings containing another encoded array. Decode a small, bounded number
+  // of layers; the configured audience is still matched exactly by the caller.
+  for (let depth = 0; depth < 4; depth++) {
+    if (!normalized.startsWith('[') && !normalized.startsWith('"')) break
     let parsed
     try { parsed = JSON.parse(normalized) } catch { break }
     if (Array.isArray(parsed)) {
-      return parsed.every(item => typeof item === 'string' && item.trim())
+      return parsed.length > 0 && parsed.length <= 16 &&
+        parsed.every(item => typeof item === 'string' && item.trim() && item.length <= 2048)
         ? { values: parsed, shape: 'json_array' }
         : { values: [], shape: 'invalid' }
     }
-    if (typeof parsed !== 'string' || !parsed.trim().startsWith('[')) break
+    if (typeof parsed !== 'string' || !parsed.trim()) break
     normalized = parsed.trim()
     decodedArrayString = true
+  }
+  if (decodedArrayString && normalized.startsWith('[')) {
+    try {
+      JSON.parse(normalized)
+      return { values: [], shape: 'invalid_json_array' }
+    } catch {
+      // Non-JSON bracket lists are handled below.
+    }
   }
   if (original.startsWith('[') || decodedArrayString) {
     // API Gateway can stringify a verified audience array using the
@@ -74,7 +84,7 @@ function audiencesFromClaim(value) {
         const quoted = trimmed.match(/^(['"])(https:\/\/[^"'\\\s]+)\1$/)
         return quoted ? quoted[2] : trimmed
       })
-      if (values.length && values.every(item => /^https:\/\/[^\s,"'\\]+$/.test(item)))
+      if (values.length <= 16 && values.every(item => /^https:\/\/[^\s,"'\\]{1,2048}$/.test(item)))
         return { values, shape: 'bracket_list' }
     }
     return { values: [], shape: 'invalid_json_array' }

@@ -35,6 +35,13 @@ been established by these deployment checks.
   and gives signed-out users a Google sign-in action. Verify the authenticated
   browser request after release; do not treat this quote check as a funded
   swap or proof that Auth0 token issuance works.
+- Authenticated portfolio requests on the current browser session reached the
+  Virginia Lambda but were rejected before provider access because the API
+  Gateway `aud` claim arrived as a multiply JSON-encoded array. The shared
+  verified-authorizer adapter now decodes a bounded number of JSON-string
+  layers, then still requires an exact match for the configured Wallet API
+  audience. This restores the protected Helius/Alchemy/Jupiter/LI.FI route
+  boundary; it does not grant paid access or change who signs transactions.
 - PrivatePAY x402 checkout validation is separate from public swaps and wallet
   sends. Its transaction-inspection policy is not a trading policy. Do not
   change the x402 validator without the required Agent Exchange canonical-state
