@@ -86,6 +86,11 @@ Resources:
                 Action:
                   - iam:GetRole
                 Resource: arn:aws:iam::535182441609:role/pdao-wallet-beta-lambda-role
+              - Sid: ReadWalletApiGatewayEndpointForChangeSets
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk
               - Sid: UpdateOnlyWalletMarketLambda
                 Effect: Allow
                 Action:
