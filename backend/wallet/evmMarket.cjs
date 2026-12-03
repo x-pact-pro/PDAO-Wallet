@@ -14,6 +14,11 @@ const SOLANA_TOKEN_PROGRAMS = Object.freeze({
   'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA': 'SPL Token',
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb': 'Token-2022',
 })
+const NON_FUNGIBLE_DAS_INTERFACES = new Set([
+  'V1_NFT', 'V1_PRINT', 'LEGACY_NFT', 'V2_NFT', 'ProgrammableNFT',
+  'MplCoreAsset', 'MplBubblegumV2', 'MplCoreCollection', 'MplCoreGroup',
+  'Custom', 'Identity', 'Executable',
+])
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/
 const UINT = /^(0|[1-9][0-9]{0,77})$/
 const HEX_UINT = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,15})$/
@@ -811,7 +816,12 @@ async function solanaAssets(body, reply) {
       throw Error()
     const assets = []
     let invalid = 0
-    for (const [index, row] of inventory.items.entries()) {
+    for (const row of inventory.items) {
+      // getAssetsByOwner returns NFTs and other DAS asset types alongside
+      // fungible tokens. showFungible enables fungible rows; it does not filter
+      // the response to fungibles. Known non-fungible interfaces are expected
+      // and must not make a healthy fungible-token inventory look incomplete.
+      if (isObject(row) && NON_FUNGIBLE_DAS_INTERFACES.has(row.interface)) continue
       const asset = sanitizeDasAsset(row, body.address)
       if (asset) {
         if (asset.balanceRaw !== '0') assets.push(asset)

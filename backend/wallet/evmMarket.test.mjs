@@ -334,6 +334,60 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.logs).not.toHaveBeenCalled()
   })
 
+  it('ignores known non-fungible DAS assets without marking fungible inventory incomplete', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+    const upstream = vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({
+        jsonrpc: '2.0', id: request.id, result: {
+          page: 1, limit: 1000, total: 3,
+          items: [
+            { id: 'nft-v1-fixture', interface: 'V1_NFT', content: { metadata: { name: 'Collectible' } } },
+            { id: 'mpl-core-fixture', interface: 'MplCoreAsset' },
+            {
+              id: mint, interface: 'FungibleToken',
+              content: { metadata: { name: 'USD Coin', symbol: 'USDC' } },
+              token_info: {
+                balance: 1250000, decimals: 6,
+                token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+              },
+            },
+          ],
+        },
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      network: 'solana-mainnet', address: owner, provider: 'helius-das',
+      assets: [{
+        mint, owner, balanceRaw: '1250000', decimals: 6, source: 'SPL Token',
+        name: 'USD Coin', symbol: 'USDC',
+      }],
+    })
+    expect(JSON.parse(result.body)).not.toHaveProperty('partial')
+  })
+
+  it('returns a complete empty fungible inventory when the owner only has NFTs', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const upstream = vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({
+        jsonrpc: '2.0', id: request.id, result: {
+          page: 1, limit: 1000, total: 1,
+          items: [{ id: 'nft-v1-fixture', interface: 'V1_NFT' }],
+        },
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({ address: owner, assets: [], total: 1 })
+    expect(JSON.parse(result.body)).not.toHaveProperty('partial')
+  })
+
   it('paginates Helius DAS token inventory independently of native SOL reads', async () => {
     const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
     const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
