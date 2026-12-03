@@ -1,23 +1,25 @@
 # PrivateDAO Wallet
 
 The canonical wallet source repository selected by the project owner. One React
-and TypeScript application feeds the AWS Amplify web app, the separately
-packaged Chrome Manifest V3 wallet app, and the Android Capacitor app.
+and TypeScript application feeds the AWS Amplify web app, Linux browser install,
+Chrome and Firefox extensions, and the Android Capacitor app.
 
-Working checkout: `/home/x-pact/PDAO-Wallet-Unified`. The
-[source map](docs/SOURCE-OF-TRUTH.md) and
-[2026-11-21 reconciliation](docs/RECONCILIATION-2026-11-21.md) identify the
-selected implementation, deployed versions and remaining provider gaps.
+The shared application source is `src/`; all client packages are built from the
+same reviewed commit. See the [one-source release guide](docs/ONE-SOURCE-CLIENT-RELEASE.md),
+the [source map](docs/SOURCE-OF-TRUTH.md), and the
+[2026-11-21 reconciliation](docs/RECONCILIATION-2026-11-21.md) for the selected
+implementation, historical deployment evidence, and provider gaps.
 
 ## Applications
 
 - Web: AWS Amplify in `us-east-1`; deploys from this repository after the
-  production domain and Auth0 callbacks are verified.
+  required Wallet CI jobs pass.
 - Chrome: `npm run build:chrome` packages the app in `dist-chrome/` with its
   own extension origin, memory-only Auth0 session, and Chrome Identity PKCE
   callback. It does not inject a provider into other sites.
 - Android: `android/` is the single Capacitor application, with minimum SDK 26
-  and target SDK 35. The debug build is not a release-signed store artifact.
+  and target SDK 36. Release signing is supplied only to the protected store
+  release job.
 - Agent Exchange and PrivatePAY remain owned by
   [`PrivateDAO-Agent-Exchange`](https://github.com/x-pact-pro/PrivateDAO-Agent-Exchange);
   this wallet calls its API and never duplicates x402 signing or settlement.
@@ -42,12 +44,21 @@ npm run typecheck
 npm test
 npm run build
 npm run build:chrome
+npm run build:firefox
 npm run android:sync
+```
+
+All client icon sizes, including Android launcher/splash resources and browser
+extension icons, are generated from `scripts/artwork/private-dao-symbol.png`
+as part of these builds. Install the pinned image generator dependency first:
+
+```sh
+python3 -m pip install -r requirements-client-assets.txt
 ```
 
 Build Android with `cd android && ./gradlew assembleDebug`. A debug APK is for
 device verification; distribution requires release signing and store review.
-F-Droid acceptance and Chrome Web Store publication are not claimed.
+F-Droid acceptance is not claimed.
 
 See `docs/RELEASE-READINESS.md` and `docs/SECURITY-REVIEW-2026-11-20.md` for
 the current verified state and open release gates.

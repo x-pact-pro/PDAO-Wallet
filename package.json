@@ -1,28 +1,29 @@
 {
   "name": "pdao-wallet",
   "private": true,
-  "version": "0.1.2",
+  "version": "1.0.1",
   "engines": {
     "node": "24.23.0"
   },
   "type": "module",
   "scripts": {
     "provider:gate": "node scripts/provider-conformance-gate.mjs",
+    "assets:icons": "python3 scripts/generate-wallet-icons.py",
     "dev": "vite",
     "typecheck": "tsc -b --pretty false",
     "pretest": "npm run provider:gate",
     "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node scripts/test-elliptic-cve.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:web && npm run test:backend",
     "test:web": "vitest run src/lib/lifiEvm.test.ts src/lib/walletConnectSigner.test.ts src/lib/portfolio.test.ts",
     "test:backend": "vitest run backend/ai backend/wallet",
-    "prebuild": "npm run provider:gate -- --surface web && node scripts/spr-prover/verify.mjs",
+    "prebuild": "npm run provider:gate -- --surface web && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build": "tsc -b && vite build",
     "lint": "oxlint src scripts",
     "preview": "vite preview",
     "android:sync": "npm run provider:gate -- --surface android && npm run build && cap sync android && node scripts/vendor-capacitor-android.mjs",
     "android:open": "cap open android",
-    "prebuild:chrome": "npm run provider:gate -- --surface chrome && node scripts/spr-prover/verify.mjs",
+    "prebuild:chrome": "npm run provider:gate -- --surface chrome && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build:chrome": "node scripts/build-chrome.mjs",
-    "prebuild:firefox": "npm run provider:gate -- --surface firefox && node scripts/spr-prover/verify.mjs",
+    "prebuild:firefox": "npm run provider:gate -- --surface firefox && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build:firefox": "node scripts/build-firefox.mjs"
   },
   "dependencies": {

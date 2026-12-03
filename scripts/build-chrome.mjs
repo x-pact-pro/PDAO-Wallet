@@ -1,5 +1,5 @@
 import { build } from 'vite'
-import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { assertProviderConformance } from './provider-conformance-gate.mjs'
 
@@ -18,6 +18,10 @@ await mkdir(output, { recursive: true })
 for (const filename of ['manifest.json', 'open-wallet.js']) {
   await copyFile(new URL(`../platforms/chrome/${filename}`, import.meta.url), new URL(filename, output))
 }
+const chromeManifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'))
+const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+chromeManifest.version = process.env.PDAO_RELEASE_VERSION || packageJson.version
+await writeFile(new URL('manifest.json', output), `${JSON.stringify(chromeManifest, null, 2)}\n`)
 const icons = new URL('icons/', output)
 await mkdir(icons, { recursive: true })
 for (const filename of ['pdao-16.png', 'pdao-32.png', 'pdao-48.png', 'pdao-128.png']) {

@@ -285,15 +285,24 @@ describe('Wallet EVM market and LI.FI backend', () => {
       requests.push({ url, request })
       const response = {
         jsonrpc: '2.0', id: request.id, result: {
-          page: 1, limit: 1000, total: 1, last_indexed_slot: 320000000,
-          items: [{
-            id: mint, interface: 'FungibleToken',
-            content: { metadata: { name: 'USD Coin', symbol: 'USDC' }, links: { image: 'https://assets.example/usdc.png' } },
-            token_info: {
-              balance: 'exact-large-integer-fixture', decimals: 6,
-              token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-            },
-          }],
+          assets: {
+            page: 1, limit: 1000, total: 1, last_indexed_slot: 320000000,
+            items: [{
+              id: mint, interface: 'FungibleToken',
+              content: {
+                metadata: { name: 'USD Coin', symbol: 'USDC' },
+                files: [{
+                  uri: 'https://assets.example/usdc-file.png',
+                  cdn_uri: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
+                }],
+              },
+              token_info: {
+                balance: 'exact-large-integer-fixture', decimals: 6,
+                token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+              },
+            }],
+          },
+          nativeBalance: { lamports: 123 },
         },
       }
       return new Response(JSON.stringify(response).replace('"exact-large-integer-fixture"', '9007199254740993'), {
@@ -318,7 +327,8 @@ describe('Wallet EVM market and LI.FI backend', () => {
       network: 'solana-mainnet', address: owner, provider: 'helius-das',
       assets: [{
         mint, owner, balanceRaw: '9007199254740993', decimals: 6, source: 'SPL Token',
-        name: 'USD Coin', symbol: 'USDC', imageUrl: 'https://assets.example/usdc.png',
+        name: 'USD Coin', symbol: 'USDC',
+        imageUrl: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
       }],
     })
     expect(p.secret).toHaveBeenCalledWith({ SecretId: heliusArn })
@@ -338,14 +348,16 @@ describe('Wallet EVM market and LI.FI backend', () => {
         const page = request.params.page
         return Response.json({
           jsonrpc: '2.0', id: request.id, result: {
-            page, limit: 1, total: 2, last_indexed_slot: 320000000,
-            items: [{
-              id: mint, interface: 'FungibleToken',
-              token_info: {
-                balance: String(page), decimals: 6,
-                token_program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
-              },
-            }],
+            assets: {
+              page, limit: 1, total: 2,
+              items: [{
+                id: mint, interface: 'FungibleToken',
+                token_info: {
+                  balance: String(page), decimals: 6,
+                  token_program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+                },
+              }],
+            },
           },
         })
       }
@@ -361,6 +373,25 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(requests.map(call => call.params.page)).toEqual([1, 2])
     expect(requests.every(call => call.method === 'searchAssets')).toBe(true)
     expect(p.secret).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps accepting the legacy top-level Helius DAS items envelope', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const upstream = vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({
+        jsonrpc: '2.0', id: request.id, result: {
+          page: 1, limit: 1000, total: 0, items: [],
+        },
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      network: 'solana-mainnet', address: owner, assets: [], page: 1, total: 0,
+    })
+    expect(JSON.parse(result.body)).not.toHaveProperty('lastIndexedSlot')
   })
 
   it('rejects unauthenticated Helius inventory before loading its secret', async () => {

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,7 +34,9 @@ def check_chrome():
         raise ValueError("Web build must preserve public/_redirects")
     manifest = json.loads((root / "manifest.json").read_bytes())
     source = json.loads(Path("platforms/chrome/manifest.json").read_bytes())
-    if manifest != source or manifest.get("manifest_version") != 3:
+    source["version"] = manifest.get("version")
+    expected_version = os.environ.get("PDAO_RELEASE_VERSION") or json.loads(Path("package.json").read_bytes())["version"]
+    if manifest != source or manifest.get("manifest_version") != 3 or manifest.get("version") != expected_version:
         raise ValueError("Chrome package must contain the reviewed MV3 manifest")
     if (root / "pdao-config.js").read_bytes() != Path("dist/pdao-config.js").read_bytes():
         raise ValueError("Chrome package contains a different public runtime config")
@@ -55,7 +58,9 @@ def check_firefox():
         raise ValueError("Firefox package contains the web-only _redirects file")
     manifest = json.loads((root / "manifest.json").read_bytes())
     source = json.loads(Path("platforms/firefox/manifest.json").read_bytes())
-    if manifest != source or manifest.get("manifest_version") != 3:
+    source["version"] = manifest.get("version")
+    expected_version = os.environ.get("PDAO_RELEASE_VERSION") or json.loads(Path("package.json").read_bytes())["version"]
+    if manifest != source or manifest.get("manifest_version") != 3 or manifest.get("version") != expected_version:
         raise ValueError("Firefox package must contain the reviewed MV3 manifest")
     if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "wallet@pdaowallet.com":
         raise ValueError("Firefox package must retain its stable, registered extension ID")
@@ -130,8 +135,10 @@ def main(output):
         "ls-tree", "-r", "--name-only", sha, "--",
         "src/", "public/", "platforms/chrome/", "platforms/firefox/", "android/", "backend/", "infra/",
         "scripts/", ".github/workflows/ci.yml", "docs/candidate-review-scope.md",
+        ".github/workflows/client-release.yml", ".github/workflows/firefox-amo-candidate.yml",
         "LICENSE", ".nvmrc", "amplify.yml", "customHttp.yml",
         "index.html", "capacitor.config.ts", "package.json", "package-lock.json",
+        "requirements-client-assets.txt",
         "vite.config.ts", "vite.config.js", "vite.config.d.ts", "vitest.config.ts",
         "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json",
     )
@@ -140,6 +147,10 @@ def main(output):
     shutil.copyfile("docs/candidate-review-scope.md", output / "candidate-review-scope.md")
     inventory = {
         "commit": sha,
+        "releaseVersion": os.environ.get("PDAO_RELEASE_VERSION") or json.loads(Path("package.json").read_bytes())["version"],
+        "androidVersionCode": int(os.environ["PDAO_ANDROID_VERSION_CODE"])
+        if os.environ.get("PDAO_ANDROID_VERSION_CODE")
+        else None,
         "sourceFileCount": len(paths),
         "artifacts": [
             {

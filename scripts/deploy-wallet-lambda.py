@@ -31,16 +31,57 @@ def artifact_identity(archive: bytes) -> tuple[str, str, str]:
 
 
 def allowed_change_set(changes: list[dict]) -> bool:
-    if len(changes) != 1:
+    if len(changes) != 2:
         return False
-    change = changes[0]
-    resource = change.get("ResourceChange", {})
+    by_id = {
+        change.get("ResourceChange", {}).get("LogicalResourceId"): change
+        for change in changes
+    }
+    if set(by_id) != {"WalletFunction", "WalletIntegration"}:
+        return False
+
+    function = by_id["WalletFunction"]
+    function_resource = function.get("ResourceChange", {})
+    function_details = function_resource.get("Details", [])
+    if (
+        function.get("Type") != "Resource"
+        or function_resource.get("Action") != "Modify"
+        or function_resource.get("ResourceType") != "AWS::Lambda::Function"
+        or function_resource.get("Replacement") not in ("False", False)
+        or function_resource.get("Scope") != ["Properties"]
+        or not function_details
+        or any(
+            detail.get("Target", {}).get("Attribute") != "Properties"
+            or detail.get("Target", {}).get("Name") != "Code"
+            or detail.get("Target", {}).get("RequiresRecreation") != "Never"
+            for detail in function_details
+        )
+    ):
+        return False
+
+    integration = by_id["WalletIntegration"]
+    integration_resource = integration.get("ResourceChange", {})
+    integration_targets = integration_resource.get("Details", [])
     return (
-        change.get("Type") == "Resource"
-        and resource.get("Action") == "Modify"
-        and resource.get("LogicalResourceId") == "WalletFunction"
-        and resource.get("ResourceType") == "AWS::Lambda::Function"
-        and resource.get("Replacement") in ("False", False)
+        integration.get("Type") == "Resource"
+        and integration_resource.get("Action") == "Modify"
+        and integration_resource.get("ResourceType") == "AWS::ApiGatewayV2::Integration"
+        and integration_resource.get("Replacement") in ("False", False)
+        and integration_resource.get("Scope") == ["Properties"]
+        and len(integration_targets) == 1
+        and integration_targets[0].get("Target", {}).get("Attribute") == "Properties"
+        and integration_targets[0].get("Target", {}).get("Name") == "IntegrationUri"
+        and integration_targets[0].get("Target", {}).get("RequiresRecreation") == "Never"
+    )
+
+
+def has_expected_lambda_integration(template: dict) -> bool:
+    integration = template.get("Resources", {}).get("WalletIntegration", {})
+    properties = integration.get("Properties", {})
+    return (
+        integration.get("Type") == "AWS::ApiGatewayV2::Integration"
+        and properties.get("IntegrationType") == "AWS_PROXY"
+        and properties.get("IntegrationUri") == {"Fn::GetAtt": ["WalletFunction", "Arn"]}
     )
 
 
@@ -91,6 +132,8 @@ def main(archive_path: Path, template_path: Path) -> None:
         != r"^codex-[a-z0-9-]+/wallet-api-bundle-[0-9a-f]{64}\.zip$"
     ):
         raise SystemExit("Wallet backend template does not match the reviewed artifact contract.")
+    if not has_expected_lambda_integration(decoded_template):
+        raise SystemExit("Wallet API integration must continue to invoke the reviewed WalletFunction.")
 
     cloudformation = boto3.client("cloudformation", region_name=REGION)
     s3 = boto3.client("s3", region_name=REGION)
@@ -170,7 +213,7 @@ def main(archive_path: Path, template_path: Path) -> None:
     if not allowed_change_set(changes):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
         raise SystemExit(
-            "Refusing the change set: it must modify only WalletFunction without replacement. "
+            "Refusing the change set: only WalletFunction code and its direct API Gateway integration may change, without replacement. "
             "Safe change summary: "
             + json.dumps(summarize_changes(changes), sort_keys=True)
         )

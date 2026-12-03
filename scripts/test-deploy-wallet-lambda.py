@@ -19,7 +19,7 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         self.assertEqual(s3_key, f"{DEPLOY.PREFIX}/wallet-api-bundle-{hex_digest}.zip")
         self.assertEqual(DEPLOY.base64.b64decode(code_hash).hex(), hex_digest)
 
-    def test_change_set_must_modify_only_wallet_lambda_without_replacement(self):
+    def test_change_set_may_update_only_function_code_and_its_direct_integration(self):
         self.assertTrue(DEPLOY.allowed_change_set([{
             "Type": "Resource",
             "ResourceChange": {
@@ -27,6 +27,30 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
                 "LogicalResourceId": "WalletFunction",
                 "ResourceType": "AWS::Lambda::Function",
                 "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{
+                    "Target": {
+                        "Attribute": "Properties",
+                        "Name": "Code",
+                        "RequiresRecreation": "Never",
+                    },
+                }],
+            },
+        }, {
+            "Type": "Resource",
+            "ResourceChange": {
+                "Action": "Modify",
+                "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration",
+                "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{
+                    "Target": {
+                        "Attribute": "Properties",
+                        "Name": "IntegrationUri",
+                        "RequiresRecreation": "Never",
+                    },
+                }],
             },
         }]))
         self.assertFalse(DEPLOY.allowed_change_set([]))
@@ -34,24 +58,68 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             {"Type": "Resource", "ResourceChange": {
                 "Action": "Modify", "LogicalResourceId": "WalletFunction",
                 "ResourceType": "AWS::Lambda::Function", "Replacement": "True",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "Code", "RequiresRecreation": "Never"}}],
+            }},
+            {"Type": "Resource", "ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
             }},
         ]))
         self.assertFalse(DEPLOY.allowed_change_set([
             {"Type": "Resource", "ResourceChange": {
                 "Action": "Modify", "LogicalResourceId": "WalletTable",
                 "ResourceType": "AWS::DynamoDB::Table", "Replacement": "False",
+            }},
+            {"Type": "Resource", "ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
             }},
         ]))
         self.assertFalse(DEPLOY.allowed_change_set([
             {"Type": "Resource", "ResourceChange": {
                 "Action": "Modify", "LogicalResourceId": "WalletFunction",
                 "ResourceType": "AWS::Lambda::Function", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "Code", "RequiresRecreation": "Never"}}],
             }},
             {"Type": "Resource", "ResourceChange": {
-                "Action": "Modify", "LogicalResourceId": "WalletTable",
-                "ResourceType": "AWS::DynamoDB::Table", "Replacement": "False",
+                "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "True",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
             }},
         ]))
+        self.assertFalse(DEPLOY.allowed_change_set([
+            {"Type": "Resource", "ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "WalletFunction",
+                "ResourceType": "AWS::Lambda::Function", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "Runtime", "RequiresRecreation": "Never"}}],
+            }},
+            {"Type": "Resource", "ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+                "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "False",
+                "Scope": ["Properties"],
+                "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
+            }},
+        ]))
+
+    def test_wallet_integration_must_still_target_the_wallet_function(self):
+        template = {"Resources": {"WalletIntegration": {
+            "Type": "AWS::ApiGatewayV2::Integration",
+            "Properties": {
+                "IntegrationType": "AWS_PROXY",
+                "IntegrationUri": {"Fn::GetAtt": ["WalletFunction", "Arn"]},
+            },
+        }}}
+        self.assertTrue(DEPLOY.has_expected_lambda_integration(template))
+        template["Resources"]["WalletIntegration"]["Properties"]["IntegrationUri"] = "https://example.invalid"
+        self.assertFalse(DEPLOY.has_expected_lambda_integration(template))
 
     def test_change_summary_reports_only_property_names_not_values(self):
         changes = [{
