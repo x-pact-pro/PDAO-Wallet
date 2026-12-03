@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { hasChromeAskAccess, isChromeAskPage, requestChromeAskAccess } from './chromeAskPermission'
 
-export function ChromeAskAccess() {
-  return isChromeAskPage() ? <GatewayPermission /> : null
+export function ChromeWalletApiAccess() {
+  return isChromeAskPage() ? <WalletApiPermission /> : null
 }
 
-function GatewayPermission() {
+function WalletApiPermission() {
   const [access, setAccess] = useState<'checking' | 'missing' | 'granted'>('checking')
   const [requesting, setRequesting] = useState(false)
   const [notice, setNotice] = useState('')
@@ -53,10 +53,10 @@ function GatewayPermission() {
   }
 
   if (access !== 'missing') return null
-  return <div className="chrome-ask-access">
-    <p>Allow this extension to reach the wallet API. You choose when to send your question.</p>
+  return <div className="chrome-ask-access card-surface">
+    <p>Allow this extension to reach the Wallet API for portfolio reads and protected trade quotes. The permission is optional and can be removed in Chrome’s extension settings.</p>
     <button type="button" className="button-secondary" disabled={requesting} onClick={() => void allow()}>
-      {requesting ? 'Waiting for Chrome…' : 'Allow Ask to connect'}
+      {requesting ? 'Waiting for Chrome…' : 'Allow Wallet API access'}
     </button>
     {notice && <p role="status">{notice}</p>}
   </div>

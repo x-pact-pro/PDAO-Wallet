@@ -68,7 +68,7 @@ import AgentAvatar from './AgentAvatar'
 import AssistantPlans from './AssistantPlans'
 import AgentClientConnections from './AgentClientConnections'
 import { buildBotVoicePolicy } from './lib/liveVoice'
-import { ChromeAskAccess } from './platform/ChromeAskAccess'
+import { ChromeWalletApiAccess } from './platform/ChromeAskAccess'
 import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermission'
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
@@ -768,6 +768,7 @@ function App() {
       </header>
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}`}>
+        <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         {section === 'overview' && <Overview prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={id => id === 'trade' ? openTradeDesk('jupiter') : changeSection(id)} onOpenWallet={openWalletFromPortfolio} onSignIn={() => startHumanSignIn('google-oauth2')} onBuy={(chain?: 'solana' | 'ethereum') => {
           tradeWalletReturnDraft = undefined
@@ -1052,7 +1053,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         if (request === balanceRead.current) {
           setTokenSnapshot(lastTokenSnapshot
             ? { ...lastTokenSnapshot, owner: addressKey, notes: [...lastTokenSnapshot.notes, 'Some token pages could not be read. Balances already retrieved are still shown.'] }
-            : { owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'] })
+            : { owner: addressKey, observedAt: Date.now(), tokens: [], notes: ['Token balances are unavailable.'], complete: false })
         }
       }).finally(() => {
         if (request === balanceRead.current) {
@@ -2753,7 +2754,6 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
         setQuestion(prompt); setError(''); composer.current?.focus()
       }}><span aria-hidden="true">{emoji}</span>{label}</button>)}
     </div>}
-    <ChromeAskAccess />
     <form className="ask-compose" onSubmit={event => void ask(event)}>
       <textarea ref={composer} aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
         placeholder="Ask a question…" rows={compact ? 2 : 3} maxLength={1200} disabled={busy} />

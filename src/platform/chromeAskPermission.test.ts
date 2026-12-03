@@ -38,7 +38,7 @@ describe('Chrome Ask host permission', () => {
     expect(permissions.contains).not.toHaveBeenCalled()
     await expect(checkChromeAskAccess(origin, permissions)).resolves.toBeUndefined()
     permissions.contains.mockResolvedValue(false)
-    await expect(checkChromeAskAccess(origin, permissions)).rejects.toThrow('Allow Ask to connect')
+    await expect(checkChromeAskAccess(origin, permissions)).rejects.toThrow('Allow Wallet API access')
     expect(permissions.request).not.toHaveBeenCalled()
   })
 })

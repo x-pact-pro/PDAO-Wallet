@@ -74,13 +74,18 @@ test('verified Auth0 audience accepts exact scalar, array, space-list, and seria
     [config.audience, 'https://identity.example.invalid/userinfo'],
     `${config.audience} https://identity.example.invalid/userinfo`,
     JSON.stringify([config.audience, 'https://identity.example.invalid/userinfo']),
+    JSON.stringify(JSON.stringify([config.audience, 'https://identity.example.invalid/userinfo'])),
     `[${config.audience}, https://identity.example.invalid/userinfo]`,
+    `["${config.audience}", "https://identity.example.invalid/userinfo"]`,
+    `['${config.audience}', 'https://identity.example.invalid/userinfo']`,
   ]) {
     assert.doesNotThrow(() => principalFromVerifiedAuthorizer(event(aud), config))
   }
   for (const aud of [
     'other', ['other'], JSON.stringify(['other']), '[invalid',
     '[https://other.example/api, https://identity.example.invalid/userinfo]',
+    JSON.stringify([config.audience, null]),
+    JSON.stringify(JSON.stringify(JSON.stringify([config.audience]))),
   ]) {
     assert.throws(() => principalFromVerifiedAuthorizer(event(aud), config), { diagnosticCode: /auth_audience/ })
   }

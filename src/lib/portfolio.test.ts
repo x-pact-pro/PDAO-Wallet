@@ -178,6 +178,7 @@ it('keeps token inventory independent of DEX and oracle metadata or price servic
   })
   const price = { id: 'usd-coin', price: 0.97, observedAt: Date.now() }
   const result = await portfolio.readPortfolioTokens([owner], [ethOwner])
+  expect(result.complete).toBe(true)
   expect(result.notes).toEqual([])
   const held = result.tokens.find(t => t.contract === tokenAccount)!
   expect(held).toMatchObject({ source: 'Token-2022', owner, scaledUnits: false, amount: '25.000001' })
@@ -373,6 +374,7 @@ it('never reads native or SPL holdings from a wrong-genesis Solana endpoint', as
   ])
   expect(native[0]).toMatchObject({ amount: null, checked: 0 })
   expect(tokens.tokens).toEqual([])
+  expect(tokens.complete).toBe(false)
   expect(tokens.notes.join(' ')).toContain('incomplete')
   expect(requests).toHaveBeenCalled()
 })
@@ -453,6 +455,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
 
   let snapshot = await portfolio.readPortfolioTokens([owner], [], undefined, getToken)
   expect(snapshot).toMatchObject({
+    complete: false,
     loadMoreLabel: 'Load more Solana tokens',
     tokens: [{
       network: 'solana-mainnet', owner, contract: mint, raw: '9007199254740993',
@@ -462,6 +465,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
   expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
   expect(requests).toEqual([{ page: 1, authorization: 'Bearer fixture-user-access-token' }])
   snapshot = await snapshot.loadMore!()
+  expect(snapshot.complete).toBe(true)
   expect(snapshot.tokens).toHaveLength(2)
   expect(snapshot.tokens.find(token => token.contract === tokenAccount)).toMatchObject({
     raw: '25000001', amount: '25.000001', source: 'Helius DAS', name: 'Second Token', symbol: 'TWO',

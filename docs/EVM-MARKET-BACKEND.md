@@ -86,11 +86,13 @@ wallet before broadcast.
   amount, slippage, and public source/destination addresses to calculate a
   route.
 - The same Alchemy key used for Solana RPC failover is read from the existing
-  `JUPITER_TRADE_RPC_SECRET_ARN`. `ALCHEMY_API_KEY` is required; the shared
-  secret may also contain `SHYFT_API_KEY` for Solana RPC failover. The EVM
-  reader accepts those two fields and uses only Alchemy; it never sends or
-  returns the Shyft key. The Lambda caches the Alchemy key in memory for one
-  minute and never returns or logs it. There is no second Alchemy credential.
+  `JUPITER_TRADE_RPC_SECRET_ARN`. `ALCHEMY_API_KEY` is required. The shared
+  secret may also contain the known Solana fields `HELIUS_API_KEY`,
+  `SHYFT_API_KEY`, `AGENT_GATEWAY_SOLANA_RPC_PRIMARY`, and
+  `AGENT_GATEWAY_SOLANA_WS_PRIMARY`. The EVM reader validates that shared
+  allowlist, uses only Alchemy, and never sends or returns the Solana
+  credentials. The Lambda caches the Alchemy key in memory for one minute and
+  never returns or logs it. There is no second Alchemy credential.
 - The LI.FI key is read from the existing Wallet-owned
   `LIFI_API_SECRET_ARN`. Its secret contains exactly `LIFI_API_KEY`, and the
   Lambda role can read only that configured secret ARN. Quotes include the

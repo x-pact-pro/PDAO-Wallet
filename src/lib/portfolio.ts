@@ -50,7 +50,7 @@ export type PortfolioToken = {
 
 export type MarketQuote = { id: string; price: number; observedAt?: number; image?: string }
 export type TokenSnapshot = {
-  tokens: PortfolioToken[]; notes: string[]; observedAt: number
+  tokens: PortfolioToken[]; notes: string[]; observedAt: number; complete: boolean
   loadMore?: () => Promise<TokenSnapshot>
   loadMoreLabel?: 'Load more Solana tokens' | 'Load more EVM tokens' | 'Load more Ethereum tokens' | 'Load more token details'
 }
@@ -1082,7 +1082,11 @@ export async function readPortfolioTokens(
       return next
     }
     return {
-      tokens: [...solanaHoldings, ...evm.holdings].map(token => ({ ...token })), notes, observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
+      tokens: [...solanaHoldings, ...evm.holdings].map(token => ({ ...token })),
+      notes,
+      observedAt: Math.min(startedAt, erc.indexHead ?? startedAt),
+      complete: !solanaInventory.failed && !solanaInventory.nextPages?.size &&
+        !streamflow.failed && !streamMintMetadataFailed && !evm.failed && !evm.loadMore,
       ...(label && { loadMoreLabel: label, loadMore }),
     }
   }

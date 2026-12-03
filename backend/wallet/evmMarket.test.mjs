@@ -180,6 +180,9 @@ describe('Wallet EVM market and LI.FI backend', () => {
   it('accepts the shared Shyft and Alchemy secret without exposing either key in EVM balance responses', async () => {
     const alchemyKey = 'fixture_alchemy_key_0123456789'
     const shyftKey = 'fixture.shyft+key/012345'
+    const heliusKey = 'fixture_helius_key_012345'
+    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture_key_0123456789/'
+    const quicknodeWs = 'wss://fixture.solana-mainnet.quiknode.pro/fixture_key_0123456789/'
     const requests = []
     const upstream = vi.fn(async (url, init) => {
       requests.push({ url, request: JSON.parse(init.body) })
@@ -190,7 +193,13 @@ describe('Wallet EVM market and LI.FI backend', () => {
             : null
       return Response.json({ jsonrpc: '2.0', id, result })
     })
-    const p = packaged(upstream, {}, { ALCHEMY_API_KEY: alchemyKey, SHYFT_API_KEY: shyftKey })
+    const p = packaged(upstream, {}, {
+      ALCHEMY_API_KEY: alchemyKey,
+      SHYFT_API_KEY: shyftKey,
+      HELIUS_API_KEY: heliusKey,
+      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: quicknode,
+      AGENT_GATEWAY_SOLANA_WS_PRIMARY: quicknodeWs,
+    })
     const result = await p.call(event('POST', '/v1/market/assets', {
       chainId: 1, address: fromAddress,
     }))
@@ -209,6 +218,9 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(requests.every(({ url }) => url.includes(alchemyKey) && !url.includes(shyftKey))).toBe(true)
     expect(result.body).not.toContain(alchemyKey)
     expect(result.body).not.toContain(shyftKey)
+    expect(result.body).not.toContain(heliusKey)
+    expect(result.body).not.toContain(quicknode)
+    expect(result.body).not.toContain(quicknodeWs)
     expect(p.logs).not.toHaveBeenCalled()
   })
 

@@ -35,31 +35,52 @@ function timestamp(value) {
   return value
 }
 function audiencesFromClaim(value) {
-  if (Array.isArray(value)) return { values: value.filter(item => typeof item === 'string'), shape: 'array' }
+  if (Array.isArray(value)) {
+    return value.every(item => typeof item === 'string' && item.trim())
+      ? { values: value, shape: 'array' }
+      : { values: [], shape: 'invalid' }
+  }
   if (typeof value !== 'string') {
     return { values: [], shape: value === undefined || value === null ? 'missing' : 'invalid' }
   }
-  const normalized = value.trim()
-  if (normalized.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(normalized)
-      if (Array.isArray(parsed)) {
-        return { values: parsed.filter(item => typeof item === 'string'), shape: 'json_array' }
-      }
-    } catch {}
+  const original = value.trim()
+  let normalized = original
+  let decodedArrayString = false
+  // API Gateway integrations can preserve an array claim as a JSON string,
+  // including one extra JSON-string encoding layer. Decode at most two layers.
+  // The configured audience is still matched exactly by the caller.
+  for (let depth = 0; depth < 2; depth++) {
+    if (!normalized.startsWith('[') && !(depth === 0 && normalized.startsWith('"'))) break
+    let parsed
+    try { parsed = JSON.parse(normalized) } catch { break }
+    if (Array.isArray(parsed)) {
+      return parsed.every(item => typeof item === 'string' && item.trim())
+        ? { values: parsed, shape: 'json_array' }
+        : { values: [], shape: 'invalid' }
+    }
+    if (typeof parsed !== 'string' || !parsed.trim().startsWith('[')) break
+    normalized = parsed.trim()
+    decodedArrayString = true
+  }
+  if (original.startsWith('[') || decodedArrayString) {
     // API Gateway can stringify a verified audience array using the
     // collection form `[https://api.example, https://issuer.example/userinfo]`
-    // instead of JSON. Accept only a bracketed list of complete HTTPS URLs;
-    // the caller still requires an exact match for its configured audience.
+    // instead of JSON. Accept only a bracketed list of complete HTTPS URLs,
+    // optionally quoted as a string list. The caller still requires an exact
+    // match for its configured audience.
     if (normalized.endsWith(']')) {
-      const values = normalized.slice(1, -1).split(',').map(item => item.trim())
-      if (values.length && values.every(item => /^https:\/\/[^\s,"']+$/.test(item)))
+      const values = normalized.slice(1, -1).split(',').map(item => {
+        const trimmed = item.trim()
+        const quoted = trimmed.match(/^(['"])(https:\/\/[^"'\\\s]+)\1$/)
+        return quoted ? quoted[2] : trimmed
+      })
+      if (values.length && values.every(item => /^https:\/\/[^\s,"'\\]+$/.test(item)))
         return { values, shape: 'bracket_list' }
     }
     return { values: [], shape: 'invalid_json_array' }
   }
-  const values = normalized.split(/\s+/).filter(Boolean)
-  return { values, shape: normalized.includes(' ') ? 'space_list' : 'string' }
+  const values = original.split(/\s+/).filter(Boolean)
+  return { values, shape: original.includes(' ') ? 'space_list' : 'string' }
 }
 
 // Only call on API Gateway's VERIFIED authorizer event, never parsed request data.

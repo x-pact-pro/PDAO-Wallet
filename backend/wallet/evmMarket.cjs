@@ -6,6 +6,13 @@ const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wall
 const HELIUS_SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const API_KEY = /^[A-Za-z0-9_-]{16,256}$/
 const SHYFT_API_KEY = /^[\x21-\x7e]{1,512}$/
+const RPC_SECRET_FIELDS = [
+  'HELIUS_API_KEY',
+  'ALCHEMY_API_KEY',
+  'SHYFT_API_KEY',
+  'AGENT_GATEWAY_SOLANA_RPC_PRIMARY',
+  'AGENT_GATEWAY_SOLANA_WS_PRIMARY',
+]
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -125,7 +132,10 @@ async function readAlchemyKey(arn) {
   })
   let values
   try { values = JSON.parse(response.SecretString) } catch { throw Error() }
-  if (!exactFields(values, ['ALCHEMY_API_KEY', 'SHYFT_API_KEY']) ||
+  // This is shared with jupiterRpc.cjs, which reads the Solana provider fields
+  // from the same secret. Validate the object against the shared field allowlist
+  // while validating the Alchemy credential used by this module below.
+  if (!exactFields(values, RPC_SECRET_FIELDS) ||
       typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY) ||
       (values.SHYFT_API_KEY !== undefined &&
         (typeof values.SHYFT_API_KEY !== 'string' || !SHYFT_API_KEY.test(values.SHYFT_API_KEY)))) throw Error()

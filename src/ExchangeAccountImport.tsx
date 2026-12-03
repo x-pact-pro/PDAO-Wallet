@@ -61,7 +61,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
   const [consent, setConsent] = useState<{ attemptId: string; proof: string } | null>(null)
   const popup = useRef<Window | null>(null)
   const [watchResults, setWatchResults] = useState<Record<string, {
-    amount: string | null; symbol: string; observedAt: string; tokens: PortfolioToken[]; notes: string[]
+    amount: string | null; symbol: string; observedAt: string; tokens: PortfolioToken[]; notes: string[]; complete: boolean
   }>>({})
   const autoWatchStarted = useRef(new Set<string>())
   const guard = useRef(createImportRequestGuard())
@@ -290,7 +290,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
       if (tokens.loadMore) notes.push('Automatic token paging reached its safety limit. Refresh to continue reading the remaining pages.')
       setWatchResults(current => ({
         ...current,
-        [record.id]: { ...balance, tokens: tokens.tokens, notes },
+        [record.id]: { ...balance, tokens: tokens.tokens, notes, complete: tokens.complete && !tokens.loadMore },
       }))
     } catch (reason) {
       if (!request.signal.aborted && mounted.current) setError(message(reason))
@@ -440,7 +440,9 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
                   <td><code>{token.contract}</code></td>
                 </tr>)}</tbody>
               </table></div>
-              : <p>No token balances were found in the completed inventory.</p>}
+              : <p role="status">{watchResults[record.id].complete
+                ? 'No token balances were found in the completed inventory.'
+                : 'Token inventory is incomplete; no token balances were confirmed in this read.'}</p>}
             {watchResults[record.id].notes.map((note, index) => <p className="exchange-watch-note" key={`${index}:${note}`}>{note}</p>)}
           </div>}
         </>}

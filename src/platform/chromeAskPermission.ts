@@ -25,5 +25,5 @@ export function requestChromeAskAccess(permissions = askPermissions()) {
 
 export async function checkChromeAskAccess(apiOrigin: string, permissions = askPermissions()) {
   if (apiOrigin !== walletApiOrigin) throw new Error('The wallet API address does not match this extension release.')
-  if (!await hasChromeAskAccess(permissions)) throw new Error('Open PDAO Agent and choose Allow Ask to connect, then try again.')
+  if (!await hasChromeAskAccess(permissions)) throw new Error('Allow Wallet API access from the banner at the top of this extension, then try again.')
 }
