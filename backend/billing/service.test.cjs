@@ -48,11 +48,38 @@ test('raw owner, forged body claims, wrong audience, machine and expired princip
       return error.diagnosticCode
     }
   }
-  assert.equal(rejected({ aud: 'other' }), 'auth_audience_rejected')
+  assert.equal(rejected({ aud: 'other' }), 'auth_audience_rejected_string')
+  assert.equal(rejected({ aud: '["other"]' }), 'auth_audience_rejected_json_array')
+  assert.equal(rejected({ aud: undefined }), 'auth_audience_missing')
   assert.equal(rejected({ iss: 'https://other.invalid/' }), 'auth_issuer_rejected')
   assert.equal(rejected({ exp: epoch / 1000 }), 'auth_expired')
   assert.equal(rejected({ sub: 'a@clients' }), 'auth_machine_principal_rejected')
   assert.equal(rejected({ gty: 'client-credentials' }), 'auth_machine_principal_rejected')
+})
+test('verified Auth0 audience accepts exact scalar, array, space-list, and serialized array forms only', () => {
+  const config = {
+    issuer: ['https://identity.example.invalid/'],
+    audience: 'https://wallet.example.invalid/api',
+    publicClientIds: ['public-wallet-client'],
+    now: epoch,
+  }
+  const event = aud => ({
+    requestContext: { authorizer: { jwt: { claims: {
+      iss: config.issuer[0], aud, sub: 'human', exp: epoch / 1000 + 20,
+      azp: 'public-wallet-client', client_id: 'public-wallet-client', sub_profile: 'user',
+    } } } },
+  })
+  for (const aud of [
+    config.audience,
+    [config.audience, 'https://identity.example.invalid/userinfo'],
+    `${config.audience} https://identity.example.invalid/userinfo`,
+    JSON.stringify([config.audience, 'https://identity.example.invalid/userinfo']),
+  ]) {
+    assert.doesNotThrow(() => principalFromVerifiedAuthorizer(event(aud), config))
+  }
+  for (const aud of ['other', ['other'], JSON.stringify(['other']), '[invalid']) {
+    assert.throws(() => principalFromVerifiedAuthorizer(event(aud), config), { diagnosticCode: /auth_audience/ })
+  }
 })
 test('Auth0 custom-domain cutover trusts only the production issuer and preserves the owner namespace', () => {
   const legacyIssuer = 'https://dev-xojmajo443e15z7n.us.auth0.com/'

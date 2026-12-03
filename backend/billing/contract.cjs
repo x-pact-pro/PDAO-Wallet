@@ -34,6 +34,24 @@ function timestamp(value) {
   if (!Number.isSafeInteger(value) || value < 0 || value > 8_000_000_000_000_000) fail('invalid_timestamp')
   return value
 }
+function audiencesFromClaim(value) {
+  if (Array.isArray(value)) return { values: value.filter(item => typeof item === 'string'), shape: 'array' }
+  if (typeof value !== 'string') {
+    return { values: [], shape: value === undefined || value === null ? 'missing' : 'invalid' }
+  }
+  const normalized = value.trim()
+  if (normalized.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(normalized)
+      if (Array.isArray(parsed)) {
+        return { values: parsed.filter(item => typeof item === 'string'), shape: 'json_array' }
+      }
+    } catch {}
+    return { values: [], shape: 'invalid_json_array' }
+  }
+  const values = normalized.split(/\s+/).filter(Boolean)
+  return { values, shape: normalized.includes(' ') ? 'space_list' : 'string' }
+}
 
 // Only call on API Gateway's VERIFIED authorizer event, never parsed request data.
 // This is an authorizer adapter, not a JWT signature verifier.
@@ -46,10 +64,16 @@ function principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audien
       typeof ownerNamespace !== 'string' || !/^https:\/\/[^/?#]+\/$/.test(ownerNamespace) ||
       typeof audience !== 'string' || !audience) fail('auth_configuration_required', 503)
   if (!claims || typeof claims !== 'object' || Array.isArray(claims)) rejectAuthentication('auth_claims_missing')
-  const aud = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
+  const aud = audiencesFromClaim(claims.aud)
   const expiresAt = Number(claims?.exp) * 1000
   if (!issuers.includes(claims.iss)) rejectAuthentication('auth_issuer_rejected')
-  if (!aud.includes(audience)) rejectAuthentication('auth_audience_rejected')
+  if (!aud.values.includes(audience)) {
+    const shape = aud.shape
+    const diagnosticCode = shape === 'array' || shape === 'json_array' || shape === 'space_list' || shape === 'string'
+      ? `auth_audience_rejected_${shape}`
+      : `auth_audience_${shape}`
+    rejectAuthentication(diagnosticCode)
+  }
   if (typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255)
     rejectAuthentication('auth_subject_rejected')
   if (claims.gty === 'client-credentials' || claims.sub.endsWith('@clients'))
