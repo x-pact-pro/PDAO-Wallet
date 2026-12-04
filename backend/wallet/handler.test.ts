@@ -120,6 +120,19 @@ describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traf
     event.requestContext.authorizer.jwt.claims.iss = 'https://attacker.example/'
     expect((await handler(event)).statusCode).toBe(401)
   })
+  it('uses the shared verified-claims adapter for JSON-encoded audience projections', async () => {
+    const { handler, stored } = loadHandler()
+    const record = syntheticWallet('auth0|A')
+    const event = makeEvent('POST', '/v1/vaults', 'auth0|A', {
+      vaultId: record.vaultId, wallet: record,
+    }) as any
+    event.requestContext.authorizer.jwt.claims.aud = JSON.stringify(JSON.stringify([
+      'https://wallet.privatedao.org/api',
+      'https://issuer.example/userinfo',
+    ]))
+    expect((await handler(event)).statusCode).toBe(201)
+    expect(stored.size).toBe(1)
+  })
   it('returns HTTP 400, not 500, for malformed encoded vault paths', async () => {
     const { handler } = loadHandler()
     const response = await handler(makeEvent('GET', '/v1/vaults/%E0%A4%A', 'auth0|A'))

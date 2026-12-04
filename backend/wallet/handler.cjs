@@ -30,13 +30,15 @@ const reply = (statusCode, data) => ({ statusCode,
 const validVault = x => typeof x === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(x)
 const safeObject = x => x && typeof x === 'object' && !Array.isArray(x)
 const authSubject = event => {
-  const claims = event?.requestContext?.authorizer?.jwt?.claims
-  const sub = claims?.sub
-  const issuer = typeof claims?.iss === 'string' ? claims.iss.replace(/\/+$/, '') : ''
-  const audience = Array.isArray(claims?.aud) ? claims.aud : String(claims?.aud || '').split(' ')
-  const expiry = Number(claims?.exp)
-  if (!AUTH_ISSUERS.includes(issuer) || !audience.includes(AUTH_AUDIENCE) || !Number.isFinite(expiry) || expiry <= Date.now() / 1000) return ''
-  return typeof sub === 'string' && sub.length > 0 && sub.length <= 256 ? sub : ''
+  try {
+    return principalFromVerifiedAuthorizer(event, {
+      issuer: AUTH_ISSUER_URLS,
+      identityIssuer: AUTH_IDENTITY_ISSUER_URL,
+      audience: AUTH_AUDIENCE,
+    }).subject
+  } catch {
+    return ''
+  }
 }
 const vaultKey = (sub, vaultId) => 'VAULT#' + createHash('sha256').update(sub).digest('hex') + '#' + vaultId
 const legacyVaultKey = vaultId => 'VAULT#' + vaultId

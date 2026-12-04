@@ -194,6 +194,10 @@ agent credentials are not copied between services.
 - The API and response contracts are unchanged. Solana's ordinary asset
   inventory and trade RPC remain on Alchemy; Helius is not consulted for those
   routes. SPR retains its separate Helius-backed privacy route.
+- Vault, card, and read-only exchange ownership now use the same bounded,
+  exact-issuer/audience adapter for API Gateway's verified JWT claims. The API
+  Gateway remains the signature verifier; the adapter only normalizes its
+  verified claim shape and derives the account subject.
 - Next cleanup should split the large `evmMarket.cjs` by domain while retaining
   the same routes and response schema: portfolio (EVM/Solana balances and
   metadata), market pricing, activity, and LI.FI quote/status. Keep that work

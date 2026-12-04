@@ -65,7 +65,7 @@ function packaged() {
     rawPath: url.split('?')[0], rawQueryString: url.split('?')[1] ?? '',
     headers: { origin: 'https://wallet.privatedao.org' }, body: '{"surface":"web"}',
     requestContext: { domainName: new URL(origin).hostname, http: { method }, ...(sub ? {
-      authorizer: { jwt: { claims: { sub, iss: 'https://issuer.example',
+      authorizer: { jwt: { claims: { sub, iss: 'https://issuer.example/',
         aud: 'https://wallet.privatedao.org/api', exp: String(Math.floor(Date.now() / 1000) + 300) } } },
     } : {}) },
   })
