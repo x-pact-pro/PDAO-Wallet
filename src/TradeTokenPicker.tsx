@@ -1,3 +1,4 @@
+import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, Search, Star } from 'lucide-react'
 import { TokenArtwork } from './TokenDiscovery'
@@ -22,6 +23,7 @@ function storedFavorites() {
 }
 
 export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, onClose, title = 'Select token' }: TradeTokenPickerProps) {
+  const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0()
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const clipboardEdit = useRef(false)
@@ -40,7 +42,7 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
   const current = remote?.key === key ? remote : undefined
   const rows = pickerTokens(scope, query, favorites, current?.rows ?? [], favoritesOnly)
   const canSearch = tokens === undefined && !favoritesOnly && !localInput && Boolean(tokenNameQuery(query)) &&
-    !pastedTradeToken(query) && visibleChains.some(chain => restrictByChain?.[chain] === undefined)
+    !pastedTradeToken(query) && visibleChains.includes('solana') && restrictByChain?.solana === undefined && isAuthenticated
 
   useLayoutEffect(() => {
     const node = dialog.current
@@ -62,7 +64,8 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
     }, 8000)
     controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true })
     try {
-      const matches = await searchTradeTokens(query, scope, controller.signal)
+      const matches = await searchTradeTokens(query, scope, controller.signal,
+        options => getAccessTokenSilently(options))
       if (!controller.signal.aborted) setRemote({ key, state: 'done', rows: matches })
     } catch {
       if (!controller.signal.aborted) setRemote({ key, state: 'error', rows: [] })
@@ -157,11 +160,15 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
           </li>
         })}</ul>
         <div className="trade-picker-feedback" role="status">
-          {canSearch && (!current || current.state === 'loading') ? 'Searching DEX Screener…' : current?.state === 'error' ? 'Public token search is unavailable.' :
+          {canSearch && (!current || current.state === 'loading') ? 'Searching Jupiter token catalog…' : current?.state === 'error' ? 'Token search is temporarily unavailable.' :
+            !isAuthenticated && tokens === undefined && !favoritesOnly && visibleChains.includes('solana') && tokenNameQuery(query)
+              ? 'Sign in to search live token metadata, or paste a token address.' :
             !rows.length ? (favoritesOnly && !query ? 'No favorite tokens on this network.' : 'No matching tokens.') : null}
         </div>
-        {canSearch && current?.state === 'error' && <button className="trade-picker-public" type="button"
-          onClick={() => setRetry(previous => previous + 1)}>Retry public search</button>}
+        {!isAuthenticated && tokens === undefined && !favoritesOnly && visibleChains.includes('solana') && tokenNameQuery(query)
+          ? <button className="trade-picker-public" type="button" onClick={() => void loginWithRedirect()}>Sign in</button>
+          : canSearch && current?.state === 'error' && <button className="trade-picker-public" type="button"
+            onClick={() => setRetry(previous => previous + 1)}>Retry search</button>}
       </div>
     </div>
   </dialog>

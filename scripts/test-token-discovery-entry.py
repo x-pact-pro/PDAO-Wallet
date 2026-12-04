@@ -1,6 +1,5 @@
 """Exercise the compiled Markets → Swap entry with read-only local fixtures."""
 import argparse
-from email.utils import formatdate
 from functools import partial
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -8,7 +7,6 @@ import json
 import os
 from pathlib import Path
 from threading import Thread
-from time import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -20,7 +18,6 @@ def run(dist):
     block_hash = '0x' + 'ab' * 32
     writes = []
     entries = set()
-    scenario = 'unavailable'
 
     class Assets(SimpleHTTPRequestHandler):
         def log_message(self, *_args):
@@ -60,35 +57,6 @@ def run(dist):
                 writes.append(method or url.hostname)
                 return route.abort()
             return route.fulfill(json={'id': body['id'], 'jsonrpc': '2.0', 'result': result})
-        if url.hostname in ('api.geckoterminal.com', 'api.dexscreener.com'):
-            address = contract if contract in url.path.lower() else mint
-            network = 'eth' if address == contract else 'solana'
-            quote_token = '0x' + 'bb' * 20 if network == 'eth' else 'So11111111111111111111111111111111111111112'
-            pool = '0x' + 'cc' * 20 if network == 'eth' else 'Ajx72ydLkFTh8HYjUhfjvvAxRqhf1KpAfakJMq8bu8Bu'
-            headers = {'Date': formatdate(time() - (900 if scenario == 'stale' else 0), usegmt=True),
-                       'Access-Control-Expose-Headers': 'Date, Age', 'Age': '900' if scenario == 'stale' else '0'}
-            if url.hostname == 'api.dexscreener.com':
-                if scenario in ('unavailable', 'single'):
-                    return route.fulfill(json=[])
-                return route.fulfill(headers=headers, json=[{'chainId': 'ethereum' if network == 'eth' else network,
-                    'dexId': 'uniswap' if network == 'eth' else 'raydium', 'pairAddress': pool,
-                    'baseToken': {'address': address, 'name': 'Local token', 'symbol': 'USDC'},
-                    'quoteToken': {'address': quote_token, 'name': 'Pair token', 'symbol': 'USDC'},
-                    'priceUsd': '8' if scenario == 'divergent' else '2.01', 'liquidity': {'usd': 2_000_000},
-                    'txns': {'m5': {'buys': 3, 'sells': 7}}}])
-            if '/multi/' not in url.path or scenario == 'unavailable':
-                return route.fulfill(status=404, json={})
-            token_id, pool_id = f'{network}_{address}', f'{network}_{pool}'
-            return route.fulfill(headers=headers, json={'data': [{'id': token_id, 'type': 'token',
-                'attributes': {'address': address, 'decimals': 6 if network == 'eth' else 9, 'price_usd': '2',
-                               'total_reserve_in_usd': '2000000'},
-                'relationships': {'top_pools': {'data': [{'id': pool_id, 'type': 'pool'}]}}}],
-                'included': [{'id': pool_id, 'type': 'pool',
-                    'attributes': {'address': pool, 'reserve_in_usd': '2000000', 'base_token_price_usd': '2',
-                                   'quote_token_price_usd': '1', 'transactions': {'m5': {'buys': 3, 'sells': 7}}},
-                    'relationships': {'base_token': {'data': {'id': token_id, 'type': 'token'}},
-                        'dex': {'data': {'id': 'uniswap' if network == 'eth' else 'raydium', 'type': 'dex'}},
-                        'quote_token': {'data': {'id': f'{network}_{quote_token}', 'type': 'token'}}}}]})
         if url.hostname == 'api.coingecko.com':
             return route.fulfill(json=[])
         if url.hostname == 'agent.pdaowallet.com':
@@ -124,8 +92,7 @@ def run(dist):
                 expect(details.get_by_text(mint, exact=True)).to_be_visible()
                 expect(details.get_by_text('18446744073.709551615', exact=True)).to_be_visible()
                 expect(prices.get_by_role('status')).to_have_text('Price unavailable')
-                expect(prices.get_by_text('GeckoTerminal', exact=True)).to_be_visible()
-                expect(prices.get_by_text('DEX Screener', exact=True)).to_be_visible()
+                expect(prices.get_by_text('Jupiter', exact=True)).to_be_visible()
 
             lookup_solana()
             for return_via_wallet in (True, False):
@@ -150,39 +117,13 @@ def run(dist):
             expect(details.get_by_text('123.456789', exact=True)).to_be_visible()
             expect(prices.get_by_role('status')).to_have_text('Price unavailable')
             expect(details.get_by_role('button', name='Open in Swap')).to_have_count(0)
-            checks = {'verified': 'Live · cross-checked', 'single': 'Single source',
-                      'divergent': 'Conflicting prices', 'stale': 'Stale prices'}
-            for scenario, label in checks.items():
-                page.reload(wait_until='domcontentloaded')
-                panel.get_by_label('Network').select_option('ethereum')
-                field.fill(contract)
-                lookup.click()
-                expect(prices.get_by_role('status')).to_contain_text(label)
-                expect(prices.get_by_role('listitem')).to_have_count(2)
-                if scenario == 'verified':
-                    for row in prices.get_by_role('listitem').all():
-                        expect(row).to_contain_text('Retrieved')
-                        row.get_by_text('Pool details').click()
-                        expect(row).to_contain_text('0x' + 'cc' * 20)
-                        expect(row).to_contain_text('Pool liquidity')
-                if scenario in ('divergent', 'stale'):
-                    expect(prices.get_by_role('status')).to_have_text(label)
-                expect(details.get_by_text('123.456789', exact=True)).to_be_visible()
-            scenario = 'verified'
-            page.reload(wait_until='domcontentloaded')
-            page.clock.install()
-            panel.get_by_label('Network').select_option('ethereum')
-            field.fill(contract)
-            lookup.click()
-            expect(prices.get_by_role('status')).to_contain_text(checks[scenario])
-            page.clock.fast_forward(360_000)
-            expect(prices.get_by_role('status')).to_have_text('Stale prices')
+            expect(prices.get_by_text('LI.FI', exact=True)).to_be_visible()
             assert not page.evaluate('window.walletCalls'), 'Unexpected wallet request'
             assert not writes, f'Unexpected request(s): {writes}'
             assert len(entries) == 1, entries
             entry = entries.pop()
             print(json.dumps({'entry': entry, 'sha256': hashlib.sha256((dist / entry.lstrip('/')).read_bytes()).hexdigest(),
-                              'viewport': '390x844', 'priceStates': list(checks.values()) + ['Price unavailable'],
+                              'viewport': '390x844', 'priceStates': ['Price unavailable'],
                               'swapAmountOnReentry': '', 'walletRequests': 0, 'orderRequests': 0}))
             browser.close()
     finally:

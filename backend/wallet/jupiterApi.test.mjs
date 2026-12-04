@@ -59,11 +59,43 @@ describe('Wallet Jupiter API proxy', () => {
   })
   it('requires a human Wallet token before reading the Jupiter key', async () => {
     const p = packaged()
+    const tokenSearch = { action: 'token-search', query: 'USDC' }
     for (const claims of [null, { ...human, aud: 'other' }, { ...human, azp: 'foreign' }, { ...human, gty: 'client-credentials' }]) {
       expect((await p.call(event(order(`inputMint=${payer}&outputMint=${output}&amount=1`), claims))).statusCode).toBe(401)
+      expect((await p.call(event(tokenSearch, claims))).statusCode).toBe(401)
     }
     expect(p.secret).not.toHaveBeenCalled()
     expect(p.upstream).not.toHaveBeenCalled()
+  })
+  it('proxies token metadata search and sanitizes provider fields before returning them', async () => {
+    const upstream = vi.fn(async (url, init) => {
+      expect(url).toBe('https://api.jup.ag/tokens/v2/search?query=USD%20Coin')
+      expect(init.headers).toEqual({ accept: 'application/json', 'x-api-key': key })
+      return Response.json([
+        { id: payer, name: 'USD Coin', symbol: 'USDC', decimals: 6,
+          icon: 'https://static.datapi.jup.ag/token-icons/usdc.webp',
+          usdPrice: 1, isVerified: true, address: 'ignored', secret: 'ignored' },
+        { id: output, name: 'Bad token', symbol: 'BAD', decimals: 6, icon: 'https://outside.example/token.png' },
+        { id: 'not-a-solana-address', name: 'Invalid', symbol: 'BAD', decimals: 6 },
+      ])
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event({ action: 'token-search', query: 'USD Coin' }))
+    expect(result.statusCode).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'jupiter',
+      tokens: [
+        { address: payer, name: 'USD Coin', symbol: 'USDC', decimals: 6,
+          image: 'https://static.datapi.jup.ag/token-icons/usdc.webp', priceUsd: 1, verified: true },
+        { address: output, name: 'Bad token', symbol: 'BAD', decimals: 6 },
+      ],
+    })
+    expect(result.body).not.toContain(key)
+    expect(result.body).not.toContain('ignored')
+    expect(JSON.parse(result.body).tokens[1]).not.toHaveProperty('image')
+    expect(upstream).toHaveBeenCalledOnce()
+    expect(p.secret).toHaveBeenCalledOnce()
+    expect(p.logs).not.toHaveBeenCalled()
   })
   it('forwards a bounded order request with the key only in x-api-key', async () => {
     const upstream = vi.fn(async (url, init) => {
@@ -93,6 +125,8 @@ describe('Wallet Jupiter API proxy', () => {
       order(`inputMint=${payer}&inputMint=${payer}&outputMint=${output}&amount=1`),
       { ...execute, lastValidBlockHeight: '999' },
       { action: 'execute', signedTransaction: 'AQI=', requestId: 'order-1' },
+      { action: 'token-search', query: 'USDC', extra: 'not-allowed' },
+      { action: 'token-search', query: 'https://example.com' },
     ]
     for (const body of invalid) expect((await p.call(event(body))).statusCode).toBe(400)
     expect(p.secret).not.toHaveBeenCalled()

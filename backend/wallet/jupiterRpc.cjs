@@ -37,7 +37,8 @@ function validParams(method, p = []) {
     case 'getMinimumBalanceForRentExemption': return p.length <= 2 && [0, 137, 165, 166, 170].includes(v) && config(c)
     case 'getMultipleAccounts': return p.length === 2 && Array.isArray(v) && v.length > 0 && v.length <= 4 && v.every(pubkey) &&
       config(c, ['encoding']) && c.encoding === 'base64'
-    case 'getAccountInfo': return p.length === 2 && pubkey(v) && config(c, ['encoding', 'minContextSlot']) && c.encoding === 'base64' &&
+    case 'getAccountInfo': return p.length === 2 && pubkey(v) && config(c, ['encoding', 'minContextSlot']) &&
+      ['base64', 'jsonParsed'].includes(c.encoding) &&
       (c.minContextSlot === undefined || (Number.isSafeInteger(c.minContextSlot) && c.minContextSlot >= 0))
     case 'getSignatureStatuses': return p.length === 2 && Array.isArray(v) && v.length === 1 && typeof v[0] === 'string' &&
       SIGNATURE.test(v[0]) && fields(c, ['searchTransactionHistory']) && c.searchTransactionHistory === true

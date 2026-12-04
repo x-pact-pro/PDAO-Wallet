@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowRight, Search } from 'lucide-react'
 import { formatUsdPrice } from './lib/formatPrice'
 import { effectiveContractPrice, readContractPrices, tokenImageUrl, type ContractPrice } from './lib/contractPrices'
@@ -11,37 +12,22 @@ export type TokenSwapHandoff = (mint: string, side: 'buy' | 'sell') => void
 
 const networks = { solana: 'Solana Mainnet', ethereum: 'Ethereum Mainnet' } as const
 const priceStatus = {
-  verified: 'Live · cross-checked',
   'single-source': 'Single source',
-  divergent: 'Conflicting prices',
   stale: 'Stale prices',
   unavailable: 'Price unavailable',
 } as const
 const sourceStatus = { current: 'Current', stale: 'Stale', unavailable: 'Unavailable' } as const
 const timestamp = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' })
 const precisePrice = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumSignificantDigits: 3, maximumSignificantDigits: 7 })
-const liquidity = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
-export function TokenArtwork({ image, fallback, label, address }: { image?: string; fallback?: string; label?: string; address: string }) {
-  const [failed, setFailed] = useState<string[]>([])
-  const primary = tokenImageUrl(image)
-  const dexFrame = primary && tokenImageUrl(primary, 'DEX Screener') &&
-    typeof HTMLIFrameElement !== 'undefined' && 'credentialless' in HTMLIFrameElement.prototype
-  const alternative = tokenImageUrl(fallback, 'GeckoTerminal')
-  const src = dexFrame || (primary && failed.includes(primary)) ? alternative : primary
+export function TokenArtwork({ image, label, address }: { image?: string; label?: string; address: string }) {
+  const [failed, setFailed] = useState(false)
+  const src = tokenImageUrl(image)
   const initials = Array.from(label?.trim() || address.replace(/^0x/, '')).slice(0, 2).join('').toUpperCase()
-  // The DEX CDN serves images without CORS. This scriptless, opaque frame can display them
-  // without the publisher's cookies. A failed image occupies no space over the fallback.
-  const frameHtml = dexFrame ? `<!doctype html><meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://cdn.dexscreener.com; style-src 'unsafe-inline'">
-    <style>body{margin:0;display:grid;place-items:center;height:100vh}img{display:block;max-width:100%;max-height:100vh;background:#182635}</style>
-    <img alt="" referrerpolicy="no-referrer" src="${primary.replaceAll('&', '&amp;')}">` : undefined
   return <span className="token-artwork" aria-hidden="true">
     {initials}
-    {src && !failed.includes(src) && <img key={src} src={src} alt="" loading="lazy" crossOrigin="anonymous"
-      referrerPolicy="no-referrer" onError={() => setFailed(previous => [...previous, src])} />}
-    {frameHtml && <iframe key={primary} {...{ credentialless: true }} sandbox="" srcDoc={frameHtml}
-      title="" tabIndex={-1} loading="lazy" referrerPolicy="no-referrer" />}
+    {src && !failed && <img key={src} src={src} alt="" loading="lazy" crossOrigin="anonymous"
+      referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
   </span>
 }
 
@@ -49,7 +35,7 @@ function displayPrice(value: number) {
   return value < 1e-8 ? formatUsdPrice(value) : precisePrice.format(value)
 }
 
-function TokenPrices({ result }: { result: ContractPrice | null | undefined }) {
+function TokenPrices({ result, onSignIn }: { result: ContractPrice | null | undefined; onSignIn: () => void }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!result) return
@@ -74,16 +60,15 @@ function TokenPrices({ result }: { result: ContractPrice | null | undefined }) {
       <span>{source.priceUsd != null && `${displayPrice(source.priceUsd)} · `}{sourceStatus[source.status]}</span>
       {source.observedAt != null && <small>{source.timeBasis === 'retrieved' ? 'Retrieved' : 'Provider timestamp'}{' '}
         <time dateTime={new Date(source.observedAt).toISOString()}>{timestamp.format(source.observedAt)} UTC</time></small>}
-      {source.poolAddress && <details><summary>Pool details</summary>
-        {source.venue && <small>{source.venue}</small>}
-        <code>{source.poolAddress}</code>
-        {source.liquidityUsd != null && <small>Pool liquidity {liquidity.format(source.liquidityUsd)}</small>}
-      </details>}
     </li>)}</ul>}
+    {quote?.status === 'unavailable' && <button type="button" className="button-secondary" onClick={onSignIn}>
+      Sign in for live token metadata and prices
+    </button>}
   </section>
 }
 
 export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSwapHandoff }) {
+  const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0()
   const [network, setNetwork] = useState<DiscoveryNetwork>('solana')
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -109,12 +94,14 @@ export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSw
     pending.current = request
     setLoading(true)
     try {
-      const identity = await readTokenIdentity(network, input, AbortSignal.any([request.signal, AbortSignal.timeout(22_000)]))
+      const getToken = isAuthenticated ? (options: Parameters<typeof getAccessTokenSilently>[0]) =>
+        getAccessTokenSilently(options) : undefined
+      const identity = await readTokenIdentity(network, input, AbortSignal.any([request.signal, AbortSignal.timeout(22_000)]), fetch, getToken)
       if (request.signal.aborted) return
       setToken(identity)
       setLoading(false)
       const [result] = await readContractPrices([{ network: identity.network, address: identity.address, decimals: identity.decimals }],
-        AbortSignal.any([request.signal, AbortSignal.timeout(16_000)])).catch(() => [])
+        AbortSignal.any([request.signal, AbortSignal.timeout(16_000)]), getToken).catch(() => [])
       if (!request.signal.aborted) setQuote(result ?? null)
     } catch (reason) {
       if (!request.signal.aborted) {
@@ -154,7 +141,7 @@ export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSw
       {error && <p className="token-discovery-error">{error}</p>}
     </div>
     {token && <article className="token-discovery-result" aria-label="Token details" aria-live="polite">
-      <header><TokenArtwork key={token.address} image={artwork?.imageUrl} fallback={artwork?.fallbackImageUrl}
+      <header><TokenArtwork key={token.address} image={artwork?.imageUrl}
         label={symbol ?? name} address={token.address} /><h3>{name ?? token.kind}{symbol && <small>{symbol}</small>}</h3></header>
       <dl>
         <div><dt>Network</dt><dd>{networks[token.network]}</dd></div>
@@ -165,7 +152,7 @@ export function TokenDiscovery({ onOpenRoutedSwap }: { onOpenRoutedSwap: TokenSw
         {token.decimals !== undefined && <div><dt>Supply at token decimals</dt><dd>{decimalSupply(token.rawSupply, token.decimals)}</dd></div>}
         <div><dt>{token.network === 'solana' ? 'Finalized slot' : 'Finalized block'}</dt><dd>{token.height}</dd></div>
       </dl>
-      <TokenPrices result={quote} />
+      <TokenPrices result={quote} onSignIn={() => void loginWithRedirect()} />
       {canOpenTokenSwap(token) && <footer><button type="button" className="button-secondary"
         onClick={() => onOpenRoutedSwap(token.address, 'buy')}>Open in Swap <ArrowRight size={14} aria-hidden="true" /></button>
         <p>Enter an amount in Swap to check for a route.</p></footer>}

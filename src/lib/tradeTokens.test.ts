@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CURATED_TRADE_TOKENS, ETH_USDC_ADDRESS, NATIVE_ETH_ADDRESS, NATIVE_SOL_ADDRESS, SOL_USDC_ADDRESS,
   getCatalogTradeToken, parseFavoriteTokens, pastedTradeToken, pickerTokens, scopedTradeToken, searchTradeTokens,
   tokenNameQuery, tradeTokenKey, type TradeToken, type TradeTokenScope,
 } from './tradeTokens'
+import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 
 const both: TradeTokenScope = { chains: ['solana', 'ethereum'] }
 const eth = getCatalogTradeToken('ethereum', NATIVE_ETH_ADDRESS)!
@@ -12,9 +13,12 @@ const weth = CURATED_TRADE_TOKENS.find(token => token.symbol === 'WETH')!
 const pumpMint = '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump'
 const pump: TradeToken = { chain: 'solana', address: pumpMint, symbol: 'MATCH', name: 'Match token' }
 const mixed: TradeTokenScope = { ...both, restrictByChain: { ethereum: [NATIVE_ETH_ADDRESS, ETH_USDC_ADDRESS.toLowerCase()] } }
-const image = `https://cdn.dexscreener.com/cms/images/${'1'.repeat(64)}?width=96`
+const image = 'https://static.jup.ag/token.png'
 const signal = new AbortController().signal
 afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: {
+  origin: BILLING_API_ORIGIN, jupiterApi: true,
+} } }))
 
 describe('picker address policy', () => {
   it('indexes all catalog entries by canonical chain and address, including both USDC logos', () => {
@@ -70,7 +74,7 @@ describe('picker address policy', () => {
   })
 })
 
-describe('public token name search', () => {
+describe('authenticated Jupiter token name search', () => {
   it('never forwards fixed-list queries, addresses, links, opaque strings or restricted-only scopes', async () => {
     const fetcher = vi.fn()
     vi.stubGlobal('fetch', fetcher)
@@ -82,22 +86,31 @@ describe('public token name search', () => {
     expect(await searchTradeTokens('Match', { ...mixed, chains: ['ethereum'] }, signal)).toEqual([])
     expect(fetcher).not.toHaveBeenCalled()
   })
-  it('filters DEX results by allowed network, chain/address, base identity and validated publisher image', async () => {
-    const pair = { chainId: 'solana', baseToken: pump, quoteToken: { address: NATIVE_SOL_ADDRESS }, info: { imageUrl: image } }
-    const other = { ...pump, address: '11111111111111111111111111111111', image: undefined }
-    const pairs = [null, pair, pair, { ...pair, baseToken: other, info: { imageUrl: 'https://unsafe.test/file' } },
-      { ...pair, chainId: 'base' }, { ...pair, baseToken: { ...pump, symbol: 'OTHER', name: 'Other token' }, quoteToken: pump },
-      { ...pair, chainId: 'ethereum', baseToken: { ...pump, address: weth.address }, quoteToken: usdc }]
-    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ pairs }) })
+  it('routes authenticated search through the Wallet API and validates returned token identities', async () => {
+    const other = '11111111111111111111111111111111'
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ provider: 'jupiter', capturedAt: new Date().toISOString(), tokens: [
+      { address: pumpMint, name: pump.name, symbol: pump.symbol, image, decimals: 6, verified: true },
+      { address: other, name: pump.name, symbol: pump.symbol, image: 'https://unsafe.test/file', decimals: 6, verified: false },
+      { address: weth.address, name: 'Wrong network', symbol: 'MATCH', decimals: 18 },
+      { address: NATIVE_SOL_ADDRESS, name: 'Solana', symbol: 'SOL', decimals: 9 },
+    ] }))
     vi.stubGlobal('fetch', fetcher)
-    expect(await searchTradeTokens('Match', mixed, signal)).toEqual([{ ...pump, image }, { ...other, image: undefined }])
+    const getToken = vi.fn(async (options: unknown) => {
+      expect(options).toEqual({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+      return 'wallet-jwt'
+    })
+    expect(await searchTradeTokens('Match', mixed, signal, getToken)).toEqual([
+      { ...pump, image }, { chain: 'solana', address: other, name: pump.name, symbol: pump.symbol },
+    ])
     expect(fetcher).toHaveBeenCalledOnce()
-    expect(fetcher).toHaveBeenCalledWith('https://api.dexscreener.com/latest/dex/search?q=Match',
-      { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal })
+    expect(fetcher.mock.calls[0][0]).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ action: 'token-search', query: 'Match' })
+    expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer wallet-jwt' })
+    expect(getToken).toHaveBeenCalledOnce()
   })
   it('surfaces upstream failure and keeps local exact identity available', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }))
-    await expect(searchTradeTokens('Match', both, signal)).rejects.toThrow('unavailable')
+    await expect(searchTradeTokens('Match', both, signal, async () => 'wallet-jwt')).rejects.toThrow('unavailable')
     expect(pickerTokens(both, pumpMint, [], [])).toEqual([pastedTradeToken(pumpMint)])
   })
 })

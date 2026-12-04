@@ -1,5 +1,6 @@
 import { getAddress } from 'ethers/address'
 import { tokenImageUrl } from './contractPrices'
+import { createJupiterApi } from './jupiterApi'
 import { parseLaunchTokenInput } from './launchTokenInput'
 
 export type TradeToken = {
@@ -129,24 +130,23 @@ export function pickerTokens(scope: TradeTokenScope, input: string, favorites: r
   return [...byIdentity.values()]
 }
 
-export async function searchTradeTokens(input: string, scope: TradeTokenScope, signal: AbortSignal): Promise<TradeToken[]> {
+export async function searchTradeTokens(
+  input: string, scope: TradeTokenScope, signal: AbortSignal,
+  getToken?: Parameters<typeof createJupiterApi>[0],
+): Promise<TradeToken[]> {
   const query = tokenNameQuery(input)
   if (!query || scope.tokens !== undefined || pastedTradeToken(input) ||
-      !scope.chains.some(chain => scope.restrictByChain?.[chain] === undefined)) return []
-  const url = new URL('https://api.dexscreener.com/latest/dex/search')
-  url.searchParams.set('q', query)
-  const response = await fetch(url.href, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal })
+      !scope.chains.includes('solana') || scope.restrictByChain?.solana !== undefined) return []
+  const response = await createJupiterApi(getToken).searchTokens(query, signal)
   if (!response.ok) throw new Error('Token search unavailable.')
   const body = await response.json()
-  if (!Array.isArray(body?.pairs)) throw new Error('Invalid token search response.')
+  if (!Array.isArray(body?.tokens)) throw new Error('Invalid token search response.')
   const found = new Map<string, TradeToken>()
-  for (const pair of body.pairs.slice(0, 50)) {
-    const chain = pair?.chainId
-    if (chain !== 'ethereum' && chain !== 'solana') continue
-    const quote = canonicalAddress(chain, pair?.quoteToken?.address)
-    const base = normalizeToken({ ...pair.baseToken, chain, image: tokenImageUrl(pair.info?.imageUrl, 'DEX Screener') })
-    if (!base || !quote || base.address === quote || (chain === 'ethereum' && base.address === NATIVE_ETH_ADDRESS)) continue
-    const token = scopedTradeToken(base, scope)
+  for (const row of body.tokens.slice(0, 50)) {
+    const candidate = normalizeToken({
+      chain: 'solana', address: row?.address, symbol: row?.symbol, name: row?.name, image: row?.image,
+    })
+    const token = candidate && scopedTradeToken(candidate, scope)
     if (token && matchesName(token, query) && !found.has(tradeTokenKey(token))) found.set(tradeTokenKey(token), token)
   }
   return [...found.values()]
