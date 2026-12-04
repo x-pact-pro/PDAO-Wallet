@@ -50,7 +50,10 @@ function audiencesFromClaim(value) {
   // HTTP API authorizer claims may arrive as JSON arrays or as JSON-encoded
   // strings containing another encoded array. Decode a small, bounded number
   // of layers; the configured audience is still matched exactly by the caller.
-  for (let depth = 0; depth < 4; depth++) {
+  // API Gateway may stringify verified array claims several times while
+  // projecting them into the Lambda event. Keep decoding bounded, then match
+  // the configured audience exactly in principalFromVerifiedAuthorizer.
+  for (let depth = 0; depth < 8; depth++) {
     if (!normalized.startsWith('[') && !normalized.startsWith('"')) break
     let parsed
     try { parsed = JSON.parse(normalized) } catch { break }
