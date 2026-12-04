@@ -82,11 +82,16 @@ test('verified Auth0 audience accepts exact scalar, array, space-list, and seria
   ]) {
     assert.doesNotThrow(() => principalFromVerifiedAuthorizer(event(aud), config))
   }
+  let deeplySerializedAudience = JSON.stringify([config.audience, 'https://identity.example.invalid/userinfo'])
+  for (let layer = 0; layer < 6; layer++) deeplySerializedAudience = JSON.stringify(deeplySerializedAudience)
+  assert.doesNotThrow(() => principalFromVerifiedAuthorizer(event(deeplySerializedAudience), config))
+  let overBoundAudience = JSON.stringify([config.audience])
+  for (let layer = 0; layer < 9; layer++) overBoundAudience = JSON.stringify(overBoundAudience)
   for (const aud of [
     'other', ['other'], JSON.stringify(['other']), '[invalid',
     '[https://other.example/api, https://identity.example.invalid/userinfo]',
     JSON.stringify([config.audience, null]),
-    JSON.stringify(JSON.stringify(JSON.stringify(JSON.stringify(JSON.stringify([config.audience]))))),
+    overBoundAudience,
     JSON.stringify(Array.from({ length: 17 }, () => config.audience)),
   ]) {
     assert.throws(() => principalFromVerifiedAuthorizer(event(aud), config), { diagnosticCode: /auth_audience/ })
