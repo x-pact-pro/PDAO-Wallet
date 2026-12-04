@@ -2,13 +2,12 @@
 
 ## Current source and production baseline — 2026-12-04
 
-The canonical repository is `x-pact-pro/PDAO-Wallet`. Production `main` was
-`0993963c0a348d50e521226940c218200cf24fbd` (`wallet-v1.0.404`) at the start
-of this consolidation. Candidate branch `codex/wallet-monorepo-20261204`
-contains wallet repair commit `b719d4c` and imports the complete Agent
-Exchange history at `services/agent-exchange/` from upstream commit
-`392de1a4209fd9065033118b32214fa40585154f`. The candidate is not production
-until CI, review, and the guarded release complete.
+The canonical repository is `x-pact-pro/PDAO-Wallet`; the current source of
+truth is `main` at
+`19c30ef526e46d78b800df6cc9bee7753a808157`. This release contains the wallet
+repair, the complete Agent Exchange history at `services/agent-exchange/`, and
+the scoped Amplify deployment permission fix. Production web and public
+configuration were verified against this exact commit.
 
 The Wallet Lambda `pdao-wallet-beta-api` and Virginia Agent Exchange Lambda
 `PrivateDAOAgentExchange-Virginia-Standby` remain separately packaged services
@@ -17,9 +16,13 @@ domain app `d2iwf2bo6lci0r` both serve the same application, with the latter
 serving `pdaowallet.com`. One Git source does not require merging these runtime
 or rollback boundaries.
 
-The latest observed source app build was job `204` for commit `0993963`; the
-production domain app's latest observed deployment was job `199`. No funded
-Mainnet transaction is implied by build or deployment checks.
+The production domain app `d2iwf2bo6lci0r` completed Amplify deployment job
+`201` for this commit. The Wallet Lambda package remains the verified
+content-addressed artifact with SHA-256
+`d0b2e52ca557dd1708fb79ef917cde29e2763100b547e7b71889c5c99714afa4`.
+Agent Exchange was last deployed at `d85b762dcae38143d01d65d78608f4e3cd3781fd`;
+the current commit changes only Wallet deployment IAM documentation/config.
+No funded Mainnet transaction is implied by build or deployment checks.
 
 ### Live wallet diagnostics
 
@@ -28,14 +31,10 @@ Mainnet transaction is implied by build or deployment checks.
   provider. Helius SPR remains a separately configured optional privacy
   feature; its secret must not be removed until that feature is deliberately
   retired and its Lambda environment is updated.
-- The Jupiter credential stored in Secrets Manager was checked without
-  revealing it. A quote-only Mainnet request returned HTTP 200; no transaction
-  was built or submitted. The guest frontend path still sent a keyless direct
-  request and received HTTP 401. The current source repair removes that path,
-  routes Jupiter requests through the JWT-protected Virginia API and gives
-  signed-out users an Auth0 sign-in action. Verify the authenticated browser
-  request after release; a quote check is not a funded swap or proof that
-  Auth0 token issuance works.
+- The Jupiter credential is used server-side by the JWT-protected Virginia API;
+  no provider key is embedded in the client. The production quote path and
+  authenticated browser session still need an owner-driven end-to-end check.
+  No transaction was built, signed, or submitted during this release.
 - Authenticated portfolio requests on the current browser session reached the
   Virginia Lambda but were rejected before provider access because the API
   Gateway `aud` claim arrived as a multiply JSON-encoded array. The shared
@@ -51,11 +50,11 @@ Mainnet transaction is implied by build or deployment checks.
 See [the operations architecture](OPERATIONS-ARCHITECTURE.md) for service
 ownership, inputs/outputs and provider routes, and
 [the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
-platform artifacts and update channels. The candidate is not production until
-its exact commit passes CI, guarded deployment, and live authenticated-path
-checks.
-The legacy dated paths and release observations below are historical records,
-not current deployment evidence.
+platform artifacts and update channels. The production website and public
+configuration match the exact CI build for `19c30ef`. Authenticated wallet
+quotes, funded transactions, and public store publication remain separate
+verification steps. The legacy dated paths and release observations below are
+historical records, not current deployment evidence.
 
 As of 2026-11-24 the development checkout is `~/PDAO-Live/Wallet-Core`.
 It shares the Git database of `~/PDAO-Wallet-Unified`. `~/PDAO-Live/Wallet`

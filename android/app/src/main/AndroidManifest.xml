@@ -45,9 +45,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="org.privatedao.wallet"
+                    android:scheme="com.pdaowallet"
                     android:host="auth.pdaowallet.com"
-                    android:pathPrefix="/capacitor/org.privatedao.wallet/callback" />
+                    android:pathPrefix="/capacitor/com.pdaowallet/callback" />
             </intent-filter>
 
         </activity>

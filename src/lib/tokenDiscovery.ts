@@ -112,7 +112,7 @@ export async function readTokenIdentity(network: DiscoveryNetwork, input: string
   if (!address) throw new Error('Enter a Solana mint address or a supported Solana token link.')
   const rpc = createNativeRpc({
     solana: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
-    evm: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+    evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
   }, (url, init) => {
     signal.throwIfAborted()
     return request(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]),

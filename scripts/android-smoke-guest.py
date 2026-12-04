@@ -16,7 +16,7 @@ def bounds(node):
 
 
 def guest_bounds(tree):
-    package = "org.privatedao.wallet"
+    package = "com.pdaowallet"
     label = "Explore privately without sign-in"
     candidates = {}
     for view in tree.iter("node"):

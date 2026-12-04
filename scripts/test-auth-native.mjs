@@ -4,7 +4,7 @@ import test from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { createNativeAuthController, listenForNativeAuth } from '../src/authNative.ts'
 
-const redirectUri = 'org.privatedao.wallet://tenant.example/capacitor/org.privatedao.wallet/callback'
+const redirectUri = 'com.pdaowallet://tenant.example/capacitor/com.pdaowallet/callback'
 const callback = (state, response = 'code=fixture') => `${redirectUri}?${response}&state=${encodeURIComponent(state)}`
 const authorization = state => `https://tenant.example/authorize?state=${encodeURIComponent(state)}&code_challenge=fixture`
 const deferred = () => {
@@ -105,7 +105,7 @@ test('unrelated URLs and bare logout returns leave the browser and SDK untouched
   for (const url of [
     'not a URL', redirectUri,
     callback('active').replace('tenant.example', 'other.example'),
-    callback('active').replace('org.privatedao.wallet:', 'https:'),
+    callback('active').replace('com.pdaowallet:', 'https:'),
     callback('active').replace('/callback?', '/callback/extra?'),
     callback('active').replace('tenant.example', 'user:pass@tenant.example'),
     callback('foreign', 'error=access_denied'),

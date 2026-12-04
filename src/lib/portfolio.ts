@@ -129,11 +129,11 @@ const SOLANA_TOKEN_PROGRAMS = [
 ] as const
 
 const RPCS: Record<EvmPortfolioNetwork, string[]> = {
-  'ethereum-mainnet': [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+  'ethereum-mainnet': [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
   'base-mainnet': ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
   'arbitrum-mainnet': ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
-  'robinhood-mainnet': [window.PDAO_CONFIG.alchemy.robinhoodRpc, 'https://rpc.mainnet.chain.robinhood.com'],
-  'arc-mainnet': [window.PDAO_CONFIG.alchemy.arcRpc],
+  'robinhood-mainnet': [window.PDAO_CONFIG.publicRpc.robinhoodRpc, 'https://rpc.mainnet.chain.robinhood.com'],
+  'arc-mainnet': [window.PDAO_CONFIG.publicRpc.arcRpc],
 }
 const SOLANA_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
 try {

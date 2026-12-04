@@ -6,7 +6,7 @@ import { reconcileWalletConnectionClients, reconcileWalletOrigins } from './auth
 const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
 const nativeClientId = 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5'
-const nativeCallback = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
+const nativeCallback = 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback'
 const obsoleteNativeCallback = `org.privatedao.wallet://${tenant}/capacitor/org.privatedao.wallet/callback`
 const origins = [
   'https://pdaowallet.com',

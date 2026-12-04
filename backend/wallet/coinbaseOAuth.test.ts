@@ -151,9 +151,9 @@ it.each([
   expect(response.statusCode).toBe(surface === 'android' ? 200 : 302)
   expect(url.origin + url.pathname).toBe(surface === 'chrome'
     ? 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
-    : surface === 'firefox' ? FIREFOX_RETURN : 'null/capacitor/org.privatedao.wallet/callback')
+    : surface === 'firefox' ? FIREFOX_RETURN : 'null/capacitor/com.pdaowallet/callback')
   if (surface === 'android') {
-    expect(url.protocol).toBe('org.privatedao.wallet:')
+    expect(url.protocol).toBe('com.pdaowallet:')
     expect(url.host).toBe('auth.pdaowallet.com')
   }
   expect([...url.searchParams.keys()].sort()).toEqual(['pdao_cex_attempt', 'pdao_cex_proof'])

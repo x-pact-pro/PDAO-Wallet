@@ -46,6 +46,21 @@ describe('Jupiter API routing', () => {
     expect(JSON.parse(String(request?.body))).toEqual({ action: 'token-search', query: 'USD Coin' })
   })
 
+  it('routes recent launches through the same authenticated Wallet API', async () => {
+    const getToken = vi.fn(async () => 'wallet-access-token')
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ provider: 'jupiter', tokens: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(getToken, { origin: BILLING_API_ORIGIN, jupiterApi: true })
+
+    expect((await api.recentTokens()).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
+    expect(JSON.parse(String(request?.body))).toEqual({ action: 'token-recent' })
+    expect(request?.headers).toMatchObject({ Authorization: 'Bearer wallet-access-token' })
+  })
+
   it('does not send keyless Mainnet requests directly to Jupiter', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

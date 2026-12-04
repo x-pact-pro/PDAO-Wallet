@@ -5,7 +5,7 @@ built web artifact. `amplify.yml` runs it immediately after the existing web
 build and explicitly includes `.well-known/assetlinks.json` in its artifacts.
 Neither `package.json` nor the native application is changed by this integration.
 
-The current Android application ID is `org.privatedao.wallet`. Its MWA identity
+The current Android application ID is `com.pdaowallet`. Its MWA identity
 in `NativeMobileWallet.java` is pinned to
 `https://main.d1yr54h1b2l04l.amplifyapp.com`, so the required hosted location is:
 

@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const appId = 'org.privatedao.wallet'
+const appId = 'com.pdaowallet'
 const localOrigin = 'https://localhost'
 const guestParser = fileURLToPath(new URL('./android-smoke-guest.py', import.meta.url))
 function runAdb(args, timeout) {

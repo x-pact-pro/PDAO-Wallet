@@ -320,7 +320,7 @@ type Prepared = {
 const sessions = new WeakMap<CctpSolanaReview, Prepared>()
 function ethereumRpc(signal?: AbortSignal) {
   return createNativeRpc(
-    { solana: [], evm: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'] },
+    { solana: [], evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'] },
     (url, init) =>
       fetch(url, {
         ...init,

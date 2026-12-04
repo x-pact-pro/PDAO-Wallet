@@ -40,7 +40,7 @@ review result. A successful local package build is not publication approval.
 ## Android local build and F-Droid
 
 The canonical Android project is `android/`, with application ID
-`org.privatedao.wallet`, version and versionCode resolved from the shared
+`com.pdaowallet`, version and versionCode resolved from the shared
 release version, min SDK `26`, target SDK `36`, and compile SDK `36`.
 
 ```sh

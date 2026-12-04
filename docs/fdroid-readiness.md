@@ -9,18 +9,20 @@ plugin metadata, Cordova bridge project, and four Gradle module sources are
 tracked in Git. The F-Droid Gradle step can therefore resolve local Capacitor
 projects without `node_modules` or npm access.
 
-The root `.fdroid.yml` describes version `0.1.1` (`versionCode: 2`) and uses
-`android/` with Gradle's release task. Its build commit is the full source SHA
-`09adfb0c57239cc6ca4cc6d8a495bc912d51dc50`. An offline `assembleRelease`
-build from a clean clone of that commit succeeded with Android SDK 35/36
-installed locally and without `node_modules` or a project `local.properties`.
-This verifies the tracked Gradle source path; it is not a bit-for-bit
-reproducibility claim or an F-Droid build-server run.
+The root `.fdroid.yml` is a local submission draft for the canonical
+`x-pact-pro/PDAO-Wallet` repository and `pdaowallet.com`. Its historical build
+record still describes an earlier `0.1.1` candidate and must be refreshed to a
+reviewed `main` commit before any F-Droid submission. An offline
+`assembleRelease` build from the earlier clean-clone source succeeded with
+Android SDK 35/36 installed locally and without `node_modules` or a project
+`local.properties`. This verifies that historical tracked Gradle path; it is
+not evidence that the current package-ID change has been accepted or built by
+F-Droid.
 
 ## Current release state
 
-- Package ID: `org.privatedao.wallet`.
-- Minimum SDK 24, target SDK 35, compile SDK 36.
+- Package ID: `com.pdaowallet`.
+- Minimum SDK 26, target SDK 35, compile SDK 36.
 - The source includes an English app listing draft and launcher icon under
   `fastlane/metadata/android/en-US/`. Store screenshots still need review and
   capture from an Android device/emulator.

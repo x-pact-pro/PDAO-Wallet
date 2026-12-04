@@ -2,7 +2,7 @@
 set -euo pipefail
 
 apk=android/app/build/outputs/apk/debug/app-debug.apk
-package=org.privatedao.wallet
+package=com.pdaowallet
 
 case "${1:-}" in
   check)

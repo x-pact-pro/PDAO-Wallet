@@ -1,4 +1,4 @@
-package org.privatedao.wallet;
+package com.pdaowallet;
 
 import com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException;
 import com.solana.mobilewalletadapter.clientlib.scenario.LocalAssociationScenario.ConnectionFailedException;

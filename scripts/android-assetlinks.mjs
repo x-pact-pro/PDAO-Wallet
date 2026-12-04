@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-export const ANDROID_PACKAGE = 'org.privatedao.wallet'
+export const ANDROID_PACKAGE = 'com.pdaowallet'
 export const DAL_RELATION = 'delegate_permission/common.handle_all_urls'
 const DEFAULT_DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const SOURCE_ENV = 'PDAO_ANDROID_RELEASE_CERT_SOURCE'

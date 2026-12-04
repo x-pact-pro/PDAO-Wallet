@@ -13,7 +13,7 @@ const signal = new AbortController().signal
 const coder = AbiCoder.defaultAbiCoder()
 
 beforeEach(() => vi.stubGlobal('window', { PDAO_CONFIG: {
-  alchemy: { ethereumRpc: 'https://example.test' },
+  publicRpc: { ethereumRpc: 'https://example.test' },
   walletApi: { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true, jupiterApi: true },
 } }))
 afterEach(() => vi.unstubAllGlobals())

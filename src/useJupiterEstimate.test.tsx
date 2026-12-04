@@ -13,6 +13,9 @@ const fixtureApi: JupiterApi = {
   searchTokens() {
     return Promise.resolve(Response.json({ provider: 'jupiter', tokens: [] }))
   },
+  recentTokens() {
+    return Promise.resolve(Response.json({ provider: 'jupiter', tokens: [] }))
+  },
   order(params, signal) {
     return request(`https://fixture.jupiter.invalid/swap/v2/order?${params}`, { signal, credentials: 'omit' })
   },

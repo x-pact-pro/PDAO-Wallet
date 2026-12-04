@@ -1,4 +1,4 @@
-package org.privatedao.wallet;
+package com.pdaowallet;
 
 import android.content.ComponentName;
 import android.content.Intent;

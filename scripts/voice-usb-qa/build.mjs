@@ -85,7 +85,7 @@ const digest = createHash('sha256').update(readFileSync(apk)).digest('hex')
 writeFileSync(join(destination, 'artifact.json'), JSON.stringify({
   apk, sha256: digest, sourceManifest: join(destination, 'source-manifest.json'),
   certificateDirectory: join(destination, 'certificates'), origin: 'https://localhost:9443',
-  identity: 'Existing org.privatedao.wallet native Auth0 only; no fixture token',
+  identity: 'Existing com.pdaowallet native Auth0 only; no fixture token',
   deviceActionsPerformed: false, liveVoiceVerified: false,
 }, null, 2) + '\n')
 writeFileSync(join(destination, 'AFTER-TOUR-COMMANDS.txt'), [
