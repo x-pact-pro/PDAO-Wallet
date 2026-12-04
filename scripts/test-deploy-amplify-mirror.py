@@ -97,8 +97,21 @@ class AmplifyReleaseProvenanceTests(unittest.TestCase):
                 appId=DEPLOY.DOMAIN_APP,
                 branchName=DEPLOY.BRANCH,
                 jobId="205",
-                jobReason="CI release test",
             )
+
+    def test_rollback_mirror_starts_from_the_verified_zip_without_unsupported_fields(self):
+        started = {"jobSummary": {"jobId": "206"}}
+        with patch.object(DEPLOY.amplify, "start_deployment", return_value=started) as start:
+            self.assertEqual(
+                DEPLOY.deploy_rollback_mirror("https://artifacts.example.invalid/verified.zip"),
+                "206",
+            )
+        start.assert_called_once_with(
+            appId=DEPLOY.DOMAIN_APP,
+            branchName=DEPLOY.BRANCH,
+            sourceUrl="https://artifacts.example.invalid/verified.zip",
+            sourceUrlType="ZIP",
+        )
 
     def test_accepts_only_the_expected_source_commit(self):
         commit = "a" * 40
