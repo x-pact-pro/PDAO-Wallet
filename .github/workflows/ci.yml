@@ -193,6 +193,8 @@ jobs:
           cache: npm
       - name: Enforce Node.js 24.23.0
         run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Resolve the shared release version
+        run: node scripts/release-version.mjs "$PDAO_RELEASE_RUN_NUMBER" --github-env >> "$GITHUB_ENV"
       - name: JDK 21
         uses: actions/setup-java@v4
         with:
@@ -223,14 +225,18 @@ jobs:
           npm run provider:gate -- --surface android
           npm run android:sync
           ./android/gradlew -p android --no-daemon :app:assembleDebug
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$apkanalyzer" manifest version-name "$apk")" = "$PDAO_RELEASE_VERSION"
+          test "$("$apkanalyzer" manifest version-code "$apk")" = "$PDAO_ANDROID_VERSION_CODE"
           bash scripts/android-candidate-smoke.sh check
-          apk_sha256="$(sha256sum android/app/build/outputs/apk/debug/app-debug.apk | cut -d ' ' -f 1)"
+          apk_sha256="$(sha256sum "$apk" | cut -d ' ' -f 1)"
           echo "sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
           {
             echo '### Android debug APK for physical QA'
             echo "Source: \`$GITHUB_SHA\`"
             echo "Debug APK SHA-256: \`$apk_sha256\`"
-            echo 'Package ID and bundled assets verified. Emulator results are reported by android-candidate-smoke.'
+            echo "Package ID, release version $PDAO_RELEASE_VERSION ($PDAO_ANDROID_VERSION_CODE), and bundled assets verified. Emulator results are reported by android-candidate-smoke."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload package-verified debug APK to private Actions
         id: upload_review_apk
