@@ -22,16 +22,16 @@ if (!source.includes('id="main-content"') || !source.includes('className="skip-l
   throw new Error('Main content must expose a keyboard skip target')
 }
 
-for (const label of ['Continue with Google', 'Continue with email', 'Create a wallet', 'Restore a wallet', 'Connect a Web3 wallet']) {
+for (const label of ['Continue with Google', 'Create a wallet', 'Restore a wallet', 'Connect a Web3 wallet']) {
   if (!source.includes(label)) throw new Error(`Missing onboarding choice: ${label}`)
+}
+if (source.includes('Continue with email') || source.includes('Create an account')) {
+  throw new Error('Workspace sign-in must use Google only; first-time Google sign-in creates the account')
 }
 
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 if (!welcomeWiring.includes("onGoogle={() => startHumanSignIn('google-oauth2')}")) {
   throw new Error('Google onboarding must use the guarded Auth0 sign-in helper')
-}
-if (!welcomeWiring.includes("onEmail={() => startHumanSignIn('Username-Password-Authentication')}")) {
-  throw new Error('Email onboarding must use the guarded Auth0 sign-in helper')
 }
 for (const localEntry of ["onCreateWallet={() => enterOnDeviceWallets('create')}", "onRestoreWallet={() => enterOnDeviceWallets('restore')}", "onConnectWeb3={() => enter('wallet')}"]) {
   if (!welcomeWiring.includes(localEntry)) throw new Error(`Wallet onboarding must not require Auth0: ${localEntry}`)

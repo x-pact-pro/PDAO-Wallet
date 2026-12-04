@@ -1,3 +1,7 @@
+# ARCHIVED EXPORT: this file is not the live Auth0 source and must not be
+# imported. It contains stale legacy clients and MFA policy settings. Production
+# Wallet callbacks and login-connection access are reconciled by
+# scripts/register-wallet-web-origins.mjs.
 rules:
   - name: auth0-account-link-extension
     script: ./rules/auth0-account-link-extension.js

@@ -269,9 +269,10 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
       assertActive(request)
       const solana = record.network === 'solana-mainnet' ? [record.address] : []
       const ethereum = record.network === 'ethereum-mainnet' ? [record.address] : []
-      const getMarketToken = identity.current.isAuthenticated && identity.current.sub === accountScope
-        ? (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options)
-        : undefined
+      const getMarketToken = (options: { authorizationParams: { audience: string } }) =>
+        identity.current.isAuthenticated && identity.current.sub === accountScope
+          ? getAccessTokenSilently(options)
+          : Promise.resolve(undefined)
       const [balances, initialTokens] = await Promise.all([
         readPortfolioBalances({ solana, ethereum }, getMarketToken, request.signal),
         readPortfolioTokens(solana, ethereum, request.signal, getMarketToken),

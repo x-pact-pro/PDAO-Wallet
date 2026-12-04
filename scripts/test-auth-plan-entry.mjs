@@ -26,20 +26,16 @@ function fixture(overrides = {}) {
   return { calls, toasts, context, invoke }
 }
 
-for (const connection of ['google-oauth2', 'Username-Password-Authentication']) {
-  const f = fixture()
-  f.invoke(connection)
-  assert.equal(f.calls.length, 1)
-  assert.equal(f.calls[0].appState.walletSection, 'overview')
-  assert.equal(f.calls[0].authorizationParams.connection, connection)
-  assert.equal(f.calls[0].authorizationParams.audience, audience)
-}
-const signup = fixture()
-signup.invoke(undefined, 'overview', 'signup')
-assert.equal(signup.calls[0].authorizationParams.screen_hint, 'signup')
-assert.equal(signup.calls[0].authorizationParams.audience, audience)
-assert.match(source, /onEmail=\{\(\) => startHumanSignIn\('Username-Password-Authentication'\)\}/,
-  'The email sign-in action must use the wallet password connection, not Auth0 passwordless email.')
+const google = fixture()
+google.invoke('google-oauth2')
+assert.equal(google.calls.length, 1)
+assert.equal(google.calls[0].appState.walletSection, 'overview')
+assert.equal(google.calls[0].authorizationParams.connection, 'google-oauth2')
+assert.equal(google.calls[0].authorizationParams.audience, audience)
+const defaultLogin = fixture()
+defaultLogin.invoke()
+assert.equal(defaultLogin.calls[0].authorizationParams.connection, 'google-oauth2')
+assert.equal(defaultLogin.calls[0].authorizationParams.audience, audience)
 for (const destination of ['overview', 'markets', 'cards', 'ask', 'bots', 'trade', 'wallet']) {
   const f = fixture({ isAuthenticated: true })
   assert.equal(f.calls.length, 0, 'Rendering does not authorize')
@@ -48,12 +44,17 @@ for (const destination of ['overview', 'markets', 'cards', 'ask', 'bots', 'trade
   assert.equal(f.calls.length, 1, 'Only one active SDK transaction')
   assert.equal(f.calls[0].appState.walletSection, destination)
   assert.equal(f.calls[0].authorizationParams.audience, audience)
+  assert.equal(f.calls[0].authorizationParams.connection, 'google-oauth2')
 }
 for (const destination of ['identity']) {
   const f = fixture({ isAuthenticated: true })
   f.invoke(undefined, destination)
   assert.equal(f.calls.length, 0, 'No unrelated account reauthorization')
 }
+const dock = fixture()
+dock.invoke('dock-connection', 'identity')
+assert.equal(dock.calls[0].authorizationParams.connection, 'dock-connection')
+assert.equal('audience' in dock.calls[0].authorizationParams, false)
 for (const guard of [
   { authLoading: true }, { authRequestInFlight: { current: true } },
   { authEnvironmentMismatch: true }, { authEnabled: false },

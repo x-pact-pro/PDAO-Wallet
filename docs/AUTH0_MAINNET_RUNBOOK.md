@@ -1,6 +1,6 @@
 # PDAO Wallet — production identity runbook
 
-Last reconciled: 2026-11-27. This runbook reflects the live Auth0 tenant and
+Last reconciled: 2026-12-04. This runbook reflects the live Auth0 tenant and
 the selected Wallet source in `x-pact-pro/PDAO-Wallet`.
 
 ## Providers and applications
@@ -13,13 +13,15 @@ the selected Wallet source in `x-pact-pro/PDAO-Wallet`.
   Atelier — Android** (`njohdXm9hwDoX6xh6HYtKS6eisF5plR5`).
 - The older **PDAO Wallet** SPA is a separate legacy client. Do not copy its
   callbacks, connections, or client ID into the current runtime.
-- Auth0 connections `google-oauth2`, `twitter`, and
-  `Username-Password-Authentication` are enabled for both current clients.
-  The wallet's **Continue with email** action uses the standard
-  `Username-Password-Authentication` Universal Login screen. The separate
-  passwordless `email` connection is not used by the wallet because direct
-  connection selection requires an email/verification-code flow the app does
-  not implement.
+- The wallet source now sends human sign-ins through Auth0's `google-oauth2`
+  connection. Its production reconciliation enables Google and disables
+  Twitter and username/password only for the current Wallet Web and Android
+  clients; other Auth0 applications keep their existing connections.
+- The live Guardian policy list is empty, with no post-login Action binding or
+  MFA-enforcing legacy rule. The previous all-applications MFA policy in the
+  archived `auth0/tenant.yaml` is not the production setting and must not be
+  imported. The Wallet UI no longer routes users to an email/password or
+  generic account-creation connection.
 - Browser token caching remains memory-only. Auth0 never receives wallet
   signing keys or recovery phrases.
 
@@ -39,37 +41,20 @@ bundle. The Android WebView assets have been refreshed from the current `dist`,
 and Android package checks now reject the tenant hostname. An APK/AAB has not
 yet been rebuilt, signed, installed, or released with these refreshed assets.
 
-Google sign-in currently uses Auth0's shared Developer Keys: the live
-`google-oauth2` connection has no project-owned `client_id` or `client_secret`.
-The live domain was set as Auth0's default on 2026-11-27. A fresh production
-login starts at `auth.pdaowallet.com`, but Google redirects back through the
-shared Auth0 callback and the subsequent MFA page exposes the tenant hostname.
-The browser capture shows the Google client as Auth0's shared Developer Keys;
-the live connection has no project-owned OAuth credentials. This is the
-remaining production identity defect. Auth0 documents that Developer Keys are
-not for production use, do not support custom domains, and do not support MFA:
-[Auth0 Developer Keys](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/devkeys).
+Google sign-in still uses Auth0's shared Developer Keys. The live connection
+has no project-owned Google OAuth client credentials and emits Auth0's warning
+that those keys are intended for development and testing. The current browser
+flow has completed Google sign-ins through Auth0, and a read-only tenant check
+found no global MFA policy or MFA Action/rule. The shared Developer Keys use
+Auth0's shared callback rather than the branded custom-domain callback; the
+browser URL does not expose the tenant hostname in the Wallet runtime itself.
+Replacing the shared keys requires a Google OAuth client configured on the
+existing Auth0 connection. That provider credential is not present in the
+Wallet source or AWS secrets and must never be placed in the client bundle.
 
-In the PDAO-owned Google Cloud project, configure the Google Auth Platform
-consent screen and create a Google OAuth **Web application** client. Use
-`pdaowallet.com` as an authorized domain. Add this exact Authorized redirect
-URI to the Web application client:
-`https://auth.pdaowallet.com/login/callback`.
-
-In Auth0 Dashboard → Authentication → Social, configure that client ID and
-secret on the existing `google-oauth2` connection and keep its `email` and
-`profile` scopes. Enter the secret directly in Auth0; never put it in chat,
-GitHub, browser runtime configuration, or an AWS secret used by the Wallet.
-Test the connection in Auth0, then verify a fresh sign-in from
-`https://pdaowallet.com`: the Google account chooser may be on
-`accounts.google.com`, but every Auth0 Universal Login and MFA page must remain
-on `auth.pdaowallet.com`.
-
-The existing web and Android clients remain enabled on Google, Twitter, and
-username/password. The Android client must allow only the branded Auth0
-callback; the retired tenant-host callback has been removed and is pruned by
-the production reconciliation script. No Auth0 connection or MFA policy should be weakened to
-work around the redirect defect.
+The Android client allows only the branded Auth0 callback; the retired
+tenant-host callback has been removed and is pruned by the production
+reconciliation script. The live MFA policy stays empty as requested.
 
 The web runtime, Android app, Wallet API Gateway JWT authorizer, Wallet Lambda,
 and AI Lambda must use the issuer `https://auth.pdaowallet.com/` and the API
@@ -81,9 +66,7 @@ used as a browser, Android, API-authorizer, or new-token issuer.
 
 The LI.FI EVM routes are deployed and JWT-protected, not disabled. Quote review
 also requires a signed-in Wallet account, an EVM wallet, a supported source
-network, verified tokens, and a valid amount. Keep those controls. The current
-Google Developer Keys redirect/MFA defect prevents completing the login step
-needed to reach an authenticated EVM quote.
+network, verified tokens, and a valid amount. Keep those controls.
 
 ## Automated Auth0 reconciliation
 
@@ -91,14 +74,15 @@ needed to reach an authenticated EVM quote.
 GitHub secret `AUTH0_DEPLOY_CLIENT_SECRET`. It runs
 `scripts/register-wallet-web-origins.mjs`, which reconciles the production web
 callbacks/origins/logout URLs, the Android custom-domain callback, and the
-approved sign-in connections in the two current clients. The web client
+approved Google-only sign-in connection in the two current clients. It also
+disables Twitter and username/password only on those two Wallet clients. The web client
 reconciliation removes only the verified retired
 `wallet.privatedao.org` and GitHub Pages wallet origins while preserving active
 production, Amplify, Firefox, Chrome, localhost, and Android callbacks.
 
 The workflow deliberately does not run a tenant-wide Auth0 Deploy import.
-`auth0/tenant.yaml` is an older export containing the legacy SPA and stale
-tenant configuration; importing it could overwrite live settings. Its
+`auth0/tenant.yaml` is an archived export containing the legacy SPA and stale
+MFA policy settings; importing it could overwrite live settings. Its
 keyword-replacement map is empty until a current, reviewed tenant export
 replaces it.
 
