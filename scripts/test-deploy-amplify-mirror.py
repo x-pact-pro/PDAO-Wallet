@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
+import json
 import sys
+import tempfile
 import types
 import unittest
+from zipfile import ZipFile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 SCRIPT = Path(__file__).with_name("deploy-amplify-mirror.py")
@@ -16,6 +20,12 @@ SCRIPT = Path(__file__).with_name("deploy-amplify-mirror.py")
 
 class FakeAmplify:
     def start_job(self, **kwargs):
+        raise AssertionError("Amplify calls must be mocked in these tests.")
+
+    def create_deployment(self, **kwargs):
+        raise AssertionError("Amplify calls must be mocked in these tests.")
+
+    def start_deployment(self, **kwargs):
         raise AssertionError("Amplify calls must be mocked in these tests.")
 
 
@@ -28,6 +38,68 @@ SPEC.loader.exec_module(DEPLOY)
 
 
 class AmplifyReleaseProvenanceTests(unittest.TestCase):
+    def test_ci_web_zip_must_match_commit_manifest(self):
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "web.zip"
+            manifest_path = Path(directory) / "release-manifest.json"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("pdao-config.js", "window.PDAO_CONFIG = {};")
+                archive.writestr("index.html", "<!doctype html>")
+            digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+            manifest_path.write_text(json.dumps({
+                "commit": commit,
+                "artifacts": [{"file": "web.zip", "sha256": digest}],
+            }))
+
+            config_digest, index_digest = DEPLOY.verify_candidate_archive(
+                archive_path, manifest_path, commit,
+            )
+
+            self.assertEqual(config_digest, hashlib.sha256(b"window.PDAO_CONFIG = {};").hexdigest())
+            self.assertEqual(index_digest, hashlib.sha256(b"<!doctype html>").hexdigest())
+
+    def test_candidate_manifest_rejects_a_different_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "web.zip"
+            manifest_path = Path(directory) / "release-manifest.json"
+            archive_path.write_bytes(b"candidate")
+            manifest_path.write_text(json.dumps({"commit": "b" * 40, "artifacts": []}))
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                DEPLOY.verify_candidate_archive(archive_path, manifest_path, "a" * 40)
+
+    def test_production_zip_deploys_the_created_amplify_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "web.zip"
+            archive_path.write_bytes(b"verified web candidate")
+            created = {"zipUploadUrl": "https://upload.example.invalid/presigned", "jobId": "205"}
+            started = {"jobSummary": {"jobId": "205"}}
+            response = Mock()
+            response.status = 200
+            response.__enter__ = Mock(return_value=response)
+            response.__exit__ = Mock(return_value=False)
+            with (
+                patch.object(DEPLOY.amplify, "create_deployment", return_value=created) as create,
+                patch.object(DEPLOY.amplify, "start_deployment", return_value=started) as start,
+                patch.object(DEPLOY, "urlopen", return_value=response) as upload,
+            ):
+                self.assertEqual(
+                    DEPLOY.deploy_verified_zip(archive_path, "CI release test"),
+                    "205",
+                )
+
+            create.assert_called_once_with(appId=DEPLOY.DOMAIN_APP, branchName=DEPLOY.BRANCH)
+            request = upload.call_args.args[0]
+            self.assertEqual(request.method, "PUT")
+            self.assertEqual(request.data, b"verified web candidate")
+            self.assertEqual(request.headers["Content-type"], "application/zip")
+            start.assert_called_once_with(
+                appId=DEPLOY.DOMAIN_APP,
+                branchName=DEPLOY.BRANCH,
+                jobId="205",
+                jobReason="CI release test",
+            )
+
     def test_accepts_only_the_expected_source_commit(self):
         commit = "a" * 40
         DEPLOY.assert_job_commit({"summary": {"commitId": commit}}, commit, "source release")

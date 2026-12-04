@@ -72,6 +72,53 @@ jobs:
       - name: Audit critical production vulnerabilities
         run: npm audit --omit=dev --audit-level=critical
 
+  agent-exchange-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: services/agent-exchange
+    steps:
+      - name: Checkout monorepo commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/agent-exchange/package-lock.json
+      - name: Enforce shared Node.js 24.23.0 runtime
+        working-directory: .
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Install Agent Exchange runtime dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Provider contract, tests, and smoke
+        run: |
+          npm run provider:gate
+          npm run lint
+          npm test
+          npm run smoke
+      - name: Verify deploy and kernel boundaries
+        run: |
+          npm run verify:deployment-workflow
+          npm run verify:kernel-boundary
+      - name: Build Virginia Lambda package
+        run: |
+          npm run package -- "$RUNNER_TEMP/privatedao-agent-exchange.zip"
+          unzip -tq "$RUNNER_TEMP/privatedao-agent-exchange.zip"
+      - name: Check local browser bundles and runtime dependencies
+        run: |
+          ! grep -RInE "(esm\\.sh|cdn\\.jsdelivr\\.net)" src assets scripts/browser
+          npm ls @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb mongodb --depth=0
+      - name: Audit dependencies and committed secrets
+        run: |
+          npm audit --omit=dev --audit-level=moderate
+          ! grep -RInE '(BEGIN (RSA|OPENSSH|EC|PGP) PRIVATE KEY|AKIA[0-9A-Z]{16}|BOT_TOKEN=|ALCHEMY_API_KEY=)' \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude='agent-exchange.yml' .
+
   android-debug:
     needs: verify
     runs-on: ubuntu-24.04

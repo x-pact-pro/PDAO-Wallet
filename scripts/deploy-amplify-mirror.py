@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy a verified wallet commit to both Virginia Amplify apps with rollback."""
+"""Deploy the verified CI web ZIP to Virginia Amplify with a source-build rollback."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+from zipfile import ZipFile
 
 import boto3
 
@@ -60,23 +62,6 @@ def list_previous_release() -> dict:
         ):
             return job
     raise RuntimeError("No successful, commit-pinned Amplify release exists for rollback.")
-
-
-def start_source_release(commit: str, reason: str) -> str:
-    response = amplify.start_job(
-        appId=SOURCE_APP,
-        branchName=BRANCH,
-        jobType="RELEASE",
-        commitId=commit,
-        commitMessage=reason[:255],
-        jobReason=reason[:255],
-    )
-    summary = response.get("jobSummary", {})
-    job_id = summary.get("jobId")
-    if not job_id:
-        raise RuntimeError("Amplify did not return a source release job ID.")
-    print(f"Started source Amplify job {job_id}; checking its resolved source commit.")
-    return job_id
 
 
 def assert_job_commit(job: dict, expected_commit: str, purpose: str) -> None:
@@ -135,19 +120,103 @@ def build_artifact_url(job: dict) -> str:
     raise RuntimeError("Successful source build did not provide its ZIP artifact.")
 
 
-def deploy_mirror(source_url: str) -> str:
+def deploy_rollback_mirror(source_url: str, reason: str) -> str:
     response = amplify.start_deployment(
         appId=DOMAIN_APP,
         branchName=BRANCH,
         sourceUrl=source_url,
         sourceUrlType="ZIP",
+        jobReason=reason[:255],
     )
     summary = response.get("jobSummary", {})
     job_id = summary.get("jobId")
     if not job_id:
         raise RuntimeError("Amplify did not return a mirror deployment job ID.")
-    print(f"Started pdaowallet.com mirror deployment job {job_id}.")
+    print(f"Started pdaowallet.com rollback deployment job {job_id}.")
     return job_id
+
+
+def deploy_verified_zip(archive_path: Path, reason: str) -> str:
+    response = amplify.create_deployment(appId=DOMAIN_APP, branchName=BRANCH)
+    upload_url = response.get("zipUploadUrl")
+    job_id = response.get("jobId")
+    if not isinstance(upload_url, str) or not isinstance(job_id, str):
+        raise RuntimeError("Amplify did not return a ZIP upload URL and deployment job ID.")
+
+    request = Request(
+        upload_url,
+        data=archive_path.read_bytes(),
+        headers={"Content-Type": "application/zip"},
+        method="PUT",
+    )
+    with urlopen(request, timeout=180) as result:
+        if not 200 <= result.status < 300:
+            raise RuntimeError(f"Amplify ZIP upload returned HTTP {result.status}.")
+
+    response = amplify.start_deployment(
+        appId=DOMAIN_APP,
+        branchName=BRANCH,
+        jobId=job_id,
+        jobReason=reason[:255],
+    )
+    summary = response.get("jobSummary", {})
+    if summary.get("jobId") != job_id:
+        raise RuntimeError("Amplify started a different deployment than the uploaded ZIP.")
+    print(f"Started pdaowallet.com deployment job {job_id} from the verified CI ZIP.")
+    return job_id
+
+
+def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: str) -> tuple[str, str]:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("commit") != commit:
+        raise RuntimeError("CI release manifest does not match the verified release commit.")
+    expected_archive = next(
+        (item for item in manifest.get("artifacts", []) if item.get("file") == archive_path.name),
+        None,
+    )
+    archive_digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if not expected_archive or expected_archive.get("sha256") != archive_digest:
+        raise RuntimeError("Web ZIP digest does not match the CI release manifest.")
+
+    with ZipFile(archive_path) as archive:
+        names = set(archive.namelist())
+        if "pdao-config.js" not in names or "index.html" not in names:
+            raise RuntimeError("Verified web ZIP is missing its entry page or public runtime configuration.")
+        config = archive.read("pdao-config.js")
+        index = archive.read("index.html")
+    return hashlib.sha256(config).hexdigest(), hashlib.sha256(index).hexdigest()
+
+
+def verify_public_content(expected_config: str, expected_index: str, commit: str) -> None:
+    last_error = "public config has not propagated"
+    for attempt in range(1, 13):
+        for host in DOMAIN_HOSTS:
+            try:
+                for path, expected in (
+                    ("pdao-config.js", expected_config),
+                    ("index.html", expected_index),
+                ):
+                    request = Request(
+                        f"{host}/{path}?release={commit}",
+                        headers={"Cache-Control": "no-cache"},
+                    )
+                    with urlopen(request, timeout=20) as response:
+                        content = response.read()
+                    actual = hashlib.sha256(content).hexdigest()
+                    if actual != expected:
+                        last_error = f"{host}/{path} served an unexpected release digest"
+                        break
+                else:
+                    print(f"Verified {host} serves the exact CI entry page and public configuration.")
+                    continue
+                break
+            except (URLError, TimeoutError) as error:
+                last_error = f"{host} returned {type(error).__name__}"
+                break
+        else:
+            return
+        time.sleep(min(10, attempt))
+    raise RuntimeError(f"Public runtime configuration verification failed: {last_error}.")
 
 
 def verify_public_config(expected_digest: str, commit: str) -> None:
@@ -161,12 +230,10 @@ def verify_public_config(expected_digest: str, commit: str) -> None:
                 )
                 with urlopen(request, timeout=20) as response:
                     content = response.read()
-                actual = hashlib.sha256(content).hexdigest()
-                if actual == expected_digest:
-                    print(f"Verified {host} serves the commit-pinned public runtime configuration.")
-                    continue
-                last_error = f"{host} served an unexpected public config digest"
-                break
+                if hashlib.sha256(content).hexdigest() != expected_digest:
+                    last_error = f"{host} served an unexpected public config digest"
+                    break
+                print(f"Verified {host} serves the previous commit's public runtime configuration.")
             except (URLError, TimeoutError) as error:
                 last_error = f"{host} returned {type(error).__name__}"
                 break
@@ -176,14 +243,11 @@ def verify_public_config(expected_digest: str, commit: str) -> None:
     raise RuntimeError(f"Public runtime configuration verification failed: {last_error}.")
 
 
-def deploy_commit(commit: str, reason: str) -> None:
-    expected_digest, _ = source_config_digest(commit)
-    source_job_id = start_source_release(commit, reason)
-    source_job = wait_for_job(SOURCE_APP, source_job_id)
-    assert_job_commit(source_job, commit, "source release")
-    mirror_job_id = deploy_mirror(build_artifact_url(source_job))
-    wait_for_job(DOMAIN_APP, mirror_job_id)
-    verify_public_config(expected_digest, commit)
+def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str) -> None:
+    expected_config, expected_index = verify_candidate_archive(archive_path, manifest_path, commit)
+    job_id = deploy_verified_zip(archive_path, reason)
+    wait_for_job(DOMAIN_APP, job_id)
+    verify_public_content(expected_config, expected_index, commit)
 
 
 def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
@@ -191,10 +255,15 @@ def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
     retry_job_id = retry_source_release(previous, previous_commit)
     source_job = wait_for_job(SOURCE_APP, retry_job_id)
     assert_job_commit(source_job, previous_commit, "rollback retry")
-    mirror_job_id = deploy_mirror(build_artifact_url(source_job))
+    mirror_job_id = deploy_rollback_mirror(
+        build_artifact_url(source_job),
+        f"Restore verified production source commit {previous_commit}",
+    )
     wait_for_job(DOMAIN_APP, mirror_job_id)
+    # The previous Amplify source build was produced by the same repository
+    # build pipeline; its deployed config is the rollback fingerprint.
     verify_public_config(expected_digest, previous_commit)
-    print(f"Restored both Amplify apps from the successful source job for {previous_commit}.")
+    print(f"Restored the production domain app from the successful source job for {previous_commit}.")
 
 
 def main() -> int:
@@ -207,15 +276,25 @@ def main() -> int:
     if current_branch_commit != commit:
         raise RuntimeError("Checked out source does not match the verified release commit.")
 
+    archive_path = Path(os.environ.get("PDAO_WEB_ZIP", ""))
+    manifest_path = Path(os.environ.get("PDAO_RELEASE_MANIFEST", ""))
+    if not archive_path.is_file() or not manifest_path.is_file():
+        raise RuntimeError("PDAO_WEB_ZIP and PDAO_RELEASE_MANIFEST must point to the retained CI candidate.")
+
     previous = list_previous_release()
     previous_commit = previous["commitId"]
     print(f"Previous successful release is {previous.get('jobId')} at {previous_commit}.")
     try:
-        deploy_commit(commit, f"CI-verified PDAO Wallet release {commit}")
+        deploy_commit(
+            commit,
+            archive_path,
+            manifest_path,
+            f"CI-verified PDAO Wallet release {commit}",
+        )
     except Exception as error:
         print(
             f"::error::Release failed ({type(error).__name__}); restoring previous "
-            f"commit {previous_commit} to both Amplify apps.",
+            f"commit {previous_commit} to the production domain app.",
             flush=True,
         )
         try:

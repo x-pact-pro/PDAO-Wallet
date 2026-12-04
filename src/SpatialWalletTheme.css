@@ -5,18 +5,18 @@
  * This layer is presentation-only; it does not alter wallet, API or signing flows.
  */
 :root {
-  --spatial-glass: rgb(68 48 46 / 34%);
-  --spatial-glass-strong: rgb(43 24 22 / 86%);
-  --spatial-glow: rgb(217 20 36 / 22%);
-  --spatial-edge: rgb(255 131 144 / 22%);
-  --spatial-shadow: 0 18px 48px rgb(9 3 3 / 26%);
+  --spatial-glass: rgb(255 255 255 / 4%);
+  --spatial-glass-strong: rgb(20 15 28 / 88%);
+  --spatial-glow: rgb(225 29 72 / 20%);
+  --spatial-edge: rgb(255 135 152 / 18%);
+  --spatial-shadow: 0 18px 48px rgb(0 0 0 / 28%);
 }
 
 .app-shell {
   isolation: isolate;
   background:
-    radial-gradient(ellipse 72% 34rem at 76% -8%, rgb(115 22 31 / 18%), transparent 72%),
-    radial-gradient(ellipse 48% 38rem at 6% 96%, rgb(92 27 29 / 12%), transparent 72%),
+    radial-gradient(ellipse 72% 34rem at 76% -8%, rgb(200 40 62 / 16%), transparent 72%),
+    radial-gradient(ellipse 48% 38rem at 6% 96%, rgb(95 53 91 / 10%), transparent 72%),
     var(--ink);
 }
 
@@ -33,10 +33,10 @@
 .app-shell::before {
   opacity: .65;
   background:
-    radial-gradient(ellipse 34% 28% at 16% 25%, rgb(255 59 78 / 12%), transparent 74%),
-    radial-gradient(ellipse 32% 24% at 77% 18%, rgb(147 204 255 / 9%), transparent 76%),
-    radial-gradient(ellipse 40% 25% at 67% 82%, rgb(217 20 36 / 11%), transparent 78%),
-    repeating-radial-gradient(ellipse at 67% 38%, transparent 0 52px, rgb(252 219 216 / 1.5%) 54px 56px, transparent 58px 98px);
+    radial-gradient(ellipse 34% 28% at 16% 25%, rgb(225 29 72 / 10%), transparent 74%),
+    radial-gradient(ellipse 32% 24% at 77% 18%, rgb(183 169 223 / 6%), transparent 76%),
+    radial-gradient(ellipse 40% 25% at 67% 82%, rgb(200 40 62 / 9%), transparent 78%),
+    repeating-radial-gradient(ellipse at 67% 38%, transparent 0 52px, rgb(246 239 248 / 1.2%) 54px 56px, transparent 58px 98px);
   background-position: center;
   animation: spatial-water-drift 32s ease-in-out infinite alternate;
 }
@@ -47,7 +47,7 @@
     repeating-conic-gradient(
       from 18deg at var(--water-x, 72%) var(--water-y, 38%),
       transparent 0deg 8deg,
-      rgb(147 204 255 / 4%) 8.5deg 9deg,
+      rgb(183 169 223 / 3%) 8.5deg 9deg,
       transparent 9.5deg 17deg
     );
   -webkit-mask-image: radial-gradient(ellipse 52% 52% at var(--water-x, 72%) var(--water-y, 38%), #000 0%, transparent 100%);
@@ -61,33 +61,33 @@
 
 .app-shell .sidebar {
   background:
-    radial-gradient(ellipse at 0 0, rgb(217 20 36 / 12%), transparent 60%),
-    linear-gradient(165deg, #24110f, #190a09 62%, #160807);
-  box-shadow: 12px 0 42px rgb(8 3 3 / 14%);
+    radial-gradient(ellipse at 0 0, rgb(200 40 62 / 10%), transparent 60%),
+    linear-gradient(165deg, #1a111d, #100c15 62%, #0b080f);
+  box-shadow: 12px 0 42px rgb(0 0 0 / 18%);
 }
 
 .welcome-screen {
   background:
-    radial-gradient(ellipse 62% 46% at 82% 42%, rgb(115 22 31 / 20%), transparent 74%),
-    radial-gradient(ellipse 50% 45% at 8% 100%, rgb(92 27 29 / 12%), transparent 72%),
+    radial-gradient(ellipse 62% 46% at 82% 42%, rgb(200 40 62 / 17%), transparent 74%),
+    radial-gradient(ellipse 50% 45% at 8% 100%, rgb(95 53 91 / 10%), transparent 72%),
     var(--ink);
 }
 
 .welcome-screen .welcome-choice-grid button {
   border-color: var(--brand-edge);
-  background: linear-gradient(145deg, rgb(68 48 46 / 43%), rgb(25 10 9 / 85%));
+  background: linear-gradient(145deg, rgb(255 255 255 / 5%), rgb(16 12 21 / 88%));
   color: var(--text);
 }
 
 .welcome-screen .welcome-choice-grid button:hover {
   border-color: var(--brand-focus);
-  background: linear-gradient(145deg, rgb(217 20 36 / 18%), rgb(25 10 9 / 90%));
+  background: linear-gradient(145deg, rgb(200 40 62 / 16%), rgb(16 12 21 / 90%));
 }
 
 .app-shell .topbar,
 .app-shell .mobile-tabs {
   border-color: var(--brand-edge);
-  background: rgb(31 15 13 / 88%);
+  background: rgb(16 12 21 / 90%);
   backdrop-filter: blur(16px) saturate(125%);
 }
 
@@ -96,9 +96,9 @@
 .app-shell .market-ticker,
 .app-shell .home-account-picker select {
   border-color: var(--brand-edge);
-  background: linear-gradient(145deg, rgb(68 48 46 / 58%), rgb(25 10 9 / 88%));
+  background: linear-gradient(145deg, rgb(255 255 255 / 5%), rgb(16 12 21 / 88%));
   color: var(--text);
-  box-shadow: inset 0 1px rgb(255 219 216 / 5%);
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%);
 }
 
 .app-shell .network-pill {
@@ -107,7 +107,7 @@
 
 .app-shell .market-ticker {
   border-inline: 0;
-  box-shadow: 0 1px rgb(255 219 216 / 3%);
+  box-shadow: 0 1px rgb(255 255 255 / 3%);
 }
 
 .app-shell .page-heading h1,
@@ -144,9 +144,9 @@
   border-color: var(--brand-edge);
   border-radius: var(--radius);
   background:
-    linear-gradient(145deg, rgb(68 48 46 / 35%), rgb(25 10 9 / 88%)),
+    linear-gradient(145deg, rgb(255 255 255 / 4%), rgb(16 12 21 / 88%)),
     var(--panel);
-  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 219 216 / 4%);
+  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 255 255 / 4%);
 }
 
 .app-shell :is(.portfolio-summary, .home-balance, .balance-card) {
@@ -155,10 +155,10 @@
   overflow: hidden;
   border-color: var(--spatial-edge);
   background:
-    radial-gradient(ellipse 74% 95% at 84% 4%, rgb(217 20 36 / 27%), transparent 70%),
-    radial-gradient(ellipse 70% 90% at 5% 110%, rgb(255 59 78 / 13%), transparent 72%),
-    linear-gradient(135deg, #351715, #1f0f0d 68%, #190a09);
-  box-shadow: 0 22px 60px rgb(9 3 3 / 30%), inset 0 1px rgb(255 219 216 / 7%);
+    radial-gradient(ellipse 74% 95% at 84% 4%, rgb(200 40 62 / 23%), transparent 70%),
+    radial-gradient(ellipse 70% 90% at 5% 110%, rgb(225 29 72 / 9%), transparent 72%),
+    linear-gradient(135deg, #29151f, #17111b 68%, #100c15);
+  box-shadow: 0 22px 60px rgb(0 0 0 / 32%), inset 0 1px rgb(255 255 255 / 6%);
 }
 
 .app-shell .home-balance {
@@ -177,8 +177,8 @@
   pointer-events: none;
   opacity: .22;
   background:
-    linear-gradient(rgb(255 131 144 / 5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 131 144 / 5%) 1px, transparent 1px);
+    linear-gradient(rgb(255 135 152 / 4%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 135 152 / 4%) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: linear-gradient(120deg, transparent 15%, #000 100%);
 }
@@ -205,39 +205,39 @@
 }
 
 .app-shell .portfolio-home .portfolio-value {
-  color: #fff3f1;
+  color: #fff7f8;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 36px rgb(255 131 144 / 12%);
+  text-shadow: 0 0 36px rgb(255 135 152 / 12%);
 }
 
 .app-shell .portfolio-home .portfolio-status,
 .app-shell .portfolio-home .portfolio-ledger-head small,
 .app-shell .portfolio-home .portfolio-asset small,
 .app-shell .portfolio-home .portfolio-read-note {
-  color: #d1b3af;
+  color: #c7bdca;
 }
 
 .app-shell .portfolio-home .portfolio-ledger {
   padding-inline: clamp(.85rem, 2vw, 1.4rem);
-  border: 1px solid rgb(93 63 61 / 62%);
+  border: 1px solid rgb(255 255 255 / 9%);
   border-radius: 1rem;
-  background: linear-gradient(150deg, rgb(68 48 46 / 23%), rgb(25 10 9 / 68%));
+  background: linear-gradient(150deg, rgb(255 255 255 / 3%), rgb(16 12 21 / 72%));
 }
 
 .app-shell .portfolio-home .portfolio-ledger-head {
-  border-color: rgb(252 219 216 / 10%);
+  border-color: rgb(246 239 248 / 9%);
 }
 
 .app-shell .portfolio-home .portfolio-asset,
 .app-shell .portfolio-home .portfolio-token > summary {
-  border-color: rgb(252 219 216 / 10%);
+  border-color: rgb(246 239 248 / 9%);
 }
 
 .app-shell .portfolio-home .home-action-tiles button {
   border-color: var(--brand-edge);
-  background: linear-gradient(145deg, rgb(68 48 46 / 50%), rgb(25 10 9 / 88%));
-  box-shadow: inset 0 1px rgb(255 219 216 / 5%), 0 8px 24px rgb(9 3 3 / 16%);
+  background: linear-gradient(145deg, rgb(255 255 255 / 5%), rgb(16 12 21 / 88%));
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%), 0 8px 24px rgb(0 0 0 / 18%);
 }
 
 .app-shell .portfolio-home .home-action-tiles button svg,
@@ -248,9 +248,9 @@
 .app-shell :is(.alpha-hero, .exchange-hero, .bots-intro, .payment-intro) {
   border-color: var(--spatial-edge);
   background:
-    radial-gradient(ellipse at 84% 16%, rgb(217 20 36 / 20%), transparent 54%),
-    linear-gradient(125deg, #351715, #1f0f0d 62%, #190a09);
-  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 219 216 / 5%);
+    radial-gradient(ellipse at 84% 16%, rgb(200 40 62 / 18%), transparent 54%),
+    linear-gradient(125deg, #29151f, #17111b 62%, #100c15);
+  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 255 255 / 5%);
 }
 
 .app-shell :is(.alpha-sun, .exchange-core, .orbit-center, .insight-orb, .bots-intro-icon, .heading-icon, .service-icon, .ask-avatar, .team-bot-icon, .dapp-globe, .wallet-chain-icon) {

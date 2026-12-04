@@ -14,7 +14,7 @@ Resources:
     Properties:
       RoleName: PDAOWalletAmplifyRelease
       Path: /github-actions/
-      Description: Deploys verified PDAO Wallet main commits to the two Virginia Amplify apps.
+      Description: Deploys verified PDAO Wallet main commits to the Virginia Amplify production app and uses the source app for rollback builds.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -47,11 +47,16 @@ Resources:
                 Action:
                   - amplify:ListJobs
                 Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
-              - Sid: MirrorVerifiedBuildToWalletDomainApp
+              - Sid: CreateVerifiedDeploymentForWalletDomainApp
+                Effect: Allow
+                Action:
+                  - amplify:CreateDeployment
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+              - Sid: StartVerifiedDeploymentOnWalletDomainApp
                 Effect: Allow
                 Action:
                   - amplify:StartDeployment
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/deployments/start
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
               - Sid: ReadWalletDomainDeploymentJobs
                 Effect: Allow
                 Action:

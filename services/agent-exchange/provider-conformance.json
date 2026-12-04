@@ -105,11 +105,11 @@
       "contains": "provider-conformance-gate.mjs --surface lambda"
     },
     {
-      "file": ".github/workflows/agent-exchange.yml",
+      "file": "../../.github/workflows/ci.yml",
       "contains": "npm run provider:gate"
     },
     {
-      "file": ".github/workflows/agent-exchange-deploy.yml",
+      "file": "../../.github/workflows/agent-exchange-production.yml",
       "contains": "npm run provider:gate -- --surface lambda"
     }
   ]

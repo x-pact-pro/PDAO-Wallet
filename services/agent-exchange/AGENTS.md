@@ -1,9 +1,11 @@
-# Agent Exchange working instructions
+# Agent Exchange service instructions
 
 `PROVIDER_CONFORMANCE_GATE: critical`
 
-- This repository is the standalone PDAO Wallet Agent Exchange and PrivatePAY
-  x402 service. Do not copy it into the Wallet repository.
+- This is the PDAO Wallet Agent Exchange and PrivatePAY x402 service inside
+  the canonical Wallet monorepo at `services/agent-exchange/`. Keep its Lambda
+  package, lockfile, provider contract, and deployment rollback boundary
+  isolated from the Wallet API.
 - Use Node.js 24.23.0 for local verification, packaging and CI. AWS Lambda uses
   the managed `nodejs24.x` runtime; AWS controls its patch/minor runtime version
   and automatic security updates.
@@ -27,5 +29,5 @@
 - Keep Anchor 1.0.2 and Anchor 0.32.1 as separate workspace profiles. Never
   combine their CLI, Rust crates or TypeScript clients inside one build.
 - Keep credentials out of source, logs and reports. Use the configured AWS
-  GitHub OIDC deployment role and repository variables.
+  GitHub OIDC deployment role and monorepo repository variables.
 - Never sign or broadcast a buyer payment from this service.

@@ -1,10 +1,9 @@
 'use strict'
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
+const { getAlchemyApiKey } = require('./providerSecrets.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
-const API_KEY = /^[A-Za-z0-9_-]{16,256}$/
-const RPC_SECRET_FIELDS = ['ALCHEMY_API_KEY']
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -46,8 +45,6 @@ const LIFI_INTEGRATOR_FEE = '0.0025'
 const SLIPPAGE_SCALE = 1_000_000n
 
 let secretsClient
-let secretCache
-let secretLoad
 let lifiSecretCache
 let lifiSecretLoad
 let lifiChainCache
@@ -100,32 +97,6 @@ function maxAgeCache(cache, maxEntries, ttlMs) {
   for (const [key, value] of cache) if (!value || value.until <= now) cache.delete(key)
   while (cache.size >= maxEntries) cache.delete(cache.keys().next().value)
   return ttlMs
-}
-function secretArn() {
-  const arn = process.env.JUPITER_TRADE_RPC_SECRET_ARN || ''
-  if (!SECRET.test(arn)) throw Error()
-  return arn
-}
-async function alchemyKey() {
-  const arn = secretArn()
-  if (secretCache?.arn === arn && secretCache.until > Date.now()) return secretCache.key
-  if (secretLoad?.arn === arn) return secretLoad.promise
-  const promise = readAlchemyKey(arn)
-  secretLoad = { arn, promise }
-  try { return await promise } finally { if (secretLoad?.promise === promise) secretLoad = undefined }
-}
-async function readAlchemyKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secretsClient ??= new SecretsManagerClient({})
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
-  let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
-  if (!exactFields(values, RPC_SECRET_FIELDS) ||
-      typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY)) throw Error()
-  secretCache = { arn, key: values.ALCHEMY_API_KEY, until: Date.now() + 60_000 }
-  return values.ALCHEMY_API_KEY
 }
 async function readLimited(response, limit) {
   const declared = Number(response.headers.get('content-length'))
@@ -257,7 +228,7 @@ function marketDiagnostic(phase, reason) {
   }))
 }
 async function alchemyForRequest() {
-  try { return await alchemyKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
+  try { return await getAlchemyApiKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
 }
 async function lifiApiKey() {
   const arn = process.env.LIFI_API_SECRET_ARN || ''
@@ -792,7 +763,7 @@ async function solanaAssets(body, reply) {
     return reply(400, { error: 'market_assets_invalid_request' })
   }
   let alchemy
-  try { alchemy = await alchemyKey() }
+  try { alchemy = await getAlchemyApiKey() }
   catch {
     marketDiagnostic('provider_setup', 'alchemy_secret_unavailable')
     return reply(503, { error: 'market_backend_unavailable' })
@@ -867,7 +838,7 @@ async function solanaNativeBalance(body, reply) {
   if (!exactFields(body, ['network', 'address']) || !validSolanaAddress(body?.address))
     return reply(400, { error: 'market_assets_invalid_request' })
   let key
-  try { key = await alchemyKey() }
+  try { key = await getAlchemyApiKey() }
   catch { return reply(503, { error: 'market_backend_unavailable' }) }
   try {
     const native = await alchemySolanaNative(body.address, key)

@@ -1,7 +1,8 @@
 # Agent Exchange GitHub OIDC production deployment
 
-This runbook documents the production deployment workflow in
-`.github/workflows/agent-exchange-deploy.yml`.
+This runbook documents the production deployment workflow in the Wallet
+monorepo at `.github/workflows/agent-exchange-production.yml`. The deployment
+workflow and its checks are owned by `x-pact-pro/PDAO-Wallet`.
 
 ## Security model
 
@@ -19,7 +20,7 @@ private keys, or other runtime secrets to the repository or workflow.
 The production Lambda keeps using its existing Lambda environment and AWS
 Secrets Manager references. Deploying code does not rewrite those values.
 
-Required production environment variables:
+Required production repository variables in `x-pact-pro/PDAO-Wallet`:
 
 - `AGENT_EXCHANGE_AWS_REGION=us-east-1`
 - `AGENT_EXCHANGE_FUNCTION_NAME=PrivateDAOAgentExchange-Virginia-Standby`
@@ -31,9 +32,11 @@ Required production environment variables:
 API and fails closed for Stockholm, unknown Lambda names, or unverified
 hostnames.
 
-Pushes to `main` deploy automatically only after the `Agent Exchange` workflow
-passes for the same commit. A manual dispatch requires the exact production
-phrase. The production environment currently has no reviewer gate.
+Pushes to `main` deploy automatically only after `PDAO Wallet CI`, including
+the `agent-exchange-verify` job, passes for the same commit and changes under
+`services/agent-exchange/`. Wallet-only changes do not redeploy this Lambda. A
+manual dispatch requires the exact production phrase. The production
+environment currently has no reviewer gate.
 
 ## AWS IAM OIDC trust
 
@@ -42,8 +45,11 @@ Create the GitHub OIDC provider in the AWS account if it does not already exist:
 - Provider: `https://token.actions.githubusercontent.com`
 - Audience: `sts.amazonaws.com`
 
-The production role trusts only this repository and the
-`agent-exchange-production` environment.
+The production role now trusts only the Wallet monorepo and the
+`agent-exchange-production` environment. The former standalone repository
+subject has been removed so there is one production deployment writer. Keep
+the old source checkout available for recovery until the first monorepo release
+has passed its production smoke checks.
 
 ```json
 {
@@ -58,7 +64,7 @@ The production role trusts only this repository and the
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:x-pact-pro@264253633/PrivateDAO-Agent-Exchange@1442527439:environment:agent-exchange-production"
+          "token.actions.githubusercontent.com:sub": "repo:x-pact-pro@264253633/PDAO-Wallet@1460681150:environment:agent-exchange-production"
         }
       }
     }
@@ -87,16 +93,14 @@ the managed Lambda runtime and applies its runtime updates.
 A production deployment is eligible only when all of the following are true:
 
 1. the candidate is the exact `main` commit;
-2. the `CI` push workflow passed for that exact SHA;
-3. the `Agent Exchange` push workflow passed for that exact SHA;
-4. the change touched `integrations/agent-exchange-lambda` or the production
-   deployment workflow itself.
+2. `PDAO Wallet CI` passed for that exact SHA, including `agent-exchange-verify`;
+3. the change touched `services/agent-exchange/`.
 
 A manual `workflow_dispatch` deploys the current verified `main` revision
-and still requires both push checks for that exact SHA.
+and still requires Wallet CI for that exact SHA.
 
 Deployments are serialized with the
-`agent-exchange-production` concurrency group. A newer run never cancels an
+`agent-exchange-production` GitHub environment and concurrency group. A newer run never cancels an
 in-progress production deployment.
 
 ## Artifact integrity
@@ -146,15 +150,16 @@ failed release cannot look successful.
 
 ## First-time setup
 
-1. Create the OIDC provider and narrowly scoped IAM role above.
-2. Create the repository variable `AGENT_EXCHANGE_AWS_ROLE_ARN`.
+1. Keep the OIDC provider and narrowly scoped Virginia IAM role above. The
+   expected live trust policy is checked in at
+   [`../infra/aws/agent-exchange-github-oidc-trust.json`](../infra/aws/agent-exchange-github-oidc-trust.json).
+2. Add the four non-secret `AGENT_EXCHANGE_*` repository variables to
+   `x-pact-pro/PDAO-Wallet`.
 3. Optionally create the `agent-exchange-production` GitHub environment ahead
    of time and add deployment protection rules if desired.
-4. Merge the deployment-workflow PR.
-5. The workflow-file change itself is deployment-relevant, so after the merge
-   commit's CI and Agent Exchange checks pass, the current canonical Agent
-   Exchange package is deployed. This provides the initial cutover to the new
-   automated path.
+4. Merge the monorepo migration after the complete Wallet CI succeeds. Because
+   the migration changes `services/agent-exchange/`, the exact imported source
+   is deployed automatically after merge and guarded production smoke checks.
 
 If the OIDC variable or AWS trust is missing, the workflow fails closed before
 any Lambda mutation.

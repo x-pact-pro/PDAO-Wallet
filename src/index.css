@@ -7,6 +7,27 @@
 }
 
 @font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/dm-sans/files/dm-sans-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/dm-sans/files/dm-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/dm-sans/files/dm-sans-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
   font-family: 'Crimson Pro Variable';
   font-style: normal;
   font-weight: 200 900;
@@ -23,7 +44,7 @@
 }
 
 :root {
-  font-family: 'Commissioner Variable', 'DM Sans', Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: 'DM Sans', Inter, 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
   font-optical-sizing: auto;
   font-weight: 400;
@@ -32,28 +53,28 @@
   -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
   --mono: 'Spline Sans Mono Variable', 'DM Mono', ui-monospace, monospace;
-  --serif: 'Crimson Pro Variable', 'Playfair Display', Georgia, serif;
-  --ink: #1f0f0d;
-  --ink-2: #190a09;
-  --panel: #2b1816;
-  --panel-2: #44302e;
-  --line: rgb(252 219 216 / 12%);
-  --line-bright: rgb(252 219 216 / 23%);
-  --text: #fcdbd8;
-  --muted: #c9aaa6;
-  --faint: #a98783;
-  --brand-burgundy: #321715;
-  --brand-selected: #4a1d22;
-  --brand-action: #d91424;
-  --brand-action-hover: #f0273a;
-  --brand-on-action: #fff8f7;
-  --brand-focus: #ff8390;
-  --brand-edge: #5d3f3d;
-  --gold: #ff3b4e;
-  --gold-soft: #ff9ea6;
-  --aqua: #34d399;
-  --blue: #93ccff;
-  --green: #34d399;
+  --serif: 'DM Sans', Inter, 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif;
+  --ink: #0b080f;
+  --ink-2: #100c15;
+  --panel: #17121c;
+  --panel-2: #211a27;
+  --line: rgb(246 239 248 / 9%);
+  --line-bright: rgb(246 239 248 / 17%);
+  --text: #f4eff5;
+  --muted: #b6aeba;
+  --faint: #887f8e;
+  --brand-burgundy: #1d1119;
+  --brand-selected: #35131f;
+  --brand-action: #c8283e;
+  --brand-action-hover: #e11d48;
+  --brand-on-action: #fff7f8;
+  --brand-focus: #ff8798;
+  --brand-edge: #382531;
+  --gold: #d7b66e;
+  --gold-soft: #f1d99a;
+  --aqua: #78d6bf;
+  --blue: #b7a9df;
+  --green: #78d6bf;
   --red: #fb7185;
   --radius: 16px;
   color: var(--text);

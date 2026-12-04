@@ -1,19 +1,22 @@
 import { readFile } from "node:fs/promises";
 
-const [workflow, verificationWorkflow, nodePin, packageText, deploymentPolicyText] = await Promise.all([
-  readFile(new URL("../.github/workflows/agent-exchange-deploy.yml", import.meta.url), "utf8"),
-  readFile(new URL("../.github/workflows/agent-exchange.yml", import.meta.url), "utf8"),
+const [workflow, verificationWorkflow, nodePin, packageText, deploymentPolicyText, deploymentTrustText] = await Promise.all([
+  readFile(new URL("../../../.github/workflows/agent-exchange-production.yml", import.meta.url), "utf8"),
+  readFile(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
   readFile(new URL("../.nvmrc", import.meta.url), "utf8"),
   readFile(new URL("../package.json", import.meta.url), "utf8"),
   readFile(new URL("../infra/iam/agent-exchange-github-oidc-policy.json", import.meta.url), "utf8"),
+  readFile(new URL("../infra/aws/agent-exchange-github-oidc-trust.json", import.meta.url), "utf8"),
 ]);
 
 const packageJson = JSON.parse(packageText);
 const deploymentPolicy = JSON.parse(deploymentPolicyText);
+const deploymentTrust = JSON.parse(deploymentTrustText);
 const requiredFragments = [
   'echo "should_deploy=true" >> "$GITHUB_OUTPUT"',
-  "Successful main CI: automatically deploying the verified main revision.",
-  "node-version-file: .nvmrc",
+  "Agent Exchange source changed: deploying the exact verified monorepo revision.",
+  "working-directory: services/agent-exchange",
+  "node-version-file: services/agent-exchange/.nvmrc",
   '[[ "$NODE_VERSION" == "24.23.0" ]]',
   'test "$AWS_REGION" = "us-east-1"',
   'test "$FUNCTION_NAME" = "PrivateDAOAgentExchange-Virginia-Standby"',
@@ -51,12 +54,14 @@ if (workflow.includes("nodejs26.x")) {
 if (nodePin.trim() !== "24.23.0" || packageJson.engines?.node !== "24.23.0") {
   throw new Error("the Agent Exchange toolchain and package engine must both pin Node.js 24.23.0");
 }
-if (!verificationWorkflow.includes("node-version-file: .nvmrc")
+if (!verificationWorkflow.includes("agent-exchange-verify:")
+  || !verificationWorkflow.includes("services/agent-exchange/package-lock.json")
   || !verificationWorkflow.includes('test "$(node --version)" = "v24.23.0"')) {
   throw new Error("CI is not enforcing the shared Node.js 24.23.0 pin");
 }
-if (workflow.includes('echo "should_deploy=false"')) {
-  throw new Error("successful main CI is still configured as verification-only");
+if (!workflow.includes('echo "should_deploy=false"')
+  || !workflow.includes('git diff --quiet "${DEPLOY_SHA}^" "$DEPLOY_SHA" -- services/agent-exchange')) {
+  throw new Error("wallet-only monorepo commits must not redeploy the Agent Exchange Lambda");
 }
 if (workflow.includes("authorization-type NONE") || workflow.includes("route_auth")) {
   throw new Error("deployment workflow must not weaken API Gateway route authorization");
@@ -69,6 +74,12 @@ if (deploymentPolicy.RoleName !== "PrivateDAOAgentExchange-GitHubOIDCDeploy"
   throw new Error("the reviewed Virginia deployment policy identity changed");
 }
 const policyText = JSON.stringify(deploymentPolicy.PolicyDocument);
+const trustText = JSON.stringify(deploymentTrust);
+if (deploymentTrust.Statement?.length !== 1
+  || !trustText.includes("repo:x-pact-pro@264253633/PDAO-Wallet@1460681150:environment:agent-exchange-production")
+  || trustText.includes("PrivateDAO-Agent-Exchange")) {
+  throw new Error("the deploy role trust must have only the Wallet monorepo production subject");
+}
 if (policyText.includes("eu-north-1") || policyText.includes("PrivateDAOAgentExchange-Function-N2zgpQmMN41S")) {
   throw new Error("the production OIDC role policy still authorizes retired Stockholm resources");
 }

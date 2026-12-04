@@ -158,6 +158,18 @@ function quoteUpstream(quote = quoteResponse()) {
   })
 }
 
+function alchemyAssetsUpstream() {
+  return vi.fn(async (_url, init) => {
+    const request = JSON.parse(init.body)
+    const result = {
+      eth_getBalance: '0x00',
+      alchemy_getTokenBalances: { address: fromAddress, tokenBalances: [] },
+      eth_blockNumber: '0x1',
+    }[request.method]
+    return Response.json({ jsonrpc: '2.0', id: request.id, result })
+  })
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Wallet EVM market and LI.FI backend', () => {
@@ -174,18 +186,28 @@ describe('Wallet EVM market and LI.FI backend', () => {
     ]))
   })
 
-  it('rejects mixed legacy provider secrets instead of silently reintroducing extra RPCs', async () => {
-    const upstream = vi.fn()
+  it('accepts the documented shared RPC secret while using Alchemy only', async () => {
+    const upstream = alchemyAssetsUpstream()
     const p = packaged(upstream, {}, {
       ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789',
       HELIUS_API_KEY: 'fixture_helius_key_012345',
       SHYFT_API_KEY: 'fixture.shyft+key/012345',
+      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: 'https://rpc.example.invalid/?token=fixture',
+      AGENT_GATEWAY_SOLANA_WS_PRIMARY: 'wss://rpc.example.invalid/?token=fixture',
     })
     const result = await p.call(event('POST', '/v1/market/assets', { chainId: 1, address: fromAddress }))
-    expect(result.statusCode, result.body).toBe(503)
-    expect(JSON.parse(result.body)).toEqual({ error: 'market_backend_unavailable' })
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'alchemy',
+      chainId: 1,
+      address: fromAddress,
+    })
     expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
-    expect(upstream).not.toHaveBeenCalled()
+    expect(upstream.mock.calls.map(([url]) => url)).toEqual([
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+    ])
     expect(result.body).not.toContain('fixture_')
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain('fixture_')
   })

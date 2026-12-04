@@ -102,7 +102,13 @@ describe('Wallet Jupiter Trade RPC', () => {
   })
   it('uses Alchemy as the sole Solana trade RPC provider', async () => {
     const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
-    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
+      ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+      HELIUS_API_KEY: 'fixture_helius_key_012345',
+      SHYFT_API_KEY: 'fixture.shyft+key/012345',
+      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: 'https://rpc.example.invalid/?token=fixture',
+      AGENT_GATEWAY_SOLANA_WS_PRIMARY: 'wss://rpc.example.invalid/?token=fixture',
+    }) })
     expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
     expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
       `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`,

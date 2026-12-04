@@ -1,16 +1,11 @@
 'use strict'
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
+const { getAlchemyApiKey } = require('./providerSecrets.cjs')
 
-const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+|pdao\/agent-exchange\/solana-rpc)-[A-Za-z0-9]{6}$/
-const KEY = /^[A-Za-z0-9_-]{16,256}$/
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 const LIMIT = 512 * 1024
-let cached
-let loading
-let secrets
-
 function fields(value, allowed) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(k => allowed.includes(k))
 }
@@ -61,43 +56,6 @@ function parseRequest(event) {
     return { jsonrpc: '2.0', id: r.id, method: r.method, params: r.params ?? [] }
   } catch { return null }
 }
-async function credentials(arn) {
-  if (!SECRET.test(arn)) throw Error()
-  if (cached?.arn === arn && cached.until > Date.now()) return cached.keys
-  if (loading?.arn === arn) return loading.promise
-  const promise = loadKeys(arn)
-  loading = { arn, promise }
-  try { return await promise } finally { if (loading?.promise === promise) loading = undefined }
-}
-async function loadKeys(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secrets ??= new SecretsManagerClient({})
-  const readSecret = async secretArn => secrets.send(new GetSecretValueCommand({ SecretId: secretArn }), { abortSignal: AbortSignal.timeout(3000) })
-  const parseSecret = secret => {
-    let value
-    try { value = JSON.parse(secret.SecretString) }
-    catch {
-      value = Object.create(null)
-      for (const row of String(secret.SecretString ?? '').split(/\r?\n/)) {
-        const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(row)
-        if (!match) continue
-        const raw = match[2]
-        value[match[1]] = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"))
-          ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '')
-      }
-    }
-    return value
-  }
-  const secret = await readSecret(arn)
-  const value = parseSecret(secret)
-  if (!fields(value, ['ALCHEMY_API_KEY'])) throw Error()
-  const alchemy = value.ALCHEMY_API_KEY
-  if (typeof alchemy !== 'string' || !KEY.test(alchemy)) throw Error()
-  const keys = { alchemy, sensitive: [alchemy] }
-  cached = { arn, keys, until: Date.now() + 60_000 }
-  return keys
-}
-
 class TransportFailure extends Error {}
 class RateLimited extends Error {}
 async function readText(response) {
@@ -156,11 +114,12 @@ async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
   }
   const request = parseRequest(event)
   if (!request) return reply(400, { error: 'trade_rpc_invalid_request' })
-  let keys
-  try { keys = await credentials(process.env.JUPITER_TRADE_RPC_SECRET_ARN) }
+  let alchemy
+  try { alchemy = await getAlchemyApiKey() }
   catch { return reply(503, { error: 'trade_rpc_unavailable' }) }
   try {
-    const url = `https://solana-mainnet.g.alchemy.com/v2/${keys.alchemy}`
+    const keys = { alchemy, sensitive: [alchemy] }
+    const url = `https://solana-mainnet.g.alchemy.com/v2/${alchemy}`
     const body = await providerRead(url, request, keys)
     return { ...reply(200, null), body }
   } catch (e) { return reply(e instanceof RateLimited ? 429 : 502, { error: 'trade_rpc_provider_unavailable' }) }
