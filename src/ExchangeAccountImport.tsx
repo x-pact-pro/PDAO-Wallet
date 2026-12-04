@@ -24,7 +24,7 @@ export type ExchangeAccountImportProps = {
   onImport?: (record: ImportedExchangeRecord) => void
   onClose?: () => void
   onSignIn?: () => void
-  initialMode?: 'account' | 'file' | 'watch'
+  initialMode?: 'file' | 'watch'
 }
 const providerNames: Record<ExchangeProvider, string> = {
   coinbase: 'Coinbase', binance: 'Binance', bitget: 'Bitget', kraken: 'Kraken', other: 'Other platform',
@@ -35,10 +35,10 @@ const kindLabel = (record: ImportedExchangeRecord) => record.kind === 'statement
 
 /** An account change remounts all file, review and saved-record state immediately. */
 export default function ExchangeAccountImport(props: ExchangeAccountImportProps) {
-  return <ImportWorkspace key={`${props.accountScope}:${props.initialMode ?? 'account'}`} {...props} />
+  return <ImportWorkspace key={`${props.accountScope}:${props.initialMode ?? 'file'}`} {...props} />
 }
 
-function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMode = 'account' }: ExchangeAccountImportProps) {
+function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMode = 'file' }: ExchangeAccountImportProps) {
   const { isAuthenticated, user, getAccessTokenSilently } = useAuth0()
   const identity = useRef({ isAuthenticated, sub: user?.sub })
   identity.current = { isAuthenticated, sub: user?.sub }
@@ -327,12 +327,12 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     setPreview(null); setColumns(current => ({ ...current, [key]: value === '' && key === 'account' ? null : Number(value) }))
   }
   return <section className="exchange-account-import card-surface" aria-labelledby="exchange-import-heading">
-    <div className="exchange-import-header"><div><span className="small-label">PLATFORM ACCOUNTS</span>
-      <h2 id="exchange-import-heading" tabIndex={-1}>Import exchange account</h2>
+    <div className="exchange-import-header"><div><span className="small-label">READ-ONLY IMPORTS</span>
+      <h2 id="exchange-import-heading" tabIndex={-1}>Import balances or watch an address</h2>
       <p>Bring account balances into a separate read-only view. Signing wallets and trading permissions stay separate.</p>
     </div>{onClose && <button type="button" className="button-secondary" onClick={() => { reset(); onClose() }}>Close import</button>}</div>
     <nav className="exchange-import-modes" aria-label="Import method">
-      {([['account', 'Authorized account'], ['file', 'Balance CSV'], ['watch', 'Watch address']] as const).map(([key, title]) =>
+      {([['file', 'Balance CSV'], ['watch', 'Watch address']] as const).map(([key, title]) =>
         <button key={key} type="button" aria-pressed={mode === key} onClick={() => { reset(); setMode(key) }}>{title}</button>)}
     </nav>
     <div className="exchange-import-fields">
@@ -369,6 +369,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
       <button className="button-secondary" type="button" onClick={() => { reset(); setMode('file') }}>Import a balance CSV instead</button>
     </div>}
     {mode === 'file' && <>
+      {provider === 'coinbase' && <p>Coinbase live account sync is not configured. No API key is needed here: import a balance-only CSV snapshot, or choose Watch address for a public Coinbase Wallet address. The CSV is read in this browser and saved only on this device; transaction-history files are not used to guess current balances.</p>}
       {provider === 'kraken' && <p>Kraken: open Documents → Create Export → Balances, choose a past date and CSV, then download.
         The documented fields are Currency/Symbol, Wallet and Quantity; the importer uses the native quantity, not its USD valuation.
         {' '}<a href="https://support.kraken.com/hc/en-us/articles/balance-export" target="_blank" rel="noreferrer">Kraken export instructions</a></p>}

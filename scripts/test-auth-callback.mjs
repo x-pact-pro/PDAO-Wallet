@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { isNativeAuthCallback } from '../src/lib/authCallback.ts'
 import {
@@ -28,12 +29,15 @@ assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/)
 assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/)
 const firefoxManifest = JSON.parse(fs.readFileSync(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
 const firefoxRegistration = fs.readFileSync(new URL('./register-wallet-web-origins.mjs', import.meta.url), 'utf8')
-assert.equal(firefoxManifest.browser_specific_settings.gecko.id, 'wallet@pdaowallet.com')
+assert.equal(firefoxManifest.browser_specific_settings.gecko.id, 'pdaowallet-firefox-v2@pdaowallet.com')
+assert.equal(firefoxManifest.browser_specific_settings.gecko_android.strict_min_version, '154.0')
+assert.equal(createHash('sha1').update(firefoxManifest.browser_specific_settings.gecko.id).digest('hex'),
+  '704ca187eca8e2f38b2f77f9e55aaa295e52d542')
 assert.equal(firefoxManifest.background.scripts.includes('open-wallet.js'), true)
 assert.equal('service_worker' in firefoxManifest.background, false)
 assert.match(firefoxRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
 assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.com/)
-assert.match(firefoxRegistration, /firefoxRedirect = 'https:\/\/b5e8c2353dc9056fa1e75970e29862c4ae66729a\.extensions\.allizom\.org'/)
+assert.match(firefoxRegistration, /createHash\('sha1'\)\.update\(firefoxId\)\.digest\('hex'\)/)
 assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
 assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
 assert.match(firefoxRegistration, /name: 'Google', enabled: true/)
@@ -125,13 +129,13 @@ nextCallback = 'https://attacker.example/callback?code=example&state=transaction
 await assert.rejects(openChromeAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
 globalThis.chrome = undefined
 globalThis.window = { location: { protocol: 'moz-extension:' } }
-nextCallback = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback?code=example&state=transaction'
+nextCallback = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/callback?code=example&state=transaction'
 globalThis.browser = { identity: {
-  getRedirectURL: path => `https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/${path || ''}`,
+  getRedirectURL: path => `https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/${path || ''}`,
   launchWebAuthFlow: async () => nextCallback,
 } }
 assert.equal(isExtensionRuntime(), true)
-assert.equal(extensionAuthRedirectUri(), 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback')
+assert.equal(extensionAuthRedirectUri(), 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/callback')
 assert.equal(await openExtensionAuthUrl('https://tenant.example/authorize'), nextCallback)
 nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
 await assert.rejects(openExtensionAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)

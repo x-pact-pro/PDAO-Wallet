@@ -30,8 +30,18 @@ These warnings remain visible for Mozilla review.
 
 - Name: **PrivateDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
-- Gecko add-on ID: `wallet@pdaowallet.com`
+- Gecko add-on ID: `pdaowallet-firefox-v2@pdaowallet.com`
+- This is a new listing identity. Existing installs using the retired ID will
+  not receive updates from this listing.
+- Coinbase account API authorization is not part of this candidate. Import a
+  Coinbase Exchange balance-only CSV as a read-only snapshot, or watch a public
+  Coinbase Wallet address. Neither option needs a Coinbase API key; neither
+  grants signing or trading access.
 - Minimum Firefox version: `154.0`
+- Minimum Firefox for Android version: `154.0` (declared explicitly in
+  `browser_specific_settings.gecko_android`)
+- Update channel: public AMO listing; Firefox and Firefox for Android deliver
+  future signed versions automatically after Mozilla accepts each release.
 - License: MIT
 - Privacy policy: `https://pdaowallet.com/privacy.html`
 - Data categories declared by the manifest: authentication information,
@@ -57,5 +67,7 @@ python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
    source archive, completes the data-collection disclosure, and submits the
    listing. The account owner completes any CAPTCHA in the browser.
 3. Mozilla reviews and signs the package.
-4. After acceptance, install the signed add-on in Firefox and verify sign-in,
-   wallet connection, and read-only portfolio behavior before announcing it.
+4. Install the signed add-on in Firefox and Firefox for Android, then verify
+   sign-in, wallet connection, and read-only portfolio behavior before
+   announcing it. No local Android device is currently connected for this
+   release check.

@@ -1887,7 +1887,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
   const [action, setAction] = useState<VaultAction | null>(null)
   const [verifiedWalletId, setVerifiedWalletId] = useState<string | null>(null)
   const [storageError, setStorageError] = useState('')
-  const [importMode, setImportMode] = useState<'account' | 'watch' | null>(null)
+  const [importMode, setImportMode] = useState<'file' | 'watch' | null>(null)
   const exchangeEntry = useRef<HTMLButtonElement>(null)
   const watchEntry = useRef<HTMLButtonElement>(null)
   const closeExchangeImport = () => {
@@ -1909,10 +1909,10 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-exchange-entry-summary">
         <div>
-          <p>Import exchange balances or follow a public address without signing access.</p>
+          <p>Import a Coinbase balance statement or follow a public address without signing access.</p>
         </div>
         <div className="wallet-exchange-entry-actions">
-          <button type="button" ref={exchangeEntry} className="button-secondary" aria-expanded={importMode === 'account'} aria-controls="wallet-exchange-panel" onClick={() => setImportMode('account')}>Import exchange account</button>
+          <button type="button" ref={exchangeEntry} className="button-secondary" aria-expanded={importMode === 'file'} aria-controls="wallet-exchange-panel" onClick={() => setImportMode('file')}>Import Coinbase statement</button>
           <button type="button" ref={watchEntry} className="button-secondary" aria-expanded={importMode === 'watch'} aria-controls="wallet-exchange-panel" onClick={() => setImportMode('watch')}>Watch a public address</button>
         </div>
       </div>
@@ -1971,7 +1971,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
 
 function WalletExchangePanel({ accountScope, mode, onClose, onSignIn }: {
   accountScope: string
-  mode: 'account' | 'watch'
+  mode: 'file' | 'watch'
   onClose: () => void
   onSignIn?: () => void
 }) {

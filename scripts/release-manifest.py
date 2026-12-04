@@ -62,8 +62,8 @@ def check_firefox():
     expected_version = os.environ.get("PDAO_RELEASE_VERSION") or json.loads(Path("package.json").read_bytes())["version"]
     if manifest != source or manifest.get("manifest_version") != 3 or manifest.get("version") != expected_version:
         raise ValueError("Firefox package must contain the reviewed MV3 manifest")
-    if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "wallet@pdaowallet.com":
-        raise ValueError("Firefox package must retain its stable, registered extension ID")
+    if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "pdaowallet-firefox-v2@pdaowallet.com":
+        raise ValueError("Firefox package must use the new add-on listing identity")
     if manifest.get("background", {}).get("scripts") != ["open-wallet.js"]:
         raise ValueError("Firefox package must use its local background script")
     if "service_worker" in manifest.get("background", {}):
@@ -73,6 +73,9 @@ def check_firefox():
     gecko = manifest.get("browser_specific_settings", {}).get("gecko", {})
     if gecko.get("strict_min_version") != "154.0":
         raise ValueError("Firefox package requires Firefox 154 or later for its isolated WASM sandbox and data-collection declarations")
+    gecko_android = manifest.get("browser_specific_settings", {}).get("gecko_android", {})
+    if gecko_android.get("strict_min_version") != "154.0":
+        raise ValueError("Firefox Android package must explicitly support Firefox for Android 154 or later")
     if not {"authenticationInfo", "financialAndPaymentInfo", "personallyIdentifyingInfo"}.issubset(
         set(gecko.get("data_collection_permissions", {}).get("required", []))
     ):

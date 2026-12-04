@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { reconcileWalletConnectionClients, reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
 
@@ -13,7 +14,10 @@ const origins = [
   'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com',
 ]
-const firefoxRedirect = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org'
+const firefoxManifest = JSON.parse(await readFile(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
+const firefoxId = firefoxManifest.browser_specific_settings.gecko.id
+const firefoxRedirectId = createHash('sha1').update(firefoxId).digest('hex')
+const firefoxRedirect = `https://${firefoxRedirectId}.extensions.allizom.org`
 const walletLoginConnections = [
   { id: 'con_kJPHKMKfFIMl8vH2', name: 'Google', enabled: true },
   { id: 'con_CVlZCC4ScZmpAmwB', name: 'Twitter', enabled: false },
@@ -29,6 +33,7 @@ const retired = {
   callbacks: [
     'https://wallet.privatedao.org/auth/callback',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
+    'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback',
   ],
   web_origins: [
     'https://wallet.privatedao.org',
@@ -41,6 +46,7 @@ const retired = {
   allowed_logout_urls: [
     'https://wallet.privatedao.org/',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
+    'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/',
   ],
 }
 const publicRuntimeConfig = await readFile(new URL('../public/pdao-config.js', import.meta.url), 'utf8')

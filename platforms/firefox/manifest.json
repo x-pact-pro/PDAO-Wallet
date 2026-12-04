@@ -49,7 +49,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "wallet@pdaowallet.com",
+      "id": "pdaowallet-firefox-v2@pdaowallet.com",
       "strict_min_version": "154.0",
       "data_collection_permissions": {
         "required": [
@@ -58,6 +58,9 @@
           "personallyIdentifyingInfo"
         ]
       }
+    },
+    "gecko_android": {
+      "strict_min_version": "154.0"
     }
   },
   "sandbox": {

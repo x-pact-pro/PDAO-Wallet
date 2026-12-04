@@ -4,7 +4,7 @@ export const EXCHANGE_ACCOUNT_API = 'https://rhp4rjefsk.execute-api.us-east-1.am
 export const EXCHANGE_ACCOUNT_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const COINBASE_NATIVE_RETURN = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
 export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
-export const COINBASE_FIREFOX_RETURN = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/coinbase-import'
+export const COINBASE_FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
 const COINBASE_WEB_RETURNS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
   'https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com'])

@@ -13,7 +13,7 @@ const WEB_ORIGINS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.c
   'https://wallet.privatedao.org',
   'https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
 const CHROME_ID = 'abaojepdpaahppmjjiaclbpldkccpide'
-const FIREFOX_RETURN = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/coinbase-import'
+const FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
 const NATIVE_RETURN = 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback'
 const TTL = 600
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
