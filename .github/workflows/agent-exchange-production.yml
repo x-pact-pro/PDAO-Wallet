@@ -177,6 +177,10 @@ jobs:
       DEPLOY_SHA: ${{ needs.gate.outputs.deploy_sha }}
       ROLE_ARN: ${{ vars.AGENT_EXCHANGE_AWS_ROLE_ARN }}
     steps:
+      - name: Checkout gated revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.gate.outputs.deploy_sha }}
       - name: Set deployment paths
         run: |
           echo "PACKAGE_PATH=$RUNNER_TEMP/privatedao-agent-exchange.zip" >> "$GITHUB_ENV"
@@ -190,10 +194,6 @@ jobs:
           echo "PREVIOUS_LAMBDA_POLICY_SIDS_PATH=$RUNNER_TEMP/privatedao-agent-exchange.lambda-policy-sids.previous.json" >> "$GITHUB_ENV"
           echo "API_ID_PATH=$RUNNER_TEMP/privatedao-agent-exchange.api-id" >> "$GITHUB_ENV"
 
-      - name: Checkout gated revision
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ needs.gate.outputs.deploy_sha }}
       - name: Resolve supported Lambda runtime
         run: |
           set -euo pipefail
