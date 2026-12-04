@@ -3,16 +3,8 @@
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
-const HELIUS_SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const API_KEY = /^[A-Za-z0-9_-]{16,256}$/
-const SHYFT_API_KEY = /^[\x21-\x7e]{1,512}$/
-const RPC_SECRET_FIELDS = [
-  'HELIUS_API_KEY',
-  'ALCHEMY_API_KEY',
-  'SHYFT_API_KEY',
-  'AGENT_GATEWAY_SOLANA_RPC_PRIMARY',
-  'AGENT_GATEWAY_SOLANA_WS_PRIMARY',
-]
+const RPC_SECRET_FIELDS = ['ALCHEMY_API_KEY']
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -41,7 +33,7 @@ const CHAIN_ID = Object.freeze({
 })
 const MAX_BODY_BYTES = 32 * 1024
 const MAX_UPSTREAM_BYTES = 1024 * 1024
-const MAX_HELIUS_BYTES = 4 * 1024 * 1024
+const MAX_SOLANA_DAS_BYTES = 4 * 1024 * 1024
 const BALANCE_PAGE_SIZE = 30
 const SOLANA_ASSET_PAGE_SIZE = 1000
 const SOLANA_ASSET_MAX_PAGE = 100
@@ -56,8 +48,6 @@ const SLIPPAGE_SCALE = 1_000_000n
 let secretsClient
 let secretCache
 let secretLoad
-let heliusSecretCache
-let heliusSecretLoad
 let lifiSecretCache
 let lifiSecretLoad
 let lifiChainCache
@@ -132,39 +122,10 @@ async function readAlchemyKey(arn) {
   })
   let values
   try { values = JSON.parse(response.SecretString) } catch { throw Error() }
-  // This is shared with jupiterRpc.cjs, which reads the Solana provider fields
-  // from the same secret. Validate the object against the shared field allowlist
-  // while validating the Alchemy credential used by this module below.
   if (!exactFields(values, RPC_SECRET_FIELDS) ||
-      typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY) ||
-      (values.SHYFT_API_KEY !== undefined &&
-        (typeof values.SHYFT_API_KEY !== 'string' || !SHYFT_API_KEY.test(values.SHYFT_API_KEY)))) throw Error()
+      typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY)) throw Error()
   secretCache = { arn, key: values.ALCHEMY_API_KEY, until: Date.now() + 60_000 }
   return values.ALCHEMY_API_KEY
-}
-async function heliusKey() {
-  const arn = process.env.HELIUS_SPR_SECRET_ARN || ''
-  if (!HELIUS_SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
-  if (heliusSecretCache?.arn === arn && heliusSecretCache.until > Date.now()) return heliusSecretCache.key
-  if (heliusSecretLoad?.arn === arn) return heliusSecretLoad.promise
-  const promise = readHeliusKey(arn)
-  heliusSecretLoad = { arn, promise }
-  try { return await promise }
-  catch { throw Object.assign(Error(), { configurationFailure: true }) }
-  finally { if (heliusSecretLoad?.promise === promise) heliusSecretLoad = undefined }
-}
-async function readHeliusKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secretsClient ??= new SecretsManagerClient({})
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
-  let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
-  if (!exactFields(values, ['HELIUS_API_KEY']) || typeof values.HELIUS_API_KEY !== 'string' ||
-      !API_KEY.test(values.HELIUS_API_KEY)) throw Error()
-  heliusSecretCache = { arn, key: values.HELIUS_API_KEY, until: Date.now() + 60_000 }
-  return values.HELIUS_API_KEY
 }
 async function readLimited(response, limit) {
   const declared = Number(response.headers.get('content-length'))
@@ -767,7 +728,14 @@ function dasMetadata(asset) {
     metadata.image,
     ...files.flatMap(file => [object(file).cdn_uri, object(file).uri]),
   ]
-  const image = imageCandidates.find(value => safeString(value, 2048) && value.startsWith('https://')) || ''
+  const image = imageCandidates.find(value => {
+    if (!safeString(value, 2048) || !value.startsWith('https://')) return false
+    try {
+      const host = new URL(value).hostname.toLowerCase()
+      return host !== 'helius-rpc.com' && !host.endsWith('.helius-rpc.com') &&
+        host !== 'helius.xyz' && !host.endsWith('.helius.xyz')
+    } catch { return false }
+  }) || ''
   return {
     ...(name ? { name } : {}),
     ...(symbol ? { symbol } : {}),
@@ -804,9 +772,9 @@ function sanitizeDasAsset(asset, owner) {
     owner,
   }
 }
-async function heliusRequest(method, params, key, { limit = MAX_UPSTREAM_BYTES, parse = JSON.parse } = {}) {
+async function alchemySolanaRequest(method, params, key, { limit = MAX_UPSTREAM_BYTES, parse = JSON.parse } = {}) {
   const id = Date.now() % 2_000_000_000
-  const url = `https://mainnet.helius-rpc.com/?api-key=${key}`
+  const url = `https://solana-mainnet.g.alchemy.com/v2/${key}`
   const { value, raw } = await fetchJson(url, {
     method: 'POST', body: { jsonrpc: '2.0', id, method, params },
     headers: { 'content-type': 'application/json' }, limit, timeout: 12_000, parse,
@@ -823,22 +791,20 @@ async function solanaAssets(body, reply) {
     marketDiagnostic('request', 'invalid_solana_assets_request')
     return reply(400, { error: 'market_assets_invalid_request' })
   }
-  let helius
-  try { helius = await heliusKey() }
+  let alchemy
+  try { alchemy = await alchemyKey() }
   catch {
-    marketDiagnostic('provider_setup', 'helius_secret_unavailable')
+    marketDiagnostic('provider_setup', 'alchemy_secret_unavailable')
     return reply(503, { error: 'market_backend_unavailable' })
   }
   const page = body.page ?? 1
   try {
-    const result = await heliusRequest('getAssetsByOwner', {
+    const result = await alchemySolanaRequest('getAssetsByOwner_v2', {
       ownerAddress: body.address,
       page,
       limit: SOLANA_ASSET_PAGE_SIZE,
-      options: { showFungible: true, showGrandTotal: true, showZeroBalance: false },
-    }, helius, { limit: MAX_HELIUS_BYTES, parse: parseJsonPreservingLargeIntegers })
-    // Keep accepting both DAS response envelopes while using getAssetsByOwner
-    // as the canonical wallet inventory method.
+      options: { showFungible: true, showNativeBalance: true },
+    }, alchemy, { limit: MAX_SOLANA_DAS_BYTES, parse: parseJsonPreservingLargeIntegers })
     const inventory = isObject(result?.assets) ? result.assets : result
     const lastIndexedSlot = inventory?.last_indexed_slot ?? result?.last_indexed_slot
     if (!isObject(inventory) || !Array.isArray(inventory.items) ||
@@ -866,7 +832,7 @@ async function solanaAssets(body, reply) {
     return reply(200, {
       network: 'solana-mainnet',
       address: body.address,
-      provider: 'helius-das',
+      provider: 'alchemy-das',
       page,
       total: inventory.total,
       ...(lastIndexedSlot !== undefined ? { lastIndexedSlot } : {}),
@@ -876,7 +842,7 @@ async function solanaAssets(body, reply) {
       capturedAt: new Date().toISOString(),
     })
   } catch (error) {
-    marketDiagnostic('helius_das', error?.providerStatus === 429
+    marketDiagnostic('alchemy_das', error?.providerStatus === 429
       ? 'provider_throttled'
       : error?.providerStatus === 400 ? 'provider_rejected_request'
         : error?.providerFailure ? 'provider_network_failure'
@@ -885,22 +851,11 @@ async function solanaAssets(body, reply) {
   }
 }
 async function alchemySolanaNative(address, key) {
-  const request = async (method, params) => {
-    const id = Date.now() % 2_000_000_000
-    const url = `https://solana-mainnet.g.alchemy.com/v2/${key}`
-    const { value, raw } = await fetchJson(url, {
-      method: 'POST', body: { jsonrpc: '2.0', id, method, params },
-      headers: { 'content-type': 'application/json' }, timeout: 7000,
-      parse: parseJsonPreservingLargeIntegers,
-    })
-    if (raw.includes(key) || value?.jsonrpc !== '2.0' || value?.id !== id ||
-        Object.hasOwn(value, 'result') === Object.hasOwn(value, 'error')) throw Error()
-    if (value.error) throw Object.assign(Error(), { providerStatus: [-32005, -32429].includes(value.error.code) ? 429 : 502 })
-    return value.result
-  }
   const [genesis, result] = await Promise.all([
-    request('getGenesisHash', []),
-    request('getBalance', [address, { commitment: 'confirmed' }]),
+    alchemySolanaRequest('getGenesisHash', [], key, { timeout: 7000 }),
+    alchemySolanaRequest('getBalance', [address, { commitment: 'confirmed' }], key, {
+      timeout: 7000, parse: parseJsonPreservingLargeIntegers,
+    }),
   ])
   const balance = dasBalance(object(result).value)
   if (genesis !== SOLANA_MAINNET_GENESIS || !isObject(result) ||

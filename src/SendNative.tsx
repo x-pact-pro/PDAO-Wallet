@@ -52,7 +52,7 @@ function onAccountChange(account: TransferAccount | undefined, invalidate: () =>
 
 const fromBase64 = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0))
 
-async function signReviewedTransfer(account: TransferAccount, review: NativeReview, passphrase: string) {
+async function signReviewedTransfer(account: TransferAccount, review: NativeReview, passphrase?: string) {
   if (review.chain === 'solana') {
     const prepared: PreparedSolanaTransaction = { transactionBase64: review.preparedBase64, version: 'legacy', requiredSigners: [review.intent.from] }
     const wire = account.external?.chain === 'solana'
@@ -121,6 +121,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const [recipient, setRecipient] = useState('')
   const [amount, setAmount] = useState('')
   const [passphrase, setPassphrase] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [review, setReview] = useState<ReviewedAccount | null>(null)
   const [observation, setObservation] = useState<NativeObservation | null>(null)
   const [recoveryHash, setRecoveryHash] = useState('')
@@ -135,6 +136,22 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const pending = observation?.pending
   const pendingNetwork = pending && transferNetwork(pending.chain, pending.network)
   const status = observation?.status
+
+  useEffect(() => {
+    if (!selected?.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    setLocalWalletUnlocked(false)
+    setPassphrase('')
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(selected.local!.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [selected?.local?.id])
 
   function invalidate() {
     revision.current++
@@ -270,6 +287,10 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
 
   function send() {
     if (!review) return
+    if (selected?.local && !localWalletUnlocked) {
+      setError('Unlock PDAO Wallet on this device before signing the reviewed transfer.')
+      return
+    }
     const saved = review
     void run(async () => {
       setReview(null)
@@ -284,7 +305,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
           }
           await submitNativeTransfer({
             rpc, review: saved.transfer, storage: window.localStorage, assertCurrent: () => assertCurrent(saved),
-            externalEvm: externalEvmRead(saved.account), sign: () => signReviewedTransfer(saved.account, saved.transfer, passphrase),
+            externalEvm: externalEvmRead(saved.account), sign: () => signReviewedTransfer(saved.account, saved.transfer),
             onPending: () => window.dispatchEvent(new Event(nativePendingKey)),
             onWalletHandoff: (reserved, response) => {
               // Once reserved, an external prompt may outlive this screen. Recovery remains read-only.
@@ -296,6 +317,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
             },
           })
         } catch (reason) {
+          if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
           const stored = readNativePending(window.localStorage)
           setObservation(stored ? { pending: stored, status: 'pending' } : null)
           window.dispatchEvent(new Event(nativePendingKey))
@@ -325,7 +347,21 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   function selectAccount(id: string) {
     invalidate()
     setPassphrase('')
+    setLocalWalletUnlocked(false)
     setAccountId(id)
+  }
+
+  async function unlockSelectedWallet() {
+    if (!selected?.local || !passphrase || disabled) return
+    setError('')
+    try {
+      const { unlockWallet } = await import('./lib/walletVault')
+      await unlockWallet(selected.local, passphrase)
+      setPassphrase('')
+      setLocalWalletUnlocked(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not unlock this wallet on this device.')
+    }
   }
 
   const disabled = busy || Boolean(pending) || Boolean(storageError)
@@ -359,8 +395,13 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
         <span>{currentReview.chain === 'evm' ? 'Maximum network fee' : 'Network fee'} <b>{nativeFeeLabel(currentReview.chain, currentReview.feeUnits, evmTransferNetwork(currentReview.intent.network ?? 'ethereum'))}</b></span>
         <span>Maximum total debit <b>{nativeMaximumDebitLabel(currentReview)}</b></span>
         {selected?.external?.chain === 'evm' && <small>Check the amount, recipient and fee limit in your wallet’s approval screen.</small>}
-        {selected?.local && <label className="send-field">Wallet passphrase<input disabled={disabled} type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Used locally to sign" /></label>}
-        <button className="button-primary" onClick={send} disabled={disabled || Boolean(selected?.local && !passphrase)}>Sign and send <ArrowUpRight size={15} /></button>
+        {selected?.local && !localWalletUnlocked && <div className="send-unlock">
+          <label className="send-field">Unlock PDAO Wallet on this device<input disabled={disabled} type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>
+          <button type="button" className="button-secondary" disabled={disabled || !passphrase} onClick={() => void unlockSelectedWallet()}>Unlock once</button>
+          <small>Unlock stays in memory until five minutes of inactivity or page close. You still approve each transfer here.</small>
+        </div>}
+        {selected?.local && localWalletUnlocked && <small role="status">Wallet unlocked on this device. Review and approve this transfer below.</small>}
+        <button className="button-primary" onClick={send} disabled={disabled || Boolean(selected?.local && !localWalletUnlocked)}>Sign and send <ArrowUpRight size={15} /></button>
         <button type="button" className="button-secondary" onClick={invalidate} disabled={disabled}>Cancel review</button>
       </div> : <button className="button-primary send-prepare" onClick={prepare} disabled={disabled || !selected || !recipient.trim() || !amount.trim()}>
         {busy ? 'Preparing or signing transfer…' : 'Review transfer'} <ArrowRight size={15} />

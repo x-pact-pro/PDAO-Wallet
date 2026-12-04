@@ -61,14 +61,16 @@ function showTime(ms: number) {
   return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>
 }
 
-function Checkout({ wallet, owner, local, initialLink }: {
-  wallet: Parameters<typeof readWalletConnectPayOptions>[1]; owner: string; local: boolean; initialLink?: string
+function Checkout({ wallet, owner, local, localRecord, initialLink }: {
+  wallet: Parameters<typeof readWalletConnectPayOptions>[1]; owner: string; local: boolean
+  localRecord?: WalletRecord; initialLink?: string
 }) {
   const [link, setLink] = useState(initialLink ?? '')
   const [step, setStep] = useState<Step>({ kind: 'entry' })
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [recent, setRecent] = useState<Recovery[]>([])
   const [now, setNow] = useState(Date.now)
   const errorId = useId()
@@ -78,6 +80,19 @@ function Checkout({ wallet, owner, local, initialLink }: {
   const deadlines = step.kind === 'options' ? [step.checkout.expiresAt, ...step.checkout.options.map(option => option.expiresAt)] : expiry ? [expiry] : []
   const nextDeadline = Math.min(...deadlines.filter(deadline => deadline > now))
   useLayoutEffect(() => () => { active.current?.abort() }, [])
+  useEffect(() => {
+    if (!local || !localRecord) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    let current = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (current) setLocalWalletUnlocked(isWalletSessionUnlocked(localRecord.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { current = false; window.clearInterval(timer) }
+  }, [local, localRecord?.id])
   useEffect(() => {
     let current = true
     lastAttempts(owner).then(rows => { if (current) setRecent(rows) }).catch(() => {
@@ -106,6 +121,13 @@ function Checkout({ wallet, owner, local, initialLink }: {
       if (active.current === controller) { active.current = null; if (!controller.signal.aborted) setBusy('') }
     }
   }
+  const unlockLocalWallet = () => run('Unlocking this wallet on this device…', async () => {
+    if (!localRecord || !passphrase) throw Error('Enter the wallet passphrase to unlock it on this device.')
+    const { unlockWallet } = await import('./lib/walletVault')
+    await unlockWallet(localRecord, passphrase)
+    setPassphrase('')
+    setLocalWalletUnlocked(true)
+  })
   useEffect(() => { if (expired) setPassphrase('') }, [expired])
   const reset = () => {
     active.current?.abort(); active.current = null
@@ -134,9 +156,8 @@ function Checkout({ wallet, owner, local, initialLink }: {
     setStep({ kind: 'review', review })
   })
   const sign = (review: Review) => run('Waiting for wallet approval…', async signal => {
-    const unlock = local ? passphrase : undefined
-    setPassphrase('')
     if (review.expiresAt <= Date.now()) throw Error('The reviewed authorization has expired.')
+    if (local && !localWalletUnlocked) throw Error('Unlock this wallet once before signing the reviewed payment.')
     const original = await paymentAttempt(review.paymentId)
     signal.throwIfAborted()
     if (original) {
@@ -144,7 +165,7 @@ function Checkout({ wallet, owner, local, initialLink }: {
       statusOnly(review.paymentId)
       return
     }
-    const signed = await signWalletConnectPay(review, wallet, signal, unlock)
+    const signed = await signWalletConnectPay(review, wallet, signal)
     signal.throwIfAborted()
     setStep({ kind: 'signed', review, signed })
   })
@@ -197,11 +218,18 @@ function Checkout({ wallet, owner, local, initialLink }: {
         <dt>Valid after</dt><dd>{step.review.validAfter === 0 ? 'Immediately' : showTime(step.review.validAfter)}</dd>
         <dt>Nonce</dt><dd><bdi>{step.review.nonce}</bdi></dd>
       </dl></details>
-      <p>{step.kind === 'review' ? local ? 'Unlock this wallet to sign one authorization on this device. You submit it in a separate step.' : 'Your wallet will ask you to sign one EIP-3009 authorization for this transfer. You submit it in a separate step.' :
+      <p>{step.kind === 'review' ? local ? localWalletUnlocked
+        ? 'Review this EIP-3009 authorization, then approve its signature here. Submitting it is a separate step.'
+        : 'Unlock this wallet once on this device. The wallet stays unlocked for up to five minutes of inactivity; each payment still needs your approval.'
+        : 'Your wallet will ask you to sign one EIP-3009 authorization for this transfer. You submit it in a separate step.' :
         'Authorization signed. Submitting sends it to WalletConnect Pay. This device saves the payment reference for status checks.'}</p>
-      {local && step.kind === 'review' && !expired && <label>Unlock paying wallet<input type="password" autoComplete="current-password"
-        disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
-      {step.kind === 'review' ? <button type="button" className="button-primary" disabled={Boolean(busy) || expired || (local && !passphrase)} onClick={() => void sign(step.review)}>Sign payment authorization</button>
+      {local && step.kind === 'review' && !expired && !localWalletUnlocked && <>
+        <label>Wallet passphrase<input type="password" autoComplete="current-password"
+          disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>
+        <button type="button" className="button-secondary" disabled={Boolean(busy) || !passphrase} onClick={() => void unlockLocalWallet()}>Unlock once</button>
+      </>}
+      {local && step.kind === 'review' && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review and approve each payment signature here.</p>}
+      {step.kind === 'review' ? <button type="button" className="button-primary" disabled={Boolean(busy) || expired || (local && !localWalletUnlocked)} onClick={() => void sign(step.review)}>Sign payment authorization</button>
         : <button type="button" className="button-primary" disabled={Boolean(busy) || expired} onClick={() => void submit(step.review, step.signed)}>Submit signed payment</button>}
     </section>}
     {step.kind === 'status' && <section aria-label="WalletConnect payment status">
@@ -264,7 +292,7 @@ export default function WalletConnectPay({ connectedWallets, records, accountSco
         {record && <label>Payment network<select value={chain} onChange={event => setChain(event.target.value === '8453' ? 8453 : 1)}>
           <option value={1}>Ethereum Mainnet</option><option value={8453}>Base Mainnet</option></select></label>}
         {wallet && owner && <Checkout key={JSON.stringify([owner, choice, external && getWalletProviderId(external.provider)])}
-          wallet={wallet} owner={owner} local={Boolean(record)} initialLink={initialLink} />}
+          wallet={wallet} owner={owner} local={Boolean(record)} localRecord={record} initialLink={initialLink} />}
       </>}
     </div>}</div>
   </section>

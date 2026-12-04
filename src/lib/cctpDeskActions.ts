@@ -81,7 +81,7 @@ export async function prepareBridgeStep(step: 'source' | 'receive', intent: Cctp
   ] }
 }
 
-export async function submitBridgeStep(review: BridgeReview, intent: CctpIntent, payer: DeskPayer, passphrase: string,
+export async function submitBridgeStep(review: BridgeReview, intent: CctpIntent, payer: DeskPayer, passphrase: string | undefined,
   persist: (submission: BridgeSubmission) => void, assertCurrent: () => void, signal: AbortSignal) {
   assertCurrent()
   if (review.network === 'ethereum') {

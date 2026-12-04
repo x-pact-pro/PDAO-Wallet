@@ -17,7 +17,7 @@ export function selectMarketLeg(pair: MarketPair, leg: MarketLeg, token: TradeTo
 
 export function localMarketRoute({ pay, receive }: MarketPair): 'jupiter' | 'ethereum' | undefined {
   if (pay.chain !== receive.chain || tradeTokenKey(pay) === tradeTokenKey(receive)) return
-  if (pay.chain === 'solana') return pay.address === NATIVE_SOL_ADDRESS || receive.address === NATIVE_SOL_ADDRESS ? 'jupiter' : undefined
+  if (pay.chain === 'solana') return 'jupiter'
   const addresses = [pay.address.toLowerCase(), receive.address.toLowerCase()]
   if (addresses.includes(NATIVE_ETH_ADDRESS) && addresses.includes(ETH_USDC_ADDRESS.toLowerCase())) return 'ethereum'
 }

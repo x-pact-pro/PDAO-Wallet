@@ -22,7 +22,7 @@ export type InspectedSwap = Readonly<{
 
 type RouteAccounts = Readonly<{
   payer: string; source: string; destination: string; wsol: string
-  tokenAccount: string; token: ReturnType<typeof jupiterSwapToken>
+  endpoints: Map<string, { address: string; token: ReturnType<typeof jupiterSwapToken> }>
   transit: Map<string, TransitAccount>; volume: string | null
 }>
 type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
@@ -50,7 +50,8 @@ async function inspectRoute(instruction: TransactionInstruction, intent: Jupiter
       (inputMint !== null && key(instruction, inputMint) !== intent.inputMint) || key(instruction, outputMint) !== intent.outputMint ||
       key(instruction, event) !== EVENT_AUTHORITY || key(instruction, event + 1) !== JUPITER ||
       !await matchesJupiterRouteAccounts(layout, data, i => key(instruction, i), i => keys[i].isWritable, JUPITER,
-        intent.inputMint === SOL_MINT ? SPL : accounts.token.program, intent.outputMint === SOL_MINT ? SPL : accounts.token.program))
+        intent.inputMint === SOL_MINT ? SPL : accounts.endpoints.get(intent.inputMint)!.token.program,
+        intent.outputMint === SOL_MINT ? SPL : accounts.endpoints.get(intent.outputMint)!.token.program))
     throw new Error('Jupiter route accounts do not match the reviewed wallet, mints or destination.')
 
   const args = shared ? 9 : 8
@@ -92,18 +93,22 @@ function inspectSimulation(
       !preTokenBalances || !postTokenBalances || fee == null || !innerInstructions)
     throw new Error('Solana RPC did not return the account and inner-instruction evidence needed to inspect this order.')
   if (fee < 0n || fee > maxNetworkFee) throw new Error('Simulated network fee exceeds the reviewed fee ceiling.')
-  const { tokenAccount, token, wsol, payer, transit, volume } = accounts
-  const walletAccounts = new Set([payer, wsol, tokenAccount])
+  const { endpoints, wsol, payer, transit, volume } = accounts
+  const endpointAccounts = new Map([...endpoints.values()].map(endpoint => [endpoint.address, endpoint.token]))
+  const walletAccounts = new Set([payer, wsol, ...endpointAccounts.keys()])
   function balances(rows: TokenBalance[]) {
     const byAccount = new Map<string, bigint>()
     for (const row of rows) {
       const address = keys[row.accountIndex]
       if (!address || !row.owner || !row.programId || !/^\d{1,20}$/.test(row.uiTokenAmount.amount))
         throw new Error('Solana RPC returned incomplete token account evidence.')
-      if (address === tokenAccount || address === wsol) {
-        if (byAccount.has(address) || row.owner !== payer || row.programId !== (address === tokenAccount ? token.program : SPL) ||
-            row.mint !== (address === tokenAccount ? token.mint : SOL_MINT) ||
-            row.uiTokenAmount.decimals !== (address === tokenAccount ? token.decimals : 9))
+      const endpoint = endpointAccounts.get(address)
+      if (endpoint || address === wsol) {
+        const expectedMint = endpoint?.mint ?? SOL_MINT
+        const expectedProgram = endpoint?.program ?? SPL
+        const expectedDecimals = endpoint?.decimals ?? 9
+        if (byAccount.has(address) || row.owner !== payer || row.programId !== expectedProgram ||
+            row.mint !== expectedMint || row.uiTokenAmount.decimals !== expectedDecimals)
           throw new Error('Simulated swap token accounts do not match the reviewed wallet and mints.')
       }
       const intermediate = transit.get(address)
@@ -118,7 +123,9 @@ function inspectSimulation(
     return byAccount
   }
   const before = balances(preTokenBalances), after = balances(postTokenBalances)
-  if (!after.has(tokenAccount) || after.has(wsol)) throw new Error('Swap did not leave the reviewed token account and unwrapped SOL.')
+  if ([...endpoints.keys()].some(mint => !after.has(endpoints.get(mint)!.address)) ||
+      ([intent.inputMint, intent.outputMint].includes(SOL_MINT) ? after.has(wsol) : before.get(wsol) !== after.get(wsol)))
+    throw new Error('Swap did not leave the reviewed token accounts and native SOL in the expected state.')
   const lamportDelta = (address: string) => {
     const index = keys.indexOf(address)
     if (index < 0 || typeof preBalances[index] !== 'bigint' || typeof postBalances[index] !== 'bigint')
@@ -126,7 +133,7 @@ function inspectSimulation(
     return postBalances[index] - preBalances[index]
   }
   for (const address of walletAccounts) {
-    if (address !== payer && address !== tokenAccount && address !== wsol && !transit.has(address) &&
+    if (address !== payer && !endpointAccounts.has(address) && address !== wsol && !transit.has(address) &&
         (before.get(address) !== after.get(address) || lamportDelta(address) !== 0n))
       throw new Error('Simulation changed an unrelated wallet token account.')
   }
@@ -163,14 +170,16 @@ function inspectSimulation(
       paidVolumeRent = volumeRent
       continue
     }
-    if ((program !== SPL && program !== token.program) || (parsed.type !== 'transfer' && parsed.type !== 'transferChecked'))
-      throw new Error('Jupiter route attempted an unexpected operation on a wallet account.')
     const { source, destination, authority } = info
-    const tokenLeg = source === tokenAccount || destination === tokenAccount
+    const sourceToken = typeof source === 'string' ? endpointAccounts.get(source) : undefined
+    const destinationToken = typeof destination === 'string' ? endpointAccounts.get(destination) : undefined
+    const endpointToken = sourceToken ?? destinationToken
+    if ((program !== SPL && program !== endpointToken?.program) || (parsed.type !== 'transfer' && parsed.type !== 'transferChecked'))
+      throw new Error('Jupiter route attempted an unexpected operation on a wallet account.')
     const checkedDecimals = (info.tokenAmount as { decimals?: unknown } | undefined)?.decimals
-    if (program !== (tokenLeg ? token.program : SPL) || (program === TOKEN_2022 &&
-        (parsed.type !== 'transferChecked' || info.mint !== token.mint ||
-          (checkedDecimals !== token.decimals && checkedDecimals !== BigInt(token.decimals)))))
+    if (program !== (endpointToken?.program ?? SPL) || (program === TOKEN_2022 &&
+        (parsed.type !== 'transferChecked' || info.mint !== endpointToken?.mint ||
+          (checkedDecimals !== endpointToken?.decimals && checkedDecimals !== BigInt(endpointToken!.decimals)))))
       throw new Error('Simulated transfer program or mint differs from the reviewed swap.')
     const rawAmount = parsed.type === 'transfer' ? info.amount : (info.tokenAmount as { amount?: unknown } | undefined)?.amount
     if (typeof rawAmount !== 'string' || !/^\d{1,20}$/.test(rawAmount)) throw new Error('Simulation omitted a swap transfer amount.')
@@ -209,13 +218,22 @@ function inspectSimulation(
   const received = grossReceived - outputFee
   if (spent !== intent.inputAmount || received < intent.minimumOutput) throw new Error('Simulated route transfers do not match the reviewed input and minimum output.')
 
-  const tokenDelta = after.get(tokenAccount)! - (before.get(tokenAccount) ?? 0n)
-  const tokenRent = lamportDelta(tokenAccount)
-  const totalRent = tokenRent + intermediateRent + (volumeClosed ? 0n : paidVolumeRent)
+  let endpointRent = 0n
+  for (const [mint, endpoint] of endpoints) {
+    const delta = after.get(endpoint.address)! - (before.get(endpoint.address) ?? 0n)
+    const rent = lamportDelta(endpoint.address)
+    if (rent < 0n || (before.has(endpoint.address) && rent !== 0n) ||
+        (mint === intent.inputMint && delta !== -spent) || (mint === intent.outputMint && delta !== received))
+      throw new Error('Simulated input or output token balance differs from the reviewed swap.')
+    endpointRent += rent
+  }
+  const totalRent = endpointRent + intermediateRent + (volumeClosed ? 0n : paidVolumeRent)
   const solDelta = lamportDelta(payer) + lamportDelta(wsol) + totalRent + fee
-  if (tokenRent < 0n || totalRent > maxAccountRent || (before.has(tokenAccount) && tokenRent !== 0n) ||
-      (intent.inputMint === SOL_MINT ? wrapped !== spent || solDelta !== -spent || tokenDelta !== received
-        : tokenDelta !== -spent || solDelta !== received))
+  const expectedSolDelta = intent.inputMint === SOL_MINT ? -spent : intent.outputMint === SOL_MINT ? received : 0n
+  if (totalRent > maxAccountRent ||
+      (intent.inputMint === SOL_MINT && wrapped !== spent) ||
+      (intent.inputMint !== SOL_MINT && intent.outputMint !== SOL_MINT && wrapped !== 0n) ||
+      solDelta !== expectedSolDelta)
     throw new Error('Simulated wallet SOL, token amount or account rent differs from the reviewed swap.')
 }
 
@@ -247,12 +265,16 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   const derive = async (mint: string, program: string) => (await PublicKey.findProgramAddress(
     [payer.toBytes(), new PublicKey(program).toBytes(), new PublicKey(mint).toBytes()], new PublicKey(ATA),
   ))[0].toBase58()
-  const token = jupiterSwapToken(intent)
-  if (token.program === TOKEN_2022) {
-    const current = await readJupiterSwapMint(connection, token.mint)
-    if (current.program !== token.program || current.decimals !== token.decimals) throw new Error('The reviewed mint changed.')
+  const endpoints = new Map<string, { address: string; token: ReturnType<typeof jupiterSwapToken> }>()
+  for (const mint of [intent.inputMint, intent.outputMint]) {
+    if (mint === SOL_MINT) continue
+    const token = jupiterSwapToken(intent, mint)
+    const current = await readJupiterSwapMint(connection, mint)
+    if (current.program !== token.program || current.decimals !== token.decimals)
+      throw new Error('A reviewed token mint changed. Request a fresh quote.')
+    endpoints.set(mint, { address: await derive(mint, token.program), token })
   }
-  const [wsol, tokenAccount] = await Promise.all([derive(SOL_MINT, SPL), derive(token.mint, token.program)])
+  const wsol = await derive(SOL_MINT, SPL)
   const keyList = message.getAccountKeys({ accountKeysFromLookups })
   const addresses = Array.from({ length: keyList.length }, (_, index) => keyList.get(index)!.toBase58())
   if (intent.excludePumpAmm && addresses.some(address => address === PUMP_AMM))
@@ -273,11 +295,13 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     if (current.program !== SPL) throw new Error('Unsupported intermediate token program.')
     transit.set(address, { mint, decimals: current.decimals, credit: 0n, used: false })
   }))
-  const derivedVolume = token.program === TOKEN_2022 && route?.keys.some(k => k.pubkey.toBase58() === PUMP_AMM)
+  const derivedVolume = [...endpoints.values()].some(endpoint => endpoint.token.program === TOKEN_2022) &&
+    route?.keys.some(k => k.pubkey.toBase58() === PUMP_AMM)
     ? await pumpVolumeAccount(payer) : null
   const volume = derivedVolume && writableRouteKey(derivedVolume) ? derivedVolume : null
-  const accounts = { payer: intent.payer, wsol, token, tokenAccount, transit, volume,
-    source: intent.inputMint === SOL_MINT ? wsol : tokenAccount, destination: intent.outputMint === SOL_MINT ? wsol : tokenAccount }
+  const accounts = { payer: intent.payer, wsol, endpoints, transit, volume,
+    source: intent.inputMint === SOL_MINT ? wsol : endpoints.get(intent.inputMint)!.address,
+    destination: intent.outputMint === SOL_MINT ? wsol : endpoints.get(intent.outputMint)!.address }
   const programs = new Set<string>(), created = new Set<string>(), compute = new Map<number, bigint>()
   let routeIndex = -1, wrapped = 0n, synced = false, closed = false
   for (const [index, instruction] of instructions.entries()) {
@@ -299,12 +323,13 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
         break
       }
       case ATA: {
-        const address = at(3) === SOL_MINT ? wsol : at(3) === token.mint ? tokenAccount :
-          transit.get(at(1))?.mint === at(3) ? at(1) : undefined
+        const endpoint = endpoints.get(at(3))
+        const intermediateAddress = transit.get(at(1))?.mint === at(3) ? at(1) : undefined
+        const address = at(3) === SOL_MINT ? wsol : endpoint?.address ?? intermediateAddress
         if (routeIndex >= 0 || !address || created.has(address) || data.length > 1 || ![0, 1].includes(data[0] ?? 0) ||
             (keys.length !== 6 && !(keys.length === 7 && at(6) === 'SysvarRent111111111111111111111111111111111')) ||
             at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== intent.payer || at(4) !== SYSTEM ||
-            at(5) !== (address === tokenAccount ? token.program : SPL)) reject('token-account-setup')
+            at(5) !== (endpoint?.token.program ?? SPL)) reject('token-account-setup')
         created.add(address!)
         break
       }
@@ -321,7 +346,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
         if (data.length === 1 && data[0] === 17 && keys.length === 1 && at(0) === wsol &&
             intent.inputMint === SOL_MINT && routeIndex < 0 && wrapped === intent.inputAmount && !synced) { synced = true; break }
         if (data.length === 1 && data[0] === 9 && keys.length === 3 && at(0) === wsol &&
-            at(1) === intent.payer && at(2) === intent.payer && routeIndex >= 0 && !closed) { closed = true; break }
+            at(1) === intent.payer && at(2) === intent.payer && routeIndex >= 0 && !closed &&
+            [intent.inputMint, intent.outputMint].includes(SOL_MINT)) { closed = true; break }
         reject(data[0] === 17 ? 'token-sync' : data[0] === 9 ? 'token-cleanup' : 'token-operation')
         break
       case JUPITER:
@@ -333,7 +359,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
         throw new Error(`Swap contains an unapproved top-level program: ${program}`)
     }
   }
-  if (routeIndex < 0 || !closed || (intent.inputMint === SOL_MINT && !synced))
+  const swapsSol = [intent.inputMint, intent.outputMint].includes(SOL_MINT)
+  if (routeIndex < 0 || (swapsSol && !closed) || (intent.inputMint === SOL_MINT && !synced))
     throw new Error('Swap lacks the reviewed Jupiter route or expected SOL wrapping and cleanup.')
   const price = compute.get(3) ?? 0n
   const limit = compute.get(2)
@@ -342,7 +369,7 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   if (priorityFee > intent.maxPriorityFee) throw new Error('Swap compute fee exceeds the reviewed priority fee ceiling.')
   const maxNetworkFee = intent.maxSignatureFee + priorityFee
   // The associated account program adds ImmutableOwner to a Token-2022 ATA.
-  const extended = token.program === TOKEN_2022 && created.has(tokenAccount) ? 1 : 0
+  const extended = [...endpoints.values()].filter(endpoint => endpoint.token.program === TOKEN_2022 && created.has(endpoint.address)).length
   const classic = created.size - extended
   const [classicRent, extendedRent, volumeRent] = await Promise.all([
     classic ? connection.getMinimumBalanceForRentExemption(165, 'confirmed') : 0n,

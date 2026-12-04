@@ -24,12 +24,14 @@ import {
   Settings as SettingsIcon, Sparkles, Star, Trash2, UserRound, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { formatUsdPrice } from './lib/formatPrice'
+import { isOfficialCircleUsdc } from './lib/officialStablecoins'
 import { effectiveMarket, freshMarketTime, marketChangeHints, marketHoldingUsd, marketStatusLabel, readMarketPrices, type Market } from './lib/marketPrices'
 import { useMarketWatchlist, type MarketWatchlist } from './lib/marketWatchlist'
 import { TokenArtwork, TokenDiscovery, type TokenSwapHandoff } from './TokenDiscovery'
 import { TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
-import { getCatalogTradeToken, NATIVE_ETH_ADDRESS } from './lib/tradeTokens'
+import { getCatalogTradeToken, NATIVE_ETH_ADDRESS, pastedTradeToken } from './lib/tradeTokens'
 import { localMarketRoute, selectMarketLeg, type MarketPair, type MarketLeg } from './lib/marketPair'
 import { ExternalMarketPair } from './ExternalMarketPair'
 import { useJupiterEstimate } from './useJupiterEstimate'
@@ -46,7 +48,7 @@ import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
-  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
+  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, jupiterSwapToken, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
   readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint,
   SOL_MINT, USDC_MINT,
   type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
@@ -54,7 +56,6 @@ import {
 import { executeJupiterSwap } from './lib/jupiterExecution'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
-import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { extensionAuthRedirectUri, isExtensionRuntime, openExtensionAuthUrl } from './lib/chromeAuth'
 import {
   botStatusFailureLabel, projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
@@ -93,6 +94,8 @@ import './SectionInteraction.css'
 import './ChoicePresentation.css'
 import './SwapWorkspace.css'
 import { PortfolioAccountPicker, PortfolioAccountScope, PortfolioSnapshotRows, usePortfolioAccounts } from './PortfolioHome'
+import { SpatialTesseract } from './SpatialTesseract'
+import './SpatialWalletTheme.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
@@ -131,7 +134,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
-  overview: { eyebrow: '', title: 'Portfolio', subtitle: '' },
+  overview: { eyebrow: 'PDAO WALLET · WORKSPACE', title: '5D Spatial Workspace', subtitle: 'Your portfolio, market signals and network activity in one view.' },
   markets: { eyebrow: 'MARKET INTELLIGENCE', title: 'The market, in focus.', subtitle: 'Live prices and movement, with the signal in view.' },
   trade: { eyebrow: '', title: 'Swap', subtitle: '' },
   alpha: { eyebrow: 'DISCOVERY', title: 'Find the signal.', subtitle: 'Explore momentum, liquidity and emerging on-chain activity.' },
@@ -208,6 +211,8 @@ function App() {
   const tradeVenue = entry?.kind === 'jupiter' || entry?.kind === 'ethereum' ? entry.kind : selectedTradeVenue
   const [tradeMode, setTradeMode] = useState<'market' | 'limit'>('market')
   const [externalPair, setExternalPair] = useState<MarketPair | null>(null)
+  const [jupiterPair, setJupiterPair] = useState<MarketPair | null>(null)
+  const [evmPair, setEvmPair] = useState<MarketPair | null>(null)
   const [externalLeg, setExternalLeg] = useState<MarketLeg | null>(null)
   const [buyEntry, setBuyEntry] = useState(false)
   const [ethereumDirection, setEthereumDirection] = useState<'ETH to USDC' | 'USDC to ETH'>('ETH to USDC')
@@ -594,6 +599,8 @@ function App() {
   }
   const openTradeDesk = (venue: TradeVenue) => {
     setExternalPair(null)
+    setJupiterPair(null)
+    setEvmPair(null)
     setExternalLeg(null)
     setTradeMode('market')
     setBuyEntry(false)
@@ -603,6 +610,7 @@ function App() {
   }
   const openRoutedSwap = (mint: string, side: 'buy' | 'sell', draft?: Pick<RoutedSwapToken, 'amount' | 'slippageBps'>) => {
     setExternalPair(null)
+    setJupiterPair(null)
     setExternalLeg(null)
     setTradeMode('market')
     setBuyEntry(false)
@@ -614,11 +622,20 @@ function App() {
   function openMarketPair(pair: MarketPair) {
     const route = localMarketRoute(pair)
     if (route === 'jupiter') {
-      const buying = pair.pay.address === SOL_MINT
-      openRoutedSwap(buying ? pair.receive.address : pair.pay.address, buying ? 'buy' : 'sell')
+      setExternalPair(null)
+      setExternalLeg(null)
+      setTradeMode('market')
+      setBuyEntry(false)
+      setRoutedToken(undefined)
+      setJupiterPair(pair)
+      setTradeVenue('jupiter')
+      changeSection('trade')
     } else if (route === 'ethereum') {
       setEthereumDirection(pair.pay.address === NATIVE_ETH_ADDRESS ? 'ETH to USDC' : 'USDC to ETH')
       openTradeDesk('ethereum')
+    } else if (pair.pay.chain === 'ethereum' && pair.receive.chain === 'ethereum') {
+      openTradeDesk('evm-multichain')
+      setEvmPair(pair)
     } else {
       openTradeDesk(pair.pay.chain === 'solana' ? 'jupiter' : 'ethereum')
       setExternalPair(pair)
@@ -711,7 +728,12 @@ function App() {
     return next
   })
 
-  return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+  return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+    onPointerMove={trackSpatialPointer} onPointerOut={resetSpatialPointer}
+    onPointerLeave={event => {
+      event.currentTarget.style.setProperty('--water-x', '72%')
+      event.currentTarget.style.setProperty('--water-y', '38%')
+    }}>
     <a className="skip-link" href="#main-content" tabIndex={mobileNav ? -1 : undefined} onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to main content</a>
     <aside id="wallet-navigation" className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}
       role={mobileNav ? 'dialog' : undefined} aria-modal={mobileNav || undefined} aria-label={mobileNav ? 'Main navigation' : undefined}
@@ -767,6 +789,7 @@ function App() {
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}`}>
         <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
+        <div className={`workspace-stage workspace-stage-${section}`}>
         {section === 'overview' && <Overview prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={id => id === 'trade' ? openTradeDesk('jupiter') : changeSection(id)} onOpenWallet={openWalletFromPortfolio} onSignIn={() => startHumanSignIn('google-oauth2')} onBuy={(chain?: 'solana' | 'ethereum') => {
           tradeWalletReturnDraft = undefined
           if (chain === 'ethereum') {
@@ -799,7 +822,7 @@ function App() {
               {externalLeg && <TradeTokenPicker title={`Select token to ${externalLeg}`} chains={['solana','ethereum']}
                 onClose={() => setExternalLeg(null)} onSelect={token => openMarketPair(selectMarketLeg(externalPair, externalLeg, token))} />}
             </> : <>
-            {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${entry ? routeHash : `${routedToken?.mint ?? 'default'}-${routedToken?.side ?? ''}`}`} initialToken={entry?.kind === 'jupiter' ? entry : routedToken} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
+            {tradeVenue === 'jupiter' && <Trade key={`${user?.sub ?? 'guest'}-${entry ? routeHash : `${routedToken?.mint ?? ''}-${routedToken?.side ?? ''}-${jupiterPair ? `${jupiterPair.pay.address}:${jupiterPair.receive.address}` : 'default'}`}`} initialToken={entry?.kind === 'jupiter' ? entry : routedToken} initialPair={jupiterPair ?? undefined} pickReceiveOnEntry={buyEntry} onPickerOpened={() => setBuyEntry(false)} onMarketPair={openMarketPair}
               prices={prices} priceState={priceState} connectedWallets={connectedWallets} onNavigate={changeSection} onToast={setToast}
               onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined}
               onAuthorizeTrade={authEnabled ? () => startHumanSignIn('google-oauth2', 'trade') : undefined} />}
@@ -809,7 +832,7 @@ function App() {
                 initialDirection={entry?.kind === 'ethereum' ? entry.direction : ethereumDirection}
                 initialAmount={entry?.kind === 'ethereum' ? entry.amount : undefined} onExternalPair={(pay, receive) => openMarketPair({ pay, receive })}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
-            {tradeVenue === 'evm-multichain' && <LifiEvmDesk key={`${user?.sub ?? 'guest'}-${tradeVenue}`}
+            {tradeVenue === 'evm-multichain' && <LifiEvmDesk key={`${user?.sub ?? 'guest'}-${tradeVenue}-${evmPair ? `${evmPair.pay.address}:${evmPair.receive.address}` : 'default'}`} initialPair={evmPair ?? undefined}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')}
                 onRefreshBalances={() => setPortfolioRefreshNonce(value => value + 1)}
                 onSignIn={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
@@ -859,6 +882,7 @@ function App() {
             services={services} compact={section !== 'ask'} open={askOpen && canFloatAsk} onOpenTradeDesk={() => openTradeDesk('pump')} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'ask') : undefined} />
         </div>
         <EcosystemResources detailsRef={ecosystemResources} onToast={setToast} />
+        </div>
         <footer className="page-footer"><span>PrivateDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>USD price sources and timestamps in Markets</span></footer>
       </div>
     </main>
@@ -1108,11 +1132,14 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
   const values = [...assets, ...tokens].map(asset => asset.usd)
   const hasKnownValue = values.some(usd => usd !== null)
   const totalValue = values.reduce<number>((sum, usd) => sum + (usd ?? 0), 0)
+  const pricedCount = values.filter(usd => usd !== null).length
+  const unpricedCount = values.length - pricedCount
   const tokensStale = currentTokens !== null && !freshPortfolioObservation(currentTokens.observedAt)
   const incomplete = view.unsupportedWallet || !currentTokens || tokensStale || currentTokens.notes.length > 0 || balanceState !== 'live' || loadingTokens || values.some(usd => usd === null)
   const canDisplayTotal = hasKnownValue && Number.isFinite(totalValue) && (totalValue > 0 || !incomplete)
   const displayedValue = canDisplayTotal ? formatUsdPrice(totalValue) : '—'
-  const valueLabel = addressKey ? 'Priced holdings' : 'Portfolio value'
+  const valueLabel = addressKey ? 'Estimated total' : 'Portfolio total'
+  const addressCount = solanaAddresses.length + ethereumAddresses.length
   const balanceMessage = snapshot ? 'This account snapshot has no USD valuation.'
     : !addressKey && !view.hasWallet ? view.accounts.length ? 'Choose a read-only account to see its holdings.' : 'Connect a wallet to see your balances.'
     : !addressKey ? 'Portfolio balances are unavailable for this network.'
@@ -1120,28 +1147,74 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     : balanceState === 'unavailable' && !tokens.length ? 'Network balances are unavailable.'
     : tokensStale || assets.some(asset => !asset.fresh) ? 'Balances are stale. Refresh to update the estimate.'
     : !hasKnownValue ? 'No fresh USD valuation is available.'
+    : unpricedCount > 0 ? `Estimated total includes ${pricedCount} priced balances; ${unpricedCount} unpriced or unavailable balances are excluded.`
     : incomplete ? 'Estimate excludes unpriced or unavailable holdings.'
     : 'Estimated from live prices.'
 
-  return <div className="portfolio-overview portfolio-home">
-    <section className="home-balance" aria-labelledby="portfolio-value-label">
-      <div className="home-account-bar">
-        <PortfolioAccountPicker view={view} />
-        <button type="button" className="portfolio-refresh" aria-label="Refresh portfolio balances and market prices" title="Refresh balances and prices" onClick={() => { void refreshBalances(); refresh() }}><RefreshCw size={17} aria-hidden="true" /></button>
-      </div>
-      {addressKey && !snapshot && <PortfolioAccountScope view={view} />}
-      <h2 id="portfolio-value-label">{valueLabel} <span>USD</span></h2>
-      <div className="portfolio-value" dir="ltr" aria-label={canDisplayTotal ? undefined : `${valueLabel} unavailable`}>{incomplete && displayedValue !== '—' && <span>≈ </span>}{displayedValue}</div>
-      <p className="portfolio-status" role="status">{balanceMessage}</p>
-    </section>
-    <nav className="home-action-tiles" aria-label="Portfolio actions">
-      <button type="button" onClick={() => onBuy ? onBuy(view.network) : onNavigate('trade')}><Plus aria-hidden="true" />Buy</button>
-      <button type="button" onClick={() => onNavigate('trade')}><ArrowLeftRight aria-hidden="true" />Swap</button>
-      <button type="button" onClick={() => onOpenWallet('send')}><ArrowUpRight aria-hidden="true" />Send</button>
-      <button type="button" onClick={() => onOpenWallet('receive')}><ArrowDownLeft aria-hidden="true" />Receive</button>
-    </nav>
+  return <div className="portfolio-overview portfolio-home spatial-overview">
+    <div className="spatial-overview-top">
+      <section className="home-balance spatial-balance" aria-labelledby="portfolio-value-label">
+        <div className="spatial-balance-copy">
+          <div className="home-account-bar">
+            <PortfolioAccountPicker view={view} />
+            <button type="button" className="portfolio-refresh" aria-label="Refresh portfolio balances and market prices" title="Refresh balances and prices" onClick={() => { void refreshBalances(); refresh() }}><RefreshCw size={17} aria-hidden="true" /></button>
+          </div>
+          {addressKey && !snapshot && <PortfolioAccountScope view={view} />}
+          <div className="spatial-status-pills" aria-label="Portfolio scope">
+            <span className="spatial-status-pill"><span className="spatial-status-mark" />MAINNET</span>
+            <span className="spatial-status-pill">{addressCount ? `${addressCount} ${addressCount === 1 ? 'address' : 'addresses'}` : 'No wallet connected'}</span>
+          </div>
+          <h2 id="portfolio-value-label">{valueLabel} <span>USD</span></h2>
+          <div className="portfolio-value" dir="ltr" aria-label={canDisplayTotal ? undefined : `${valueLabel} unavailable`}>{incomplete && displayedValue !== '—' && <span>≈ </span>}{displayedValue}</div>
+          <p className="portfolio-status" role="status">{balanceMessage}</p>
+          <nav className="spatial-balance-actions" aria-label="Portfolio actions">
+            <button type="button" className="spatial-primary-action" onClick={() => onNavigate('trade')}><ArrowLeftRight aria-hidden="true" />Swap</button>
+            <button type="button" onClick={() => onOpenWallet('send')}><ArrowUpRight aria-hidden="true" />Send</button>
+            <button type="button" onClick={() => onOpenWallet('receive')}><ArrowDownLeft aria-hidden="true" />Receive</button>
+          </nav>
+        </div>
+        <SpatialTesseract />
+      </section>
+      <nav className="spatial-action-grid" aria-label="Wallet workspace">
+        <button type="button" className="spatial-action-card spatial-action-buy" onClick={() => onBuy ? onBuy(view.network) : onNavigate('trade')}>
+          <span className="spatial-action-icon"><CreditCard aria-hidden="true" /></span><span><b>Buy</b><small>Choose a supported route</small></span>
+        </button>
+        <button type="button" className="spatial-action-card spatial-action-private" onClick={() => onNavigate('payments')}>
+          <span className="spatial-action-icon"><LockKeyhole aria-hidden="true" /></span><span><b>PrivatePAY</b><small>Review a payment</small></span>
+        </button>
+        <button type="button" className="spatial-action-card spatial-action-alpha" onClick={() => onNavigate('alpha')}>
+          <span className="spatial-action-icon"><Radar aria-hidden="true" /></span><span><b>Alpha</b><small>Explore market signals</small></span>
+        </button>
+        <button type="button" className="spatial-action-card spatial-action-bots" onClick={() => onNavigate('bots')}>
+          <span className="spatial-action-icon"><Bot aria-hidden="true" /></span><span><b>Bots</b><small>Review automation</small></span>
+        </button>
+      </nav>
+    </div>
     {view.selected?.group === 'Read-only accounts' && <p className="home-read-only">Read-only account. Choose a signing wallet in Buy, Swap or Send.</p>}
-    <div className="portfolio-ledgers">
+    <div className="spatial-signal-grid">
+      <section className="portfolio-ledger spatial-market-watch" aria-labelledby="portfolio-market-title">
+        <header className="portfolio-ledger-head"><div><span className="spatial-section-kicker">MARKET PULSE</span><h2 id="portfolio-market-title">Market watch</h2></div><button onClick={() => onNavigate('markets')}>All markets<ArrowRight size={14} aria-hidden="true" /></button></header>
+        {prices.length > 0 ? <div className="spatial-market-cards">
+          {prices.slice(0, 3).map(coin => {
+            const statsFresh = freshMarketTime(coin.statsAt)
+            const change = statsFresh ? coin.change : null
+            return <article className="spatial-market-card" key={coin.id}>
+              <div className="spatial-market-card-head">{coin.image && <img src={coin.image} alt="" />}<span><b>{coin.name}</b><small>{coin.symbol} · {marketStatusLabel(coin.status)}</small></span>
+                <Sparkline data={statsFresh ? coin.sparkline : undefined} positive={(change ?? 0) >= 0} />
+              </div>
+              <div className="spatial-market-card-value"><bdi>{marketPriceText(coin)}</bdi><span className={change === null ? '' : change >= 0 ? 'positive' : 'negative'}>{changeText(change)}</span></div>
+              <button type="button" className="portfolio-watch-toggle" aria-label={`${marketWatchlist.watchlist.includes(coin.id) ? 'Remove' : 'Add'} ${coin.name} ${marketWatchlist.watchlist.includes(coin.id) ? 'from' : 'to'} watchlist`}
+                aria-pressed={marketWatchlist.watchlist.includes(coin.id)} onClick={() => marketWatchlist.toggleWatch(coin.id)}>
+                {marketWatchlist.watchlist.includes(coin.id) ? <span aria-hidden="true">★</span> : <Star size={15} aria-hidden="true" />}
+              </button>
+            </article>
+          })}
+        </div> : <div className="portfolio-feed-status"><span>{priceState === 'loading' ? 'Fetching prices…' : 'Market prices are unavailable.'}</span>{priceState !== 'loading' && <button onClick={refresh}>Try again</button>}</div>}
+        <p className="spatial-data-caption">Price sources and timestamps are available in Markets.</p>
+      </section>
+      <NetworkHealth />
+    </div>
+    <div className="portfolio-ledgers spatial-token-area">
       <section className="portfolio-ledger home-tokens" aria-label="Balances by network">
         <header className="portfolio-ledger-head"><h2>Tokens <span className="portfolio-token-count">{tokens.length ? `${tokens.length} found` : ''}</span></h2>{snapshot ? <small>As of <time dateTime={snapshot.asOf}>{new Date(snapshot.asOf).toLocaleDateString(undefined, { timeZone: 'UTC' })}</time></small> : addressKey && observedOwner === addressKey && observed && <small>Checked {observed}</small>}</header>
         {snapshot ? <PortfolioSnapshotRows snapshot={snapshot} /> : !addressKey && <p className="home-empty-tokens">{view.selected || view.hasWallet ? 'Token balances are unavailable for this network.' : view.accounts.length ? 'Select an account above to view tokens.' : 'Your tokens will appear here.'}</p>}
@@ -1154,16 +1227,23 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           <div className="portfolio-quantity"><b dir="ltr">{asset.usd !== null ? formatUsdPrice(asset.usd) : asset.amount === null ? '—' : `${asset.amount} ${asset.symbol}`}</b><small>{asset.amount === null ? 'Balance unavailable' : !asset.fresh ? 'Balance is stale' : asset.usd !== null ? `${asset.amount} ${asset.symbol}` : marketStatusLabel(asset.quote?.status ?? 'unavailable')}</small></div>
         </article>)}
         {tokens.some(token => token.streamflow) && <p className="portfolio-read-note">Streamflow amounts are included in the estimate when priced. They remain in their streams and are not spendable until withdrawn; an amount may already be claimable.</p>}
-        {tokens.some(token => token.usd === null) && <p className="portfolio-read-note">The USD figure includes only assets with a current supported price. {tokens.filter(token => token.usd === null).length} token balances are shown below and excluded from that estimate until a price is available.</p>}
+        {tokens.some(token => token.usd === null) && <p className="portfolio-read-note">Token balances without a current supported price are shown below and excluded from the USD total.</p>}
         {[false, true].flatMap(streamed => [true, false].map(priced => {
           const group = tokens.filter(token => Boolean(token.streamflow) === streamed && (token.usd !== null) === priced)
           if (!group.length) return null
           return <section key={`${streamed}:${priced}`} className="portfolio-token-group" aria-label={streamed ? 'Streamflow balances' : priced ? 'Priced wallet tokens' : 'Unpriced wallet tokens'}>
             <h3>{streamed ? (priced ? 'Streamflow balances' : 'Unpriced Streamflow balances') : (priced ? 'Priced tokens' : 'Unpriced tokens')}</h3>
             {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
-              <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} label={token.symbol ?? token.name} address={token.contract} /><span><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small></span></span>
+              <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} label={token.symbol ?? token.name} address={token.contract} /><span>
+                <span className="portfolio-token-name"><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b>
+                  {token.symbol && token.name && <span className="portfolio-token-symbol">{token.symbol}</span>}
+                  {isOfficialCircleUsdc(token.network, token.contract) && <span className="portfolio-official-badge" title="Official Circle USDC contract" aria-label="Official Circle USDC"><ShieldCheck size={13} aria-hidden="true" />Official</span>}
+                </span><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small>
+              </span></span>
                 <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? 'LI.FI price is stale' : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
-              <dl><dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
+              <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}{token.decimals !== null && <><dt>Decimals</dt><dd>{token.decimals}</dd></>}
+                {isOfficialCircleUsdc(token.network, token.contract) && <><dt>Issuer</dt><dd>Circle · official USDC address</dd></>}
+                <dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
                 <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
@@ -1185,28 +1265,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           </>}
         </div>
       </section>
-      <section className="portfolio-ledger" aria-labelledby="portfolio-market-title">
-        <header className="portfolio-ledger-head"><h2 id="portfolio-market-title">Market watch</h2><button onClick={() => onNavigate('markets')}>All markets<ArrowRight size={14} aria-hidden="true" /></button></header>
-        {prices.length > 0 ? <table className="portfolio-quotes">
-          <thead><tr><th scope="col">Asset</th><th scope="col">Price</th><th scope="col">24h</th><th scope="col"><span className="sr-only">Watchlist</span></th></tr></thead>
-          <tbody>{prices.slice(0, 4).map(coin => <tr key={coin.id}>
-            <th scope="row"><span className="portfolio-coin">{coin.image && <img src={coin.image} alt="" />}<span><b>{coin.name}</b><small>{coin.symbol}</small></span></span></th>
-            <td><bdi>{marketPriceText(coin)}</bdi><small className="market-price-status">{marketStatusLabel(coin.status)}</small></td>
-            <td><bdi>{changeText(freshMarketTime(coin.statsAt) ? coin.change : null)}</bdi></td>
-            <td className="portfolio-watch-cell">
-              <button type="button" className="portfolio-watch-toggle" aria-label={`Watch ${coin.name}`} aria-pressed={marketWatchlist.watchlist.includes(coin.id)} onClick={() => marketWatchlist.toggleWatch(coin.id)}>
-                {marketWatchlist.watchlist.includes(coin.id) ? <span aria-hidden="true">⭐</span> : <Star size={17} aria-hidden="true" />}
-              </button>
-            </td>
-          </tr>)}</tbody>
-        </table> : <div className="portfolio-feed-status"><span>{priceState === 'loading' ? 'Fetching prices…' : 'Market prices are unavailable.'}</span>{priceState !== 'loading' && <button onClick={refresh}>Try again</button>}</div>}
-        <button className="portfolio-alpha-link" onClick={() => onNavigate('alpha')}>Explore alpha<ArrowUpRight size={14} aria-hidden="true" /></button>
-      </section>
     </div>
-    <nav className="portfolio-shortcuts" aria-label="More portfolio actions">
-      <button type="button" onClick={() => onNavigate('payments')}><ArrowUpRight size={17} aria-hidden="true" />Pay privately</button>
-      <button type="button" onClick={() => onNavigate('exchange')}><Compass size={17} aria-hidden="true" />Explore services</button>
-    </nav>
   </div>
 }
 
@@ -1256,11 +1315,35 @@ function NetworkHealth() {
   return <section className="network-health card-surface" aria-busy={state === 'loading'}><div className="network-health-head"><div><span className="small-label">NETWORK CONNECTIVITY</span><h2>Across the ecosystem.</h2></div><button className="refresh-inline" onClick={() => void refresh()}><RefreshCw size={13} /> Refresh</button></div>{state === 'live' ? <div className="network-health-grid">{items.map(item => <article key={item.network} className="network-health-item"><span className={`network-health-dot ${item.status === 'rpc_healthy' ? 'healthy' : ''}`} /><div><b>{item.label ?? item.network.replaceAll('-', ' ')}</b><small>{item.status.replaceAll('_', ' ')}{item.cluster ? ` · ${item.cluster}` : ''}</small></div><span className="network-latency">{typeof item.latency_ms === 'number' ? `${item.latency_ms} ms` : '—'}</span></article>)}</div> : <div className="network-health-empty" role="status" aria-live="polite">{state === 'loading' ? 'Checking live network endpoints…' : 'Network health is unavailable.'} <button onClick={() => void refresh()}>Retry</button></div>}<div className="network-health-foot"><span>Read-only RPC checks</span><span>{observed ? `Updated ${observed}` : 'Status pending'}</span></div></section>
 }
 
-const swapAssets = {
-  SOL: { mint: 'So11111111111111111111111111111111111111112', decimals: 9 },
-  USDC: { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', decimals: 6 },
-} as const
+const spatialSurfaceSelector = '.workspace-stage :is(.spatial-balance, .spatial-action-card, .spatial-market-card, .spatial-market-watch, .network-health, .data-page, .trade-panel, .payment-form, .alpha-hero, .exchange-hero, .bots-intro, .ask-page)'
 
+function trackSpatialPointer(event: ReactPointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const shell = event.currentTarget
+  shell.style.setProperty('--water-x', `${Math.round(event.clientX / window.innerWidth * 100)}%`)
+  shell.style.setProperty('--water-y', `${Math.round(event.clientY / window.innerHeight * 100)}%`)
+  if (!(event.target instanceof Element)) return
+  const surface = event.target.closest<HTMLElement>(spatialSurfaceSelector)
+  if (!surface) return
+  const bounds = surface.getBoundingClientRect()
+  if (!bounds.width || !bounds.height) return
+  const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
+  const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height))
+  surface.style.setProperty('--surface-x', `${Math.round(x * 100)}%`)
+  surface.style.setProperty('--surface-y', `${Math.round(y * 100)}%`)
+  surface.style.setProperty('--surface-tilt-x', `${((.5 - y) * 2.4).toFixed(2)}deg`)
+  surface.style.setProperty('--surface-tilt-y', `${((x - .5) * 3.2).toFixed(2)}deg`)
+}
+
+function resetSpatialPointer(event: ReactPointerEvent<HTMLDivElement>) {
+  if (!(event.target instanceof Element)) return
+  const surface = event.target.closest<HTMLElement>(spatialSurfaceSelector)
+  if (!surface || (event.relatedTarget instanceof Node && surface.contains(event.relatedTarget))) return
+  surface.style.setProperty('--surface-x', '50%')
+  surface.style.setProperty('--surface-y', '25%')
+  surface.style.setProperty('--surface-tilt-x', '0deg')
+  surface.style.setProperty('--surface-tilt-y', '0deg')
+}
 
 async function fetchPdaoReply(body: string, requireSources: boolean, signal?: AbortSignal) {
   const apiOrigin = window.PDAO_CONFIG.walletApi.origin
@@ -1292,16 +1375,21 @@ type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; sl
 type AlternateRouteRequest = Pick<JupiterIntent, 'platformFeeBps' | 'feeMint' | 'maxSignatureFee' | 'maxPriorityFee'> & { params: string }
 
 let tradeWalletReturnDraft: {
-  scope: string; routeMint: string; routeSide: string; custom: boolean; paySol: boolean; mint: string; amount: string
-  token?: TradeToken
+  scope: string; routeMint: string; routeSide: string; pay: TradeToken; receive: TradeToken; amount: string
   slippageBps: 0 | 50 | 100
 } | undefined
 
-export function Trade({ prices, priceState, connectedWallets, onNavigate, onToast, initialToken, onSignInForVoice, onAuthorizeTrade, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
+function solanaTradeToken(address: string): TradeToken {
+  return getCatalogTradeToken('solana', address) ?? pastedTradeToken(address) ??
+    { chain: 'solana', address, symbol: 'SPL', name: 'Selected Solana token' }
+}
+
+export function Trade({ prices, priceState, connectedWallets, onNavigate, onToast, initialToken, initialPair, onSignInForVoice, onAuthorizeTrade, pickReceiveOnEntry, onPickerOpened, onMarketPair }: {
   prices: Market[]; priceState: 'loading' | 'live' | 'unavailable'
   connectedWallets: ConnectedExternalWallet[]; onNavigate: (section: Section) => void
   onToast?: (message: string) => void
   initialToken?: RoutedSwapToken
+  initialPair?: MarketPair
   pickReceiveOnEntry?: boolean
   onPickerOpened?: () => void
   onMarketPair?: (pair: MarketPair) => void
@@ -1322,28 +1410,30 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const routeSide = initialToken?.side ?? ''
   const [draft] = useState(() => tradeWalletReturnDraft?.scope === draftScope &&
     tradeWalletReturnDraft.routeMint === routeMint && tradeWalletReturnDraft.routeSide === routeSide ? tradeWalletReturnDraft : undefined)
-  const [custom, setCustom] = useState(draft?.custom ?? Boolean(initialToken && initialToken.mint !== USDC_MINT))
-  const [tokenInput, setTokenInput] = useState(draft?.mint ?? routeMint)
-  const [tokenDisplay, setTokenDisplay] = useState<TradeToken | undefined>(draft?.token)
+  const routedToken = initialToken ? solanaTradeToken(initialToken.mint) : undefined
+  const startingPair = draft ? { pay: draft.pay, receive: draft.receive } : initialPair ??
+    (routedToken ? initialToken?.side === 'sell'
+      ? { pay: routedToken, receive: solanaTradeToken(SOL_MINT) }
+      : { pay: solanaTradeToken(SOL_MINT), receive: routedToken }
+      : { pay: solanaTradeToken(SOL_MINT), receive: solanaTradeToken(USDC_MINT) })
+  const [payToken, setPayToken] = useState<TradeToken>(startingPair.pay)
+  const [receiveToken, setReceiveToken] = useState<TradeToken>(startingPair.receive)
   const [pickLeg, setPickLeg] = useState<'pay' | 'receive' | null>(pickReceiveOnEntry ? 'receive' : null)
   useEffect(() => {
     if (pickReceiveOnEntry) onPickerOpened?.()
   }, [pickReceiveOnEntry, onPickerOpened])
   const [amount, setAmount] = useState(draft?.amount ?? initialToken?.amount ?? '')
-  const [paySol, setPaySol] = useState(draft?.paySol ?? (routeSide !== 'sell'))
   const [slippageBps, setSlippageBps] = useState<0 | 50 | 100>(draft?.slippageBps ?? initialToken?.slippageBps ?? DEFAULT_SWAP_SLIPPAGE_BPS)
   const swapSettings = useRef<HTMLDetailsElement>(null)
   const priceTolerance = useRef<HTMLSelectElement>(null)
-  const counterMint = custom ? tokenInput : USDC_MINT
-  const counterToken = tokenDisplay?.address === counterMint ? tokenDisplay : getCatalogTradeToken('solana', counterMint)
-    ?? { chain: 'solana' as const, address: counterMint, symbol: 'Token', name: 'Solana token' }
-  const counterAsset = counterToken?.symbol ?? 'Token'
-  const from = paySol ? 'SOL' : counterAsset
-  const to = paySol ? counterAsset : 'SOL'
-  const nativeToken = getCatalogTradeToken('solana', SOL_MINT)!
-  const inputToken = paySol ? nativeToken : counterToken
-  const outputToken = paySol ? counterToken : nativeToken
+  const inputToken = payToken
+  const outputToken = receiveToken
+  const inputMint = inputToken.address
+  const outputMint = outputToken.address
+  const from = inputToken.symbol
+  const to = outputToken.symbol
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [reviewedSwap, setReviewedSwap] = useState<{
@@ -1395,10 +1485,22 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const selectedLocal = localWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
   const [balanceRefresh, setBalanceRefresh] = useState(0)
-  const inputMint = paySol ? SOL_MINT : counterMint
+  useEffect(() => {
+    if (!selectedLocal) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(selectedLocal.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [selectedLocal?.id])
   const inputBalance = useSwapBalance(payerAddress, inputMint, inspection && {
     payer: payerAddress, mint: inputMint, maxNetworkFee: inspection.maxNetworkFee, maxAccountRent: inspection.maxAccountRent,
-  }, balanceRefresh, counterMint, tradeRpc)
+  }, balanceRefresh, outputMint, tradeRpc)
   useLayoutEffect(() => {
     function invalidatePayer() {
       payerRevision.current++
@@ -1434,7 +1536,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     mounted.current = true
     return () => { mounted.current = false; operation.current?.abort(); aiRequest.current?.abort() }
   }, [])
-  const inputDecimals = paySol ? 9 : order?.token?.decimals ?? 6
+  const inputDecimals = inputMint === SOL_MINT ? 9 : order ? jupiterSwapToken(order, inputMint).decimals : 9
   const pending = Boolean(execution && !['finalized', 'failed'].includes(chainState) &&
     !(chainState === 'expired' && acknowledgedSignature === execution.signature))
   useEffect(() => {
@@ -1464,7 +1566,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     void observe()
     return () => { request.abort(); window.clearTimeout(timer) }
   }, [execution, receiptCheck, tradeRpc])
-  const marketId = paySol ? 'solana' : counterMint === USDC_MINT ? 'usd-coin' : undefined
+  const marketId = inputMint === SOL_MINT ? 'solana' : inputMint === USDC_MINT ? 'usd-coin' : undefined
   const marketAsset = priceState === 'live' && marketId ? prices.find(coin => coin.id === marketId) : undefined
   const marketEstimate = marketHoldingUsd(amount, marketAsset)
 
@@ -1493,13 +1595,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }, [reviewedSwap])
   function connectAnotherWallet() {
     const validAmount = /^\d{0,20}(\.\d{0,18})?$/.test(amount.trim()) ? amount.trim() : ''
-    const mint = custom ? parseLaunchTokenInput(tokenInput)?.mint ?? '' : ''
-    tradeWalletReturnDraft = { scope: draftScope, routeMint, routeSide, custom, paySol, mint, token: counterToken, amount: validAmount, slippageBps }
+    tradeWalletReturnDraft = { scope: draftScope, routeMint, routeSide, pay: payToken, receive: receiveToken, amount: validAmount, slippageBps }
     onNavigate('wallet')
   }
-  const changeDirection = (nextPaySol: boolean) => {
-    if (paySol === nextPaySol) return
-    setPaySol(nextPaySol)
+  const changeDirection = () => {
+    setPayToken(receiveToken)
+    setReceiveToken(payToken)
     setAmount('')
     clearQuote()
   }
@@ -1509,19 +1610,15 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     setPickLeg(null)
     if (localMarketRoute(next) !== 'jupiter') {
       if (onMarketPair) onMarketPair(next)
-      else setError('Choose a Solana pair with SOL on one side.')
+      else setError('This token pair needs its supported network trading desk.')
       return
     }
-    const nextPaySol = next.pay.address === SOL_MINT
-    const counter = nextPaySol ? next.receive : next.pay
-    if (nextPaySol === paySol && counter.address === counterMint) return
+    if (next.pay.address === inputMint && next.receive.address === outputMint) return
     operation.current?.abort()
     operation.current = null
     setBusy(null)
-    setCustom(counter.address !== USDC_MINT)
-    setTokenInput(counter.address)
-    setTokenDisplay(counter)
-    setPaySol(nextPaySol)
+    setPayToken(next.pay)
+    setReceiveToken(next.receive)
     setAmount('')
     clearQuote()
   }
@@ -1559,19 +1656,19 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     operation.current = request; setBusy('quote'); clearQuote()
     let originalPumpRequest: AlternateRouteRequest | undefined
     try {
-      const identity = custom ? parseLaunchTokenInput(tokenInput) : null
-      if (custom && !identity) throw new Error('Enter a Solana mint address or supported token share link.')
       if (!/^\d{1,20}(\.\d{0,18})?$/.test(amount.trim()) || !/[1-9]/.test(amount.trim())) throw new Error('Enter a valid positive amount.')
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)])
       const connection = tradeRpc.connection(signal)
-      const token = identity ? await readJupiterSwapMint(connection, identity.mint) : undefined
+      const [inputTokenMeta, outputTokenMeta] = await Promise.all([
+        inputMint === SOL_MINT ? undefined : readJupiterSwapMint(connection, inputMint),
+        outputMint === SOL_MINT ? undefined : readJupiterSwapMint(connection, outputMint),
+      ])
       assertCurrentSigner(revision, signal)
-      const counter = token ?? swapAssets.USDC
-      const input = paySol ? swapAssets.SOL : counter
-      const output = paySol ? counter : swapAssets.SOL
-      const units = parseTokenAmount(amount, input.decimals)
-      const selection = { payer: payerAddress, inputMint: input.mint, outputMint: output.mint, inputAmount: BigInt(units), slippageBps, token }
-      const params = new URLSearchParams({ inputMint: input.mint, outputMint: output.mint, amount: units,
+      const inputDecimals = inputMint === SOL_MINT ? 9 : inputTokenMeta!.decimals
+      const units = parseTokenAmount(amount, inputDecimals)
+      const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps,
+        inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
+      const params = new URLSearchParams({ inputMint, outputMint, amount: units,
         taker: payerAddress, maxSupportedTransactionVersion: '0', excludeRouters: 'jupiterz,dflow,okx',
         slippageBps: String(slippageBps),
         priorityFeeLamports: String(MAX_JUPITER_PRIORITY_LAMPORTS), broadcastFeeType: 'maxCap',
@@ -1629,9 +1726,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     const revision = payerRevision.current
     operation.current = request; setBusy('reinspect'); setError('')
     try {
-      const counterMint = order.token?.mint ?? USDC_MINT
-      const selection = { payer: payerAddress, inputMint: paySol ? SOL_MINT : counterMint, outputMint: paySol ? counterMint : SOL_MINT,
-        inputAmount: BigInt(parseTokenAmount(amount, inputDecimals)), slippageBps, token: order.token }
+      const selection = { payer: payerAddress, inputMint, outputMint,
+        inputAmount: BigInt(parseTokenAmount(amount, inputDecimals)), slippageBps,
+        inputToken: order.inputToken, outputToken: order.outputToken, inputLabel: order.inputLabel, outputLabel: order.outputLabel }
       const current = () => {
         assertCurrentSigner(revision, request.signal)
         assertJupiterReviewCurrent(order, selection)
@@ -1646,12 +1743,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
           setBusy('execute')
           if (selectedExternal) return signWithExternalSolanaWallet(selectedExternal, prepared)
           if (!selectedLocal) throw new Error('Select a connected or local Solana signer.')
-          const { listWallets, signPreparedSolanaTransaction } = await import('./lib/walletVault')
+          const { listWallets, signPreparedSolanaTransaction, unlockWallet } = await import('./lib/walletVault')
           const latest = (await listWallets()).find(wallet => wallet.id === selectedLocal.id)
           current()
           if (!latest || latest.solanaAddress !== payerAddress || latest.ciphertext !== selectedLocal.ciphertext)
             throw new Error('The local wallet changed. Open Wallets and select it again.')
-          return signPreparedSolanaTransaction(latest, passphrase, prepared, payerAddress)
+          if (passphrase) {
+            await unlockWallet(latest, passphrase)
+            setPassphrase('')
+          }
+          const signed = await signPreparedSolanaTransaction(latest, undefined, prepared, payerAddress)
+          setLocalWalletUnlocked(true)
+          return signed
         },
         onReceipt(receipt) {
           if (!mounted.current) return
@@ -1662,6 +1765,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     } catch (reason) {
       if (operation.current === request && mounted.current && !request.signal.aborted) {
         if (!(reason instanceof Error && reason.message === 'The passphrase did not unlock this wallet.' && Date.now() < order.expiresAt)) clearQuote()
+        if (reason instanceof Error && reason.message.includes('Unlock this wallet once')) setLocalWalletUnlocked(false)
         setPassphrase('')
         if (reason instanceof JupiterSimulationError || reason instanceof JupiterInstructionReviewError) {
           setError(reason)
@@ -1696,7 +1800,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <span className="swap-leg-label">You pay</span>
       <div className="swap-leg-row">
         <input inputMode="decimal" autoComplete="off" maxLength={40} disabled={Boolean(busy)} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" placeholder="0" />
-        {assetButton('pay', inputToken, from, paySol ? SOL_MINT : counterMint)}
+        {assetButton('pay', inputToken, from, inputMint)}
       </div>
       <div className="swap-leg-meta">
         {marketEstimate !== null && Number(amount) > 0 && <span>≈ {formatUsdPrice(marketEstimate)} · {marketStatusLabel(marketAsset!.status)}</span>}
@@ -1706,16 +1810,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         </span>}
       </div>
     </div>
-    <button type="button" className="swap-flip" aria-label="Reverse assets" disabled={Boolean(busy)} onClick={() => changeDirection(!paySol)}><ArrowDownUp size={20} /></button>
+    <button type="button" className="swap-flip" aria-label="Reverse assets" disabled={Boolean(busy)} onClick={changeDirection}><ArrowDownUp size={20} /></button>
     <div className="swap-leg">
       <span className="swap-leg-label">You receive{(order || estimate.value) && ' · Estimated'}</span>
       <div className="swap-leg-row"><output aria-label="Estimated amount">{reviewedSwap?.quote.estimatedOutput ?? estimate.value ?? '—'}</output>
-        {assetButton('receive', outputToken, to, paySol ? counterMint : SOL_MINT)}
+        {assetButton('receive', outputToken, to, outputMint)}
       </div>
     </div>
     {estimate.unavailable && <div className="swap-preview-retry"><small role="status">Price preview unavailable.</small>
       <button type="button" className="button-secondary" onClick={estimate.refresh}>Refresh price</button></div>}
-    {custom && <p className="swap-mint" title={counterMint}>Selected mint <bdi dir="ltr">{counterMint}</bdi></p>}
+    {(inputToken.chain === 'solana' && inputMint !== SOL_MINT && !getCatalogTradeToken('solana', inputMint) ||
+      outputToken.chain === 'solana' && outputMint !== SOL_MINT && !getCatalogTradeToken('solana', outputMint)) &&
+      <p className="swap-mint">Review token mint addresses under Wallet and route details before approval.</p>}
     <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
     <label className="trade-payer-select">Price tolerance<select ref={priceTolerance} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
@@ -1733,7 +1839,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{externalChoices.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
     {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit" open={inputBalance.balance === '0' || undefined}>
       <summary>Receive {from} in your PDAO wallet</summary>
-      <p>{inputBalance.balance === '0' && `This PDAO wallet has 0 ${from}. `}Send {from} on Solana to this address. {paySol ? 'Leave some SOL for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
+      <p>{inputBalance.balance === '0' && `This PDAO wallet has 0 ${from}. `}Send {from} on Solana to this address. {inputMint === SOL_MINT ? 'Keep a little SOL available for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
       <PublicWalletAddress address={selectedLocal.solanaAddress} label="PDAO wallet Solana" onToast={onToast ?? (() => {})} />
       <button type="button" className="button-secondary" disabled={inputBalance.loading} onClick={() => setBalanceRefresh(key => key + 1)}>Refresh balance</button>
     </details>}
@@ -1749,7 +1855,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <details className="routed-trade-help"><summary>Wallet and route details</summary>
         <dl>
           <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
-          {order.token && <><dt>Verified SPL mint</dt><dd><bdi dir="ltr">{order.token.mint}</bdi></dd></>}
+          {order.inputToken && <><dt>Input SPL mint</dt><dd><bdi dir="ltr">{order.inputToken.mint}</bdi></dd></>}
+          {order.outputToken && <><dt>Output SPL mint</dt><dd><bdi dir="ltr">{order.outputToken.mint}</bdi></dd></>}
           <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Maximum slippage in signed order</dt><dd>{order.slippageBps} bps</dd>
@@ -1801,9 +1908,11 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()
     }}>Cancel quote</button>}
     {order && inspection && <div className="routed-trade-review-actions">
-      {selectedLocal && <p>Confirming signs on this device and submits the reviewed swap.</p>}
-      {selectedLocal && <label className="trade-passphrase">PDAO wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Vault passphrase" /></label>}
-      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Submitting swap…' : 'Waiting for wallet…') : selectedLocal ? 'Confirm swap in PDAO' : `Confirm with ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
+      {selectedLocal && <p>{localWalletUnlocked
+        ? 'Your PDAO wallet is unlocked on this device. Review the amounts, then approve each swap here.'
+        : 'Enter your wallet passphrase once to unlock this device. You will still approve every swap here.'}</p>}
+      {selectedLocal && !localWalletUnlocked && <label className="trade-passphrase">Wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Unlock this device" /></label>}
+      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve & sign in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>

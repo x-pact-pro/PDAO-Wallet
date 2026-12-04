@@ -415,7 +415,7 @@ it('shows only the unclaimed remainder of active Streamflow recipient streams', 
   }])
 })
 
-it('uses the authenticated Wallet Market API for Helius Solana tokens and paginates without losing metadata', async () => {
+it('uses the authenticated Wallet Market API for Alchemy Solana tokens and paginates without losing metadata', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
       alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
@@ -432,7 +432,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
       expect(body).toMatchObject({ network: 'solana', address: owner })
       const page = Number(body.page ?? 1)
       return marketReply({
-        network: 'solana-mainnet', address: owner, provider: 'helius-das', page, total: 2,
+        network: 'solana-mainnet', address: owner, provider: 'alchemy-das', page, total: 2,
         ...(page === 1 ? { nextPage: 2 } : {}),
         assets: [{
           mint: page === 1 ? mint : tokenAccount,
@@ -440,7 +440,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
           balanceRaw: page === 1 ? '9007199254740993' : '25000001',
           decimals: 6,
           source: page === 1 ? 'SPL Token' : 'Token-2022',
-          name: page === 1 ? 'Verified Helius Name' : 'Second Token',
+          name: page === 1 ? 'Verified Alchemy Name' : 'Second Token',
           symbol: page === 1 ? 'HLS' : 'TWO',
           imageUrl: 'https://assets.coingecko.com/coins/images/1/large.png',
         }],
@@ -459,7 +459,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
     loadMoreLabel: 'Load more Solana tokens',
     tokens: [{
       network: 'solana-mainnet', owner, contract: mint, raw: '9007199254740993',
-      amount: '9007199254.740993', source: 'Helius DAS', name: 'Verified Helius Name', symbol: 'HLS',
+      amount: '9007199254.740993', source: 'Alchemy DAS', name: 'Verified Alchemy Name', symbol: 'HLS',
     }],
   })
   expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
@@ -468,7 +468,7 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
   expect(snapshot.complete).toBe(true)
   expect(snapshot.tokens).toHaveLength(2)
   expect(snapshot.tokens.find(token => token.contract === tokenAccount)).toMatchObject({
-    raw: '25000001', amount: '25.000001', source: 'Helius DAS', name: 'Second Token', symbol: 'TWO',
+    raw: '25000001', amount: '25.000001', source: 'Alchemy DAS', name: 'Second Token', symbol: 'TWO',
   })
   expect(snapshot.loadMore).toBeUndefined()
   expect(requests.map(request => request.page)).toEqual([1, 2])

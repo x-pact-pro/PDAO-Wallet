@@ -36,7 +36,7 @@ export type PortfolioToken = {
   amount: string | null
   decimals: number | null
   accounts: number
-  source: 'SPL Token' | 'Token-2022' | 'Helius DAS' | 'Streamflow' | 'Alchemy' | 'Blockscout' | 'Ethereum RPC'
+  source: 'SPL Token' | 'Token-2022' | 'Alchemy DAS' | 'Streamflow' | 'Alchemy' | 'Blockscout' | 'Ethereum RPC'
   observedAt: number
   name?: string
   symbol?: string
@@ -470,10 +470,10 @@ async function readSolanaDASOwnerPage(
   owner: string, page: number, getToken: PortfolioGetToken, signal?: AbortSignal,
 ): Promise<{ holdings: PortfolioToken[]; partial: boolean; nextPage?: number }> {
   const value = await readMarketAssets({ network: 'solana', address: owner, page }, getToken, signal)
-  if (value.network !== 'solana-mainnet' || value.address !== owner || value.provider !== 'helius-das' ||
+  if (value.network !== 'solana-mainnet' || value.address !== owner || value.provider !== 'alchemy-das' ||
       value.page !== page || !Number.isSafeInteger(value.total) || !Array.isArray(value.assets) ||
       typeof value.capturedAt !== 'string' || !freshPortfolioObservation(Date.parse(value.capturedAt)))
-    throw new Error('Invalid Helius Solana asset response.')
+    throw new Error('Invalid Alchemy Solana asset response.')
   const holdings: PortfolioToken[] = []
   let partial = value.partial === true
   for (const item of value.assets) {
@@ -489,7 +489,7 @@ async function readSolanaDASOwnerPage(
     holdings.push({
       network: 'solana-mainnet', owner, contract: row.mint, raw: String(raw),
       amount: decimals === undefined ? null : units(raw, decimals),
-      decimals: decimals ?? null, accounts: 1, source: 'Helius DAS', observedAt: Date.parse(value.capturedAt),
+      decimals: decimals ?? null, accounts: 1, source: 'Alchemy DAS', observedAt: Date.parse(value.capturedAt),
       ...(displayText(row.name) ? { name: displayText(row.name) } : {}),
       ...(displayText(row.symbol) ? { symbol: displayText(row.symbol) } : {}),
       ...(tokenImageUrl(row.imageUrl) ? { image: tokenImageUrl(row.imageUrl) } : {}),
@@ -1022,7 +1022,7 @@ export async function readPortfolioTokens(
   const solanaHoldings = [...spl.holdings, ...streamflow.holdings]
   const attempted = new WeakSet<PortfolioToken>()
   async function snapshot(evm: EthereumTokenBatch): Promise<TokenSnapshot> {
-    // Token balances and identity come from Helius DAS / Alchemy. Do not make
+    // Token balances and identity come from Alchemy DAS / RPC. Do not make
     // portfolio completeness depend on DEX, oracle, or NFT marketplace APIs.
     // LI.FI prices are optional valuation data for EVM holdings only.
     const evmPricingFailures = await enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal)

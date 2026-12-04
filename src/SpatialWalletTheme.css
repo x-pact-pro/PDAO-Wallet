@@ -1,0 +1,1142 @@
+/* Generated using AppDeploy UI skill */
+/*
+ * Shared PDAO spatial theme.
+ * The same src/ bundle feeds the hosted wallet, Linux PWA, Firefox and Android.
+ * This layer is presentation-only; it does not alter wallet, API or signing flows.
+ */
+:root {
+  --spatial-glass: rgb(68 48 46 / 34%);
+  --spatial-glass-strong: rgb(43 24 22 / 86%);
+  --spatial-glow: rgb(217 20 36 / 22%);
+  --spatial-edge: rgb(255 131 144 / 22%);
+  --spatial-shadow: 0 18px 48px rgb(9 3 3 / 26%);
+}
+
+.app-shell {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 72% 34rem at 76% -8%, rgb(115 22 31 / 18%), transparent 72%),
+    radial-gradient(ellipse 48% 38rem at 6% 96%, rgb(92 27 29 / 12%), transparent 72%),
+    var(--ink);
+}
+
+.app-shell::before,
+.app-shell::after {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+}
+
+/* Layered crimson water caustics keep the glass effect light and local. */
+.app-shell::before {
+  opacity: .65;
+  background:
+    radial-gradient(ellipse 34% 28% at 16% 25%, rgb(255 59 78 / 12%), transparent 74%),
+    radial-gradient(ellipse 32% 24% at 77% 18%, rgb(147 204 255 / 9%), transparent 76%),
+    radial-gradient(ellipse 40% 25% at 67% 82%, rgb(217 20 36 / 11%), transparent 78%),
+    repeating-radial-gradient(ellipse at 67% 38%, transparent 0 52px, rgb(252 219 216 / 1.5%) 54px 56px, transparent 58px 98px);
+  background-position: center;
+  animation: spatial-water-drift 32s ease-in-out infinite alternate;
+}
+
+.app-shell::after {
+  opacity: .28;
+  background:
+    repeating-conic-gradient(
+      from 18deg at var(--water-x, 72%) var(--water-y, 38%),
+      transparent 0deg 8deg,
+      rgb(147 204 255 / 4%) 8.5deg 9deg,
+      transparent 9.5deg 17deg
+    );
+  -webkit-mask-image: radial-gradient(ellipse 52% 52% at var(--water-x, 72%) var(--water-y, 38%), #000 0%, transparent 100%);
+  mask-image: radial-gradient(ellipse 52% 52% at var(--water-x, 72%) var(--water-y, 38%), #000 0%, transparent 100%);
+}
+
+@keyframes spatial-water-drift {
+  0% { background-position: 0% 0%, 100% 15%, 20% 100%, 0% 0%; }
+  100% { background-position: 14% 10%, 82% 25%, 35% 88%, 9% 12%; }
+}
+
+.app-shell .sidebar {
+  background:
+    radial-gradient(ellipse at 0 0, rgb(217 20 36 / 12%), transparent 60%),
+    linear-gradient(165deg, #24110f, #190a09 62%, #160807);
+  box-shadow: 12px 0 42px rgb(8 3 3 / 14%);
+}
+
+.welcome-screen {
+  background:
+    radial-gradient(ellipse 62% 46% at 82% 42%, rgb(115 22 31 / 20%), transparent 74%),
+    radial-gradient(ellipse 50% 45% at 8% 100%, rgb(92 27 29 / 12%), transparent 72%),
+    var(--ink);
+}
+
+.welcome-screen .welcome-choice-grid button {
+  border-color: var(--brand-edge);
+  background: linear-gradient(145deg, rgb(68 48 46 / 43%), rgb(25 10 9 / 85%));
+  color: var(--text);
+}
+
+.welcome-screen .welcome-choice-grid button:hover {
+  border-color: var(--brand-focus);
+  background: linear-gradient(145deg, rgb(217 20 36 / 18%), rgb(25 10 9 / 90%));
+}
+
+.app-shell .topbar,
+.app-shell .mobile-tabs {
+  border-color: var(--brand-edge);
+  background: rgb(31 15 13 / 88%);
+  backdrop-filter: blur(16px) saturate(125%);
+}
+
+.app-shell .network-pill,
+.app-shell .account-button,
+.app-shell .market-ticker,
+.app-shell .home-account-picker select {
+  border-color: var(--brand-edge);
+  background: linear-gradient(145deg, rgb(68 48 46 / 58%), rgb(25 10 9 / 88%));
+  color: var(--text);
+  box-shadow: inset 0 1px rgb(255 219 216 / 5%);
+}
+
+.app-shell .network-pill {
+  border-radius: 999px;
+}
+
+.app-shell .market-ticker {
+  border-inline: 0;
+  box-shadow: 0 1px rgb(255 219 216 / 3%);
+}
+
+.app-shell .page-heading h1,
+.app-shell .portfolio-ledger-head h2,
+.app-shell .payment-intro h2,
+.app-shell .trade-heading h2 {
+  font-family: var(--serif);
+  letter-spacing: -.025em;
+}
+
+.app-shell .page-heading .eyebrow-dot,
+.app-shell .eyebrow-dot {
+  background: var(--brand-action-hover);
+  box-shadow: 0 0 12px var(--spatial-glow);
+}
+
+.app-shell :is(
+  .card-surface,
+  .trade-panel,
+  .trade-aside,
+  .market-table,
+  .portfolio-summary,
+  .portfolio-ledger,
+  .payment-form,
+  .payment-step,
+  .payment-quote,
+  .bot-panel,
+  .service-card,
+  .service-detail,
+  .ask-page,
+  .alpha-metrics,
+  .alpha-movers
+) {
+  border-color: var(--brand-edge);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(145deg, rgb(68 48 46 / 35%), rgb(25 10 9 / 88%)),
+    var(--panel);
+  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 219 216 / 4%);
+}
+
+.app-shell :is(.portfolio-summary, .home-balance, .balance-card) {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-color: var(--spatial-edge);
+  background:
+    radial-gradient(ellipse 74% 95% at 84% 4%, rgb(217 20 36 / 27%), transparent 70%),
+    radial-gradient(ellipse 70% 90% at 5% 110%, rgb(255 59 78 / 13%), transparent 72%),
+    linear-gradient(135deg, #351715, #1f0f0d 68%, #190a09);
+  box-shadow: 0 22px 60px rgb(9 3 3 / 30%), inset 0 1px rgb(255 219 216 / 7%);
+}
+
+.app-shell .home-balance {
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  border: 1px solid var(--spatial-edge);
+  border-radius: 1.35rem;
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  backdrop-filter: blur(24px) saturate(145%);
+}
+
+.app-shell .home-balance::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  opacity: .22;
+  background:
+    linear-gradient(rgb(255 131 144 / 5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 131 144 / 5%) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(120deg, transparent 15%, #000 100%);
+}
+
+.app-shell .home-balance::after {
+  position: absolute;
+  z-index: 0;
+  inset-block: 50% auto;
+  inset-inline-end: clamp(.8rem, 4vw, 3rem);
+  width: min(28vw, 18rem);
+  aspect-ratio: 1;
+  content: '';
+  pointer-events: none;
+  opacity: .28;
+  transform: translateY(-50%);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 220' fill='none'%3E%3Cg stroke='%23ff3b4e' stroke-width='1.25'%3E%3Cpath d='m120 18 84 48v88l-84 48-84-48V66l84-48Zm0 30 58 33v60l-58 33-58-33V81l58-33Z'/%3E%3Cpath d='M120 18v30m84 18-26 15m26 73-26-11m-58 59v-29M36 154l26-11M36 66l26 15m58 63 58-33m-58 33L62 111m58 33V48m0 0 58 33m-58 93 58-33'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 18px rgb(217 20 36 / 38%));
+  transition: transform 260ms ease, opacity 260ms ease;
+}
+
+.app-shell .home-balance > * {
+  position: relative;
+  z-index: 1;
+}
+
+.app-shell .portfolio-home .portfolio-value {
+  color: #fff3f1;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 36px rgb(255 131 144 / 12%);
+}
+
+.app-shell .portfolio-home .portfolio-status,
+.app-shell .portfolio-home .portfolio-ledger-head small,
+.app-shell .portfolio-home .portfolio-asset small,
+.app-shell .portfolio-home .portfolio-read-note {
+  color: #d1b3af;
+}
+
+.app-shell .portfolio-home .portfolio-ledger {
+  padding-inline: clamp(.85rem, 2vw, 1.4rem);
+  border: 1px solid rgb(93 63 61 / 62%);
+  border-radius: 1rem;
+  background: linear-gradient(150deg, rgb(68 48 46 / 23%), rgb(25 10 9 / 68%));
+}
+
+.app-shell .portfolio-home .portfolio-ledger-head {
+  border-color: rgb(252 219 216 / 10%);
+}
+
+.app-shell .portfolio-home .portfolio-asset,
+.app-shell .portfolio-home .portfolio-token > summary {
+  border-color: rgb(252 219 216 / 10%);
+}
+
+.app-shell .portfolio-home .home-action-tiles button {
+  border-color: var(--brand-edge);
+  background: linear-gradient(145deg, rgb(68 48 46 / 50%), rgb(25 10 9 / 88%));
+  box-shadow: inset 0 1px rgb(255 219 216 / 5%), 0 8px 24px rgb(9 3 3 / 16%);
+}
+
+.app-shell .portfolio-home .home-action-tiles button svg,
+.app-shell :is(.heading-icon, .bots-intro-icon, .team-bot-icon, .dapp-globe, .ask-avatar) {
+  color: var(--brand-focus);
+}
+
+.app-shell :is(.alpha-hero, .exchange-hero, .bots-intro, .payment-intro) {
+  border-color: var(--spatial-edge);
+  background:
+    radial-gradient(ellipse at 84% 16%, rgb(217 20 36 / 20%), transparent 54%),
+    linear-gradient(125deg, #351715, #1f0f0d 62%, #190a09);
+  box-shadow: var(--spatial-shadow), inset 0 1px rgb(255 219 216 / 5%);
+}
+
+.app-shell :is(.alpha-sun, .exchange-core, .orbit-center, .insight-orb, .bots-intro-icon, .heading-icon, .service-icon, .ask-avatar, .team-bot-icon, .dapp-globe, .wallet-chain-icon) {
+  border-color: rgb(255 131 144 / 30%);
+  background:
+    radial-gradient(circle at 28% 18%, rgb(255 131 144 / 24%), transparent 58%),
+    linear-gradient(145deg, #542126, #27110f 76%);
+  color: #ff9ea6;
+  box-shadow: inset 0 1px rgb(255 219 216 / 12%), 0 0 22px rgb(217 20 36 / 18%);
+}
+
+.app-shell .alpha-grid {
+  background:
+    linear-gradient(rgb(255 131 144 / 8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 131 144 / 8%) 1px, transparent 1px);
+}
+
+.app-shell .alpha-wave {
+  filter: drop-shadow(0 0 13px rgb(255 59 78 / 34%));
+}
+
+.app-shell :is(.alpha-metrics, .alpha-live-card) {
+  border-color: rgb(255 131 144 / 20%);
+  background: linear-gradient(145deg, rgb(68 48 46 / 45%), rgb(25 10 9 / 84%));
+}
+
+.app-shell .trade-input-card,
+.app-shell .receive-card,
+.app-shell .trade-payer-select select,
+.app-shell .trade-passphrase input,
+.app-shell .catalog-search,
+.app-shell .bot-form-grid :is(input, select),
+.app-shell .team-bot-card,
+.app-shell .service-json-label textarea,
+.app-shell .payments-layout .payment-form textarea {
+  border-color: var(--brand-edge);
+  background: rgb(25 10 9 / 76%);
+  color: var(--text);
+}
+
+.app-shell :is(.swap-review, .service-run-note, .primary-key-note, .bot-ai-link) {
+  border-color: rgb(255 131 144 / 20%);
+  background: linear-gradient(135deg, rgb(217 20 36 / 9%), rgb(68 48 46 / 16%));
+}
+
+.app-shell :is(.nav-link[aria-current="page"], .market-tabs button.tab-active, .category-scroll button.chosen, .bots-tabs button[aria-selected="true"], .trade-venue-options button[aria-pressed="true"]) {
+  border-color: var(--brand-focus);
+  background: linear-gradient(120deg, rgb(217 20 36 / 27%), rgb(74 29 34 / 74%));
+  box-shadow: inset 0 -2px var(--brand-focus), 0 0 22px rgb(217 20 36 / 9%);
+}
+
+.app-shell :is(.nav-link[aria-current="page"] .nav-glyph, .mobile-tabs button[aria-current="page"] svg) {
+  color: #ff9ea6;
+  filter: drop-shadow(0 0 8px rgb(255 59 78 / 42%));
+}
+
+.app-shell :is(.portfolio-official-badge, .portfolio-watch-toggle[aria-pressed="true"]) {
+  border-color: rgb(52 211 153 / 38%);
+  background: rgb(52 211 153 / 9%);
+}
+
+.app-shell :is(.portfolio-official-badge svg, .portfolio-watch-toggle[aria-pressed="true"]) {
+  color: #6ee7b7;
+}
+
+.app-shell .market-table :is(.table-head, .table-row) {
+  border-color: rgb(252 219 216 / 10%);
+}
+
+.app-shell .market-table .table-row:hover,
+.app-shell .service-card:hover,
+.app-shell .team-bot-card:hover {
+  border-color: rgb(255 131 144 / 38%);
+  background-color: rgb(217 20 36 / 7%);
+}
+
+.app-shell .payment-step,
+.app-shell .payment-quote,
+.app-shell [aria-label="External service payment"] {
+  border-color: var(--brand-edge);
+}
+
+.app-shell .ask-page {
+  background:
+    radial-gradient(ellipse at 4% 0%, rgb(217 20 36 / 16%), transparent 58%),
+    linear-gradient(145deg, rgb(68 48 46 / 28%), rgb(25 10 9 / 90%));
+}
+
+.app-shell .ask-page .ask-compose textarea {
+  border-color: var(--brand-edge);
+  background: rgb(25 10 9 / 82%);
+  color: var(--text);
+}
+
+.app-shell :is(.nav-glyph, .heading-icon, .service-icon, .bots-intro-icon, .team-bot-icon, .dapp-globe, .ask-avatar, .insight-orb) {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease, color 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-shell :is(.card-surface, .trade-panel, .trade-aside, .service-card, .team-bot-card, .portfolio-home .portfolio-ledger) {
+    transform-style: preserve-3d;
+    transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .app-shell :is(.card-surface, .trade-panel, .trade-aside, .service-card, .team-bot-card, .portfolio-home .portfolio-ledger):hover {
+    transform: perspective(1100px) translateY(-2px) rotateX(.25deg);
+    border-color: rgb(255 131 144 / 32%);
+    box-shadow: 0 22px 50px rgb(9 3 3 / 28%), 0 0 28px rgb(217 20 36 / 7%);
+  }
+
+  .app-shell :is(.nav-link, .mobile-tabs button):hover .nav-glyph {
+    transform: translateZ(5px) scale(1.04);
+  }
+
+  .app-shell .home-balance:hover::after {
+    opacity: .38;
+    transform: translateY(-50%) rotateX(4deg) rotateY(-5deg);
+  }
+}
+
+@media (pointer: coarse) {
+  .app-shell :is(.card-surface, .trade-panel, .trade-aside, .service-card, .team-bot-card):active {
+    transform: translateY(-1px) scale(.997);
+  }
+}
+
+@media (max-width: 850px) {
+  .app-shell .topbar,
+  .app-shell .mobile-tabs {
+    backdrop-filter: blur(9px) saturate(115%);
+  }
+
+  .app-shell :is(.card-surface, .trade-panel, .trade-aside, .service-card, .team-bot-card) {
+    box-shadow: 0 12px 28px rgb(9 3 3 / 20%), inset 0 1px rgb(255 219 216 / 4%);
+  }
+}
+
+@media (max-width: 620px) {
+  .app-shell .topbar,
+  .app-shell .mobile-tabs {
+    backdrop-filter: none;
+  }
+
+  .app-shell .home-balance {
+    border-radius: 1rem;
+  }
+
+  .app-shell .home-balance::after {
+    inset-inline-end: .5rem;
+    width: min(36vw, 9rem);
+    opacity: .17;
+  }
+
+  .app-shell :is(.card-surface, .trade-panel, .trade-aside, .service-card, .team-bot-card):hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell :is(
+    .card-surface,
+    .trade-panel,
+    .trade-aside,
+    .service-card,
+    .team-bot-card,
+    .portfolio-home .portfolio-ledger
+  ):is(:hover, :active) {
+    transform: none !important;
+  }
+
+  .app-shell .home-balance:hover::after {
+    transform: translateY(-50%) !important;
+  }
+}
+
+/* Shared spatial workspace composition, built from live wallet data. */
+.app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading {
+  align-items: center;
+  margin-block-end: clamp(1rem, 2vw, 1.6rem);
+}
+
+.app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading h1 {
+  margin-block: .45rem .25rem;
+  font-size: clamp(1.8rem, 3vw, 2.65rem);
+}
+
+.app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading p {
+  max-width: 52ch;
+  margin-block: .25rem 0;
+  font-size: .87rem;
+}
+
+.workspace-stage {
+  display: grid;
+  gap: clamp(1rem, 1.8vw, 1.45rem);
+  min-inline-size: 0;
+}
+
+.workspace-stage > * {
+  min-inline-size: 0;
+}
+
+.spatial-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1rem, 1.8vw, 1.45rem);
+  inline-size: 100%;
+  max-inline-size: none;
+}
+
+.spatial-overview-top {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(15rem, 4fr);
+  align-items: stretch;
+  gap: clamp(.85rem, 1.6vw, 1.3rem);
+  min-inline-size: 0;
+}
+
+.app-shell .spatial-balance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, .72fr);
+  align-items: center;
+  gap: clamp(.5rem, 2vw, 1.35rem);
+  min-block-size: 19rem;
+  padding: clamp(1.15rem, 2.4vw, 2rem);
+  border: 1px solid rgb(255 131 144 / 35%);
+  border-radius: 1.2rem;
+  background:
+    radial-gradient(ellipse 44% 72% at var(--surface-x, 82%) var(--surface-y, 28%), rgb(255 255 255 / 14%), transparent 74%),
+    radial-gradient(ellipse 44% 72% at 82% 28%, rgb(217 20 36 / 26%), transparent 74%),
+    radial-gradient(ellipse 62% 70% at 8% 100%, rgb(255 59 78 / 11%), transparent 78%),
+    linear-gradient(145deg, rgb(57 37 35 / 82%), rgb(25 10 9 / 94%) 66%);
+  box-shadow:
+    inset 0 2px 3px rgb(255 237 235 / 26%),
+    inset 0 -3px 8px rgb(0 0 0 / 42%),
+    0 24px 58px rgb(9 3 3 / 34%),
+    0 0 30px rgb(217 20 36 / 10%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  transform-style: preserve-3d;
+}
+
+.spatial-balance-copy {
+  position: relative;
+  z-index: 1;
+  min-inline-size: 0;
+}
+
+.spatial-balance .home-account-bar {
+  justify-content: flex-start;
+  gap: .65rem;
+}
+
+.spatial-balance .home-account-empty {
+  color: #f2d8d5;
+}
+
+.spatial-balance .home-account-scope {
+  max-inline-size: 36rem;
+}
+
+.spatial-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block-start: 1.05rem;
+}
+
+.spatial-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-block-size: 1.7rem;
+  padding: .3rem .65rem;
+  border: 1px solid rgb(231 189 185 / 20%);
+  border-radius: 999px;
+  background: rgb(25 10 9 / 55%);
+  color: #e7bdb9;
+  font: 500 .65rem/1.2 var(--mono);
+  letter-spacing: .025em;
+}
+
+.spatial-status-mark {
+  inline-size: .42rem;
+  block-size: .42rem;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 9px rgb(52 211 153 / 50%);
+}
+
+.spatial-balance h2 {
+  margin-block: 1.05rem .25rem;
+  color: #e7bdb9;
+  font-size: .76rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.spatial-balance .portfolio-value {
+  font-size: clamp(2.25rem, 4vw, 3.7rem);
+  font-weight: 500;
+  line-height: 1.04;
+}
+
+.spatial-balance .portfolio-status {
+  max-inline-size: 54ch;
+  min-block-size: 1.25rem;
+  margin-block: .5rem 1rem;
+  color: #d4b7b3;
+  font-size: .78rem;
+}
+
+.spatial-balance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+
+.spatial-balance-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-block-size: 2.5rem;
+  padding: .5rem .8rem;
+  border: 1px solid rgb(231 189 185 / 25%);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 13%), rgb(45 27 25 / 74%));
+  color: #fce9e7;
+  font-size: .76rem;
+  font-weight: 600;
+  box-shadow: inset 0 1px rgb(255 237 235 / 12%), 0 8px 18px rgb(0 0 0 / 22%);
+}
+
+.spatial-balance-actions .spatial-primary-action {
+  border-color: rgb(255 131 144 / 58%);
+  background: linear-gradient(180deg, #ed3343, #a80517);
+  color: #fff8f7;
+  box-shadow: inset 0 1px rgb(255 237 235 / 42%), 0 8px 20px rgb(217 20 36 / 28%);
+}
+
+.spatial-balance-actions button svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.spatial-tesseract {
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, 15.5rem);
+  aspect-ratio: 1;
+  justify-self: center;
+  border: 1px solid rgb(255 131 144 / 30%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at var(--pointer-x) var(--pointer-y), rgb(255 237 235 / 12%), transparent 54%),
+    radial-gradient(circle, rgb(217 20 36 / 15%), rgb(25 10 9 / 56%) 66%);
+  box-shadow:
+    inset 0 0 36px rgb(217 20 36 / 13%),
+    0 0 34px rgb(217 20 36 / 12%);
+  perspective: 900px;
+  transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease;
+}
+
+.spatial-tesseract::before,
+.spatial-tesseract::after {
+  position: absolute;
+  inset: 9%;
+  border: 1px solid rgb(147 204 255 / 22%);
+  border-radius: 50%;
+  content: '';
+  pointer-events: none;
+}
+
+.spatial-tesseract::after {
+  inset: 17%;
+  border-color: rgb(255 131 144 / 25%);
+  transform: rotateX(65deg) rotateZ(-15deg);
+}
+
+.spatial-tesseract-plane {
+  position: absolute;
+  inset: 23%;
+  border: 1px solid rgb(147 204 255 / 32%);
+  transform: rotateY(54deg) rotateX(18deg) rotateZ(12deg);
+  box-shadow: 0 0 20px rgb(147 204 255 / 8%);
+}
+
+.spatial-tesseract-plane-back {
+  inset: 15%;
+  border-color: rgb(255 59 78 / 36%);
+  transform: rotateY(-42deg) rotateX(24deg) rotateZ(-18deg);
+}
+
+.spatial-tesseract-graphic {
+  position: relative;
+  z-index: 1;
+  inline-size: 88%;
+  overflow: visible;
+  filter: drop-shadow(0 0 8px rgb(217 20 36 / 25%));
+}
+
+.tesseract-edge {
+  fill: none;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+
+.tesseract-edge-crimson {
+  stroke: #ff5365;
+  opacity: .88;
+}
+
+.tesseract-edge-cyan {
+  stroke: #93ccff;
+  opacity: .78;
+}
+
+.tesseract-node-crimson { fill: #ffb3ad; }
+.tesseract-node-cyan { fill: #d7efff; }
+
+.spatial-tesseract-label {
+  position: absolute;
+  inset-block-end: .7rem;
+  color: #d9a6a4;
+  font: 500 .53rem/1 var(--mono);
+  letter-spacing: .16em;
+}
+
+.spatial-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(.65rem, 1.3vw, 1rem);
+  min-inline-size: 0;
+}
+
+.spatial-action-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .85rem;
+  min-inline-size: 0;
+  min-block-size: 8.95rem;
+  padding: clamp(.8rem, 1.35vw, 1.1rem);
+  border: 1px solid rgb(231 189 185 / 24%);
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle at var(--surface-x, 50%) var(--surface-y, 25%), rgb(255 255 255 / 20%), transparent 54%),
+    linear-gradient(155deg, rgb(68 48 46 / 62%), rgb(25 10 9 / 78%));
+  color: var(--text);
+  text-align: start;
+  box-shadow:
+    inset 0 2px 3px rgb(255 237 235 / 32%),
+    inset 0 -3px 6px rgb(0 0 0 / 42%),
+    0 15px 32px rgb(0 0 0 / 25%),
+    0 0 24px rgb(147 204 255 / 6%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  backdrop-filter: blur(20px) saturate(145%);
+  transform-style: preserve-3d;
+}
+
+.spatial-action-card > span:last-child {
+  display: grid;
+  gap: .18rem;
+}
+
+.spatial-action-card b {
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.spatial-action-card small {
+  color: #c9aaa6;
+  font-size: .66rem;
+  line-height: 1.35;
+}
+
+.spatial-action-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.7rem;
+  block-size: 2.7rem;
+  border: 1px solid rgb(255 237 235 / 24%);
+  border-radius: .85rem;
+  background: rgb(217 20 36 / 12%);
+  color: #ff9ea6;
+  box-shadow: inset 0 1px rgb(255 237 235 / 18%), 0 0 20px rgb(217 20 36 / 12%);
+}
+
+.spatial-action-icon svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.spatial-action-private .spatial-action-icon { color: #93ccff; background: rgb(0 115 175 / 14%); }
+.spatial-action-alpha .spatial-action-icon { color: #fbbf24; background: rgb(251 191 36 / 11%); }
+.spatial-action-bots .spatial-action-icon { color: #ff7e8b; }
+
+.spatial-signal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(18rem, 5fr);
+  align-items: stretch;
+  gap: clamp(.85rem, 1.6vw, 1.3rem);
+  min-inline-size: 0;
+}
+
+.spatial-market-watch,
+.spatial-signal-grid > .network-health,
+.spatial-token-area > .home-tokens {
+  min-inline-size: 0;
+  padding: clamp(.95rem, 1.8vw, 1.35rem);
+  border: 1px solid rgb(93 63 61 / 72%);
+  border-radius: 1rem;
+  background:
+    radial-gradient(ellipse at var(--surface-x, 50%) var(--surface-y, 0%), rgb(255 255 255 / 9%), transparent 54%),
+    linear-gradient(155deg, rgb(57 37 35 / 54%), rgb(25 10 9 / 82%));
+  box-shadow:
+    inset 0 2px 3px rgb(255 237 235 / 20%),
+    inset 0 -3px 8px rgb(0 0 0 / 35%),
+    0 17px 38px rgb(0 0 0 / 20%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+
+.spatial-market-watch .portfolio-ledger-head {
+  align-items: center;
+  min-block-size: auto;
+  margin-block-end: .8rem;
+}
+
+.spatial-market-watch .portfolio-ledger-head h2 {
+  margin-block-start: .15rem;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+}
+
+.spatial-section-kicker {
+  color: #d5a3a1;
+  font: 500 .58rem/1 var(--mono);
+  letter-spacing: .13em;
+}
+
+.spatial-market-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .6rem;
+}
+
+.spatial-market-card {
+  position: relative;
+  display: grid;
+  gap: .75rem;
+  min-inline-size: 0;
+  min-block-size: 7.3rem;
+  padding: .8rem;
+  border: 1px solid rgb(231 189 185 / 23%);
+  border-radius: .85rem;
+  background:
+    radial-gradient(ellipse at var(--surface-x, 12%) var(--surface-y, 0%), rgb(255 255 255 / 13%), transparent 58%),
+    linear-gradient(155deg, rgb(68 48 46 / 56%), rgb(25 10 9 / 75%));
+  box-shadow:
+    inset 0 1.5px 2px rgb(255 255 255 / 30%),
+    inset 0 -2px 5px rgb(0 0 0 / 38%),
+    0 12px 28px rgb(0 0 0 / 42%),
+    0 0 18px rgb(147 204 255 / 8%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+  transform-style: preserve-3d;
+}
+
+.spatial-market-card-head,
+.spatial-market-card-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+  min-inline-size: 0;
+}
+
+.spatial-market-card-head > span {
+  display: grid;
+  gap: .18rem;
+  min-inline-size: 0;
+}
+
+.spatial-market-card-head img {
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  flex: 0 0 auto;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.spatial-market-card-head b {
+  overflow: hidden;
+  font-size: .74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spatial-market-card-head small {
+  overflow: hidden;
+  color: #bfa19d;
+  font-size: .57rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spatial-market-card .sparkline {
+  inline-size: 2.4rem;
+  block-size: 1rem;
+  flex: 0 0 auto;
+}
+
+.spatial-market-card-value {
+  flex-wrap: wrap;
+  font: 500 .72rem/1.25 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.spatial-market-card .portfolio-watch-toggle {
+  position: absolute;
+  inset-block-end: .55rem;
+  inset-inline-end: .55rem;
+  inline-size: 1.8rem;
+  min-block-size: 1.8rem;
+  border: 1px solid transparent;
+  border-radius: 50%;
+}
+
+.spatial-data-caption {
+  margin: .7rem 0 0;
+  color: #bfa19d;
+  font-size: .66rem;
+}
+
+.spatial-token-area {
+  display: block;
+}
+
+.spatial-token-area > .home-tokens {
+  padding-inline: clamp(.95rem, 1.8vw, 1.35rem);
+}
+
+.spatial-token-area .portfolio-ledger-head {
+  min-block-size: 2.8rem;
+  margin-block-end: .45rem;
+}
+
+.spatial-overview .portfolio-asset,
+.spatial-overview .portfolio-token > summary {
+  border-color: rgb(252 219 216 / 10%);
+}
+
+.spatial-overview .portfolio-token-group h3 {
+  margin-block: 1rem .3rem;
+  color: #d1b3af;
+  font-size: .72rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.spatial-overview .home-read-only {
+  margin: 0;
+  padding-inline: .35rem;
+}
+
+/* The same surfaces and hierarchy carry through every core section. */
+.workspace-stage-markets .network-health,
+.workspace-stage-markets .data-page,
+.workspace-stage-trade .swap-toolbar,
+.workspace-stage-trade .trade-panel,
+.workspace-stage-payments .payment-intro,
+.workspace-stage-payments .payment-form,
+.workspace-stage-alpha .alpha-hero,
+.workspace-stage-alpha .alpha-metrics,
+.workspace-stage-exchange .exchange-hero,
+.workspace-stage-bots .bots-intro,
+.workspace-stage-ask .ask-page {
+  border-color: rgb(255 131 144 / 22%);
+  border-radius: 1rem;
+  background:
+    radial-gradient(ellipse at var(--surface-x, 90%) var(--surface-y, 0%), rgb(255 255 255 / 9%), transparent 58%),
+    radial-gradient(ellipse at 90% 0%, rgb(217 20 36 / 13%), transparent 58%),
+    linear-gradient(150deg, rgb(57 37 35 / 48%), rgb(25 10 9 / 88%));
+  box-shadow: inset 0 1px rgb(255 237 235 / 5%), 0 17px 38px rgb(0 0 0 / 18%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+  transform-style: preserve-3d;
+}
+
+.workspace-stage-markets .data-page {
+  overflow: hidden;
+}
+
+.workspace-stage-trade .swap-toolbar {
+  padding: .55rem;
+}
+
+.workspace-stage-payments .payment-intro,
+.workspace-stage-alpha .alpha-hero,
+.workspace-stage-exchange .exchange-hero,
+.workspace-stage-bots .bots-intro {
+  overflow: hidden;
+}
+
+.workspace-stage-alpha :is(.alpha-live-card, .alpha-mover-row),
+.workspace-stage-exchange .service-card,
+.workspace-stage-bots :is(.bot-panel, .team-bot-card),
+.workspace-stage-ask .ask-compose {
+  border-color: rgb(231 189 185 / 20%);
+  background: linear-gradient(145deg, rgb(68 48 46 / 48%), rgb(25 10 9 / 82%));
+  box-shadow: inset 0 1px rgb(255 237 235 / 4%), 0 10px 26px rgb(0 0 0 / 16%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .workspace-stage :is(
+    .spatial-balance, .spatial-action-card, .spatial-market-card, .spatial-market-watch, .network-health,
+    .data-page, .trade-panel, .payment-form, .alpha-hero, .exchange-hero, .bots-intro, .ask-page
+  ) {
+    transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease, box-shadow 220ms ease;
+  }
+
+  .workspace-stage :is(
+    .spatial-balance, .spatial-action-card, .spatial-market-card, .spatial-market-watch, .network-health,
+    .data-page, .trade-panel, .payment-form, .alpha-hero, .exchange-hero, .bots-intro, .ask-page
+  ):hover {
+    transform: perspective(1100px) rotateX(var(--surface-tilt-x, 0deg)) rotateY(var(--surface-tilt-y, 0deg)) translateZ(2px);
+    border-color: rgb(255 131 144 / 44%);
+    box-shadow:
+      inset 0 2px 3px rgb(255 237 235 / 24%),
+      inset 0 -3px 8px rgb(0 0 0 / 36%),
+      0 22px 42px rgb(0 0 0 / 28%),
+      0 0 25px rgb(217 20 36 / 10%);
+  }
+
+  .spatial-action-card,
+  .spatial-market-card {
+    transition: transform 180ms cubic-bezier(.22, 1, .36, 1), border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .spatial-action-card:hover,
+  .spatial-market-card:hover {
+    transform: perspective(900px) translateY(-2px) rotateX(.5deg);
+    border-color: rgb(255 131 144 / 50%);
+    box-shadow: inset 0 1px rgb(255 237 235 / 8%), 0 20px 38px rgb(0 0 0 / 28%), 0 0 22px rgb(217 20 36 / 9%);
+  }
+}
+
+@media (max-width: 1020px) {
+  .spatial-overview-top {
+    grid-template-columns: minmax(0, 1.5fr) minmax(13rem, 1fr);
+  }
+
+  .app-shell .spatial-balance {
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, .65fr);
+  }
+
+  .spatial-tesseract {
+    inline-size: min(100%, 12.5rem);
+  }
+
+  .spatial-signal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .spatial-overview-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell .spatial-balance {
+    grid-template-columns: minmax(0, 1fr) minmax(8.5rem, .55fr);
+    min-block-size: 15rem;
+  }
+
+  .spatial-action-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .5rem;
+  }
+
+  .spatial-action-card {
+    align-items: center;
+    min-block-size: 6.4rem;
+    padding: .6rem .35rem;
+    text-align: center;
+  }
+
+  .spatial-action-card b { font-size: .7rem; }
+  .spatial-action-card small { display: none; }
+  .spatial-action-icon { inline-size: 2.25rem; block-size: 2.25rem; }
+  .spatial-market-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .spatial-signal-grid > .network-health { min-inline-size: 0; }
+}
+
+@media (max-width: 520px) {
+  .app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading {
+    align-items: flex-start;
+    margin-block-end: .8rem;
+  }
+
+  .app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading h1 {
+    font-size: 1.65rem;
+  }
+
+  .app-shell .content-wrap:has(> .workspace-stage-overview) .page-heading p {
+    font-size: .75rem;
+  }
+
+  .app-shell .spatial-balance {
+    grid-template-columns: minmax(0, 1fr) minmax(6.4rem, .42fr);
+    gap: .3rem;
+    min-block-size: 13rem;
+    padding: .95rem;
+  }
+
+  .spatial-balance .portfolio-value {
+    font-size: clamp(1.75rem, 8vw, 2.5rem);
+  }
+
+  .spatial-balance .portfolio-status {
+    max-inline-size: 32ch;
+    min-block-size: 0;
+    font-size: .67rem;
+  }
+
+  .spatial-status-pill {
+    min-block-size: 1.5rem;
+    padding: .25rem .5rem;
+    font-size: .55rem;
+  }
+
+  .spatial-tesseract {
+    inline-size: min(100%, 7.25rem);
+  }
+
+  .spatial-tesseract-label { display: none; }
+  .spatial-tesseract::before { inset: 5%; }
+  .spatial-tesseract::after { inset: 13%; }
+  .spatial-tesseract-plane { inset: 21%; }
+  .spatial-tesseract-plane-back { inset: 13%; }
+
+  .spatial-balance-actions { gap: .3rem; }
+  .spatial-balance-actions button {
+    min-block-size: 2.25rem;
+    padding: .4rem .55rem;
+    font-size: .66rem;
+  }
+
+  .spatial-balance-actions button svg { inline-size: .85rem; block-size: .85rem; }
+  .spatial-market-cards { grid-template-columns: minmax(0, 1fr); }
+  .spatial-market-card { min-block-size: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .spatial-market-card-head { grid-column: 1; }
+  .spatial-market-card-value { grid-column: 1; }
+  .spatial-market-card .portfolio-watch-toggle { position: static; grid-column: 2; grid-row: 1 / span 2; }
+  .spatial-signal-grid > .network-health { padding: .85rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell::before {
+    animation: none;
+  }
+
+  .spatial-tesseract {
+    transform: none;
+    transition: none;
+  }
+
+  .workspace-stage :is(
+    .spatial-balance, .spatial-action-card, .spatial-market-card, .spatial-market-watch, .network-health,
+    .data-page, .trade-panel, .payment-form, .alpha-hero, .exchange-hero, .bots-intro, .ask-page
+  ) {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .spatial-action-card,
+  .spatial-market-card {
+    transition: none;
+  }
+}

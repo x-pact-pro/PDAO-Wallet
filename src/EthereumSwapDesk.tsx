@@ -235,6 +235,7 @@ function EthereumAccountDesk({
 }) {
   const { direction, input, slippage } = draft
   const [password, setPassword] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [review, setReview] = useState<EthReview | null>(null),
     [attempt, setAttempt] = useState<EthAttempt | null>(null),
     [outcome, setOutcome] = useState<EthOutcome | null>(null)
@@ -245,6 +246,22 @@ function EthereumAccountDesk({
   const revision = useRef(0),
     operating = useRef(false),
     alive = useRef(false)
+  useEffect(() => {
+    if (!wallet.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    setLocalWalletUnlocked(false)
+    setPassword('')
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(wallet.local!.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [wallet.local?.id])
+
   useLayoutEffect(() => {
     alive.current = true
     const invalidate = () => {
@@ -296,6 +313,7 @@ function EthereumAccountDesk({
     try {
       await job(version)
     } catch (reason) {
+      if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
       if (alive.current)
         setError(
           reason instanceof Error
@@ -310,6 +328,23 @@ function EthereumAccountDesk({
       }
     }
   }
+  async function unlockLocalWallet() {
+    if (!wallet.local || !password || busy) return
+    setError('')
+    setBusy(true)
+    setBusyWallet(wallet.id)
+    try {
+      await (await import('./lib/walletVault')).unlockWallet(wallet.local, password)
+      setPassword('')
+      setLocalWalletUnlocked(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not unlock this wallet on this device.')
+    } finally {
+      setBusy(false)
+      setBusyWallet('')
+    }
+  }
+
   function change(update: () => void) {
     revision.current++
     setReview(null)
@@ -331,8 +366,6 @@ function EthereumAccountDesk({
   }
   function confirm(r: EthReview) {
     void run(async (version) => {
-      const pass = password
-      setPassword('')
       const db = await ethereumSwapRecovery(scope, wallet.address)
       const guard = async () => {
         current(version)
@@ -391,9 +424,12 @@ function EthereumAccountDesk({
           await db.change(held, known)
           retained(known)
         } else if (wallet.local) {
-          const wire = await (
-            await import('./lib/walletVault')
-          ).signNativeEvmTransaction(wallet.local, pass, localSwapTransaction(r))
+          const vault = await import('./lib/walletVault')
+          if (!vault.isWalletSessionUnlocked(wallet.local.id)) {
+            setLocalWalletUnlocked(false)
+            throw Error('Unlock this wallet on this device before approving the reviewed transaction.')
+          }
+          const wire = await vault.signNativeEvmTransaction(wallet.local, undefined, localSwapTransaction(r))
           const known = { review: r, hash: checkSignedSwap(r, wire) }
           await guard()
           await recheckEthereumReview(rpc, r)
@@ -507,24 +543,20 @@ function EthereumAccountDesk({
           {!attempt && (
             <>
               {wallet.local && (
-                <>
-                  <label>
-                    Unlock Ethereum wallet
-                    <input
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      type="password"
-                      autoComplete="current-password"
-                      disabled={busy}
-                    />
+                !localWalletUnlocked ? <>
+                  <label>Unlock PDAO Wallet on this device
+                    <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
+                      autoComplete="current-password" disabled={busy} placeholder="Wallet passphrase" />
                   </label>
-                  <p>Confirming signs this {displayed.action} on this device and submits it to Ethereum Mainnet.</p>
-                </>
+                  <button type="button" className="button-secondary" disabled={busy || !password}
+                    onClick={() => void unlockLocalWallet()}>Unlock once</button>
+                  <p>The unlock stays in memory until five minutes of inactivity or page close.</p>
+                </> : <p role="status">PDAO Wallet is unlocked on this device. Approve this {displayed.action} here.</p>
               )}
               <button
                 type="button"
                 className="button-primary"
-                disabled={busy || Boolean(wallet.local && !password)}
+                disabled={busy || Boolean(wallet.local && !localWalletUnlocked)}
                 onClick={() => confirm(displayed)}
               >
                 {displayed.action === 'approval' ? 'Confirm exact USDC approval' : 'Confirm Ethereum swap'}

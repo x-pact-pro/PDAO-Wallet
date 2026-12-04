@@ -214,7 +214,7 @@
       border-radius: .45rem;
       background: var(--choice-popup);
       color: var(--choice-ink);
-      font: 500 .9375rem/1.4 'DM Sans', system-ui, sans-serif;
+      font: 500 .9375rem/1.4 'Commissioner Variable', system-ui, sans-serif;
       white-space: normal;
       overflow-wrap: anywhere;
     }

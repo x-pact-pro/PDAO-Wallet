@@ -29,15 +29,31 @@ export type SwapSelection = Readonly<{
   outputMint: string
   inputAmount: bigint
   slippageBps: number
+  inputToken?: VerifiedSwapMint
+  outputToken?: VerifiedSwapMint
+  inputLabel?: string
+  outputLabel?: string
+  /** @deprecated Use inputToken/outputToken for new pair selections. */
   token?: VerifiedSwapMint
 }>
 
-export function jupiterSwapToken(selection: SwapSelection): { mint: string; decimals: number; program: SwapTokenProgram } {
-  const { inputMint, outputMint, token } = selection
-  const mint = inputMint === SOL_MINT ? outputMint : outputMint === SOL_MINT ? inputMint : null
-  if (!mint || mint === SOL_MINT || (token ? token[verifiedMint] !== true || token.mint !== mint : mint !== USDC_MINT))
-    throw new Error('Choose SOL and USDC or a verified classic SPL mint or supported Token-2022 mint.')
-  return token ?? { mint: USDC_MINT, decimals: 6, program: CLASSIC_TOKEN_PROGRAM }
+export function jupiterSwapToken(selection: SwapSelection, mint?: string): { mint: string; decimals: number; program: SwapTokenProgram } {
+  const candidates = [selection.inputToken, selection.outputToken, selection.token].filter(
+    (token): token is VerifiedSwapMint => Boolean(token),
+  )
+  const nonNative = [selection.inputMint, selection.outputMint].filter(address => address !== SOL_MINT)
+  const target = mint ?? (nonNative.length === 1 ? nonNative[0] : undefined)
+  if (!target || target === SOL_MINT || !nonNative.includes(target))
+    throw new Error('Select distinct Solana Mainnet tokens for this swap.')
+  const verified = candidates.find(token => token.mint === target)
+  if (verified) {
+    if (verified[verifiedMint] !== true) throw new Error('The selected token mint was not verified.')
+    return verified
+  }
+  // Preserve the original SOL/USDC selection shape for saved receipts and existing callers.
+  if (target === USDC_MINT && candidates.length === 0)
+    return { mint: USDC_MINT, decimals: 6, program: CLASSIC_TOKEN_PROGRAM }
+  throw new Error('Verify both selected SPL token mints before requesting a swap.')
 }
 
 export type JupiterIntent = SwapSelection & Readonly<{
@@ -55,16 +71,15 @@ export type JupiterIntent = SwapSelection & Readonly<{
 }>
 
 export function describeJupiterPriceReview(intent: JupiterIntent): TradePriceReview {
-  const token = jupiterSwapToken(intent)
-  const inputIsSol = intent.inputMint === SOL_MINT
-  const tokenLabel = token.mint === USDC_MINT ? 'USDC' : 'Selected token'
+  const inputDecimals = intent.inputMint === SOL_MINT ? 9 : jupiterSwapToken(intent, intent.inputMint).decimals
+  const outputDecimals = intent.outputMint === SOL_MINT ? 9 : jupiterSwapToken(intent, intent.outputMint).decimals
   const review = parseTradePriceReview({
     inputMint: intent.inputMint,
     outputMint: intent.outputMint,
-    inputDecimals: inputIsSol ? 9 : token.decimals,
-    outputDecimals: inputIsSol ? token.decimals : 9,
-    inputLabel: inputIsSol ? 'SOL' : tokenLabel,
-    outputLabel: inputIsSol ? tokenLabel : 'SOL',
+    inputDecimals,
+    outputDecimals,
+    inputLabel: intent.inputLabel ?? (intent.inputMint === SOL_MINT ? 'SOL' : intent.inputMint === USDC_MINT ? 'USDC' : 'Selected token'),
+    outputLabel: intent.outputLabel ?? (intent.outputMint === SOL_MINT ? 'SOL' : intent.outputMint === USDC_MINT ? 'USDC' : 'Selected token'),
     inputUnits: intent.inputAmount.toString(),
     expectedOutputUnits: intent.quotedOutput.toString(),
     minimumOutputUnits: intent.minimumOutput.toString(),
@@ -90,7 +105,9 @@ function integer(value: unknown, max: number, label: string) {
 }
 
 export function readJupiterIntent(body: unknown, selection: SwapSelection, requestedAt: number): JupiterIntent {
-  jupiterSwapToken(selection)
+  if (selection.inputMint === selection.outputMint) throw new Error('Choose two different tokens.')
+  if (selection.inputMint !== SOL_MINT) jupiterSwapToken(selection, selection.inputMint)
+  if (selection.outputMint !== SOL_MINT) jupiterSwapToken(selection, selection.outputMint)
   const row = record(body)
   const { payer, inputMint, outputMint, inputAmount } = selection
   if (typeof row.transaction !== 'string' || !row.transaction || typeof row.requestId !== 'string' || !row.requestId.trim())
@@ -118,7 +135,7 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
     ? String(integer(row.lastValidBlockHeight, Number.MAX_SAFE_INTEGER, 'last valid block height')) : row.lastValidBlockHeight
   if (units(lastValidBlockHeight, 'last valid block height') === 0n) throw new Error('Jupiter order has no valid block height.')
   let intermediateMints: readonly string[] | undefined
-  if (selection.token?.program === TOKEN_2022_PROGRAM && Array.isArray(row.routePlan)) {
+  if ([selection.inputToken, selection.outputToken, selection.token].some(token => token?.program === TOKEN_2022_PROGRAM) && Array.isArray(row.routePlan)) {
     const legs = row.routePlan.map(step => record(record(step).swapInfo))
     const inputs = new Set(legs.map(leg => leg.inputMint))
     const intermediate = new Set(legs.map(leg => leg.outputMint).filter((mint): mint is string =>
@@ -139,7 +156,9 @@ export function assertJupiterReviewCurrent(intent: JupiterIntent, selection: Swa
   if (now >= intent.expiresAt) throw new Error('This Jupiter order expired. Request a fresh quote.')
   if (intent.payer !== selection.payer || intent.inputMint !== selection.inputMint ||
       intent.outputMint !== selection.outputMint || intent.inputAmount !== selection.inputAmount ||
-      intent.slippageBps !== selection.slippageBps || intent.token !== selection.token)
+      intent.slippageBps !== selection.slippageBps || intent.inputToken !== selection.inputToken ||
+      intent.outputToken !== selection.outputToken || intent.token !== selection.token ||
+      intent.inputLabel !== selection.inputLabel || intent.outputLabel !== selection.outputLabel)
     throw new Error('The wallet or swap selection changed. Request a fresh quote.')
 }
 
