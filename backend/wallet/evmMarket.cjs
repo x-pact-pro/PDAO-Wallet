@@ -53,6 +53,7 @@ let priceCache = new Map()
 let tokenMetadataCache = new Map()
 const solanaMetadataCache = new Map()
 const DECIMAL_PRICE = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+const MAX_PRICE_AGE_MS = 5 * 60_000
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -198,6 +199,36 @@ async function alchemyRequest(chainId, method, params, key, timeout = 7000) {
     providerStatus: [-32005, -32429].includes(value.error.code) ? 429 : 502,
   })
   return value.result
+}
+async function alchemyTokenPrices(chainId, addresses) {
+  const chain = CHAIN_ID[chainId]
+  if (!chain || !Array.isArray(addresses) || addresses.length > 25) throw Error()
+  const key = await getAlchemyApiKey()
+  const { value, raw } = await fetchJson(`https://api.g.alchemy.com/prices/v1/${key}/tokens/by-address`, {
+    method: 'POST',
+    body: { addresses: addresses.map(address => ({ network: chain.alchemy, address })), currency: 'USD' },
+    headers: { 'content-type': 'application/json' },
+    timeout: 7000,
+  })
+  if (raw.includes(key) || !Array.isArray(value.data) || value.data.length > addresses.length) throw Error()
+  const requested = new Set(addresses.map(address => address.toLowerCase()))
+  const prices = new Map()
+  for (const row of value.data) {
+    if (!isObject(row) || row.network !== chain.alchemy || !validAddress(row.address) ||
+        !requested.has(row.address.toLowerCase()) || !Array.isArray(row.prices)) continue
+    const usd = row.prices.find(price => isObject(price) &&
+      typeof price.currency === 'string' && price.currency.toUpperCase() === 'USD')
+    const observedAt = typeof usd?.lastUpdatedAt === 'string' ? Date.parse(usd.lastUpdatedAt) : NaN
+    const ageMs = Date.now() - observedAt
+    const priceUsd = typeof usd?.value === 'string' && DECIMAL_PRICE.test(usd.value) &&
+      Number.isFinite(Number(usd.value)) && Number(usd.value) > 0 && Number(usd.value) <= 1e12 &&
+      Number.isFinite(observedAt) && ageMs >= -60_000 && ageMs <= MAX_PRICE_AGE_MS
+      ? usd.value : undefined
+    if (priceUsd !== undefined) prices.set(row.address.toLowerCase(), {
+      address: row.address, priceUsd, provider: 'alchemy', observedAt: new Date(observedAt).toISOString(),
+    })
+  }
+  return prices
 }
 function authorize(event, { issuer, identityIssuer, audience }) {
   try {
@@ -725,12 +756,13 @@ function sanitizeDasAsset(asset, owner) {
   const cacheKey = asset.id
   const freshMetadata = dasMetadata(asset)
   const old = solanaMetadataCache.get(cacheKey)
-  const metadata = Object.keys(freshMetadata).length
-    ? freshMetadata
-    : old?.until > Date.now() ? old.metadata : {}
+  const metadata = {
+    ...(old?.until > Date.now() ? old.metadata : {}),
+    ...freshMetadata,
+  }
   if (Object.keys(freshMetadata).length) {
     maxAgeCache(solanaMetadataCache, 10_000, 24 * 60 * 60_000)
-    solanaMetadataCache.set(cacheKey, { metadata: freshMetadata, until: Date.now() + 24 * 60 * 60_000 })
+    solanaMetadataCache.set(cacheKey, { metadata, until: Date.now() + 24 * 60 * 60_000 })
   }
   return {
     mint: asset.id,
@@ -742,6 +774,26 @@ function sanitizeDasAsset(asset, owner) {
     ...(metadata.imageUrl ? { imageUrl: metadata.imageUrl } : {}),
     owner,
   }
+}
+function enrichSolanaMetadata(asset, token) {
+  if (!isObject(token) || token.address !== asset.mint ||
+      (Number.isInteger(asset.decimals) && token.decimals !== asset.decimals)) return
+  const cacheKey = asset.mint
+  const old = solanaMetadataCache.get(cacheKey)
+  const cached = old?.until > Date.now() ? old.metadata : {}
+  const metadata = {
+    ...cached,
+    ...(cached.name ? {} : token.name ? { name: token.name } : {}),
+    ...(cached.symbol ? {} : token.symbol ? { symbol: token.symbol } : {}),
+    ...(cached.imageUrl ? {} : token.image ? { imageUrl: token.image } : {}),
+  }
+  if (Object.keys(metadata).length) {
+    maxAgeCache(solanaMetadataCache, 10_000, 24 * 60 * 60_000)
+    solanaMetadataCache.set(cacheKey, { metadata, until: Date.now() + 24 * 60 * 60_000 })
+  }
+  asset.name ||= metadata.name
+  asset.symbol ||= metadata.symbol
+  asset.imageUrl ||= metadata.imageUrl
 }
 async function alchemySolanaRequest(method, params, key, { limit = MAX_UPSTREAM_BYTES, parse = JSON.parse } = {}) {
   const id = Date.now() % 2_000_000_000
@@ -798,6 +850,24 @@ async function solanaAssets(body, reply) {
       if (asset) {
         if (asset.balanceRaw !== '0') assets.push(asset)
       } else invalid++
+    }
+    // Alchemy remains authoritative for the owner inventory, mint, amount and
+    // token program. Jupiter only fills missing descriptive metadata by exact
+    // mint, and a provider failure never changes the balance response.
+    if (process.env.JUPITER_API_SECRET_ARN) {
+      const missingMetadata = assets
+        .filter(asset => !asset.name || !asset.symbol || !asset.imageUrl)
+        .slice(0, 100)
+        .map(asset => asset.mint)
+      if (missingMetadata.length) {
+        try {
+          const { lookupTokenMetadata } = require('./jupiterApi.cjs')
+          const metadata = await lookupTokenMetadata(missingMetadata)
+          for (const asset of assets) enrichSolanaMetadata(asset, metadata.get(asset.mint))
+        } catch {
+          // Metadata is optional. Preserve the validated Alchemy asset page.
+        }
+      }
     }
     const nextPage = page * inventory.limit < inventory.total ? page + 1 : undefined
     return reply(200, {
@@ -858,28 +928,43 @@ async function prices(event, reply) {
   if (!validPriceRequest(body)) return reply(400, { error: 'market_prices_invalid_request' })
   const tokens = [...new Map(body.tokens.map(address => [address.toLowerCase(), address])).values()]
   try {
+    let alchemyPrices = new Map()
+    const uncachedTokens = tokens.filter(address => {
+      const cached = priceCache.get(`${body.chainId}:${address.toLowerCase()}`)
+      return !cached || cached.until <= Date.now()
+    })
+    if (uncachedTokens.length) {
+      try { alchemyPrices = await alchemyTokenPrices(body.chainId, uncachedTokens) }
+      catch {
+        // LI.FI remains a bounded display-price fallback for unsupported tokens
+        // or networks and never supplies the wallet's balances or trade route.
+      }
+    }
     const rows = await mapLimit(tokens, 8, async address => {
       const key = `${body.chainId}:${address.toLowerCase()}`
       const cached = priceCache.get(key)
       if (cached?.until > Date.now()) return cached.price
-      const url = new URL('https://li.quest/v1/token')
-      url.searchParams.set('chain', String(body.chainId))
-      url.searchParams.set('token', address)
-      let price = null
-      try {
-        const { value } = await fetchJson(url.toString(), { limit: 128 * 1024 })
-        const token = sanitizeToken(value, body.chainId)
-        const priceUsd = token?.priceUSD
-        if (token && sameAddress(token.address, address) && priceUsd !== undefined && Number(priceUsd) >= 0) {
-          price = {
-            address: token.address,
-            priceUsd,
-            ...(token.verificationStatus ? { verificationStatus: token.verificationStatus } : {}),
-            observedAt: new Date().toISOString(),
+      let price = alchemyPrices.get(address.toLowerCase()) ?? null
+      if (!price) {
+        const url = new URL('https://li.quest/v1/token')
+        url.searchParams.set('chain', String(body.chainId))
+        url.searchParams.set('token', address)
+        try {
+          const { value } = await fetchJson(url.toString(), { limit: 128 * 1024 })
+          const token = sanitizeToken(value, body.chainId)
+          const priceUsd = token?.priceUSD
+          if (token && sameAddress(token.address, address) && priceUsd !== undefined && Number(priceUsd) > 0) {
+            price = {
+              address: token.address,
+              priceUsd,
+              ...(token.verificationStatus ? { verificationStatus: token.verificationStatus } : {}),
+              provider: 'lifi',
+              observedAt: new Date().toISOString(),
+            }
           }
+        } catch (error) {
+          if (error?.providerStatus === 429 || error?.providerStatus === 502) throw error
         }
-      } catch (error) {
-        if (error?.providerStatus === 429 || error?.providerStatus === 502) throw error
       }
       maxAgeCache(priceCache, 1000, 15_000)
       priceCache.set(key, { price, until: Date.now() + 15_000 })
@@ -887,9 +972,10 @@ async function prices(event, reply) {
     })
     const prices = rows.filter(Boolean)
     const returned = new Set(prices.map(item => item.address.toLowerCase()))
+    const providers = new Set(prices.map(item => item.provider))
     return reply(200, {
       chainId: body.chainId,
-      provider: 'lifi',
+      provider: providers.size === 1 ? [...providers][0] : providers.size ? 'mixed' : 'alchemy',
       prices,
       missingTokens: tokens.filter(address => !returned.has(address.toLowerCase())),
       capturedAt: new Date().toISOString(),

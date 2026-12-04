@@ -12,6 +12,7 @@ let cached
 let loading
 let secrets
 let recentTokensCache
+let tokenMetadataCache = new Map()
 
 function fields(value, allowed) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(k => allowed.includes(k))
@@ -140,9 +141,59 @@ function tokenListResult(raw, { recent = false } = {}) {
     }
     if (recent) token.recent = true
     tokens.push(token)
-    if (tokens.length === 50) break
+    if (tokens.length === (recent ? 50 : 100)) break
   }
   return tokens
+}
+async function lookupTokenMetadata(mints) {
+  if (!Array.isArray(mints) || mints.length > 100 ||
+      mints.some(mint => typeof mint !== 'string' || !PUBKEY.test(mint))) throw Error()
+  const unique = [...new Set(mints)]
+  const result = new Map()
+  const pending = []
+  for (const mint of unique) {
+    const cachedToken = tokenMetadataCache.get(mint)
+    if (cachedToken?.until > Date.now()) result.set(mint, cachedToken.token)
+    else {
+      tokenMetadataCache.delete(mint)
+      pending.push(mint)
+    }
+  }
+  if (!pending.length) return result
+
+  const key = await credentials(process.env.JUPITER_API_SECRET_ARN)
+  const url = `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(pending.join(','))}`
+  let upstream
+  try {
+    upstream = await fetch(url, {
+      method: 'GET',
+      headers: { accept: 'application/json', 'x-api-key': key },
+      signal: AbortSignal.timeout(5000),
+      redirect: 'manual',
+      credentials: 'omit',
+    })
+  } catch { throw Error() }
+  const contentType = upstream.headers.get('content-type') ?? ''
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType) ||
+      upstream.status < 200 || upstream.status >= 300) {
+    await upstream.body?.cancel()
+    throw Error()
+  }
+  const tokens = tokenListResult(await readText(upstream, key))
+  const requested = new Set(pending)
+  const expiresAt = Date.now() + 24 * 60 * 60_000
+  for (const token of tokens) {
+    if (!requested.has(token.address)) continue
+    result.set(token.address, token)
+    tokenMetadataCache.set(token.address, { token, until: expiresAt })
+  }
+  if (tokenMetadataCache.size > 10_000) {
+    for (const [mint, value] of tokenMetadataCache) {
+      if (value.until <= Date.now()) tokenMetadataCache.delete(mint)
+      if (tokenMetadataCache.size <= 10_000) break
+    }
+  }
+  return result
 }
 async function proxy(event, { issuer, identityIssuer, audience, reply }) {
   try {
@@ -206,4 +257,4 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
   } catch { return reply(502, { error: 'jupiter_provider_unavailable' }) }
 }
 
-module.exports = { proxy }
+module.exports = { proxy, lookupTokenMetadata }

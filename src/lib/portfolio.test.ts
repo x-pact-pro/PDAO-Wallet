@@ -604,8 +604,10 @@ it('loads and values EVM token metadata and LI.FI prices on every configured mai
       }
       expect(url.pathname).toBe('/v1/market/prices')
       return marketReply({
-        chainId: body.chainId, provider: 'lifi',
-        prices: body.tokens.map((address: string) => ({ address, priceUsd: '0.5', observedAt: new Date().toISOString() })),
+        chainId: body.chainId, provider: 'alchemy',
+        prices: body.tokens.map((address: string) => ({
+          address, priceUsd: '0.5', provider: 'alchemy', observedAt: new Date().toISOString(),
+        })),
         missingTokens: [], capturedAt: new Date().toISOString(),
       })
     }
@@ -619,7 +621,7 @@ it('loads and values EVM token metadata and LI.FI prices on every configured mai
     const token = result.tokens.find(row => row.network === network)!
     expect(token).toMatchObject({
       contract: contracts.get(chainId), amount: '2', decimals: 6, symbol: `T${chainId}`,
-      marketPrice: { network, address: contracts.get(chainId), priceUsd: 0.5, provider: 'lifi' },
+      marketPrice: { network, address: contracts.get(chainId), priceUsd: 0.5, provider: 'alchemy' },
     })
     expect(portfolio.valuePortfolioToken(token).usd).toBe(1)
   }

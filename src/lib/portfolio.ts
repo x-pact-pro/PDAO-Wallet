@@ -42,7 +42,10 @@ export type PortfolioToken = {
   symbol?: string
   image?: string
   fallbackImage?: string
-  marketPrice?: { network: EvmPortfolioNetwork; address: string; priceUsd: number; observedAt: number; provider: 'lifi' }
+  marketPrice?: {
+    network: EvmPortfolioNetwork; address: string; priceUsd: number; observedAt: number
+    provider: 'alchemy' | 'lifi'
+  }
   scaledUnits?: boolean
   streamflow?: boolean
   streamIds?: string[]
@@ -230,7 +233,10 @@ async function readMarketPrices(
 ) {
   const chainId = EVM_BY_NETWORK[network].chainId
   const value = await postWalletMarket('/v1/market/prices', { chainId, tokens: addresses }, getToken, signal)
-  if (value.chainId !== chainId || value.provider !== 'lifi' || !Array.isArray(value.prices) ||
+  const responseProvider = value.provider
+  if (value.chainId !== chainId ||
+      (responseProvider !== 'alchemy' && responseProvider !== 'lifi' && responseProvider !== 'mixed') ||
+      !Array.isArray(value.prices) ||
       typeof value.capturedAt !== 'string' || !freshPortfolioObservation(Date.parse(value.capturedAt)))
     throw new Error(`Invalid ${EVM_BY_NETWORK[network].label} market price response.`)
   const requested = new Set(addresses.map(address => address.toLowerCase()))
@@ -240,11 +246,13 @@ async function readMarketPrices(
     const address = typeof row.address === 'string' && ETH_ADDRESS.test(row.address) ? row.address.toLowerCase() : ''
     const numeric = typeof row.priceUsd === 'number' || typeof row.priceUsd === 'string' ? Number(row.priceUsd) : NaN
     const observedAt = typeof row.observedAt === 'string' ? Date.parse(row.observedAt) : NaN
+    const provider = row.provider === 'alchemy' || row.provider === 'lifi' ? row.provider
+      : responseProvider === 'mixed' ? undefined : responseProvider
     if (!address || !requested.has(address) || prices.has(address) ||
         !Number.isFinite(numeric) || numeric <= 0 || numeric > 1_000_000_000_000 ||
-        !freshPortfolioObservation(observedAt))
+        (provider !== 'alchemy' && provider !== 'lifi') || !freshPortfolioObservation(observedAt))
       throw new Error(`Invalid ${EVM_BY_NETWORK[network].label} token price.`)
-    prices.set(address, { network, address, priceUsd: numeric, observedAt, provider: 'lifi' })
+    prices.set(address, { network, address, priceUsd: numeric, observedAt, provider })
   }
   return prices
 }
