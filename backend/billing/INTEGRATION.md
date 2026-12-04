@@ -56,6 +56,10 @@ not recast as a verified empty account. Normal Ask and Bots keep working.
 with the same JWT authorizer as Vault and Cards. The handler takes its principal
 only from verified gateway claims, checks exact issuer, wallet audience, expiry
 and human subject, and returns the unconfigured contract with `no-store`.
+API Gateway can expose the verified `aud` array as a nested JSON-encoded claim.
+The adapter decodes at most eight bounded serialization layers and still
+requires an exact match for the configured Wallet API audience; malformed or
+over-bound values remain ineligible.
 For this route, `BILLING_HUMAN_CLIENT_IDS` contains the public Wallet web and
 native Auth0 clients. The handler requires a matching `azp` or `client_id`.
 When both claims occur they must agree. If Auth0 supplies `sub_profile` it
