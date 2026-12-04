@@ -81,16 +81,18 @@ function audiencesFromClaim(value) {
   if (original.startsWith('[') || decodedArrayString) {
     // API Gateway can stringify a verified audience array using the
     // collection form `[https://api.example, https://issuer.example/userinfo]`
-    // instead of JSON. Accept only a bracketed list of complete HTTPS URLs,
-    // optionally quoted as a string list. The caller still requires an exact
-    // match for its configured audience.
+    // instead of JSON. Some authorizer projections separate the same complete
+    // HTTPS URLs with whitespace instead of commas. Accept only a bracketed
+    // list of complete HTTPS URLs, optionally quoted; the caller still
+    // requires an exact match for its configured audience.
     if (normalized.endsWith(']')) {
-      const values = normalized.slice(1, -1).split(',').map(item => {
+      const inner = normalized.slice(1, -1).trim()
+      const values = inner.split(/,\s*(?=["']?https:\/\/)|\s+(?=["']?https:\/\/)/u).map(item => {
         const trimmed = item.trim()
         const quoted = trimmed.match(/^(['"])(https:\/\/[^"'\\\s]+)\1$/)
         return quoted ? quoted[2] : trimmed
       })
-      if (values.length <= 16 && values.every(item => /^https:\/\/[^\s,"'\\]{1,2048}$/.test(item)))
+      if (inner && values.length <= 16 && values.every(item => /^https:\/\/[^\s,"'\\]{1,2048}$/.test(item)))
         return { values, shape: 'bracket_list' }
     }
     return { values: [], shape: 'invalid_json_array' }
