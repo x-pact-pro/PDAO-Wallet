@@ -97,6 +97,32 @@ describe('Wallet Jupiter API proxy', () => {
     expect(p.secret).toHaveBeenCalledOnce()
     expect(p.logs).not.toHaveBeenCalled()
   })
+  it('returns recent Solana launches with verified and risk labels through a short authenticated cache', async () => {
+    const upstream = vi.fn(async url => {
+      expect(url).toBe('https://api.jup.ag/tokens/v2/recent')
+      return Response.json([
+        { id: payer, name: 'Recent Token', symbol: 'NEW', decimals: 9, isVerified: true,
+          organicScore: 72, organicScoreLabel: 'high',
+          audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 12.5, isSus: true, ignored: 'no' } },
+      ])
+    })
+    const p = packaged(upstream)
+    const first = await p.call(event({ action: 'token-recent' }))
+    const second = await p.call(event({ action: 'token-recent' }))
+    expect(first.statusCode).toBe(200)
+    expect(JSON.parse(first.body)).toMatchObject({
+      provider: 'jupiter',
+      tokens: [{
+        address: payer, name: 'Recent Token', symbol: 'NEW', decimals: 9,
+        verified: true, recent: true, organicScore: 72, organicScoreLabel: 'high',
+        audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 12.5, isSus: true },
+      }],
+    })
+    expect(JSON.parse(first.body).tokens[0].audit).not.toHaveProperty('ignored')
+    expect(second.statusCode).toBe(200)
+    expect(upstream).toHaveBeenCalledOnce()
+    expect(p.secret).toHaveBeenCalledOnce()
+  })
   it('forwards a bounded order request with the key only in x-api-key', async () => {
     const upstream = vi.fn(async (url, init) => {
       expect(url).toBe(`https://api.jup.ag/swap/v2/order?inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=50`)
@@ -127,6 +153,7 @@ describe('Wallet Jupiter API proxy', () => {
       { action: 'execute', signedTransaction: 'AQI=', requestId: 'order-1' },
       { action: 'token-search', query: 'USDC', extra: 'not-allowed' },
       { action: 'token-search', query: 'https://example.com' },
+      { action: 'token-recent', query: 'ignored' },
     ]
     for (const body of invalid) expect((await p.call(event(body))).statusCode).toBe(400)
     expect(p.secret).not.toHaveBeenCalled()

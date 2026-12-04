@@ -6,7 +6,7 @@ window.PDAO_CONFIG = Object.freeze({
     domain: 'auth.pdaowallet.com',
     clientId: 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh',
     nativeClientId: 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5',
-    nativeRedirectUri: 'org.privatedao.wallet://auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback',
+    nativeRedirectUri: 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback',
     callbackPath: '/auth/callback',
     dockConnection: '',
   }),
@@ -33,7 +33,7 @@ window.PDAO_CONFIG = Object.freeze({
     jupiterApi: true,
     origin: 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com',
   }),
-  alchemy: Object.freeze({
+  publicRpc: Object.freeze({
     ethereumRpc: 'https://ethereum-rpc.publicnode.com',
     robinhoodRpc: 'https://rpc.mainnet.chain.robinhood.com',
     arcRpc: 'https://rpc.mainnet.arc.io',

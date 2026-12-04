@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CURATED_TRADE_TOKENS, ETH_USDC_ADDRESS, NATIVE_ETH_ADDRESS, NATIVE_SOL_ADDRESS, SOL_USDC_ADDRESS,
-  getCatalogTradeToken, parseFavoriteTokens, pastedTradeToken, pickerTokens, scopedTradeToken, searchTradeTokens,
+  getCatalogTradeToken, parseFavoriteTokens, pastedTradeToken, pickerTokens, recentTradeTokens, scopedTradeToken, searchTradeTokens,
   tokenNameQuery, tradeTokenKey, type TradeToken, type TradeTokenScope,
 } from './tradeTokens'
 import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
@@ -100,13 +100,29 @@ describe('authenticated Jupiter token name search', () => {
       return 'wallet-jwt'
     })
     expect(await searchTradeTokens('Match', mixed, signal, getToken)).toEqual([
-      { ...pump, image }, { chain: 'solana', address: other, name: pump.name, symbol: pump.symbol },
+      { ...pump, image, verified: true }, { chain: 'solana', address: other, name: pump.name, symbol: pump.symbol, verified: false },
     ])
     expect(fetcher).toHaveBeenCalledOnce()
     expect(fetcher.mock.calls[0][0]).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ action: 'token-search', query: 'Match' })
     expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer wallet-jwt' })
     expect(getToken).toHaveBeenCalledOnce()
+  })
+  it('loads recent Solana launches and preserves Jupiter verification and risk labels', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      tokens: [{
+        address: pumpMint, name: 'Fresh Pump', symbol: 'FRESH', image,
+        verified: true, recent: true, organicScoreLabel: 'medium',
+        audit: { isSus: false, mintAuthorityDisabled: false },
+      }],
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    const getToken = vi.fn(async () => 'wallet-jwt')
+    await expect(recentTradeTokens({ chains: ['solana'] }, signal, getToken)).resolves.toMatchObject([
+      { address: pumpMint, name: 'Fresh Pump', symbol: 'FRESH', verified: true, recent: true,
+        organicScoreLabel: 'medium', riskFlag: true },
+    ])
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ action: 'token-recent' })
   })
   it('surfaces upstream failure and keeps local exact identity available', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }))

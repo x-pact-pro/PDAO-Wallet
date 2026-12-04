@@ -60,6 +60,9 @@ export function createJupiterApi(getToken?: GetToken, config = globalThis.window
         throw new Error('Invalid Solana token search.')
       return walletRequest({ action: 'token-search', query }, signal)
     },
+    recentTokens(signal?: AbortSignal) {
+      return walletRequest({ action: 'token-recent' }, signal)
+    },
     order(params: URLSearchParams, signal?: AbortSignal) {
       const url = `${ORDER}?${params}`
       return request(url, { headers: { accept: 'application/json' }, signal, cache: 'no-store' })

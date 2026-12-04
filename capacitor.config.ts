@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'org.privatedao.wallet',
+  appId: 'com.pdaowallet',
   appName: 'PrivateDAO Wallet',
   webDir: 'dist',
   android: {

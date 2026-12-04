@@ -24,12 +24,12 @@ badging = dump("badging", str(apk))
 manifest = dump("xmltree", str(apk), "AndroidManifest.xml")
 network = dump("xmltree", str(apk), "res/xml/network_security_config.xml")
 resources = dump("resources", str(apk))
-assert "package: name='org.privatedao.wallet'" in badging
+assert "package: name='com.pdaowallet'" in badging
 assert "application-debuggable" in badging
 assert "PrivateDAO USB Voice QA" in badging
-assert "org.privatedao.wallet" in manifest and "auth.pdaowallet.com" in manifest
+assert "com.pdaowallet" in manifest and "auth.pdaowallet.com" in manifest
 assert "dev-xojmajo443e15z7n.us.auth0.com" not in manifest
-assert "/capacitor/org.privatedao.wallet/callback" in manifest
+assert "/capacitor/com.pdaowallet/callback" in manifest
 assert "debug-overrides" not in network
 assert re.search(r'includeSubdomains.*0x0\b', network)
 assert len(re.findall(r'cleartextTrafficPermitted.*(?:0xffffffff|0x1\b)', network)) == 1
@@ -55,7 +55,7 @@ with zipfile.ZipFile(apk) as package:
     config = package.read("assets/public/pdao-config.js").decode()
     assert 'origin: "https://localhost:9443"' in config
     assert "nativeClientId" in config and "nativeRedirectUri" in config
-    assert "auth.pdaowallet.com/capacitor/org.privatedao.wallet/callback" in config
+    assert "auth.pdaowallet.com/capacitor/com.pdaowallet/callback" in config
     assert "dev-xojmajo443e15z7n.us.auth0.com" not in config
     assert "https://voice.privatedao.org" not in config
     private_keys = [(args.directory / "certificates" / name).read_bytes()
@@ -73,7 +73,7 @@ assert digest == artifact["sha256"]
 evidence = {
     "qualification": "USB voice QA snapshot, not the final merged release candidate or Jupiter ergonomics acceptance",
     "apk": str(apk), "sha256": digest, "debuggable": True,
-    "package": "org.privatedao.wallet", "normalNativeAuth0Callback": True,
+    "package": "com.pdaowallet", "normalNativeAuth0Callback": True,
     "authTenantHostnameEmbedded": False,
     "qaOrigin": "https://localhost:9443",
     "trust": "Generated CA only for exact localhost; system anchors for other hosts; existing 127.0.0.1-only MWA cleartext allowance preserved",

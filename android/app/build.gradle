@@ -29,7 +29,7 @@ if (walletAndroidVersionCode != derivedAndroidVersionCode) {
 }
 
 android {
-    namespace = "org.privatedao.wallet"
+    namespace = "com.pdaowallet"
     compileSdk = rootProject.ext.compileSdkVersion
     signingConfigs {
         release {
@@ -43,7 +43,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId "org.privatedao.wallet${qaApplicationIdSuffix}"
+        applicationId "com.pdaowallet${qaApplicationIdSuffix}"
         // Wallet distribution targets Android 8.0+; keep the app floor explicit.
         minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion

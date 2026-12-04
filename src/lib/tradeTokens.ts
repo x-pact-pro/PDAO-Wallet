@@ -9,6 +9,10 @@ export type TradeToken = {
   symbol: string
   name: string
   image?: string
+  verified?: boolean
+  recent?: boolean
+  organicScoreLabel?: 'high' | 'medium' | 'low' | 'unknown'
+  riskFlag?: boolean
 }
 export type TradeChain = TradeToken['chain']
 export type TradeTokenScope = {
@@ -70,7 +74,14 @@ function normalizeToken(value: unknown): TradeToken | undefined {
   const symbol = cleanText(data.symbol, 32), name = cleanText(data.name, 80)
   if (!address || !symbol || !name) return
   const image = tokenImageUrl(data.image)
-  return { chain: data.chain, address, symbol, name, ...(image && { image }) }
+  return { chain: data.chain, address, symbol, name,
+    ...(image && { image }),
+    ...(typeof data.verified === 'boolean' ? { verified: data.verified } : {}),
+    ...(data.recent === true ? { recent: true } : {}),
+    ...(['high', 'medium', 'low', 'unknown'].includes(String(data.organicScoreLabel))
+      ? { organicScoreLabel: data.organicScoreLabel as TradeToken['organicScoreLabel'] } : {}),
+    ...(data.riskFlag === true ? { riskFlag: true } : {}),
+  }
 }
 
 /** Applies both address policies and uses the caller's or catalog's identity metadata first. */
@@ -145,9 +156,36 @@ export async function searchTradeTokens(
   for (const row of body.tokens.slice(0, 50)) {
     const candidate = normalizeToken({
       chain: 'solana', address: row?.address, symbol: row?.symbol, name: row?.name, image: row?.image,
+      verified: row?.verified, organicScoreLabel: row?.organicScoreLabel,
+      riskFlag: row?.audit?.isSus === true || row?.audit?.mintAuthorityDisabled === false ||
+        row?.audit?.freezeAuthorityDisabled === false,
     })
     const token = candidate && scopedTradeToken(candidate, scope)
     if (token && matchesName(token, query) && !found.has(tradeTokenKey(token))) found.set(tradeTokenKey(token), token)
+  }
+  return [...found.values()]
+}
+
+export async function recentTradeTokens(
+  scope: TradeTokenScope, signal: AbortSignal,
+  getToken?: Parameters<typeof createJupiterApi>[0],
+): Promise<TradeToken[]> {
+  if (!scope.chains.includes('solana') || scope.tokens !== undefined || scope.restrictByChain?.solana !== undefined) return []
+  const response = await createJupiterApi(getToken).recentTokens(signal)
+  if (!response.ok) throw new Error('Recent Solana launches are unavailable.')
+  const body = await response.json()
+  if (!Array.isArray(body?.tokens)) throw new Error('Invalid recent-token response.')
+  const found = new Map<string, TradeToken>()
+  for (const row of body.tokens.slice(0, 50)) {
+    const candidate = normalizeToken({
+      chain: 'solana', address: row?.address, symbol: row?.symbol, name: row?.name,
+      image: row?.image, verified: row?.verified, recent: true,
+      organicScoreLabel: row?.organicScoreLabel,
+      riskFlag: row?.audit?.isSus === true || row?.audit?.mintAuthorityDisabled === false ||
+        row?.audit?.freezeAuthorityDisabled === false,
+    })
+    const token = candidate && scopedTradeToken(candidate, scope)
+    if (token && !found.has(tradeTokenKey(token))) found.set(tradeTokenKey(token), token)
   }
   return [...found.values()]
 }

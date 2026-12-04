@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-PACKAGE_NAME = "org.privatedao.wallet"
+PACKAGE_NAME = "com.pdaowallet"
 API_ROOT = "https://androidpublisher.googleapis.com/androidpublisher/v3"
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
 

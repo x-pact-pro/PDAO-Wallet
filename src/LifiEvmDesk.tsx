@@ -52,7 +52,7 @@ function asHex(value: unknown, label: string): string {
 
 function rpcUrl(chain: LifiEvmChain): string {
   if (chain.id === 5042) {
-    const configured = window.PDAO_CONFIG.alchemy.arcRpc
+    const configured = window.PDAO_CONFIG.publicRpc.arcRpc
     if (configured === 'https://rpc.mainnet.arc.io') return configured
     throw new Error('The configured Arc Mainnet RPC is unavailable.')
   }

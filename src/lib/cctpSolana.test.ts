@@ -352,7 +352,7 @@ function fixture(sourceOwner = signer.publicKey) {
 }
 beforeEach(() => {
   vi.stubGlobal('window', {
-    PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://fixture.invalid' } },
+    PDAO_CONFIG: { publicRpc: { ethereumRpc: 'https://fixture.invalid' } },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     setInterval: vi.fn(),

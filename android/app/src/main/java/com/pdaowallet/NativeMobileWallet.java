@@ -1,4 +1,4 @@
-package org.privatedao.wallet;
+package com.pdaowallet;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;

@@ -14,7 +14,7 @@ const streamflowProgram = 'strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m'
 const walletMarketApi = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 let portfolio: typeof import('./portfolio')
 beforeAll(async () => {
-  vi.stubGlobal('window', { PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' } } })
+  vi.stubGlobal('window', { PDAO_CONFIG: { publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' } } })
   portfolio = await import('./portfolio')
 }, 60_000)
 const configure = async (reply: (method: string, params: unknown[]) => unknown) => {
@@ -418,7 +418,7 @@ it('shows only the unclaimed remainder of active Streamflow recipient streams', 
 it('uses the authenticated Wallet Market API for Alchemy Solana tokens and paginates without losing metadata', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
@@ -478,7 +478,7 @@ it('uses the authenticated Wallet Market API for Alchemy Solana tokens and pagin
 it('does not send Solana token inventory to public RPCs when the Wallet API rejects authorization', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
@@ -501,7 +501,7 @@ it('does not send Solana token inventory to public RPCs when the Wallet API reje
 it('does not make an unauthenticated Solana token inventory request', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
@@ -517,7 +517,7 @@ it('does not make an unauthenticated Solana token inventory request', async () =
 it('reads authenticated Solana native balance through the Wallet Market API and validates exact lamports', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
@@ -543,7 +543,7 @@ it('reads authenticated Solana native balance through the Wallet Market API and 
 it('uses Arc USDC ERC-20 units for the portfolio and never counts the 18-decimal gas view', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
@@ -574,7 +574,7 @@ it('uses Arc USDC ERC-20 units for the portfolio and never counts the 18-decimal
 it('loads and values EVM token metadata and LI.FI prices on every configured mainnet', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
-      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })

@@ -101,13 +101,13 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
     let approved: WalletConnectSignerHandle | undefined
     try {
       const rpc = createNativeRpc({ solana: [], evm: [
-        window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com',
+        window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com',
       ], evmByNetwork: {
-        ethereum: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+        ethereum: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
         base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
         arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
         robinhood: ['https://rpc.mainnet.chain.robinhood.com'],
-        arc: [window.PDAO_CONFIG.alchemy.arcRpc],
+        arc: [window.PDAO_CONFIG.publicRpc.arcRpc],
       } })
       approved = await connectWalletConnectSigner({
         projectId, appOrigin, network, signal,

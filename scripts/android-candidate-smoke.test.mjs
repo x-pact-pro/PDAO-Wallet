@@ -5,7 +5,7 @@ import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, gu
 import { runInNewContext } from 'node:vm'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
-const focus = 'Window{b5f04af u0 org.privatedao.wallet/org.privatedao.wallet.MainActivity}'
+const focus = 'Window{b5f04af u0 com.pdaowallet/com.pdaowallet.MainActivity}'
 const windows = `  Window #0 Window{afef u0 StatusBar}:
     Frames: parent=[0,0][1080,2340] frame=[0,0][1080,70]
   Window #1 ${focus}:
@@ -68,8 +68,8 @@ test('two visible wallet entries fail and incomplete wallet metadata cannot reso
 })
 
 const label = 'Explore privately without sign-in'
-const button = `<node class="android.widget.Button" package="org.privatedao.wallet" enabled="true" clickable="true" text="${label}" content-desc="" bounds="[100,1350][980,1480]"/>`
-const xml = content => `<hierarchy><node class="android.webkit.WebView" package="org.privatedao.wallet" bounds="[0,70][1080,2230]">${content}</node></hierarchy>`
+const button = `<node class="android.widget.Button" package="com.pdaowallet" enabled="true" clickable="true" text="${label}" content-desc="" bounds="[100,1350][980,1480]"/>`
+const xml = content => `<hierarchy><node class="android.webkit.WebView" package="com.pdaowallet" bounds="[0,70][1080,2230]">${content}</node></hierarchy>`
 const frame = walletWindowFrame(windows, focus)
 
 test('uses exact native text, accessible description or child label within the focused wallet window', () => {
@@ -85,7 +85,7 @@ test('rejects ambiguous, obscured, wrong-package, disabled and out-of-frame nati
   assert.equal(guestPoint(xml(button), null), null)
   assert.equal(guestPoint(xml(button), { ...frame, bottom: 1460 }), null)
   assert.equal(guestPoint(`<hierarchy>${button}</hierarchy>`, frame), null)
-  for (const bad of [button.replace(label, 'Explore privately'), button.replace('org.privatedao.wallet', 'other.app'),
+  for (const bad of [button.replace(label, 'Explore privately'), button.replace('com.pdaowallet', 'other.app'),
     button.replace('android.widget.Button', 'android.widget.TextView'), button.replace('enabled="true"', 'enabled="false"'),
     button.replace('clickable="true"', 'clickable="false"'), button.replace('content-desc=""', 'content-desc="Different action"'),
     button.replace('bounds=', 'visible-to-user="false" bounds='), button.replace('[980,1480]', '[980,2300]')]) {
@@ -181,7 +181,7 @@ test('focus diagnostics expose counts and original owner checks without revealin
   const unknown = { foregroundPackage: null, foregroundComponent: null, systemOverlayTitle: null,
     resumedActivity: null, keyguardShowing: null, wakefulness: 'unknown' }
   assert.deepEqual(nativeFocusDiagnostics(display, `${current}\n  mTopFocusedDisplayId=0\n`, '1659'), {
-    ...unknown, foregroundComponent: 'org.privatedao.wallet/org.privatedao.wallet.MainActivity',
+    ...unknown, foregroundComponent: 'com.pdaowallet/com.pdaowallet.MainActivity',
     displays: 1, focused: 1, walletFocus: 1, foregroundOwner: 'unknown', foregroundType: 'unknown', topDisplay: 'primary',
     walletWindowPrimary: true, walletWindowOriginalOwner: true,
   })
@@ -199,14 +199,14 @@ test('focus diagnostics expose counts and original owner checks without revealin
     walletWindowPrimary: null, walletWindowOriginalOwner: null,
   })
   const shade = 'Window{deadbeef u0 NotificationShade}'
-  const activities = '    topResumedActivity=ActivityRecord{abc u0 org.privatedao.wallet/.MainActivity t12}\n' +
+  const activities = '    topResumedActivity=ActivityRecord{abc u0 com.pdaowallet/.MainActivity t12}\n' +
     '    mKeyguardShowing=true\n    mOccluded=true\n'
   const shadeState = nativeFocusDiagnostics(display.replace(focus, shade),
     `${current}\n${overlayWindow.replace(overlay, shade).replace('package=android', 'package=com.android.systemui')}`,
     '1659', activities, '  mWakefulness=Dozing\n')
   assert.equal(shadeState.systemOverlayTitle, 'NotificationShade')
   assert.equal(shadeState.foregroundPackage, 'com.android.systemui')
-  assert.equal(shadeState.resumedActivity, 'org.privatedao.wallet/.MainActivity')
+  assert.equal(shadeState.resumedActivity, 'com.pdaowallet/.MainActivity')
   assert.equal(shadeState.keyguardShowing, true)
   assert.equal(shadeState.wakefulness, 'Dozing')
   assert.equal(nativeFocusDiagnostics(display, current, '1659', activities.replace('.MainActivity t12', 'data:value t12'))

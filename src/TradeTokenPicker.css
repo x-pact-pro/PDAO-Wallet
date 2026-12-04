@@ -103,6 +103,11 @@
 .trade-picker-identity { min-width: 0; display: grid; gap: .12rem; overflow-wrap: anywhere; }
 .trade-picker-identity strong { font-size: 1rem; line-height: 1.25; }
 .trade-picker-identity > span { font-size: .85rem; color: #c4cbd4; }
+.trade-token-badge { display: inline-block; margin-inline-start: .35rem; padding: .08rem .38rem; border-radius: 999px; font-size: .68rem; font-weight: 700; vertical-align: .08em; }
+.trade-token-verified { color: #8ff0c0; background: rgb(31 159 104 / 18%); }
+.trade-token-recent { color: #c7d8ff; background: rgb(74 111 199 / 22%); }
+.trade-token-risk { color: #ffd1d1; background: rgb(190 47 66 / 28%); }
+.trade-token-score { margin-inline-start: .35rem; font-size: .72rem; color: #bfc8d6; }
 .trade-picker-identity small { font: .72rem/1.35 ui-monospace, monospace; color: #aeb9c8; }
 .trade-picker-favorite { background: transparent; border-color: transparent; color: #b8c3d3; }
 .trade-picker-favorite[aria-pressed="true"] { color: #ffe298; }

@@ -31,7 +31,7 @@
 | Auth0، Web3Auth وWalletConnect | طابق الـorigin والـcallback المنشورين لكل واجهة مع تسجيل التطبيق المعني. اختبر تسجيل الدخول والعودة للحساب نفسه في الويب وChrome وAndroid. اختبر إنشاء/استعادة أو ربط المحفظة بخطوة المستخدم، ثم استئناف الطلب. [دليل Auth0](AUTH0_MAINNET_RUNBOOK.md). |
 | Descope | اربط عميل الوكيل بسياسة المورد في الـgateway، واستخدم `audience` و`agent.identity.read` الصحيحين. اختبر `GET /v1/agent/identity` بتوكن مخوّل وتوكن ناقص الصلاحية. [مورد الهوية وصلاحياته](identity-and-agent-auth.md). |
 | 1inch | لا يوجد محول 1inch مفعّل في مصدر المحفظة الموحد ولا متغير `ONEINCH_API_KEY` في Lambda الإنتاجية. يوجد سر محجوز غير مربوط بالخدمة؛ لا يُعد تكاملًا ولا يُستخدم في عروض الأسعار. مسارات EVM الحالية تمر عبر LI.FI. |
-| Android App Links | عند `404` على `/.well-known/assetlinks.json` أنشئ البيان باسم `org.privatedao.wallet` وبصمة شهادة توقيع التطبيق الموزع، وقدّمه من النطاق المعني. افحص الاستجابة من نفس النطاق ثم تحقق من فتح التطبيق المثبت من الرابط. [إجراء App Links](android-assetlinks.md). |
+| Android App Links | عند `404` على `/.well-known/assetlinks.json` أنشئ البيان باسم `com.pdaowallet` وبصمة شهادة توقيع التطبيق الموزع، وقدّمه من النطاق المعني. افحص الاستجابة من نفس النطاق ثم تحقق من فتح التطبيق المثبت من الرابط. [إجراء App Links](android-assetlinks.md). |
 | شاشة ضيف Android | سجلت مراجعة `3e246ce` أن النافذة ذات التركيز تعود إلى `android` رغم بدء `MainActivity`. احتفظ بتشخيص التركيز ولقطة الشاشة، حدّد النافذة الفعلية ثم عالجها في اختبار التشغيل أو في التطبيق حسب السبب. أعد اختبار API 36 البارد حتى يصل إلى زر الضيف ويمر بفحوصه من الحزمة نفسها. |
 
 تسجيل الدخول لا يفرض رسومًا على المحفظة ولا يقيّد التحويلات الموقعة من جهاز المستخدم أو استلام الأموال. هو شرط إصدار رمز للقراءة المفهرسة وعروض أسعار مزودي التداول التي تتطلب مفتاح API مخزنًا بالخادم. مدفوعات PrivatePAY/x402 مسار منفصل يحدده طلب التاجر ويعرض شروطه قبل توقيع المستخدم؛ لا تستخدم حالة اشتراك المحفظة للسماح بمبادلة عادية أو منعها.
@@ -69,7 +69,7 @@ npm test
 npm run android:sync
 npm run build:chrome
 ./android/gradlew -p android :app:assembleDebug :app:assembleRelease :app:bundleRelease
-python3 scripts/android_web_assets.py android/app/build/outputs/apk/debug/app-debug.apk org.privatedao.wallet dist
+python3 scripts/android_web_assets.py android/app/build/outputs/apk/debug/app-debug.apk com.pdaowallet dist
 ```
 
 لتحضير أرشيف الإصدار، اتبع تجهيز Android والمتغيرات وخطوة `scripts/release-manifest.py` في سير CI. ينتج `android:sync` بناء الويب المستخدم في WebView. قارن ملفات الويب داخل APK وAAB بملفات `dist`، ثم افتح الإضافة من `dist-chrome` واختبر شاشة الدفع أو التحويل التي تغيّرت. سجّل لكل حزمة SHA-256، وGit SHA المشترك، وإصدار المنصة، وبصمة التوقيع عند وجوده. عند ترقية محفظة على هاتف، طابق اسم الحزمة وشهادة النسخة المثبتة ثم اختبر بقاء بياناتها.

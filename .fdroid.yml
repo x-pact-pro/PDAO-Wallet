@@ -3,9 +3,9 @@ Categories:
 AntiFeatures:
   - NonFreeNet
 License: MIT
-WebSite: https://wallet.privatedao.org
-SourceCode: https://github.com/x-pact-pro/PDAO-Wallet-Experience
-IssueTracker: https://github.com/x-pact-pro/PDAO-Wallet-Experience/issues
+WebSite: https://pdaowallet.com
+SourceCode: https://github.com/x-pact-pro/PDAO-Wallet
+IssueTracker: https://github.com/x-pact-pro/PDAO-Wallet/issues
 Summary: Self-custody wallet with multi-network portfolio and market tools
 Description: |
   A self-custody wallet for managing on-chain assets, viewing live market
@@ -18,7 +18,7 @@ Description: |
   Live market data and connected services require network access to their
   respective providers.
 RepoType: git
-Repo: https://github.com/x-pact-pro/PDAO-Wallet-Experience
+Repo: https://github.com/x-pact-pro/PDAO-Wallet
 Builds:
   - versionName: 0.1.1
     versionCode: 2

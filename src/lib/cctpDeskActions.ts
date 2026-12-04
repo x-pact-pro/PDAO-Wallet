@@ -26,7 +26,7 @@ export function definitelyNotSubmitted(reason: unknown) {
 }
 
 function ethereumRpc(signal: AbortSignal) {
-  return createNativeRpc({ evm: [window.PDAO_CONFIG.alchemy.ethereumRpc, 'https://ethereum-rpc.publicnode.com'], solana: [] },
+  return createNativeRpc({ evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'], solana: [] },
     (url, init) => fetch(url, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) }))
 }

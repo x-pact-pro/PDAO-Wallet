@@ -11,6 +11,6 @@ interface Window {
     persona: { templateId: string; environmentId: string }
     marketData: { origin: string }
     walletApi: { origin: string; jupiterTradeRpc?: boolean; jupiterApi?: boolean }
-    alchemy: { ethereumRpc: string; robinhoodRpc: string; arcRpc: string }
+    publicRpc: { ethereumRpc: string; robinhoodRpc: string; arcRpc: string }
   }
 }

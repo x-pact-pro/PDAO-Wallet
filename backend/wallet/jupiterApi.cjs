@@ -11,6 +11,7 @@ const LIMIT = 256 * 1024
 let cached
 let loading
 let secrets
+let recentTokensCache
 
 function fields(value, allowed) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(k => allowed.includes(k))
@@ -56,6 +57,7 @@ function validRequest(body) {
   if (body.action === 'token-search') return Object.keys(body).sort().join(',') === 'action,query' &&
     typeof body.query === 'string' && body.query.length >= 1 && body.query.length <= 64 &&
     /^[\p{L}\p{M}\p{N}$ _.-]+$/u.test(body.query) && !/^\s|\s$/.test(body.query)
+  if (body.action === 'token-recent') return Object.keys(body).sort().join(',') === 'action'
   if (body.action === 'execute') {
     if (Object.keys(body).sort().join(',') !== 'action,requestId,signedTransaction' ||
         typeof body.requestId !== 'string' || !REQUEST_ID.test(body.requestId) ||
@@ -98,7 +100,7 @@ async function readText(response, key) {
   if (raw.includes(key)) throw Error()
   return raw
 }
-function tokenSearchResult(raw) {
+function tokenListResult(raw, { recent = false } = {}) {
   let body
   try { body = JSON.parse(raw) } catch { throw Error() }
   if (!Array.isArray(body) || body.length > 100) throw Error()
@@ -122,6 +124,21 @@ function tokenSearchResult(raw) {
         Number.isFinite(Number(item.usdPrice)) && Number(item.usdPrice) > 0 && Number(item.usdPrice) <= 1e12)
       token.priceUsd = Number(item.usdPrice)
     if (typeof item.isVerified === 'boolean') token.verified = item.isVerified
+    if (Number.isFinite(item.organicScore) && item.organicScore >= 0 && item.organicScore <= 100)
+      token.organicScore = item.organicScore
+    if (typeof item.organicScoreLabel === 'string' &&
+        ['high', 'medium', 'low', 'unknown'].includes(item.organicScoreLabel.toLowerCase()))
+      token.organicScoreLabel = item.organicScoreLabel.toLowerCase()
+    if (item.audit && typeof item.audit === 'object' && !Array.isArray(item.audit)) {
+      const audit = {}
+      for (const field of ['mintAuthorityDisabled', 'freezeAuthorityDisabled', 'topHoldersPercentage', 'isSus'])
+        if (typeof item.audit[field] === 'boolean' ||
+            field === 'topHoldersPercentage' && Number.isFinite(item.audit[field]) &&
+            item.audit[field] >= 0 && item.audit[field] <= 100)
+          audit[field] = item.audit[field]
+      if (Object.keys(audit).length) token.audit = audit
+    }
+    if (recent) token.recent = true
     tokens.push(token)
     if (tokens.length === 50) break
   }
@@ -142,6 +159,9 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
 
   const body = loadBody(event)
   if (!validRequest(body)) return reply(400, { error: 'jupiter_invalid_request' })
+  const tokenRecent = body.action === 'token-recent'
+  if (tokenRecent && recentTokensCache?.until > Date.now())
+    return reply(200, recentTokensCache.body)
   let key
   try { key = await credentials(process.env.JUPITER_API_SECRET_ARN) }
   catch { return reply(503, { error: 'jupiter_unavailable' }) }
@@ -151,8 +171,10 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
     ? `https://api.jup.ag/swap/v2/order?${body.query}`
     : tokenSearch
       ? `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(body.query)}`
+      : tokenRecent
+        ? 'https://api.jup.ag/tokens/v2/recent'
       : 'https://api.jup.ag/swap/v2/execute'
-  const init = body.action === 'order' || tokenSearch
+  const init = body.action === 'order' || tokenSearch || tokenRecent
     ? { method: 'GET', headers: { accept: 'application/json', 'x-api-key': key } }
     : { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({ signedTransaction: body.signedTransaction, requestId: body.requestId }) }
@@ -167,9 +189,17 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
       return reply(502, { error: 'jupiter_provider_unavailable' })
     }
     const responseBody = await readText(upstream, key)
-    if (tokenSearch) {
+    if (tokenSearch || tokenRecent) {
       if (upstream.status < 200 || upstream.status >= 300) return reply(upstream.status, { error: 'jupiter_provider_unavailable' })
-      try { return reply(200, { provider: 'jupiter', tokens: tokenSearchResult(responseBody), capturedAt: new Date().toISOString() }) }
+      try {
+        const result = {
+          provider: 'jupiter',
+          tokens: tokenListResult(responseBody, { recent: tokenRecent }),
+          capturedAt: new Date().toISOString(),
+        }
+        if (tokenRecent) recentTokensCache = { body: result, until: Date.now() + 30_000 }
+        return reply(200, result)
+      }
       catch { return reply(502, { error: 'jupiter_provider_unavailable' }) }
     }
     return { ...reply(upstream.status, null), body: responseBody }
