@@ -12,6 +12,12 @@ const [workflow, verificationWorkflow, nodePin, packageText, deploymentPolicyTex
 const packageJson = JSON.parse(packageText);
 const deploymentPolicy = JSON.parse(deploymentPolicyText);
 const deploymentTrust = JSON.parse(deploymentTrustText);
+const deploymentJob = workflow.slice(workflow.indexOf("name: Deploy production Lambda"));
+const checkoutStep = deploymentJob.indexOf("name: Checkout gated revision");
+const pathSetupStep = deploymentJob.indexOf("name: Set deployment paths");
+if (checkoutStep < 0 || pathSetupStep < 0 || checkoutStep > pathSetupStep) {
+  throw new Error("the production checkout must run before service-scoped setup steps");
+}
 const requiredFragments = [
   'echo "should_deploy=true" >> "$GITHUB_OUTPUT"',
   "Agent Exchange source changed: deploying the exact verified monorepo revision.",

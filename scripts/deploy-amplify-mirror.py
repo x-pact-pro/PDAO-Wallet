@@ -120,13 +120,12 @@ def build_artifact_url(job: dict) -> str:
     raise RuntimeError("Successful source build did not provide its ZIP artifact.")
 
 
-def deploy_rollback_mirror(source_url: str, reason: str) -> str:
+def deploy_rollback_mirror(source_url: str) -> str:
     response = amplify.start_deployment(
         appId=DOMAIN_APP,
         branchName=BRANCH,
         sourceUrl=source_url,
         sourceUrlType="ZIP",
-        jobReason=reason[:255],
     )
     summary = response.get("jobSummary", {})
     job_id = summary.get("jobId")
@@ -137,6 +136,7 @@ def deploy_rollback_mirror(source_url: str, reason: str) -> str:
 
 
 def deploy_verified_zip(archive_path: Path, reason: str) -> str:
+    print(f"Starting verified ZIP deployment: {reason[:255]}")
     response = amplify.create_deployment(appId=DOMAIN_APP, branchName=BRANCH)
     upload_url = response.get("zipUploadUrl")
     job_id = response.get("jobId")
@@ -157,7 +157,6 @@ def deploy_verified_zip(archive_path: Path, reason: str) -> str:
         appId=DOMAIN_APP,
         branchName=BRANCH,
         jobId=job_id,
-        jobReason=reason[:255],
     )
     summary = response.get("jobSummary", {})
     if summary.get("jobId") != job_id:
@@ -257,7 +256,6 @@ def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
     assert_job_commit(source_job, previous_commit, "rollback retry")
     mirror_job_id = deploy_rollback_mirror(
         build_artifact_url(source_job),
-        f"Restore verified production source commit {previous_commit}",
     )
     wait_for_job(DOMAIN_APP, mirror_job_id)
     # The previous Amplify source build was produced by the same repository
@@ -293,7 +291,7 @@ def main() -> int:
         )
     except Exception as error:
         print(
-            f"::error::Release failed ({type(error).__name__}); restoring previous "
+            f"::error::Release failed ({type(error).__name__}: {error}); restoring previous "
             f"commit {previous_commit} to the production domain app.",
             flush=True,
         )
@@ -301,7 +299,8 @@ def main() -> int:
             rollback_to_previous_release(previous, previous_commit)
         except Exception as rollback_error:
             print(
-                f"::error::Automatic rollback also failed ({type(rollback_error).__name__}). "
+                f"::error::Automatic rollback also failed "
+                f"({type(rollback_error).__name__}: {rollback_error}). "
                 "Inspect both Amplify job histories before the next release.",
                 flush=True,
             )
