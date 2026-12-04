@@ -26,6 +26,26 @@ describe('Jupiter API routing', () => {
     expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
   })
 
+  it('routes bounded token metadata search through the same Wallet JWT gateway', async () => {
+    const getToken = vi.fn(async () => 'wallet-access-token')
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ provider: 'jupiter', tokens: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(getToken, { origin: BILLING_API_ORIGIN, jupiterApi: true })
+
+    const response = await api.searchTokens('USD Coin')
+
+    expect(response.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
+    expect(request?.headers).toMatchObject({
+      Authorization: 'Bearer wallet-access-token',
+      'Content-Type': 'application/json',
+    })
+    expect(JSON.parse(String(request?.body))).toEqual({ action: 'token-search', query: 'USD Coin' })
+  })
+
   it('does not send keyless Mainnet requests directly to Jupiter', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -53,7 +73,7 @@ describe('Jupiter API routing', () => {
     const api = createJupiterApi(undefined, { origin: BILLING_API_ORIGIN, jupiterApi: false })
 
     await expect(api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })))
-      .rejects.toThrow('Secure Jupiter Trade API is not configured.')
+      .rejects.toThrow('Secure Jupiter API is not configured.')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

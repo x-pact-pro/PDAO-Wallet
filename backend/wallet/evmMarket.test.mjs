@@ -343,7 +343,11 @@ describe('Wallet EVM market and LI.FI backend', () => {
       })
     })
     const p = packaged(upstream)
-    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    let serializedAudience = JSON.stringify([audience, `${issuer.slice(0, -1)}/userinfo`])
+    for (let layer = 0; layer < 10; layer++) serializedAudience = JSON.stringify(serializedAudience)
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }, {
+      ...human, aud: serializedAudience,
+    }))
     expect(p.secret.mock.calls).toEqual([[{ SecretId: heliusArn }]])
     expect(upstream).toHaveBeenCalledTimes(1)
     expect(requests).toEqual([{

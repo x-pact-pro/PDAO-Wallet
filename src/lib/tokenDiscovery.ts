@@ -1,6 +1,9 @@
 import { AbiCoder, decodeBytes32String } from 'ethers'
+import { PublicKey } from '@solana/web3.js'
 import type { ContractPrice } from './contractPrices'
+import type { BillingTokenOptions } from './assistantBilling'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT } from './jupiterOrder'
+import { createJupiterTradeRpc } from './jupiterTradeRpc'
 import { parseLaunchTokenInput } from './launchTokenInput'
 import { createNativeRpc, type NativeRpc } from './nativeSend'
 import { parseWatchedWalletAddress } from './walletConnectionModes'
@@ -18,7 +21,9 @@ export type TokenIdentity = {
 }
 
 const token2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+const SOLANA_MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const contractAbi = AbiCoder.defaultAbiCoder()
+type GetToken = (options: BillingTokenOptions) => Promise<string | undefined>
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -49,10 +54,13 @@ export function decimalSupply(raw: string, decimals: number) {
 function solanaMint(address: string, result: unknown): TokenIdentity {
   const response = record(result)
   if (response.value === null) throw new Error('No account exists at this address on Solana Mainnet.')
-  const slot = record(response.context).slot
+  const slotValue = record(response.context).slot
+  const slot = typeof slotValue === 'bigint' && slotValue <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number(slotValue) : slotValue
   const account = record(response.value), data = record(account.data)
   const parsed = record(data.parsed), info = record(parsed.info)
-  const classic = account.owner === CLASSIC_TOKEN_PROGRAM && data.program === 'spl-token' && data.space === 82
+  const classic = account.owner === CLASSIC_TOKEN_PROGRAM && data.program === 'spl-token' &&
+    (data.space === 82 || data.space === 82n)
   const extended = account.owner === token2022 && data.program === 'spl-token-2022'
   if ((!classic && !extended) || account.executable !== false || parsed.type !== 'mint' || info.isInitialized !== true) {
     throw new Error('This account is not an initialized Solana token mint.')
@@ -99,7 +107,7 @@ async function ethereumToken(rpc: Pick<NativeRpc, 'read'>, address: string): Pro
 }
 
 export async function readTokenIdentity(network: DiscoveryNetwork, input: string, signal: AbortSignal,
-  request: typeof fetch = fetch): Promise<TokenIdentity> {
+  request: typeof fetch = fetch, getToken?: GetToken): Promise<TokenIdentity> {
   const address = network === 'solana' ? parseLaunchTokenInput(input)?.mint : parseWatchedWalletAddress('evm', input)
   if (!address) throw new Error('Enter a Solana mint address or a supported Solana token link.')
   const rpc = createNativeRpc({
@@ -111,6 +119,18 @@ export async function readTokenIdentity(network: DiscoveryNetwork, input: string
       credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
   })
   if (network === 'solana') {
+    if (getToken) {
+      const connection = createJupiterTradeRpc(getToken).connection(signal, 'finalized')
+      const genesis = await connection.getGenesisHash()
+      signal.throwIfAborted()
+      if (genesis !== SOLANA_MAINNET_GENESIS) throw new Error('The Wallet API did not connect to Solana Mainnet.')
+      const account = await connection.getParsedAccountInfo(new PublicKey(address), 'finalized')
+      signal.throwIfAborted()
+      return solanaMint(address, {
+        context: account.context,
+        value: account.value ? { ...account.value, owner: account.value.owner.toBase58() } : null,
+      })
+    }
     // Each node checks its genesis hash before reading the mint from that same node.
     const account = await rpc.read('solana', 'getAccountInfo', [address, { commitment: 'finalized', encoding: 'jsonParsed' }], value => value, false, true)
     return solanaMint(address, account)

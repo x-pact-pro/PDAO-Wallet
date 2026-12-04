@@ -53,6 +53,9 @@ function orderQuery(value) {
 function validRequest(body) {
   if (!body) return false
   if (body.action === 'order') return Object.keys(body).sort().join(',') === 'action,query' && orderQuery(body.query)
+  if (body.action === 'token-search') return Object.keys(body).sort().join(',') === 'action,query' &&
+    typeof body.query === 'string' && body.query.length >= 1 && body.query.length <= 64 &&
+    /^[\p{L}\p{M}\p{N}$ _.-]+$/u.test(body.query) && !/^\s|\s$/.test(body.query)
   if (body.action === 'execute') {
     if (Object.keys(body).sort().join(',') !== 'action,requestId,signedTransaction' ||
         typeof body.requestId !== 'string' || !REQUEST_ID.test(body.requestId) ||
@@ -95,6 +98,35 @@ async function readText(response, key) {
   if (raw.includes(key)) throw Error()
   return raw
 }
+function tokenSearchResult(raw) {
+  let body
+  try { body = JSON.parse(raw) } catch { throw Error() }
+  if (!Array.isArray(body) || body.length > 100) throw Error()
+  const tokens = []
+  for (const item of body) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        typeof item.id !== 'string' || !PUBKEY.test(item.id) ||
+        typeof item.name !== 'string' || item.name.length < 1 || item.name.length > 100 ||
+        typeof item.symbol !== 'string' || item.symbol.length < 1 || item.symbol.length > 32 ||
+        !Number.isInteger(item.decimals) || item.decimals < 0 || item.decimals > 255) continue
+    const token = { address: item.id, name: item.name.replace(/[\u0000-\u001f\u007f]/g, '').trim(),
+      symbol: item.symbol.replace(/[\u0000-\u001f\u007f]/g, '').trim(), decimals: item.decimals }
+    if (!token.name || !token.symbol) continue
+    if (typeof item.icon === 'string' && item.icon.length <= 1024 &&
+        /^https:\/\/(?:static|img)\.jup\.ag\/[A-Za-z0-9/_?&=.%+-]+$/.test(item.icon) ||
+        typeof item.icon === 'string' && item.icon.length <= 1024 &&
+        /^https:\/\/static\.datapi\.jup\.ag\/[A-Za-z0-9/_?&=.%+-]+$/.test(item.icon))
+      token.image = item.icon
+    if ((typeof item.usdPrice === 'number' || typeof item.usdPrice === 'string') &&
+        /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(String(item.usdPrice)) &&
+        Number.isFinite(Number(item.usdPrice)) && Number(item.usdPrice) > 0 && Number(item.usdPrice) <= 1e12)
+      token.priceUsd = Number(item.usdPrice)
+    if (typeof item.isVerified === 'boolean') token.verified = item.isVerified
+    tokens.push(token)
+    if (tokens.length === 50) break
+  }
+  return tokens
+}
 async function proxy(event, { issuer, identityIssuer, audience, reply }) {
   try {
     principalFromVerifiedAuthorizer(event, {
@@ -114,10 +146,13 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
   try { key = await credentials(process.env.JUPITER_API_SECRET_ARN) }
   catch { return reply(503, { error: 'jupiter_unavailable' }) }
 
+  const tokenSearch = body.action === 'token-search'
   const url = body.action === 'order'
     ? `https://api.jup.ag/swap/v2/order?${body.query}`
-    : 'https://api.jup.ag/swap/v2/execute'
-  const init = body.action === 'order'
+    : tokenSearch
+      ? `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(body.query)}`
+      : 'https://api.jup.ag/swap/v2/execute'
+  const init = body.action === 'order' || tokenSearch
     ? { method: 'GET', headers: { accept: 'application/json', 'x-api-key': key } }
     : { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({ signedTransaction: body.signedTransaction, requestId: body.requestId }) }
@@ -132,6 +167,11 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
       return reply(502, { error: 'jupiter_provider_unavailable' })
     }
     const responseBody = await readText(upstream, key)
+    if (tokenSearch) {
+      if (upstream.status < 200 || upstream.status >= 300) return reply(upstream.status, { error: 'jupiter_provider_unavailable' })
+      try { return reply(200, { provider: 'jupiter', tokens: tokenSearchResult(responseBody), capturedAt: new Date().toISOString() }) }
+      catch { return reply(502, { error: 'jupiter_provider_unavailable' }) }
+    }
     return { ...reply(upstream.status, null), body: responseBody }
   } catch { return reply(502, { error: 'jupiter_provider_unavailable' }) }
 }

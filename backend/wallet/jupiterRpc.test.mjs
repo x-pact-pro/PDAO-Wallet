@@ -251,7 +251,13 @@ describe('Wallet Jupiter Trade RPC', () => {
     const p = packaged(vi.fn(async (_url, init) => {
       const r = JSON.parse(init.body)
       if (r.method === 'getTransaction') expect(r.params[1].commitment).toBe('finalized')
-      return ok(r.id, results[r.method])
+      const parsedMint = r.method === 'getAccountInfo' && r.params[1]?.encoding === 'jsonParsed'
+        ? { context: { slot: 9 }, value: { executable: false,
+            owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+            lamports: 1, rentEpoch: 0,
+            data: { program: 'spl-token', parsed: { type: 'mint', info: { isInitialized: true, decimals: 6, supply: '10' } }, space: 82 } } }
+        : results[r.method]
+      return ok(r.id, parsedMint)
     }))
     const { client } = browser(p), connection = client.connection(), signature = '1'.repeat(64)
     const blockhash = decodeJupiterTransaction(fixture.order.transaction).message.recentBlockhash
@@ -260,9 +266,11 @@ describe('Wallet Jupiter Trade RPC', () => {
     expect((await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })).value).toEqual([null])
     expect(await connection.getTransaction(signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })).toBeNull()
     expect(await connection.getAccountInfo(new PublicKey(fixture.order.outputMint), 'confirmed')).toBeNull()
+    const parsed = await connection.getParsedAccountInfo(new PublicKey(fixture.order.outputMint), 'finalized')
+    expect(parsed.value?.data).toMatchObject({ program: 'spl-token', parsed: { type: 'mint', info: { decimals: 6 } } })
     expect((await client.balances.getMultipleAccounts([address(fixture.order.taker)], { commitment: 'confirmed', encoding: 'base64' }).send()).value).toEqual([null])
     expect(await client.balances.getMinimumBalanceForRentExemption(170n, { commitment: 'confirmed' }).send()).toBe(100n)
-    expect(p.upstream).toHaveBeenCalledTimes(7)
+    expect(p.upstream).toHaveBeenCalledTimes(8)
   })
   it('preserves raw u64 values across the packaged gateway and Solana Kit', async () => {
     const p = packaged(vi.fn(async (_u, init) => new Response(`{"jsonrpc":"2.0","id":${JSON.stringify(JSON.parse(init.body).id)},"result":{"context":{"slot":1},"value":18446744073709551615}}`, { headers: { 'content-type': 'application/json' } })))

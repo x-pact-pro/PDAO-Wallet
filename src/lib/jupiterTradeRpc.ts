@@ -10,7 +10,7 @@ const reads = new Set(['getGenesisHash', 'getBlockHeight', 'getBalance', 'isBloc
   'getMultipleAccounts', 'getAccountInfo', 'getSignatureStatuses', 'getTransaction'])
 type GetToken = (options: BillingTokenOptions) => Promise<string | undefined>
 type TradeConnection = Pick<Connection, 'getGenesisHash' | 'getBlockHeight' | 'isBlockhashValid' | 'getMinimumBalanceForRentExemption' |
-  'getAddressLookupTable' | 'getAccountInfo' | 'getSignatureStatuses' | 'getTransaction' | 'simulateTransaction'>
+  'getAddressLookupTable' | 'getAccountInfo' | 'getParsedAccountInfo' | 'getSignatureStatuses' | 'getTransaction' | 'simulateTransaction'>
 
 function isUnsignedSimulation(method: string, params: unknown) {
   if (method !== 'simulateTransaction' || !Array.isArray(params) || params.length !== 2) return false

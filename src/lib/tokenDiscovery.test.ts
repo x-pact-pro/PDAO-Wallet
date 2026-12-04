@@ -1,5 +1,6 @@
 import { AbiCoder } from 'ethers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT, USDC_MINT } from './jupiterOrder'
 import { createContractPriceReader } from './contractPrices'
 import { canOpenTokenSwap, decimalSupply, discoveryArtwork, readTokenIdentity } from './tokenDiscovery'
@@ -11,7 +12,10 @@ const blockHash = `0x${'ab'.repeat(32)}`
 const signal = new AbortController().signal
 const coder = AbiCoder.defaultAbiCoder()
 
-beforeEach(() => vi.stubGlobal('window', { PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://example.test' } } }))
+beforeEach(() => vi.stubGlobal('window', { PDAO_CONFIG: {
+  alchemy: { ethereumRpc: 'https://example.test' },
+  walletApi: { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true, jupiterApi: true },
+} }))
 afterEach(() => vi.unstubAllGlobals())
 
 function rpc(handle: (method: string, params: unknown[]) => unknown) {
@@ -22,7 +26,7 @@ function rpc(handle: (method: string, params: unknown[]) => unknown) {
 }
 
 function mintData(extended = false) {
-  return { context: { slot: 1234 }, value: { executable: false,
+  return { context: { slot: 1234 }, value: { executable: false, lamports: 1, rentEpoch: 0,
     owner: extended ? 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' : CLASSIC_TOKEN_PROGRAM,
     data: { program: extended ? 'spl-token-2022' : 'spl-token', space: extended ? 256 : 82, parsed: {
       type: 'mint', info: { isInitialized: true, decimals: 6, supply: '18446744073709551615',
@@ -31,6 +35,27 @@ function mintData(extended = false) {
 }
 
 describe('address-based Markets discovery', () => {
+  it('reads authenticated Solana mint identity through the Wallet API and pins the Mainnet genesis', async () => {
+    const upstream = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/solana-rpc`)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer wallet-jwt')
+      const request = JSON.parse(String(init?.body))
+      if (request.method === 'getGenesisHash') return Response.json({ jsonrpc: '2.0', id: request.id, result: genesis })
+      expect(request.method).toBe('getAccountInfo')
+      expect(request.params).toEqual([USDC_MINT, { encoding: 'jsonParsed' }])
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: mintData() })
+    })
+    vi.stubGlobal('fetch', upstream)
+    const getToken = vi.fn(async (options: unknown) => {
+      expect(options).toEqual({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+      return 'wallet-jwt'
+    })
+    const identity = await readTokenIdentity('solana', USDC_MINT, signal, fetch, getToken)
+    expect(identity).toMatchObject({ address: USDC_MINT, kind: 'SPL Token', decimals: 6 })
+    expect(upstream).toHaveBeenCalledTimes(2)
+    expect(getToken).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps same-ticker mints distinct and checks identity before accepting public metadata', async () => {
     const read = rpc((method, params) => {
       if (method === 'getGenesisHash') return genesis
@@ -46,10 +71,16 @@ describe('address-based Markets discovery', () => {
     expect(canOpenTokenSwap(first)).toBe(true)
     expect(canOpenTokenSwap(second)).toBe(false)
     expect(canOpenTokenSwap({ ...first, address: SOL_MINT })).toBe(false)
-    const marketRead = createContractPriceReader({ fetchImpl: async url => String(url).includes('dexscreener') ? Response.json([]) :
-      Response.json({ data: [{ id: `solana_${first.address}`, type: 'token',
-        attributes: { address: first.address, decimals: 6, name: 'USD Coin', symbol: 'USDC' } }] }) })
-    const [listed, unlisted] = await marketRead([first, second], signal)
+    const jupiterResponse = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const query = JSON.parse(String(init?.body)).query
+      return Response.json({ provider: 'jupiter', capturedAt: new Date().toISOString(), tokens: query === first.address ? [{
+        address: first.address, decimals: 6, name: 'USD Coin', symbol: 'USDC', priceUsd: 1,
+      }] : [] })
+    })
+    vi.stubGlobal('fetch', jupiterResponse)
+    const marketRead = createContractPriceReader({ config: { origin: BILLING_API_ORIGIN, jupiterApi: true } })
+    const getToken = async () => 'wallet-jwt'
+    const [listed, unlisted] = await marketRead([first, second], signal, getToken)
     expect(listed.metadata).toMatchObject({ name: 'USD Coin', symbol: 'USDC' })
     expect(discoveryArtwork(first, listed)).toEqual(listed.metadata)
     expect(discoveryArtwork(second, listed)).toBeUndefined()

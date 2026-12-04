@@ -53,7 +53,10 @@ function audiencesFromClaim(value) {
   // API Gateway may stringify verified array claims several times while
   // projecting them into the Lambda event. Keep decoding bounded, then match
   // the configured audience exactly in principalFromVerifiedAuthorizer.
-  for (let depth = 0; depth < 8; depth++) {
+  // API Gateway may JSON-encode the verified Auth0 audience several times
+  // while projecting it into the Lambda authorizer event. The input is
+  // bounded above, so allow enough layers for the largest valid projection.
+  for (let depth = 0; depth < 32; depth++) {
     if (!normalized.startsWith('[') && !normalized.startsWith('"')) break
     let parsed
     try { parsed = JSON.parse(normalized) } catch { break }

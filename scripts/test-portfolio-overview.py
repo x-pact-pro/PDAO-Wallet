@@ -15,38 +15,7 @@ origin = "http://127.0.0.1:5187"
 owner = "0x" + "12" * 20
 pages = []
 writes = []
-pricing_calls = []
-
-
-def pricing_fixture(url):
-    addresses = url.path.rsplit('/', 1)[1].split(',')
-    assert 0 < len(addresses) <= 30 and owner not in addresses
-    pricing_calls.append((url.hostname, len(addresses)))
-    rows, pools = [], []
-    for index in range(1, 4):
-        addr = f'0x{index:040x}'
-        if addr not in addresses:
-            continue
-        pool, quote = f'0x{(2000 + index):040x}', '0x' + 'ba' * 20
-        trades = {'m5': {'buys': 2, 'sells': 1}}
-        if url.hostname == 'api.dexscreener.com':
-            assert url.path.startswith('/tokens/v1/ethereum/')
-            if index != 3:
-                rows.append({'chainId': 'ethereum', 'pairAddress': pool, 'dexId': 'uniswap',
-                             'baseToken': {'address': addr}, 'quoteToken': {'address': quote},
-                             'priceUsd': '9' if index == 2 else '2', 'liquidity': {'usd': 30000}, 'txns': trades})
-        else:
-            assert url.path.startswith('/api/v2/networks/eth/tokens/multi/') and url.query == 'include=top_pools'
-            pool_link = {'type': 'pool', 'id': 'eth_' + pool}
-            rows.append({'type': 'token', 'id': 'eth_' + addr, 'attributes': {'address': addr, 'decimals': 6},
-                         'relationships': {'top_pools': {'data': [pool_link]}}})
-            pools.append({**pool_link, 'attributes': {'address': pool, 'base_token_price_usd': '2', 'quote_token_price_usd': '1',
-                         'reserve_in_usd': '30000', 'transactions': trades}, 'relationships': {
-                         'base_token': {'data': {'id': 'eth_' + addr, 'type': 'token'}},
-                         'quote_token': {'data': {'id': 'eth_' + quote, 'type': 'token'}},
-                         'dex': {'data': {'id': 'uniswap_v3', 'type': 'dex'}}}})
-    return rows if url.hostname == 'api.dexscreener.com' else {'data': rows, 'included': pools}
-
+forbidden_provider_requests = []
 
 
 def intercept(route):
@@ -88,8 +57,9 @@ def intercept(route):
                 return route.abort()
             return route.fulfill(json={"jsonrpc": "2.0", "id": data["id"], "result": result}, headers=headers)
         writes.append(url.path)
-    if req.method == 'GET' and url.hostname in ('api.geckoterminal.com', 'api.dexscreener.com'):
-        return route.fulfill(json=pricing_fixture(url), headers=headers)
+    if req.method == 'GET' and url.hostname in ('api.geckoterminal.com', 'api.dexscreener.com', 'opensea.io'):
+        forbidden_provider_requests.append(req.url)
+        return route.abort()
     return route.abort()
 
 
@@ -122,19 +92,15 @@ with sync_playwright() as pw:
         expect(more).to_be_enabled()
         expect(ledger.locator("details.portfolio-token")).to_have_count(200)
         assert pages == [0, 1, 2, 3]
-        priced = ledger.get_by_role('region', name='Priced tokens', exact=True)
-        unpriced = ledger.get_by_role('region', name='Unpriced tokens', exact=True)
-        expect(priced.locator('details')).to_have_count(2)
-        for region, index, text in [(priced, 0, 'Cross-checked'), (unpriced, 1, 'Providers differ by more than 10%'), (priced, 2, 'One provider')]:
-            row = region.locator('details').filter(has=page.get_by_text(f'Fixture token {index}', exact=True))
-            row.locator('summary').click()
-            for label in [text, 'GeckoTerminal', 'DEX Screener', 'uniswap_v3']:
-                expect(row).to_contain_text(label)
-            if index == 1:
-                expect(row.locator('summary')).to_contain_text('Prices disagree')
-            else:
-                expect(row.locator('summary')).to_contain_text('$47.00')
-            row.locator('summary').click()
+        priced = ledger.get_by_role('region', name='Priced wallet tokens', exact=True)
+        unpriced = ledger.get_by_role('region', name='Unpriced wallet tokens', exact=True)
+        expect(priced).to_have_count(0)
+        expect(unpriced.locator('details')).to_have_count(200)
+        row = unpriced.locator('details').filter(has=page.get_by_text('Fixture token 0', exact=True))
+        row.locator('summary').click()
+        expect(row).to_contain_text('Price unavailable')
+        expect(row).to_contain_text('Blockscout')
+        row.locator('summary').click()
         more.click()
         expect(ledger.locator("details.portfolio-token")).to_have_count(201)
         expect(more).to_have_count(0)
@@ -145,9 +111,9 @@ with sync_playwright() as pw:
         expect(last).to_contain_text(f"0x{201:040x}")
         expect(last).to_contain_text(owner)
         expect(ledger.get_by_text("Ethereum token indexing was incomplete", exact=False)).to_have_count(0)
-        expect(page.get_by_role("status").filter(has_text="Estimate excludes unpriced or unavailable holdings.")).to_be_visible()
-        assert {host for host, _ in pricing_calls} == {'api.geckoterminal.com', 'api.dexscreener.com'}
+        expect(page.get_by_role("status").filter(has_text="No fresh USD valuation is available.")).to_be_visible()
+        assert not forbidden_provider_requests, forbidden_provider_requests
         assert pages == [0, 1, 2, 3, 4] and not writes, json.dumps({"pages": pages, "unexpected": writes})
-        print("PASS Portfolio showed cross-checked and one-provider estimates, withheld provider disagreement, loaded 200 then 201 ERC-20 rows, and preserved exact unpriced raw units.")
+        print("PASS Portfolio preserved exact balances and metadata, withheld unavailable valuations, loaded 200 then 201 ERC-20 rows, and made no DEX/NFT marketplace calls.")
     finally:
         browser.close()
