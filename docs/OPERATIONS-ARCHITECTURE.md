@@ -5,8 +5,12 @@
 **Production branch:** `main`
 
 **Production region:** AWS `us-east-1` (Virginia)
-**Current source:** `19c30ef526e46d78b800df6cc9bee7753a808157`
-**Web release:** `pdaowallet.com`, verified from Amplify job `201`
+
+**Production web:** `pdaowallet.com`, deployed from the CI-verified `main`
+artifact by the guarded Amplify production workflow. Resolve the current
+commit from the latest successful workflow run and its matching release
+manifest; keep changing commit hashes and Amplify job numbers out of this
+architecture document.
 
 ## One repository, separate runtime boundaries
 

@@ -1,28 +1,26 @@
 # PDAO Wallet source of truth
 
-## Current source and production baseline — 2026-12-04
+## Current source and production baseline
 
-The canonical repository is `x-pact-pro/PDAO-Wallet`; the current source of
-truth is `main` at
-`19c30ef526e46d78b800df6cc9bee7753a808157`. This release contains the wallet
-repair, the complete Agent Exchange history at `services/agent-exchange/`, and
-the scoped Amplify deployment permission fix. Production web and public
-configuration were verified against this exact commit.
+The canonical repository is `x-pact-pro/PDAO-Wallet`, and `main` is the only
+source of truth for reviewed Wallet, browser-extension, Android, and Agent
+Exchange source. Resolve the currently deployed source SHA from the latest
+successful `PDAO Wallet Amplify Production Release` workflow and its matching
+`wallet-v*` release manifest. Do not copy a SHA or deployment-job number from
+an older handoff into this current-state section.
 
-The Wallet Lambda `pdao-wallet-beta-api` and Virginia Agent Exchange Lambda
-`PrivateDAOAgentExchange-Virginia-Standby` remain separately packaged services
-on managed `nodejs24.x`. The Wallet build app `d1yr54h1b2l04l` and production
-domain app `d2iwf2bo6lci0r` both serve the same application, with the latter
-serving `pdaowallet.com`. One Git source does not require merging these runtime
-or rollback boundaries.
+The production site is `pdaowallet.com`, served by Amplify domain app
+`d2iwf2bo6lci0r` in `us-east-1`; the workflow mirrors the exact CI-verified ZIP
+from the Git-linked source build app `d1yr54h1b2l04l`. The Wallet API Lambda
+`pdao-wallet-beta-api` and Virginia Agent Exchange Lambda
+`PrivateDAOAgentExchange-Virginia-Standby` have separate packages, IAM roles,
+API gateways, deployment workflows, and rollback boundaries. Both use the
+reviewed repository while remaining independently operated services.
 
-The production domain app `d2iwf2bo6lci0r` completed Amplify deployment job
-`201` for this commit. The Wallet Lambda package remains the verified
-content-addressed artifact with SHA-256
-`d0b2e52ca557dd1708fb79ef917cde29e2763100b547e7b71889c5c99714afa4`.
-Agent Exchange was last deployed at `d85b762dcae38143d01d65d78608f4e3cd3781fd`;
-the current commit changes only Wallet deployment IAM documentation/config.
-No funded Mainnet transaction is implied by build or deployment checks.
+The Wallet Lambda runs the pinned managed `nodejs24.x` runtime. Its live code
+digest is checked against the content-addressed package during deployment; the
+workflow log and AWS `CodeSha256` are the deployment evidence. No funded
+Mainnet transaction is implied by build or deployment checks.
 
 ### Live wallet diagnostics
 
@@ -50,10 +48,9 @@ No funded Mainnet transaction is implied by build or deployment checks.
 See [the operations architecture](OPERATIONS-ARCHITECTURE.md) for service
 ownership, inputs/outputs and provider routes, and
 [the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
-platform artifacts and update channels. The production website and public
-configuration match the exact CI build for `19c30ef`. Authenticated wallet
-quotes, funded transactions, and public store publication remain separate
-verification steps. The legacy dated paths and release observations below are
+platform artifacts and update channels. Authentication, signed transaction
+execution, and public store review are distinct checks; a successful CI or
+deployment alone does not prove them. Dated release observations below are
 historical records, not current deployment evidence.
 
 As of 2026-11-24 the development checkout is `~/PDAO-Live/Wallet-Core`.
@@ -70,9 +67,9 @@ Wallet and the Agent Exchange service. Web, browser extensions, Android and
 the Agent Exchange Lambda are released from the same reviewed Git commit.
 
 `PDAO-Wallet-Experience` is historical integration/design source. Its reviewed
-UI and Android implementation are already integrated here. The d1 and d2
-Amplify deployments served identical assets at inspection, from d1 job 122 and
-d2 job 125. d2 remains a manual mirror without a repository connection.
+UI and Android implementation are already integrated here. The production
+domain app receives the same CI-verified artifact as the source app through
+the guarded Amplify mirror workflow; it is not an independent source branch.
 
 Continue subsequent wallet work in this checkout; fetch GitHub and inspect
 local changes first. Completing a task does not start another wallet project,
