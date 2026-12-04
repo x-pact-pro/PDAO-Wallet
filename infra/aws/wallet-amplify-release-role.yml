@@ -51,12 +51,16 @@ Resources:
                 Effect: Allow
                 Action:
                   - amplify:CreateDeployment
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+                Resource:
+                  - arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+                  - arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/deployments/*
               - Sid: StartVerifiedDeploymentOnWalletDomainApp
                 Effect: Allow
                 Action:
                   - amplify:StartDeployment
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+                Resource:
+                  - arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main
+                  - arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/deployments/start
               - Sid: ReadWalletDomainDeploymentJobs
                 Effect: Allow
                 Action:
