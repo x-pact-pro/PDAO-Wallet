@@ -76,10 +76,11 @@ public route contract until all supported client versions have rolled forward.
 
 | Provider | Current responsibility | Configuration location |
 |---|---|---|
-| Alchemy | Primary authenticated EVM balances/token metadata, Solana native balance and DAS asset inventory, plus Solana read/simulation RPC | `ALCHEMY_API_KEY` in Secrets Manager; never expose the key through client RPC URLs |
-| Jupiter | Solana token search/metadata, recent liquidity-pool discovery, and Swap API v2 order/execute aggregation | Server-side API secret reference; wallet reviews and signs transactions locally |
-| LI.FI | EVM and cross-chain quote/status routes | Server-side API secret reference |
-| Pump.fun | Direct on-chain bonding-curve quote and transaction construction for a selected Pump token before migration; the wallet reads current account state before user approval. This is separate from Jupiter's recent pool list and does not claim complete curve-launch discovery. | Pump program state through configured Solana RPC; no provider API key |
+| Alchemy | Primary authenticated EVM balances, ERC-20 metadata and batched address-based USD prices; Solana native balance, DAS owner inventory/metadata, and Solana read/simulation RPC. This is the source for holdings and on-chain state, not a DEX route engine. | `ALCHEMY_API_KEY` in Secrets Manager; never expose the key through client RPC URLs |
+| Jupiter | Solana Swap API v2 order/execute aggregation; token search and exact-mint metadata enrichment when Alchemy DAS omits descriptive fields; recent pool-based token discovery. Jupiter metadata can fill name, symbol and image only; mint, token program, decimals and balance stay tied to the validated Alchemy/on-chain record. | Server-side API secret reference; wallet reviews and signs transactions locally |
+| LI.FI | EVM and cross-chain quote/status routes and the verified route token list. It supplies a display-price fallback only when Alchemy has no price for a requested token. Quotes are independent of Alchemy's RPC and balance reads. | Server-side API secret reference |
+| Pump.fun | Direct on-chain quote and transaction construction for selected SOL-paired bonding-curve tokens before migration. The current wallet builder is pinned to Pump v2 and rejects a buy that crosses the remaining curve supply; migrated tokens must use a routed pool swap. This does not discover every pre-pool launch. | Pump program state through configured Solana RPC; no provider API key |
+| Solana Tracker | Recommended indexed launch-feed and research source for new, graduating and graduated Solana tokens, with token metadata, pool data and risk fields. Its `/tokens/multi/all` feed spans Pump.fun, letsbonk.fun and Jupiter Studio; the current Jupiter recent feed is pool-based and does not replace pre-pool launch indexing. Not yet connected to the Wallet API. | Requires a server-side `x-api-key`; the documented free tier is limited, so cache and rate-limit before enabling a public launch feed |
 | CoinGecko | General market-watch prices and broad asset display, not wallet inventory or trade execution | Public market-data origin |
 | Arc | EVM-compatible chain configuration and wallet transactions | Public chain configuration; gas is chain-specific |
 | MagicBlock | PrivatePAY's reviewed private SPL settlement rail | Agent Exchange configuration and provider-backed Lambda secrets |
@@ -87,6 +88,14 @@ public route contract until all supported client versions have rolled forward.
 | Shyft | No longer selected as a Solana read or trade fallback in the Wallet repair | No client-side key or new secret required |
 | Coinbase | Optional read-only exchange account import, not required to connect or trade a self-custody wallet | Existing OAuth secret reference; no Coinbase API key is needed for wallet trading |
 | Auth0 / Descope | Human login / agent authorization, respectively | Provider-managed tenants; separate client and server identities |
+
+### Source and trust boundaries
+
+- For balances, use owner-scoped Alchemy inventory or on-chain RPC results. Never infer holdings from a market index, symbol search, or DEX feed.
+- For Solana display metadata, prefer Alchemy DAS; query Jupiter by exact mint only to fill missing name, symbol, or image. A provider's `verified` or risk label is informational and is not proof that a token is safe or an official stablecoin.
+- For swap routing, use Jupiter for Solana and LI.FI for supported EVM/cross-chain routes. Keep the selected input/output mint, route, price protection, maximum debit and minimum receipt visible before the local wallet signs.
+- For bonding-curve trade state, read and simulate the Pump program transaction against the selected mint and current chain state. For launch discovery before a pool exists, use a launch indexer such as Solana Tracker or operate an indexed on-chain feed; don't treat a recent-pool list as a complete launch stream.
+- The current Pump code uses v2 instructions. Pump's official SDK package now publishes v3 builders and a post-completion buy path, but v3 is not wired into this wallet. Keep the current conservative route until v3 accounts, quote math, simulation and finalized receipt attribution are independently ported and verified.
 
 The API keys, OAuth secrets, signing keys and private wallet material are never
 documented by value here. Secret names/ARN references in infrastructure are

@@ -13,6 +13,8 @@ const secretArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privated
 const apiKey = 'fixture_lifi_key_0123456789'
 const alchemyKeyFixture = 'fixture_alchemy_key_0123456789'
 const rpcArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/solana-mainnet-rpc-ABC123'
+const jupiterArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/jupiter-api-ABC123'
+const jupiterKey = 'jup_fixture_key_0123456789'
 const router = `0x${'9'.repeat(40)}`
 const sourceToken = '0x0000000000000000000000000000000000000000'
 const destinationToken = `0x${'2'.repeat(40)}`
@@ -93,7 +95,8 @@ const quoteResponse = (feeCost = {}) => ({
 
 function packaged(upstream, env = {}, rpcSecret = { ALCHEMY_API_KEY: alchemyKeyFixture }) {
   const secret = vi.fn(async ({ SecretId }) => ({
-    SecretString: JSON.stringify(SecretId === rpcArn ? rpcSecret : { LIFI_API_KEY: apiKey }),
+    SecretString: JSON.stringify(SecretId === rpcArn ? rpcSecret
+      : SecretId === jupiterArn ? { JUP_API: jupiterKey } : { LIFI_API_KEY: apiKey }),
   }))
   const logs = vi.fn()
   const exports = {}
@@ -266,6 +269,103 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.logs).not.toHaveBeenCalled()
   })
 
+  it('uses Alchemy Prices API first and falls back to LI.FI only for missing display prices', async () => {
+    const fallbackToken = `0x${'5'.repeat(40)}`
+    const upstream = vi.fn(async (url, init = {}) => {
+      const parsed = new URL(url)
+      if (parsed.pathname.endsWith('/tokens/by-address')) {
+        expect(parsed.origin).toBe('https://api.g.alchemy.com')
+        expect(parsed.pathname).toBe(`/prices/v1/${alchemyKeyFixture}/tokens/by-address`)
+        expect(JSON.parse(init.body)).toEqual({
+          addresses: [
+            { network: 'eth-mainnet', address: destinationToken },
+            { network: 'eth-mainnet', address: fallbackToken },
+          ],
+          currency: 'USD',
+        })
+        return Response.json({ data: [{
+          network: 'eth-mainnet', address: destinationToken,
+          prices: [{ currency: 'usd', value: '1.25', lastUpdatedAt: new Date().toISOString() }],
+        }] })
+      }
+      expect(parsed.origin).toBe('https://li.quest')
+      expect(parsed.pathname).toBe('/v1/token')
+      expect(parsed.searchParams.get('token')).toBe(fallbackToken)
+      return Response.json({
+        chainId: 1, address: fallbackToken, decimals: 18,
+        name: 'Fallback Asset', symbol: 'FALL', priceUSD: '0.75', verificationStatus: 'verified',
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/prices', {
+      chainId: 1, tokens: [destinationToken, fallbackToken],
+    }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      chainId: 1, provider: 'mixed',
+      prices: [
+        { address: destinationToken, priceUsd: '1.25', provider: 'alchemy' },
+        { address: fallbackToken, priceUsd: '0.75', provider: 'lifi', verificationStatus: 'verified' },
+      ],
+      missingTokens: [],
+    })
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
+    expect(result.body).not.toContain(alchemyKeyFixture)
+    expect(upstream).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses Alchemy’s Arc network key for the native USDC display price', async () => {
+    const arcUsdc = '0x3600000000000000000000000000000000000000'
+    const upstream = vi.fn(async (url, init) => {
+      const parsed = new URL(url)
+      expect(parsed.pathname).toBe(`/prices/v1/${alchemyKeyFixture}/tokens/by-address`)
+      expect(JSON.parse(init.body)).toEqual({
+        addresses: [{ network: 'arc-mainnet', address: arcUsdc }], currency: 'USD',
+      })
+      return Response.json({ data: [{
+        network: 'arc-mainnet', address: arcUsdc,
+        prices: [{ currency: 'usd', value: '0.9991', lastUpdatedAt: new Date().toISOString() }],
+      }] })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/prices', {
+      chainId: 5042, tokens: [arcUsdc],
+    }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      chainId: 5042, provider: 'alchemy',
+      prices: [{ address: arcUsdc, priceUsd: '0.9991', provider: 'alchemy' }],
+      missingTokens: [],
+    })
+    expect(upstream).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back from Alchemy prices that are stale or missing their source timestamp', async () => {
+    const upstream = vi.fn(async url => {
+      const parsed = new URL(url)
+      if (parsed.pathname.endsWith('/tokens/by-address')) {
+        return Response.json({ data: [{
+          network: 'eth-mainnet', address: destinationToken,
+          prices: [{ currency: 'usd', value: '1.25', lastUpdatedAt: new Date(Date.now() - 6 * 60_000).toISOString() }],
+        }] })
+      }
+      return Response.json({
+        chainId: 1, address: destinationToken, decimals: 6,
+        name: 'Fallback Asset', symbol: 'FALL', priceUSD: '1.1',
+      })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/prices', {
+      chainId: 1, tokens: [destinationToken],
+    }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'lifi',
+      prices: [{ address: destinationToken, priceUsd: '1.1', provider: 'lifi' }],
+    })
+    expect(upstream).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     { name: 'wrong percentage', value: { percentage: '0.001' } },
     { name: 'fee not included', value: { included: false } },
@@ -361,6 +461,48 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
     expect(result.body).not.toContain(alchemyKeyFixture)
     expect(p.logs).not.toHaveBeenCalled()
+  })
+
+  it('fills missing Solana DAS descriptions from Jupiter by exact mint without replacing Alchemy balance data', async () => {
+    const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
+    const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+    const upstream = vi.fn(async (url, init) => {
+      if (url.startsWith('https://solana-mainnet.g.alchemy.com/')) {
+        const request = JSON.parse(init.body)
+        return Response.json({
+          jsonrpc: '2.0', id: request.id, result: {
+            page: 1, limit: 1000, total: 1,
+            items: [{
+              id: mint, interface: 'FungibleToken', content: { metadata: { name: 'DAS Name' } },
+              token_info: {
+                balance: '1234567', decimals: 6,
+                token_program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+              },
+            }],
+          },
+        })
+      }
+      expect(url).toBe(`https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(mint)}`)
+      expect(init.headers).toEqual({ accept: 'application/json', 'x-api-key': jupiterKey })
+      return Response.json([{
+        id: mint, name: 'Jupiter Name', symbol: 'JUPMETA', decimals: 6,
+        icon: 'https://static.datapi.jup.ag/token-icons/token.webp', isVerified: true,
+      }])
+    })
+    const p = packaged(upstream, { JUPITER_API_SECRET_ARN: jupiterArn })
+    const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'alchemy-das',
+      assets: [{
+        mint, owner, balanceRaw: '1234567', decimals: 6, source: 'SPL Token',
+        name: 'DAS Name', symbol: 'JUPMETA',
+        imageUrl: 'https://static.datapi.jup.ag/token-icons/token.webp',
+      }],
+    })
+    expect(p.secret.mock.calls).toEqual([[{ SecretId: rpcArn }], [{ SecretId: jupiterArn }]])
+    expect(result.body).not.toContain(jupiterKey)
+    expect(result.body).not.toContain(alchemyKeyFixture)
   })
 
   it('records a safe diagnostic for invalid Solana inventory requests without logging submitted values', async () => {
