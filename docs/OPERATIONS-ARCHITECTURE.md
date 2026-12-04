@@ -2,10 +2,11 @@
 
 **Canonical Git source:** `x-pact-pro/PDAO-Wallet`
 
-**Candidate branch:** `codex/wallet-monorepo-20261204`
+**Production branch:** `main`
 
 **Production region:** AWS `us-east-1` (Virginia)
-**Production remains the existing main branch until this candidate passes CI and release gates.**
+**Current source:** `19c30ef526e46d78b800df6cc9bee7753a808157`
+**Web release:** `pdaowallet.com`, verified from Amplify job `201`
 
 ## One repository, separate runtime boundaries
 
@@ -97,12 +98,12 @@ commit. It pins Node.js `24.23.0`; AWS managed Lambda runtime remains
 for rollback. The Wallet workflow retains its own Lambda and Amplify rollback
 path.
 
-Production currently remains on `main` until the candidate branch has a
-successful GitHub CI run, review/merge, and exact-commit deployment. Firefox
-listing, signed Android distribution, Chrome publishing, Huawei AppGallery,
-and iOS distribution each require their platform-specific packaging and
-publisher access; a local build is not a store release. The source tree has no
-iOS project today.
+Production tracks the reviewed `main` commit above. The web and public
+configuration were verified from that exact CI package; Wallet Lambda uses
+the verified content-addressed package. Firefox listing, signed Android
+distribution, Chrome publishing, Huawei AppGallery, and iOS distribution still
+require their platform-specific packaging and publisher access; a local build
+is not a store release. The source tree has no iOS project today.
 
 The production contracts registry referenced in the project instructions
 (`deployments/mainnet.json`) is absent from this workspace. Do not invent or
