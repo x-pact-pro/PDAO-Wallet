@@ -632,7 +632,6 @@ function App() {
   const startHumanSignIn = (
     connection?: string,
     destination: SignInSection = 'overview',
-    screenHint?: 'signup',
   ) => {
     // A wallet sign-in must request its API audience up front. Otherwise the
     // post-login portfolio silently falls back to public RPC reads without
@@ -643,10 +642,10 @@ function App() {
     if (authEnvironmentMismatch) { setToast('Secure sign-in is not configured for this release environment.'); return }
     if (!authEnabled) { setToast('Sign-in is unavailable in this release. You can continue with a wallet directly.'); return }
     authRequestInFlight.current = true
+    const loginConnection = connection ?? (destination === 'identity' ? undefined : 'google-oauth2')
     void loginWithRedirect({
       authorizationParams: {
-        ...(connection ? { connection } : {}),
-        ...(screenHint ? { screen_hint: screenHint } : {}),
+        ...(loginConnection ? { connection: loginConnection } : {}),
         ...(walletApiAccess ? { audience: CARD_API_AUDIENCE } : {}),
         ...(extensionRuntime ? { redirect_uri: extensionAuthRedirectUri() } : {}),
       },
@@ -700,8 +699,6 @@ function App() {
     return <Welcome
       onEnter={() => enter()}
       onGoogle={() => startHumanSignIn('google-oauth2')}
-      onEmail={() => startHumanSignIn('Username-Password-Authentication')}
-      onCreateAccount={() => startHumanSignIn(undefined, 'overview', 'signup')}
       onCreateWallet={() => enterOnDeviceWallets('create')}
       onRestoreWallet={() => enterOnDeviceWallets('restore')}
       onConnectWeb3={() => enter('wallet')}
@@ -915,7 +912,7 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
   </div>
 }
 
-function Welcome({ onEnter, onGoogle, onEmail, onCreateAccount, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onEmail: () => void; onCreateAccount: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
+function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
   return <main className="welcome-screen portfolio-welcome">
     <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={36} detail="Wallet" /></div></header>
     <section className="wallet-entry" aria-labelledby="wallet-entry-title">
@@ -935,8 +932,6 @@ function Welcome({ onEnter, onGoogle, onEmail, onCreateAccount, onCreateWallet, 
         </div>
         <div className="wallet-entry-account" role="group" aria-label="Workspace sign-in">
           <button type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span>Continue with Google</button>
-          <button type="button" onClick={onEmail}><Mail size={16} aria-hidden="true" />Continue with email</button>
-          <button type="button" onClick={onCreateAccount}><Plus size={16} aria-hidden="true" />Create an account</button>
         </div>
         <button className="wallet-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in<ArrowRight size={15} aria-hidden="true" /></button>
       </div>
@@ -978,6 +973,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options),
     [getAccessTokenSilently],
   )
+  const noPortfolioToken = useCallback(async () => undefined, [])
   const view = usePortfolioAccounts(connectedWallets)
   const { solana: solanaAddresses, ethereum: ethereumAddresses } = view
   const snapshot = view.selected?.snapshot
@@ -1016,7 +1012,7 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
     portfolioRefreshBusy.current = true
     setBalanceState('loading')
     setLoadingTokens(true)
-    const getMarketToken = isAuthenticated ? portfolioToken : undefined
+    const getMarketToken = isAuthenticated ? portfolioToken : noPortfolioToken
     try {
       let lastTokenSnapshot: TokenSnapshot | undefined
       await Promise.all([
@@ -1150,8 +1146,8 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
         <header className="portfolio-ledger-head"><h2>Tokens <span className="portfolio-token-count">{tokens.length ? `${tokens.length} found` : ''}</span></h2>{snapshot ? <small>As of <time dateTime={snapshot.asOf}>{new Date(snapshot.asOf).toLocaleDateString(undefined, { timeZone: 'UTC' })}</time></small> : addressKey && observedOwner === addressKey && observed && <small>Checked {observed}</small>}</header>
         {snapshot ? <PortfolioSnapshotRows snapshot={snapshot} /> : !addressKey && <p className="home-empty-tokens">{view.selected || view.hasWallet ? 'Token balances are unavailable for this network.' : view.accounts.length ? 'Select an account above to view tokens.' : 'Your tokens will appear here.'}</p>}
         {addressKey && !isAuthenticated && <div className="portfolio-auth-prompt" role="note">
-          <p>Guest mode can show native balances and public Solana reads, but it may omit token metadata and EVM token balances on Base, Arbitrum, Robinhood and Arc.</p>
-          <button type="button" onClick={onSignIn}>Sign in with Google to load the complete token inventory</button>
+          <p>Guest mode shows native balances. Sign in to load verified Solana and EVM token balances with their metadata.</p>
+          <button type="button" onClick={onSignIn}>Sign in with Google to load token balances</button>
         </div>}
         {assets.map(asset => <article className="portfolio-asset" key={asset.network}>
           <div className="portfolio-token-identity"><TokenArtwork image={asset.quote?.image || getCatalogTradeToken(asset.symbol === 'SOL' ? 'solana' : 'ethereum', asset.symbol === 'SOL' ? SOL_MINT : NATIVE_ETH_ADDRESS)?.image} label={asset.symbol} address={asset.network} /><div><b>{portfolioNetworkLabel(asset.network)}</b><small>Mainnet · {asset.checked}/{asset.addresses} read</small></div></div>

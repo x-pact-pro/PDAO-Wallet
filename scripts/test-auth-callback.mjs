@@ -6,7 +6,7 @@ import {
   openChromeAuthUrl, openExtensionAuthUrl,
 } from '../src/lib/chromeAuth.ts'
 import { finishManualSignIn, signInSection } from '../src/lib/signInDestination.ts'
-import { reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
+import { reconcileWalletConnectionClients, reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
 
 const redirect = 'org.privatedao.wallet://tenant.us.auth0.com/capacitor/org.privatedao.wallet/callback'
 assert.equal(isNativeAuthCallback(`${redirect}?code=example&state=transaction`, redirect), true)
@@ -36,6 +36,9 @@ assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.c
 assert.match(firefoxRegistration, /firefoxRedirect = 'https:\/\/b5e8c2353dc9056fa1e75970e29862c4ae66729a\.extensions\.allizom\.org'/)
 assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
 assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
+assert.match(firefoxRegistration, /name: 'Google', enabled: true/)
+assert.match(firefoxRegistration, /name: 'Twitter', enabled: false/)
+assert.match(firefoxRegistration, /name: 'username\/password', enabled: false/)
 
 const originAdditions = {
   callbacks: ['https://pdaowallet.com/auth/callback', 'https://firefox-extension.example/callback'],
@@ -80,6 +83,33 @@ assert.deepEqual(
   'Origin reconciliation must be idempotent',
 )
 assert.throws(() => reconcileWalletOrigins({ callbacks: 'not-an-array' }, originAdditions, retiredOrigins), /array of strings/)
+const walletWebId = 'wallet-web'
+const walletAndroidId = 'wallet-android'
+const otherClientId = 'unrelated-application'
+const existingClients = [
+  { client_id: walletWebId },
+  { client_id: otherClientId },
+  { client_id: walletAndroidId },
+]
+assert.deepEqual(
+  reconcileWalletConnectionClients(existingClients, [walletWebId, walletAndroidId], true).patch,
+  [],
+  'The approved Google connection remains enabled for both Wallet clients',
+)
+assert.deepEqual(
+  reconcileWalletConnectionClients(existingClients, [walletWebId, walletAndroidId], false).patch,
+  [{ client_id: walletWebId, status: false }, { client_id: walletAndroidId, status: false }],
+  'Non-Google connections are disabled only for the Wallet clients',
+)
+assert.deepEqual(
+  reconcileWalletConnectionClients(existingClients, [walletWebId, walletAndroidId], false).expected,
+  { [walletWebId]: false, [walletAndroidId]: false },
+)
+assert.deepEqual(
+  reconcileWalletConnectionClients([{ client_id: walletWebId, status: false }], [walletWebId], true).patch,
+  [{ client_id: walletWebId, status: true }],
+)
+assert.throws(() => reconcileWalletConnectionClients([{ client_id: walletWebId, status: 'true' }], [walletWebId], false), /optional boolean status/)
 
 globalThis.window = { location: { protocol: 'chrome-extension:' } }
 let nextCallback = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/callback?code=example&state=transaction'

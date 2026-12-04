@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
+import { reconcileWalletConnectionClients, reconcileWalletOrigins } from './auth0-wallet-origin-reconcile.mjs'
 
 const tenant = 'dev-xojmajo443e15z7n.us.auth0.com'
 const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
@@ -14,11 +14,12 @@ const origins = [
   'https://main.d2iwf2bo6lci0r.amplifyapp.com',
 ]
 const firefoxRedirect = 'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org'
-const loginConnections = [
-  { id: 'con_kJPHKMKfFIMl8vH2', name: 'Google' },
-  { id: 'con_CVlZCC4ScZmpAmwB', name: 'Twitter' },
-  { id: 'con_b7JlmesZe6qSXoKL', name: 'username/password' },
+const walletLoginConnections = [
+  { id: 'con_kJPHKMKfFIMl8vH2', name: 'Google', enabled: true },
+  { id: 'con_CVlZCC4ScZmpAmwB', name: 'Twitter', enabled: false },
+  { id: 'con_b7JlmesZe6qSXoKL', name: 'username/password', enabled: false },
 ]
+const walletClientIds = [walletClientId, nativeClientId]
 const additions = {
   callbacks: [...origins.map(origin => `${origin}/auth/callback`), `${firefoxRedirect}/callback`],
   web_origins: origins,
@@ -147,32 +148,35 @@ for (const [field, wanted] of Object.entries(nativeAdditions)) {
   assert.deepEqual(new Set(nativeFinal[field]), new Set(expected))
 }
 
-for (const connection of loginConnections) {
+for (const connection of walletLoginConnections) {
   const connectionPath = `${management}/connections/${connection.id}/clients`
   const readClients = () => request(connectionPath, { headers }, `Read ${connection.name} connection clients`)
   const before = await readClients()
   assert.ok(Array.isArray(before.clients), `${connection.name} connection returned no client list`)
-  const existingIds = new Set(before.clients.map(client => client.client_id))
-  const missingClientIds = [walletClientId, nativeClientId].filter(id => !existingIds.has(id))
+  const { patch } = reconcileWalletConnectionClients(before.clients, walletClientIds, connection.enabled)
 
-  if (missingClientIds.length) {
+  if (patch.length) {
     const reviewed = await readClients()
     assert.deepEqual(
-      new Set(reviewed.clients.map(client => client.client_id)),
-      existingIds,
+      reviewed.clients,
+      before.clients,
       `${connection.name} connection clients changed during review`,
     )
     await request(connectionPath, {
       method: 'PATCH',
       headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify(missingClientIds.map(client_id => ({ client_id, status: true }))),
-    }, `Enable ${connection.name} for Wallet web and Android`)
+      body: JSON.stringify(patch),
+    }, `Set ${connection.name} for Wallet web and Android`)
   }
 
   const after = await readClients()
-  const enabledIds = new Set(after.clients.map(client => client.client_id))
-  assert.ok(enabledIds.has(walletClientId), `${connection.name} is not enabled for Wallet web`)
-  assert.ok(enabledIds.has(nativeClientId), `${connection.name} is not enabled for Wallet Android`)
+  const { expected } = reconcileWalletConnectionClients(after.clients, walletClientIds, connection.enabled)
+  assert.deepEqual(expected, Object.fromEntries(walletClientIds.map(clientId => [clientId, connection.enabled])))
+  for (const clientId of walletClientIds) {
+    const client = after.clients.find(item => item.client_id === clientId)
+    const enabled = Boolean(client) && client.status !== false
+    assert.equal(enabled, connection.enabled, `${connection.name} has an unexpected Wallet client state`)
+  }
 }
 
-console.log('Reconciled Wallet web origins, removed verified retired hosts, and verified Android callbacks and three Auth0 login connections.')
+console.log('Reconciled Wallet web origins, removed verified retired hosts, verified Android callbacks, and restricted Wallet sign-in to Google.')

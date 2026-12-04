@@ -475,32 +475,43 @@ it('uses the authenticated Wallet Market API for Helius Solana tokens and pagina
   expect(requests.every(request => request.authorization === 'Bearer fixture-user-access-token')).toBe(true)
 })
 
-it('keeps complete Solana balances when the authenticated Helius route rejects and RPC fallback succeeds', async () => {
+it('does not send Solana token inventory to public RPCs when the Wallet API rejects authorization', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {
       alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
       walletApi: { origin: walletMarketApi },
     },
   })
-  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+  const requests: string[] = []
+  vi.stubGlobal('fetch', async (input: string | URL) => {
     const url = new URL(input)
+    requests.push(url.origin)
     if (url.origin === walletMarketApi) return new Response('', { status: 401 })
     if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
-    const call = JSON.parse(String(init?.body))
-    if (call.method === 'getGenesisHash') return reply({ jsonrpc: '2.0', id: call.id, result: solanaMainnet })
-    expect(call.method).toBe('getTokenAccountsByOwner')
-    const program = call.params[1].programId
-    const rows = program === legacyProgram ? [splAccount(legacyProgram)] : []
-    return reply({ jsonrpc: '2.0', id: call.id, result: { value: rows } })
+    throw Error(`Unexpected portfolio request: ${url.origin}`)
   })
   const getToken = vi.fn(async () => 'fixture-user-access-token')
   const snapshot = await portfolio.readPortfolioTokens([owner], [], undefined, getToken)
-  expect(snapshot.tokens).toMatchObject([{
-    network: 'solana-mainnet', owner, contract: mint, amount: '25.000001', source: 'SPL Token',
-  }])
-  expect(snapshot.notes).toEqual([
-    'Direct Solana RPC supplied token balances for 1 address because Helius inventory was unavailable or incomplete; token names or artwork may be missing.',
-  ])
+  expect(snapshot.tokens).toEqual([])
+  expect(snapshot.notes).toContain('Sign in to load complete Solana token balances and metadata.')
+  expect(requests).not.toContain('https://api.mainnet-beta.solana.com')
+  expect(requests).not.toContain('https://solana-rpc.publicnode.com')
+})
+
+it('does not make an unauthenticated Solana token inventory request', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      alchemy: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi },
+    },
+  })
+  const fetchRequest = vi.fn()
+  vi.stubGlobal('fetch', fetchRequest)
+  const result = await portfolio.readSolanaTokenBalances([owner], async () => undefined)
+  expect(result).toMatchObject({
+    addresses: 1, checked: 0, failed: 1, authorizationRequired: true, holdings: [], tokens: [],
+  })
+  expect(fetchRequest).not.toHaveBeenCalled()
 })
 
 it('reads authenticated Solana native balance through the Wallet Market API and validates exact lamports', async () => {
