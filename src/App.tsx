@@ -1787,7 +1787,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }
   function assetButton(leg: 'pay' | 'receive', token: TradeToken | undefined, symbol: string, address: string) {
     return <button type="button" className="swap-asset-button" disabled={confirming}
-      aria-label={`Choose token to ${leg}, ${symbol}`} onClick={() => setPickLeg(leg)}>
+      aria-label={`Choose token to ${leg}, ${symbol}, address ${address}`} title={`Token address: ${address}`}
+      onClick={() => setPickLeg(leg)}>
       <TokenArtwork address={address} label={symbol} image={token?.image} />
       <span>{symbol}</span><ChevronDown size={16} aria-hidden="true" />
     </button>

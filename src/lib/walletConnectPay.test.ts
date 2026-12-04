@@ -179,7 +179,7 @@ it('binds an encrypted local signer without exposing the passphrase or phrase', 
   const data = payment(owner)
   const checkout = await readWalletConnectPayOptions(data.paymentId, local)
   const review = await prepareWalletConnectPay(checkout, data.option.id)
-  await expect(signWalletConnectPay(review, local)).rejects.toThrow(/passphrase/)
+  await expect(signWalletConnectPay(review, local)).rejects.toThrow(/Unlock this wallet once/)
   const signed = await signWalletConnectPay(review, localWalletConnectPaySigner(record, 8453), undefined, passphrase)
   expect(vault.signNativeEvmTypedData).toHaveBeenLastCalledWith(record, passphrase, data.domain,
     expect.objectContaining({ ReceiveWithAuthorization: expect.any(Array) }), data.message)
