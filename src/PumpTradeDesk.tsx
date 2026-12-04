@@ -120,6 +120,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [review, setReview] = useState<{ quote: PumpDeskQuote; revision: number } | null>(null)
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
@@ -145,6 +146,22 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const receipt = observation?.receipt
   const pending = Boolean(observation && !['finalized', 'failed'].includes(observation.status) &&
     !(observation.status === 'expired' && acknowledgedSignature === observation.receipt.signature))
+
+  useEffect(() => {
+    if (!wallet?.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    setLocalWalletUnlocked(false)
+    setPassphrase('')
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(wallet.local!.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [wallet?.local?.id])
 
   function clearReview() {
     revision.current++
@@ -258,7 +275,12 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     setBusy(kind)
     setError('')
     try { await task(controller.signal) }
-    catch (reason) { if (!controller.signal.aborted) setError(errorMessage(reason, 'The transaction could not proceed.')) }
+    catch (reason) {
+      if (!controller.signal.aborted) {
+        if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
+        setError(errorMessage(reason, 'The transaction could not proceed.'))
+      }
+    }
     finally {
       if (operation.current === current) {
         operation.current = null
@@ -290,10 +312,9 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   }
 
   function execute() {
-    if (!review || !wallet || expired || busy || pending || !receiptReady || (wallet.local && !passphrase)) return
+    if (!review || !wallet || expired || busy || pending || !receiptReady || (wallet.local && !localWalletUnlocked)) return
     const { quote, revision: reviewRevision } = review
     const localPassphrase = passphrase
-    setPassphrase('')
     cancelAnalysis()
     void run('execute', async signal => {
       const assertCurrent = () => {
@@ -319,11 +340,18 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
             if (latest?.ciphertext !== wallet.local.ciphertext || latest.solanaAddress !== wallet.address) {
               throw new Error('The local signing wallet changed. Open Wallets and select it again.')
             }
-            return signPreparedSolanaTransaction(latest, localPassphrase, prepared, wallet.address)
+            if (localPassphrase) {
+              await (await import('./lib/walletVault')).unlockWallet(latest, localPassphrase)
+              setPassphrase('')
+            }
+            const signed = await signPreparedSolanaTransaction(latest, undefined, prepared, wallet.address)
+            setLocalWalletUnlocked(true)
+            return signed
           },
           onReceipt(next) { if (mounted.current) setObservation({ receipt: next, status: 'pending' }) },
         })
       } finally {
+        if (signal.aborted) setPassphrase('')
         if (mounted.current) {
           setReview(null)
           setAnalysis(null)
@@ -438,13 +466,23 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     {error && <p role="alert">{error}</p>}
     {approvedReview && <section className="pump-trade-summary" aria-label="Trade review">
       <PumpTradeQuoteDetails quote={approvedReview} expired={expired} />
-      {wallet?.local && !expired && <label>Local vault passphrase
-        <input type="password" autoComplete="current-password" value={passphrase} disabled={inputsLocked}
-          onChange={event => setPassphrase(event.target.value)} />
-      </label>}
+      {wallet?.local && !expired && !localWalletUnlocked && <div className="pump-wallet-unlock">
+        <label>Unlock PDAO Wallet on this device
+          <input type="password" autoComplete="current-password" value={passphrase} disabled={inputsLocked}
+            onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" />
+        </label>
+        <button type="button" className="button-secondary" disabled={inputsLocked || !passphrase} onClick={() => {
+          const record = wallet.local!
+          void import('./lib/walletVault').then(({ unlockWallet }) => unlockWallet(record, passphrase))
+            .then(() => { setPassphrase(''); setLocalWalletUnlocked(true); setError('') })
+            .catch(reason => setError(errorMessage(reason, 'Could not unlock this wallet on this device.')))
+        }}>Unlock once</button>
+        <small>Unlock stays in memory until five minutes of inactivity or page close. You still approve every trade here.</small>
+      </div>}
+      {wallet?.local && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Approve each reviewed trade here.</p>}
       <div className="pump-trade-actions">
         <button type="button" className="button-primary" onClick={execute}
-          disabled={Boolean(expired || busy || pending || !receiptReady || (wallet?.local && !passphrase))}>{wallet?.local ? 'Confirm trade in PDAO' : `Confirm with ${wallet?.name ?? 'wallet'}`}</button>
+          disabled={Boolean(expired || busy || pending || !receiptReady || (wallet?.local && !localWalletUnlocked))}>{wallet?.local ? 'Approve & sign in PDAO Wallet' : `Confirm with ${wallet?.name ?? 'wallet'}`}</button>
         {onReviewQuote && <button type="button" className="button-secondary" onClick={() => void askAboutQuote()}
           disabled={Boolean(expired || busy || analyzing)}>{analyzing ? 'Reviewing…' : 'Ask PDAO to review'}</button>}
         <button type="button" className="button-secondary" onClick={edit} disabled={busy === 'execute'}>Discard quote</button>

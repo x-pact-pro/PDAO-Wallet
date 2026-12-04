@@ -1,22 +1,25 @@
 # One-source PDAO Wallet releases
 
-`x-pact-pro/PDAO-Wallet` on `main` is the only Wallet source. The React and
-TypeScript application in `src/` feeds the hosted web app, Linux browser
-install, Chrome extension, Firefox extension, and Capacitor Android wrapper.
-Platform manifests and native wrappers stay in this repository; they are not
-separate product forks.
+`x-pact-pro/PDAO-Wallet` is the single Git source for the product. The React
+and TypeScript application in `src/` feeds the hosted web app, Linux browser
+install, Chrome and Firefox extensions, and Capacitor Android wrapper.
+`services/agent-exchange/` contains the Agent Exchange and PrivatePAY source
+and history, with its own Node lockfile and Lambda package. It shares source
+control and release commit with Wallet while retaining its own Virginia
+Lambda/API deployment boundary.
 
 ## Release sequence
 
-1. `PDAO Wallet CI` checks the exact commit, runs provider and security
-   boundaries, and builds the web, Chrome MV3, Firefox MV3, and Android
-   release candidates.
+1. `PDAO Wallet CI` checks the exact commit, runs Wallet and Agent Exchange
+   provider/security boundaries, and builds the web, Chrome MV3, Firefox MV3,
+   Android, and Agent Exchange Lambda candidates.
 2. The CI run generates one release version from `package.json` and its
    monotonically increasing GitHub run number. That version is written into
    both browser manifests and Android `versionName`/`versionCode`.
-3. `PDAO Wallet Amplify Production Release` runs only after required CI jobs
-   succeed. It deploys the content-addressed Lambda and both Virginia Amplify
-   apps from that same commit.
+3. After required CI jobs succeed, the Wallet production workflow deploys the
+   Wallet Lambda and web app. The Agent Exchange production workflow deploys
+   its Lambda only when `services/agent-exchange/` changed. Both use the exact
+   CI commit and preserve separate rollback snapshots.
 4. `PDAO Wallet One-Source Client Release` starts only after the production
    deploy succeeds. It verifies the CI commit, shared version, package sizes,
    and SHA-256 digests, creates a tagged GitHub release, then submits the

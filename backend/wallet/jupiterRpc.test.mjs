@@ -20,7 +20,7 @@ const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/jupiter-shared-v2-order.json', import.meta.url)))
 const issuer = 'https://wallet-auth.example/', arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/test-ABC123'
-const keys = { HELIUS_API_KEY: 'fixture-only-helius-key', ALCHEMY_API_KEY: 'fixture-only-alchemy-key' }
+const keys = { ALCHEMY_API_KEY: 'fixture-only-alchemy-key' }
 const path = '/v1/trade/solana-rpc'
 const config = { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true }
 const human = { iss: issuer, aud: BILLING_API_AUDIENCE, sub: 'auth0|test', azp: 'wallet-client', exp: Math.floor(Date.now() / 1000) + 1000 }
@@ -96,94 +96,39 @@ describe('Wallet Jupiter Trade RPC', () => {
       expect(p.secret).not.toHaveBeenCalled()
     }
     const p = packaged()
-    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ HELIUS_API_KEY: keys.HELIUS_API_KEY }) }).mockRejectedValueOnce(Error(keys.ALCHEMY_API_KEY))
+    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ HELIUS_API_KEY: 'legacy-only-provider-key' }) }).mockRejectedValueOnce(Error(keys.ALCHEMY_API_KEY))
     for (let i = 0; i < 2; i++) expect((await p.call(event(envelope('getGenesisHash')))).body).toBe('{"error":"trade_rpc_unavailable"}')
     expect(p.logs).not.toHaveBeenCalled(); expect(p.upstream).not.toHaveBeenCalled()
   })
-  it.each(['disconnect', 'read disconnect', 'HTTP 429', 'JSON HTTP 429'])('uses identical bytes once on Alchemy after %s', async failure => {
-    const p = packaged()
-    if (failure === 'disconnect') p.upstream.mockRejectedValueOnce(TypeError(keys.HELIUS_API_KEY))
-    else if (failure === 'read disconnect') p.upstream.mockResolvedValueOnce(new Response(new ReadableStream({ start(c) { c.error(TypeError('closed')) } })))
-    else p.upstream.mockResolvedValueOnce(failure === 'HTTP 429' ? new Response('quota', { status: 429 }) : Response.json({ jsonrpc: '2.0', id: null, error: { code: -32005, message: 'Too many requests' } }, { status: 429 }))
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    const [helius, alchemy] = p.upstream.mock.calls
-    expect(helius[0]).toBe(`https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`)
-    expect(alchemy[0]).toBe(`https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`)
-    expect(helius[1].body).toBe(alchemy[1].body); expect(helius[1].headers).toEqual({ 'content-type': 'application/json' })
-    expect(p.upstream).toHaveBeenCalledTimes(2); expect(p.logs).not.toHaveBeenCalled()
-  })
-  it('uses the existing Virginia QuickNode endpoint before Alchemy without exposing its URL', async () => {
-    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture-token-012345678901234567890123456789012345'
+  it('uses Alchemy as the sole Solana trade RPC provider', async () => {
     const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
-    p.secret.mockResolvedValueOnce({ SecretString: `AGENT_GATEWAY_SOLANA_RPC_PRIMARY=${quicknode}\nALCHEMY_API_KEY=${keys.ALCHEMY_API_KEY}\n` })
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    expect(p.upstream.mock.calls[0][0]).toBe(quicknode)
-    expect(p.upstream).toHaveBeenCalledOnce()
-    expect(p.logs).not.toHaveBeenCalled()
-  })
-  it('uses the Helius SPR secret as the Helius Solana RPC credential when the shared RPC secret omits it', async () => {
-    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)), { HELIUS_SPR_SECRET_ARN: 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/helius-spr-ABC123' })
-    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
-      .mockResolvedValueOnce({ SecretString: JSON.stringify({ HELIUS_API_KEY: keys.HELIUS_API_KEY }) })
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    expect(p.secret).toHaveBeenCalledTimes(2)
-    expect(p.upstream.mock.calls[0][0]).toBe(`https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`)
-    expect(p.logs).not.toHaveBeenCalled()
-  })
-  it('uses Shyft from the existing Solana RPC secret as a server-side failover', async () => {
-    const p = packaged()
     p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
-      HELIUS_API_KEY: keys.HELIUS_API_KEY, SHYFT_API_KEY: 'fixture-only-shyft-key', ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+      ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
+      HELIUS_API_KEY: 'fixture_helius_key_012345',
+      SHYFT_API_KEY: 'fixture.shyft+key/012345',
+      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: 'https://rpc.example.invalid/?token=fixture',
+      AGENT_GATEWAY_SOLANA_WS_PRIMARY: 'wss://rpc.example.invalid/?token=fixture',
     }) })
-    p.upstream.mockRejectedValueOnce(TypeError(keys.HELIUS_API_KEY)).mockResolvedValueOnce(ok('1', genesis))
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
-      `https://mainnet.helius-rpc.com/?api-key=${keys.HELIUS_API_KEY}`,
-      'https://rpc.shyft.to/?api_key=fixture-only-shyft-key',
-    ])
-    expect(p.upstream.mock.calls[0][1].body).toBe(p.upstream.mock.calls[1][1].body)
-    expect(p.logs).not.toHaveBeenCalled()
-  })
-  it('supports a dedicated Alchemy-only Wallet secret', async () => {
-    const p = packaged(vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)))
-    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({ ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY }) })
     expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
     expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
       `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`,
     ])
+    expect(p.secret).toHaveBeenCalledOnce()
     expect(p.logs).not.toHaveBeenCalled()
   })
-  it('falls back from Virginia QuickNode to Alchemy only for a transport or rate-limit failure', async () => {
-    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture-token-012345678901234567890123456789012345'
+  it('does not fail over to a legacy provider when Alchemy is rate limited', async () => {
     const p = packaged()
-    p.secret.mockResolvedValueOnce({ SecretString: `AGENT_GATEWAY_SOLANA_RPC_PRIMARY=${quicknode}\nALCHEMY_API_KEY=${keys.ALCHEMY_API_KEY}\n` })
-    p.upstream.mockResolvedValueOnce(new Response('limited', { status: 429 })).mockResolvedValueOnce(ok('1', genesis))
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    expect(p.upstream.mock.calls.map(([url]) => url)).toEqual([
-      quicknode, `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`,
-    ])
-    expect(p.logs).not.toHaveBeenCalled()
-  })
-  it('accepts and URL-encodes printable Shyft API keys', async () => {
-    const shyftKey = 'fixture.shyft+key/012345'
-    const p = packaged()
-    p.secret.mockResolvedValueOnce({ SecretString: JSON.stringify({
-      HELIUS_API_KEY: keys.HELIUS_API_KEY,
-      ALCHEMY_API_KEY: keys.ALCHEMY_API_KEY,
-      SHYFT_API_KEY: shyftKey,
-    }) })
     p.upstream.mockResolvedValueOnce(new Response('limited', { status: 429 }))
-      .mockResolvedValueOnce(ok('1', genesis))
-    expect(JSON.parse((await p.call(event(envelope('getGenesisHash')))).body).result).toBe(genesis)
-    expect(p.upstream.mock.calls.map(([url]) => url)).toContain(
-      'https://rpc.shyft.to/?api_key=fixture.shyft%2Bkey%2F012345',
-    )
+    const reply = await p.call(event(envelope('getGenesisHash')))
+    expect(reply.statusCode).toBe(429)
+    expect(p.upstream).toHaveBeenCalledOnce()
+    expect(p.upstream.mock.calls[0][0]).toBe(`https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`)
     expect(p.logs).not.toHaveBeenCalled()
   })
   it.each([301, 400, 401, 403, 500, 503])('does not fail over for HTTP %d', async status => {
-    const p = packaged(); p.upstream.mockResolvedValueOnce(new Response(keys.HELIUS_API_KEY, { status }))
+    const p = packaged(); p.upstream.mockResolvedValueOnce(new Response(keys.ALCHEMY_API_KEY, { status }))
     const reply = await p.call(event(envelope('getGenesisHash')))
-    expect(reply.statusCode).toBe(502); expect(reply.body).not.toContain(keys.HELIUS_API_KEY); expect(p.upstream).toHaveBeenCalledTimes(1)
+    expect(reply.statusCode).toBe(502); expect(reply.body).not.toContain(keys.ALCHEMY_API_KEY); expect(p.upstream).toHaveBeenCalledTimes(1)
   })
   it('preserves a bank rejection and scrubs provider error details without retry', async () => {
     const p = packaged(), req = event(envelope('simulateTransaction', [fixture.order.transaction, simConfig]))
@@ -204,11 +149,11 @@ describe('Wallet Jupiter Trade RPC', () => {
     }
     expect(p.upstream).toHaveBeenCalledTimes(4); expect(p.logs).not.toHaveBeenCalled()
   })
-  it('never sends a third request after both providers fail', async () => {
-    const p = packaged(); p.upstream.mockRejectedValueOnce(Error()).mockResolvedValueOnce(new Response('limited', { status: 429 }))
+  it('surfaces an Alchemy provider failure without trying alternate RPC vendors', async () => {
+    const p = packaged(); p.upstream.mockRejectedValueOnce(Error('provider unavailable'))
     const ui = browser(p)
     await expect(ui.client.connection().getGenesisHash()).rejects.toThrow()
-    expect(ui.http).toHaveBeenCalledTimes(1); expect(p.upstream).toHaveBeenCalledTimes(2)
+    expect(ui.http).toHaveBeenCalledTimes(1); expect(p.upstream).toHaveBeenCalledTimes(1)
   })
   it('uses only the public endpoint for guests and disabled builds, without bearer or wallet authorization', async () => {
     const fetch = vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis))
@@ -278,11 +223,20 @@ describe('Wallet Jupiter Trade RPC', () => {
     const result = await ui.client.balances.getBalance(address(fixture.order.taker), { commitment: 'confirmed' }).send()
     expect(result.value).toBe(18446744073709551615n); expect(ui.getToken).toHaveBeenCalledWith({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
   })
-  it.each([false, true])('replays the four-table order through the real inspector, SDK and packaged Lambda (simulation failover %s)', async failover => {
+  it('replays the four-table order through the real inspector, SDK and Alchemy-backed Lambda', async () => {
     const { order, simulation, lookupTables } = fixture
     const upstream = vi.fn(async (url, init) => {
       const { id, method, params } = JSON.parse(init.body)
       if (method === 'getAccountInfo') {
+        if (params[0] === order.inputMint || params[0] === order.outputMint) {
+          const mint = Buffer.alloc(82)
+          mint.writeBigUInt64LE(10n, 36)
+          mint[44] = 6
+          mint[45] = 1
+          return ok(id, { context: { slot: 1 }, value: { executable: false,
+            owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+            lamports: 1, rentEpoch: 0, space: mint.length, data: [mint.toString('base64'), 'base64'] } })
+        }
         const table = lookupTables.find(t => t.key === params[0]); expect(table).toBeDefined()
         const bytes = Buffer.alloc(56 + table.entries * 32); bytes.writeUInt32LE(1); bytes.writeBigUInt64LE((1n << 64n) - 1n, 4)
         for (const [index, key] of Object.entries(table.addresses)) bytes.set(new PublicKey(key).toBytes(), 56 + 32 * Number(index))
@@ -290,7 +244,6 @@ describe('Wallet Jupiter Trade RPC', () => {
       }
       if (method === 'getMinimumBalanceForRentExemption') return ok(id, 2039280)
       expect(method).toBe('simulateTransaction'); expect(params[0]).toBe(order.transaction)
-      if (failover && new URL(url).hostname === 'mainnet.helius-rpc.com') return new Response('limited', { status: 429 })
       const amounts = k => simulation[k].map(Number)
       return ok(id, { context: { slot: fixture.publicRead.simulationSlot }, value: { ...simulation, logs: [], fee: Number(simulation.fee), preBalances: amounts('preBalances'), postBalances: amounts('postBalances') } })
     })
@@ -299,7 +252,7 @@ describe('Wallet Jupiter Trade RPC', () => {
     const result = await inspectJupiterSwap({ connection: ui.client.connection(), transaction: decodeJupiterTransaction(order.transaction), intent })
     expect(result.messageHash).toMatch(/^[a-f0-9]{64}$/); expect(result.maxNetworkFee).toBe(BigInt(simulation.fee))
     const calls = upstream.mock.calls.map(([, i]) => JSON.parse(i.body).method)
-    expect(calls.filter(m => m === 'getAccountInfo')).toHaveLength(4); expect(calls.filter(m => m === 'simulateTransaction')).toHaveLength(failover ? 2 : 1)
+    expect(calls.filter(m => m === 'getAccountInfo')).toHaveLength(5); expect(calls.filter(m => m === 'simulateTransaction')).toHaveLength(1)
     expect(p.secret).toHaveBeenCalledTimes(1); expect(p.logs).not.toHaveBeenCalled()
   })
 })

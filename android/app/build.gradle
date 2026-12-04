@@ -16,6 +16,11 @@ if (derivedAndroidVersionCode < 1 || derivedAndroidVersionCode > 2100000000L) {
 def walletAndroidVersionCode = System.getenv('PDAO_ANDROID_VERSION_CODE') != null
     ? System.getenv('PDAO_ANDROID_VERSION_CODE').toInteger()
     : derivedAndroidVersionCode.toInteger()
+def qaInstallSetting = System.getenv('PDAO_ANDROID_QA_INSTALL')
+if (qaInstallSetting != null && !['true', 'false'].contains(qaInstallSetting)) {
+    throw new GradleException('PDAO_ANDROID_QA_INSTALL must be true or false.')
+}
+def qaApplicationIdSuffix = qaInstallSetting == 'true' ? '.qa' : ''
 if (walletAndroidVersionCode < 1 || walletAndroidVersionCode > 2100000000) {
     throw new GradleException('PDAO_ANDROID_VERSION_CODE is outside the supported Android range.')
 }
@@ -38,7 +43,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId "org.privatedao.wallet"
+        applicationId "org.privatedao.wallet${qaApplicationIdSuffix}"
         // Wallet distribution targets Android 8.0+; keep the app floor explicit.
         minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion

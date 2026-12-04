@@ -53,7 +53,7 @@
 .welcome-brand .brand-wordmark b {
   display: block;
   color: var(--wallet-silver);
-  font: 700 1.3rem/1 'DM Sans', system-ui, sans-serif;
+  font: 700 1.3rem/1 'Commissioner Variable', system-ui, sans-serif;
   letter-spacing: -.04em;
 }
 
@@ -62,7 +62,7 @@
   display: block;
   margin-block-start: 3px;
   color: var(--wallet-muted);
-  font: 500 .7rem/1.2 'DM Sans', system-ui, sans-serif;
+  font: 500 .7rem/1.2 'Commissioner Variable', system-ui, sans-serif;
   letter-spacing: .02em;
 }
 
@@ -403,7 +403,7 @@
   border-radius: 9px;
   background: var(--panel-2);
   color: var(--wallet-silver);
-  font: 650 .83rem/1.1 'DM Sans', system-ui, sans-serif;
+  font: 650 .83rem/1.1 'Commissioner Variable', system-ui, sans-serif;
 }
 
 .ask-trigger svg,

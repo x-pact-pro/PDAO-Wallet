@@ -1,5 +1,5 @@
 import { swapDisplayUnits } from './swapAmounts.ts'
-import { SOL_MINT, USDC_MINT, type JupiterIntent } from './jupiterOrder.ts'
+import { jupiterSwapToken, SOL_MINT, USDC_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import type { InspectedSwap } from './solanaTransactionSecurity.ts'
 
 /** Display information the customer chooses to discuss. The reference is local to this review. */
@@ -22,9 +22,8 @@ export type ReviewedVoiceQuote = Readonly<{
 
 
 export function describeInspectedQuote(intent: JupiterIntent, inspection: InspectedSwap): ReviewedVoiceQuote {
-  const tokenDecimals = intent.token?.decimals ?? 6
-  const inputDecimals = intent.inputMint === SOL_MINT ? 9 : tokenDecimals
-  const outputDecimals = intent.outputMint === SOL_MINT ? 9 : tokenDecimals
+  const inputDecimals = intent.inputMint === SOL_MINT ? 9 : jupiterSwapToken(intent, intent.inputMint).decimals
+  const outputDecimals = intent.outputMint === SOL_MINT ? 9 : jupiterSwapToken(intent, intent.outputMint).decimals
   return Object.freeze({
     reference: crypto.randomUUID(),
     expiresAt: intent.expiresAt,
@@ -43,20 +42,15 @@ export function describeInspectedQuote(intent: JupiterIntent, inspection: Inspec
   })
 }
 
-function assetName(mint: string): string {
-  if (mint === SOL_MINT) return 'SOL'
-  if (mint === USDC_MINT) return 'USDC'
-  return 'selected SPL token'
-}
-
 export function quoteReviewQuestion(quote: ReviewedVoiceQuote): string {
-  const outputAsset = assetName(quote.outputMint)
-  const selectedMint = [quote.inputMint, quote.outputMint].find(mint => mint !== SOL_MINT && mint !== USDC_MINT)
+  const inputAsset = quote.inputMint === SOL_MINT ? 'SOL' : quote.inputMint === USDC_MINT ? 'USDC' : `SPL token ${quote.inputMint}`
+  const outputAsset = quote.outputMint === SOL_MINT ? 'SOL' : quote.outputMint === USDC_MINT ? 'USDC' : `SPL token ${quote.outputMint}`
+  const feeAsset = quote.feeMint === null ? '' : quote.feeMint === SOL_MINT ? 'SOL'
+    : quote.feeMint === USDC_MINT ? 'USDC' : `SPL token ${quote.feeMint}`
   return [
-    `Explain my inspected Jupiter Metis swap on Solana Mainnet. Input: ${quote.inputAmount} ${assetName(quote.inputMint)}.`,
-    ...(selectedMint ? [`Selected SPL mint: ${selectedMint}.`] : []),
+    `Explain my inspected Jupiter Metis swap on Solana Mainnet. Input: ${quote.inputAmount} ${inputAsset}.`,
     `Estimated output: ${quote.estimatedOutput} ${outputAsset}. Minimum received: ${quote.minimumOutput} ${outputAsset}.`,
-    `Slippage: ${quote.slippageBps} basis points. Jupiter fee: ${quote.platformFeeBps} basis points${quote.feeMint ? ` in ${assetName(quote.feeMint)}` : ''}.`,
+    `Slippage: ${quote.slippageBps} basis points. Jupiter fee: ${quote.platformFeeBps} basis points${feeAsset ? ` in ${feeAsset}` : ''}.`,
     `Network fee ceiling: ${quote.networkFeeCeilingSol} SOL. Account rent ceiling: ${quote.rentCeilingSol} SOL.`,
     `Expires ${new Date(quote.expiresAt).toISOString()}. Explain the displayed estimates, minima and ceilings. A different size needs a fresh quote. I approve in my wallet.`,
   ].join(' ')

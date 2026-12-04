@@ -159,7 +159,8 @@ test('real Vite fixture outputs: clean default and configured CLI merge, without
 test('Amplify invokes the emitter after the existing build and explicitly includes the hidden artifact', async () => {
   const source = await readFile(new URL('../amplify.yml', import.meta.url), 'utf8')
   const android = await readFile(new URL('../android/app/build.gradle', import.meta.url), 'utf8')
-  assert.equal(android.match(/applicationId\s+["']([^"']+)["']/)?.[1], ANDROID_PACKAGE)
+  assert.match(android, new RegExp(`applicationId\\s+["']${ANDROID_PACKAGE.replaceAll('.', '\\.')}\\$\\{qaApplicationIdSuffix\\}["']`))
+  assert.match(android, /qaApplicationIdSuffix\s*=\s*qaInstallSetting\s*==\s*['"]true['"]\s*\?\s*['"]\.qa['"]\s*:\s*['"]['"]/)
   assert.match(source, /- npm run build\s+- node scripts\/android-assetlinks\.mjs/)
   assert.match(source, /baseDirectory: dist/)
   assert.match(source, /- '\.well-known\/assetlinks\.json'/)

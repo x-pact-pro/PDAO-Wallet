@@ -3,6 +3,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { Interface, ZeroAddress, formatUnits, getAddress, parseUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
+import type { MarketPair } from './lib/marketPair'
 import { clearLifiEvmDraft, readLifiEvmDraft, saveLifiEvmDraft } from './lib/lifiEvmDraft'
 import EvmTokenPicker from './EvmTokenPicker'
 import {
@@ -30,6 +31,7 @@ type Wallet = {
 }
 
 type Props = {
+  initialPair?: MarketPair
   connectedWallets: ConnectedExternalWallet[]
   onOpenWallets: () => void
   onRefreshBalances: () => void
@@ -123,18 +125,18 @@ function actionTransaction(quote: LifiEvmQuote, gas: string, fee: EvmFeeReview, 
   }
 }
 
-export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
+export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
   const { isAuthenticated, isLoading: authLoading, getAccessTokenSilently, user } = useAuth0()
   const [initialDraft] = useState(() => readLifiEvmDraft())
   const [chains, setChains] = useState<LifiEvmChain[]>([])
   const [chainError, setChainError] = useState('')
   const [walletRecords, setWalletRecords] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState(initialDraft?.walletId ?? '')
-  const [fromChainId, setFromChainId] = useState(initialDraft?.fromChainId ?? 1)
-  const [toChainId, setToChainId] = useState(initialDraft?.toChainId ?? 8453)
+  const [fromChainId, setFromChainId] = useState(initialPair ? 1 : initialDraft?.fromChainId ?? 1)
+  const [toChainId, setToChainId] = useState(initialPair ? 1 : initialDraft?.toChainId ?? 8453)
   const [tokens, setTokens] = useState<Record<number, LifiEvmToken[]>>({})
-  const [fromTokenAddress, setFromTokenAddress] = useState(initialDraft?.fromTokenAddress ?? '')
-  const [toTokenAddress, setToTokenAddress] = useState(initialDraft?.toTokenAddress ?? '')
+  const [fromTokenAddress, setFromTokenAddress] = useState(initialPair?.pay.address ?? initialDraft?.fromTokenAddress ?? '')
+  const [toTokenAddress, setToTokenAddress] = useState(initialPair?.receive.address ?? initialDraft?.toTokenAddress ?? '')
   const [amount, setAmount] = useState(initialDraft?.amount ?? '')
   const [slippage, setSlippage] = useState(initialDraft?.slippage ?? '0.5')
   const [quote, setQuote] = useState<LifiEvmQuote | null>(null)
@@ -146,6 +148,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
   const [status, setStatus] = useState('')
   const [statusHashInput, setStatusHashInput] = useState('')
   const [password, setPassword] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -174,6 +177,22 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       return units > 0n ? units.toString() : ''
     } catch { return '' }
   })()
+
+  useEffect(() => {
+    if (!selected?.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    setLocalWalletUnlocked(false)
+    setPassword('')
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(selected.local!.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [selected?.local?.id])
 
   useEffect(() => {
     let active = true
@@ -216,14 +235,24 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
             })
         }
         setTokens(combined)
-        setFromTokenAddress(current => current && combined[fromChainId]?.some(token => token.address.toLowerCase() === current.toLowerCase())
-          ? current : combined[fromChainId]?.[0]?.address ?? '')
-        setToTokenAddress(current => current && combined[toChainId]?.some(token => token.address.toLowerCase() === current.toLowerCase())
-          ? current : combined[toChainId]?.[0]?.address ?? '')
+        const fromSupported = (address: string) => combined[fromChainId]?.some(token => token.address.toLowerCase() === address.toLowerCase()) ?? false
+        const toSupported = (address: string) => combined[toChainId]?.some(token => token.address.toLowerCase() === address.toLowerCase()) ?? false
+        if (initialPair) {
+          setFromTokenAddress(initialPair.pay.address)
+          setToTokenAddress(initialPair.receive.address)
+          setError(!fromSupported(initialPair.pay.address) || !toSupported(initialPair.receive.address)
+            ? 'The selected EVM pair is not fully available in the verified LI.FI token lists. Choose verified tokens shown below before requesting a quote.'
+            : '')
+        } else {
+          setFromTokenAddress(current => current && fromSupported(current)
+            ? current : combined[fromChainId]?.[0]?.address ?? '')
+          setToTokenAddress(current => current && toSupported(current)
+            ? current : combined[toChainId]?.[0]?.address ?? '')
+        }
       })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Could not load verified EVM tokens.') })
     return () => { active = false }
-  }, [fromChainId, toChainId, chains])
+  }, [fromChainId, toChainId, chains, initialPair?.pay.address, initialPair?.receive.address])
 
   useEffect(() => {
     if (!selected) return
@@ -259,6 +288,22 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
     setApprovalHash('')
     setStatus('')
     setError('')
+  }
+
+  async function unlockLocalWallet() {
+    if (!selected?.local || !password || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const { unlockWallet } = await import('./lib/walletVault')
+      await unlockWallet(selected.local, password)
+      setPassword('')
+      setLocalWalletUnlocked(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not unlock this wallet on this device.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function prepare() {
@@ -429,10 +474,12 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
           throw new Error('Approval outcome is unknown. Check the wallet and enter its original transaction hash before retrying.')
         }
       } else {
-        const pass = password
-        setPassword('')
-        if (!pass) throw new Error('Enter the local wallet passphrase to approve the exact token amount.')
-        const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(selected.local!, pass, localTx)
+        const vault = await import('./lib/walletVault')
+        if (!vault.isWalletSessionUnlocked(selected.local!.id)) {
+          setLocalWalletUnlocked(false)
+          throw new Error('Unlock this wallet on this device before approving the token allowance.')
+        }
+        const wire = await vault.signNativeEvmTransaction(selected.local!, undefined, localTx)
         const signed = await import('ethers').then(({ Transaction }) => Transaction.from(wire))
         if (!signed.hash || signed.from?.toLowerCase() !== selected.address.toLowerCase() ||
             signed.to?.toLowerCase() !== localTx.to.toLowerCase() || signed.data !== data ||
@@ -455,6 +502,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       setApprovalHash(result)
       setStatus('Exact approval submitted. Wait for it to confirm, then request a fresh route quote.')
     } catch (reason) {
+      if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
       setError(reason instanceof Error ? reason.message : 'The approval request did not complete.')
     } finally { setBusy(false) }
   }
@@ -546,15 +594,17 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
         setTransactionHash(result)
         setStatusHashInput(result)
       } else {
-        const pass = password
-        setPassword('')
-        if (!pass) throw new Error('Enter the local wallet passphrase to sign this transaction.')
+        const vault = await import('./lib/walletVault')
+        if (!vault.isWalletSessionUnlocked(selected.local!.id)) {
+          setLocalWalletUnlocked(false)
+          throw new Error('Unlock this wallet on this device before signing the reviewed route.')
+        }
         const localTx = {
           from: getAddress(selected.address), to: getAddress(txForWallet.to), data: txForWallet.data,
           value: BigInt(txForWallet.value), gasLimit: BigInt(txForWallet.gas), ...evmFeeTransactionFields(fee),
           nonce: Number(BigInt(txForWallet.nonce)), chainId: fromChain.id,
         }
-        const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(selected.local!, pass, localTx)
+        const wire = await vault.signNativeEvmTransaction(selected.local!, undefined, localTx)
         const signed = await import('ethers').then(({ Transaction }) => Transaction.from(wire))
         if (!signed.hash || signed.from?.toLowerCase() !== selected.address.toLowerCase() ||
             signed.to?.toLowerCase() !== txForWallet.to.toLowerCase() || signed.data !== txForWallet.data ||
@@ -579,6 +629,7 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       setQuote(null)
       setNeedsApproval(false)
     } catch (reason) {
+      if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
       setError(reason instanceof Error ? reason.message : 'The route could not be submitted.')
     } finally { setBusy(false) }
   }
@@ -664,6 +715,9 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       <EvmTokenPicker label="Receive token" network={toChain?.name ?? 'Destination network'} token={toToken}
         tokens={tokens[toChainId] ?? []} disabled={busy || executionPending}
         onSelect={token => { clearReview(); setToTokenAddress(token.address) }} />
+      {initialPair && (!fromToken || !toToken) && <p className="lifi-pair-warning" role="status">
+        Selected pair {initialPair.pay.symbol} → {initialPair.receive.symbol} could not be matched to the verified LI.FI list. Select a listed token for each side; the requested pair was not silently replaced.
+      </p>}
       <label>Amount<input disabled={busy || executionPending} inputMode="decimal" autoComplete="off" value={amount} onChange={event => { clearReview(); setAmount(event.target.value) }} placeholder="0.0" /></label>
       <label>Slippage tolerance (%)<input disabled={busy || executionPending} inputMode="decimal" value={slippage} onChange={event => { clearReview(); setSlippage(event.target.value) }} /></label>
       <label className="lifi-wallet-select">Paying wallet<select disabled={busy || executionPending} value={walletId} onChange={event => { clearReview(); setWalletId(event.target.value) }}>
@@ -688,9 +742,19 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
                   : !walletIsOnSource && fromChain ? `Switch to ${fromChain.name} to review`
                     : 'Review route'}
     </button>
-    {selected?.local && <label className="lifi-passphrase">Wallet passphrase
-      <input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
-    </label>}
+    {selected?.local && !localWalletUnlocked && <div className="lifi-passphrase">
+      <label>Unlock PDAO Wallet on this device
+        <input type="password" autoComplete="current-password" value={password}
+          onChange={event => setPassword(event.target.value)} placeholder="Wallet passphrase" />
+      </label>
+      <button type="button" className="button-secondary" disabled={busy || !password} onClick={() => void unlockLocalWallet()}>
+        {busy ? 'Unlocking…' : 'Unlock once'}
+      </button>
+      <small>This keeps the signing key in memory until five minutes of inactivity or page close. Each transaction still needs your approval.</small>
+    </div>}
+    {selected?.local && localWalletUnlocked && <p className="lifi-passphrase" role="status">
+      PDAO Wallet is unlocked on this device. Approve each reviewed transaction below.
+    </p>}
     {quote && fromToken && toToken && <section className="lifi-route-review" aria-label="Reviewed route">
       <h3>Review before signing</h3>
       <dl>
@@ -704,8 +768,8 @@ export default function LifiEvmDesk({ connectedWallets, onOpenWallets, onRefresh
       </dl>
       {fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase() && <p>Token approval is limited to the quoted amount and spender.</p>}
       {needsApproval && !approvalHash
-        ? <button type="button" className="button-primary" disabled={busy || !walletIsOnSource} onClick={() => void sendApproval()}>{busy ? 'Waiting for wallet…' : `Approve exact ${fromToken.symbol} amount`}</button>
-        : !needsApproval && <button type="button" className="button-primary" disabled={busy || !walletIsOnSource || (!!selected?.local && !password)} onClick={() => void confirmSwap()}>{busy ? 'Waiting for wallet…' : 'Confirm and sign trade'}</button>}
+        ? <button type="button" className="button-primary" disabled={busy || !walletIsOnSource || (!!selected?.local && !localWalletUnlocked)} onClick={() => void sendApproval()}>{busy ? 'Waiting for wallet…' : `Approve exact ${fromToken.symbol} amount`}</button>
+        : !needsApproval && <button type="button" className="button-primary" disabled={busy || !walletIsOnSource || (!!selected?.local && !localWalletUnlocked)} onClick={() => void confirmSwap()}>{busy ? 'Waiting for wallet…' : 'Confirm and sign trade'}</button>}
     </section>}
     {approvalHash && <section className="lifi-route-review" aria-live="polite">
       <h3>Approval submitted</h3><p><code>{approvalHash}</code></p>

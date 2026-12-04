@@ -1,0 +1,9 @@
+node_modules/
+.ccp/
+output/
+*.zip
+.env
+.env.*
+!.env.example
+.ccp
+.serena/

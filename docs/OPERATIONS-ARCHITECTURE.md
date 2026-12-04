@@ -1,0 +1,225 @@
+# PDAO Wallet operations architecture
+
+**Canonical Git source:** `x-pact-pro/PDAO-Wallet`
+
+**Candidate branch:** `codex/wallet-monorepo-20261204`
+
+**Production region:** AWS `us-east-1` (Virginia)
+**Production remains the existing main branch until this candidate passes CI and release gates.**
+
+## One repository, separate runtime boundaries
+
+Keep the Wallet backend small by organizing it around four product jobs:
+portfolio reads, trade quotes/status, encrypted backup, and the separately
+deployed Agent Exchange/PrivatePAY service. The Wallet API prepares provider
+data and unsigned transactions; wallet software reviews and signs them locally.
+It must never become a key custodian, a generic upstream proxy, or the owner of
+payment settlement.
+
+The Wallet API Lambda is a thin route adapter over focused modules. Alchemy
+credentials are loaded by one shared provider-secret module for both EVM and
+Solana reads; the old `JUPITER_TRADE_RPC_SECRET_ARN` setting remains accepted
+while `ALCHEMY_RPC_SECRET_ARN` is the clearer preferred name. The known shared
+secret fields are allowlisted, but only `ALCHEMY_API_KEY` is used by this
+Wallet's read paths. Helius remains scoped to the independent SPR privacy route.
+
+```text
+PDAO-Wallet/
+├── src/                         Shared Wallet UI and client logic
+├── backend/wallet/              Wallet API routes and domain handlers
+│   └── providerSecrets.cjs      Shared, bounded Alchemy credential reader
+├── backend/ai/                  Separate assistant API runtime
+├── infra/stacks/                Wallet API Gateway and Lambda definitions
+├── platforms/{chrome,firefox}/  Browser packaging manifests
+├── android/                     Capacitor Android wrapper
+└── services/agent-exchange/     Agent Exchange + PrivatePAY API/Lambda
+```
+
+The Wallet and Agent Exchange share one commit and review history. They retain
+separate package locks, API Gateways, Lambda functions, IAM roles, deployment
+workflows, runtime configuration, and rollback snapshots. A single Git source
+does not combine their credentials, transaction policies, or production
+failure domains.
+
+Avoid one Lambda per API route and avoid one oversized handler for all products.
+Routes should stay grouped by product job. Each provider adapter accepts a
+validated request and returns a narrow result; storage is used only where the
+product requires durable state. Deployment changes must preserve the existing
+public route contract until all supported client versions have rolled forward.
+
+| Component | Source and input | Output | Production boundary |
+|---|---|---|---|
+| Wallet web, PWA, Linux browser install | `src/`, `public/`, root `package.json`; `public/pdao-config.js` contains public origins and chain configuration | Vite `dist/` | Amplify app `d2iwf2bo6lci0r`, `pdaowallet.com` |
+| Wallet browser add-ons | Shared `src/` plus `platforms/chrome/` and `platforms/firefox/` manifests | Chrome MV3 and Firefox XPI | Official stores; CI builds only unless publisher credentials/review are complete |
+| Wallet Android | Shared `src/`, `android/`, Capacitor configuration | Debug APK for QA and release APK/AAB candidates | Android signing and store submission require protected publisher credentials |
+| Wallet server API | `backend/wallet/`, `backend/ai/`, `infra/stacks/pdao-wallet-beta-backend.template.json` | Content-addressed Lambda package | API Gateway `rhp4rjefsk`, Lambda `pdao-wallet-beta-api` |
+| Agent Exchange and PrivatePAY | `services/agent-exchange/`, its `package-lock.json`, provider contract and runbooks | Independent Lambda deployment ZIP | API Gateway `waljabkv3a`, Virginia Lambda `PrivateDAOAgentExchange-Virginia-Standby` |
+| Agent identity | Wallet agent gateway source and Descope project configuration | Short-lived agent authorization | Descope project `PrivateDAO`; gateway `nnnx1tvyqb`; separate from human login |
+
+## Request and credential flow
+
+| Flow | Inputs | Output | Credential/key custody |
+|---|---|---|---|
+| Human login | Wallet web/native Auth0 client, Auth0 custom issuer `https://auth.pdaowallet.com/`, enabled Auth0 connections | Auth0 access token for the Wallet API audience | Auth0. Google is an Auth0 social connection; the Wallet does not call Google Cloud APIs for sign-in. |
+| Agent identity | Agent client request to the Descope-backed gateway | Scoped agent identity response | Descope service credentials remain in AWS; never in browser bundles |
+| Wallet portfolio | Public wallet addresses + authenticated API request | Native balances, token amounts, metadata and prices | Alchemy and other server-held provider keys live in Secrets Manager; addresses are public input |
+| Solana trade quote/execute support | Reviewed quote/order plus user wallet public key | Quote/order or unsigned payload for local wallet review/signing | Jupiter API key is server-side; user signing remains in the wallet |
+| EVM quote/status | Chain/token/amount and authenticated API request | LI.FI route and status | LI.FI key is server-side; user signing remains in the wallet |
+| PrivatePAY x402 | Merchant/resource/amount and wallet-signed provider challenge or payment payload | Readiness, quote/challenge, verification and settlement receipt | Agent Exchange secrets and MagicBlock provider state stay server-side; the client wallet signs each requested transaction |
+| External wallet connection | User-selected MetaMask, WalletConnect, or supported provider | Connected public address and provider-signed request | Signing stays with the selected user-controlled wallet |
+| Embedded wallet | Explicit Web3Auth creation/login flow | User-controlled embedded wallet session | Web3Auth client configuration; never substitute Auth0 login for wallet creation |
+
+## Provider routing
+
+| Provider | Current responsibility | Configuration location |
+|---|---|---|
+| Alchemy | Solana DAS assets, SOL balance and Solana trade RPC; EVM RPC/data reads | Server Secrets Manager references and public chain configuration |
+| Jupiter | Solana quote/order flow | Server-side API secret reference |
+| LI.FI | EVM and cross-chain quote/status routes | Server-side API secret reference |
+| Arc | EVM-compatible chain configuration and wallet transactions | Public chain configuration; gas is chain-specific |
+| MagicBlock | PrivatePAY's reviewed private SPL settlement rail | Agent Exchange configuration and provider-backed Lambda secrets |
+| Helius | SPR privacy feature and its distinct read gateway; not used for ordinary Solana balance/trade reads | Dedicated SPR secret reference; do not delete until SPR has been explicitly retired |
+| Shyft | No longer selected as a Solana read or trade fallback in the Wallet repair | No client-side key or new secret required |
+| Coinbase | Optional read-only exchange account import, not required to connect or trade a self-custody wallet | Existing OAuth secret reference; no Coinbase API key is needed for wallet trading |
+| Auth0 / Descope | Human login / agent authorization, respectively | Provider-managed tenants; separate client and server identities |
+
+The API keys, OAuth secrets, signing keys and private wallet material are never
+documented by value here. Secret names/ARN references in infrastructure are
+operational pointers, not secret values. Do not copy them into source, logs,
+GitHub variables, or browser configuration.
+
+## Validation and release
+
+`PDAO Wallet CI` validates the Wallet and Agent Exchange packages from the same
+commit. It pins Node.js `24.23.0`; AWS managed Lambda runtime remains
+`nodejs24.x`. The Agent Exchange production workflow runs only when
+`services/agent-exchange/` changes and snapshots its existing Lambda/API state
+for rollback. The Wallet workflow retains its own Lambda and Amplify rollback
+path.
+
+Production currently remains on `main` until the candidate branch has a
+successful GitHub CI run, review/merge, and exact-commit deployment. Firefox
+listing, signed Android distribution, Chrome publishing, Huawei AppGallery,
+and iOS distribution each require their platform-specific packaging and
+publisher access; a local build is not a store release. The source tree has no
+iOS project today.
+
+The production contracts registry referenced in the project instructions
+(`deployments/mainnet.json`) is absent from this workspace. Do not invent or
+change deployed contract addresses while reconstructing it.
+
+For Android device QA, build with `PDAO_ANDROID_QA_INSTALL=true` to give the
+debug APK the isolated package ID `org.privatedao.wallet.qa`. Normal debug and
+release builds keep `org.privatedao.wallet`, so QA can run beside an existing
+wallet install without replacing its local wallet data.
+
+## Wallet API contract inventory
+
+`infra/stacks/pdao-wallet-beta-backend.template.json` is the deployable route
+and authorizer source. `backend/wallet/handler.cjs` dispatches Lambda requests,
+while the route modules validate and shape provider inputs and outputs. All
+routes below use the Auth0 JWT authorizer unless marked public. Provider
+secrets are resolved server-side from Secrets Manager and must never enter a
+response.
+
+| Method and route | Handler responsibility | Inputs accepted | Output and boundary |
+|---|---|---|---|
+| `POST /v1/market/assets` | `evmMarket.cjs` | bounded list of supported chains and public wallet addresses | native/token holdings, chain/account read diagnostics, provider provenance |
+| `POST /v1/market/prices` | `evmMarket.cjs` | supported chain/token identifiers | priced token metadata where the provider returns a usable price; no signing data |
+| `POST /v1/market/transfers` | `evmMarket.cjs` | supported chain and public address with bounded range | indexed transfer summaries; no private key or transaction signing |
+| `GET /v1/market/networks` | `evmMarket.cjs` | no body | supported LI.FI network metadata |
+| `POST /v1/trade/lifi/quote` | `evmMarket.cjs` | source/destination chains, token contracts, amounts and user wallet | reviewed route estimate/transaction request; wallet must review and sign locally |
+| `POST /v1/trade/lifi/status` | `evmMarket.cjs` | provider transaction ID and exact route chain context | execution status only |
+| `POST /v1/trade/jupiter` | `jupiterApi.cjs` | supported quote/order/execute operation, bounded payload and user public key | quote/order or provider-built unsigned payload; wallet performs user approval/signing |
+| `POST /v1/trade/solana-rpc` | `jupiterRpc.cjs` | allowlisted read/simulation JSON-RPC methods and bounded parameters | read/simulation result; proxy does not broadcast a user transaction |
+| `POST /v1/spr/{method}` | `sprGateway.cjs` | method-specific, bounded privacy-read request | SPR privacy read result; independent of portfolio/trade RPC |
+| `POST /v1/cards/early-access` | wallet handler | validated application request | acknowledgement; does not process card data |
+| `GET /v1/cards/early-access` | wallet handler | authenticated account | account application status |
+| `GET /v1/billing/status` | billing handler | authenticated account | current entitlement/readiness status |
+| `POST /v1/exchange/coinbase/authorizations` | Coinbase OAuth router | authenticated OAuth start request | short-lived authorization attempt and provider redirect |
+| `GET /v1/exchange/coinbase/authorizations/{attemptId}` | Coinbase OAuth router | authenticated attempt ID | sanitized attempt status |
+| `POST /v1/exchange/coinbase/authorizations/{attemptId}/complete` | Coinbase OAuth router | authenticated attempt ID and OAuth completion data | bounded read-only account snapshot |
+| `POST /v1/exchange/coinbase/authorizations/{attemptId}/cancel` | Coinbase OAuth router | authenticated attempt ID | cancellation acknowledgement |
+| `GET /v1/exchange/coinbase/launch` and `/callback` | Coinbase OAuth router | OAuth state/code or cancellation result | browser return page; public only because the provider redirects here |
+| `POST /v1/early-access` | wallet handler | validated public request | acknowledgement; rate-limited by the handler |
+| `POST /v1/vaults`, `GET /v1/vaults/{vaultId}` | wallet vault handler | authenticated account and vault operation | account-scoped vault metadata |
+| `POST /v1/ai/analysis` | `backend/ai/handler.cjs` through `pdao-wallet-ai-analysis` | authenticated bounded task/prompt, optional public research topic and conversation history | grounded assistant answer with source list where requested; never a wallet-signing payload |
+| `POST /v1/ai/ask` | same AI Lambda; public quota-limited consumer route | bounded message, response language, optional public topic, non-authoritative wallet summary | answer with `executable: false`; the gateway supplies source IP for quotas and caller input is treated as untrusted |
+
+The deployed API inventory must be reconciled against this template before
+retiring routes. The Wallet Lambda is a shared handler package, not one
+function per route; removing a route from the template can affect shipped web,
+extension, and Android clients together.
+
+At the time of this reconciliation, the live API Gateway `rhp4rjefsk` has
+17 Wallet routes, plus the two AI routes above. The optional Coinbase OAuth
+secret parameter is empty, so its six template routes are intentionally absent
+from production. The AI API Gateway integration is live and points to
+`pdao-wallet-ai-analysis`, but `infra/stacks/pdao-wallet-ai-backend.template.json`
+currently describes only that Lambda and its log group; the AI route and
+integration resources are not represented in that checked-in template. This
+is known infrastructure drift and must be imported or moved under a reviewed
+CloudFormation owner before treating the API as fully declarative.
+
+## Agent Exchange and PrivatePAY boundary
+
+`services/agent-exchange/src/handler.mjs` is the service entry point and the
+runtime `/openapi.json` describes its HTTP contract. The integrated service
+keeps its own package lockfile, Lambda package builder, API Gateway, storage
+adapters, and payout runtime configuration. Its public API includes
+health/service discovery, marketplace registration and listing, agent
+invocation/jobs, signed checkout, and PrivatePAY x402 status/verify/settle
+flows. State-changing payment paths validate the merchant/request binding and
+provider proof before settlement; the Wallet client presents exact terms and
+collects the wallet signature.
+
+`services/agent-exchange/provider-conformance.json` is the provider-contract
+allowlist and source hook, not a credential store.
+`services/agent-exchange/infra/iam/agent-exchange-github-oidc-policy.json`
+defines the deployable AWS action/resource scope; the adjacent trust JSON pins
+the only GitHub repository/environment allowed to assume the deployment role.
+Wallet Auth0 audience tokens are not machine identity. Descope agent
+authorization remains a separate identity plane; human session tokens and
+agent credentials are not copied between services.
+
+## Wallet backend simplification record
+
+- EVM market reads and Solana trade RPC previously had separate copies of the
+  same Alchemy Secrets Manager lookup and disagreed about the allowed keys in
+  their shared secret. `backend/wallet/providerSecrets.cjs` now owns that read,
+  validates the known secret-key allowlist, caches the Alchemy key for one
+  minute, and supports the preferred `ALCHEMY_RPC_SECRET_ARN` with the current
+  `JUPITER_TRADE_RPC_SECRET_ARN` as a compatibility fallback.
+- The API and response contracts are unchanged. Solana's ordinary asset
+  inventory and trade RPC remain on Alchemy; Helius is not consulted for those
+  routes. SPR retains its separate Helius-backed privacy route.
+- Next cleanup should split the large `evmMarket.cjs` by domain while retaining
+  the same routes and response schema: portfolio (EVM/Solana balances and
+  metadata), market pricing, activity, and LI.FI quote/status. Keep that work
+  incremental and deploy only after route-parity CI; do not turn the Wallet
+  API into a collection of provider-specific Lambdas.
+
+## Credential migration inventory
+
+Compare source and deployed Lambda variables by secret ARN reference only:
+
+- `JUPITER_TRADE_RPC_SECRET_ARN`: Alchemy Solana/EVM read-RPC key. The old
+  variable name remains for compatibility with the Solana RPC handler; the
+  secret payload contract is `ALCHEMY_API_KEY`.
+- `JUPITER_API_SECRET_ARN`: Jupiter quote/order API key.
+- `LIFI_API_SECRET_ARN`: LI.FI quote/status API key.
+- `HELIUS_SPR_SECRET_ARN`: optional privacy-only SPR key; not ordinary balance,
+  metadata, SOL, or transaction RPC.
+- `COINBASE_OAUTH_SECRET_ARN`: optional read-only exchange import OAuth
+  registration, unrelated to wallet trading; the live parameter is empty and
+  the production routes are absent.
+- `privatedao/wallet/1inch-api` and `privatedao/wallet/gmgn-api`: reserved
+  provider secrets with no current Wallet Lambda environment references. The
+  current Wallet does not use 1inch for swaps or GMGN API credentials for
+  trading; LI.FI and Jupiter handle the current quote paths.
+
+Agent Exchange owns its independent MagicBlock, treasury, model, storage, and
+settlement settings. Move only credentials that the selected runtime still
+uses. Do not delete optional payment or privacy provider state merely because
+it is not part of portfolio reads; first prove its routes and clients are
+removed or provide a replacement contract.

@@ -1,7 +1,7 @@
 import { getPublicKeyAsync, signAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { mnemonicToSeed } from '@scure/bip39'
-import { HDNodeWallet, type TransactionRequest } from 'ethers'
+import { HDNodeWallet, type TransactionRequest, type TypedDataDomain, type TypedDataField } from 'ethers'
 import { derivePath } from 'ed25519-hd-key'
 import { Keypair, Transaction, VersionedTransaction } from '@solana/web3.js'
 import { checkRecoveryPhrase } from './mnemonic.ts'
@@ -13,6 +13,9 @@ const storeName = 'wallets'
 const botSecretStoreName = 'bot-vault'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+const WALLET_UNLOCK_IDLE_MS = 5 * 60_000
+const unlockedWalletKeys = new Map<string, { key: CryptoKey; lastUsedAt: number }>()
+let walletSessionListenersInstalled = false
 
 export type WalletRecord = {
   id: string
@@ -74,6 +77,70 @@ async function deriveEncryptionKey(passphrase: string, salt: Uint8Array): Promis
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new Uint8Array(salt).buffer, iterations: 310_000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 
+function installWalletSessionListeners() {
+  if (walletSessionListenersInstalled || typeof window === 'undefined') return
+  walletSessionListenersInstalled = true
+  const touch = () => {
+    const now = Date.now()
+    for (const [id, session] of unlockedWalletKeys) {
+      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) unlockedWalletKeys.delete(id)
+      else session.lastUsedAt = now
+    }
+  }
+  window.addEventListener('pointerdown', touch, { passive: true })
+  window.addEventListener('keydown', touch)
+  window.addEventListener('touchstart', touch, { passive: true })
+  window.addEventListener('pagehide', () => unlockedWalletKeys.clear())
+  window.setInterval(() => {
+    const now = Date.now()
+    for (const [id, session] of unlockedWalletKeys)
+      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) unlockedWalletKeys.delete(id)
+  }, 30_000)
+}
+
+function walletSessionKey(id: string) {
+  const session = unlockedWalletKeys.get(id)
+  if (!session || Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
+    unlockedWalletKeys.delete(id)
+    return
+  }
+  session.lastUsedAt = Date.now()
+  return session.key
+}
+
+export function isWalletSessionUnlocked(id: string) {
+  const session = unlockedWalletKeys.get(id)
+  if (!session) return false
+  if (Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
+    unlockedWalletKeys.delete(id)
+    return false
+  }
+  return true
+}
+
+export function lockWalletSession(id?: string) {
+  if (id) unlockedWalletKeys.delete(id)
+  else unlockedWalletKeys.clear()
+}
+
+async function decryptWalletPhraseWithKey(record: WalletRecord, key: CryptoKey): Promise<string> {
+  let plaintext: Uint8Array | undefined
+  let ciphertext: Uint8Array | undefined
+  try {
+    const iv = base64ToBytes(record.iv)
+    ciphertext = base64ToBytes(record.ciphertext)
+    plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: copyToArrayBuffer(iv) }, key, copyToArrayBuffer(ciphertext)))
+    const payload = JSON.parse(decoder.decode(plaintext)) as { phrase: string }
+    if (typeof payload.phrase !== 'string' || !checkRecoveryPhrase(payload.phrase)) throw new Error('Invalid wallet payload.')
+    return payload.phrase
+  } catch {
+    throw new Error('The passphrase did not unlock this wallet.')
+  } finally {
+    plaintext?.fill(0)
+    ciphertext?.fill(0)
+  }
+}
+
 async function deriveAddresses(phrase: string) {
   const seed = await mnemonicToSeed(phrase)
   const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -115,21 +182,15 @@ export async function saveWallet(phraseInput: string, passphrase: string): Promi
 }
 
 async function decryptWalletPhrase(record: WalletRecord, passphrase: string): Promise<string> {
-  let plaintext: Uint8Array | undefined
-  let ciphertext: Uint8Array | undefined
   try {
-    const [salt, iv] = [base64ToBytes(record.salt), base64ToBytes(record.iv)]
+    const salt = base64ToBytes(record.salt)
     const key = await deriveEncryptionKey(passphrase, salt)
-    ciphertext = base64ToBytes(record.ciphertext)
-    plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: copyToArrayBuffer(iv) }, key, copyToArrayBuffer(ciphertext)))
-    const payload = JSON.parse(decoder.decode(plaintext)) as { phrase: string }
-    if (typeof payload.phrase !== 'string' || !checkRecoveryPhrase(payload.phrase)) throw new Error('Invalid wallet payload.')
-    return payload.phrase
+    const phrase = await decryptWalletPhraseWithKey(record, key)
+    installWalletSessionListeners()
+    unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
+    return phrase
   } catch {
     throw new Error('The passphrase did not unlock this wallet.')
-  } finally {
-    plaintext?.fill(0)
-    ciphertext?.fill(0)
   }
 }
 
@@ -137,13 +198,26 @@ export async function unlockWallet(record: WalletRecord, passphrase: string): Pr
   return decryptWalletPhrase(record, passphrase)
 }
 
-async function deriveSolanaSigningSeed(record: WalletRecord, passphrase: string): Promise<Uint8Array> {
-  const phrase = await decryptWalletPhrase(record, passphrase)
+async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string): Promise<Uint8Array> {
+  const key = passphrase ? await deriveEncryptionKey(passphrase, base64ToBytes(record.salt)) : walletSessionKey(record.id)
+  if (!key) throw new Error('Unlock this wallet once in PDAO Wallet before approving its next transaction.')
+  const phrase = await decryptWalletPhraseWithKey(record, key)
+  if (passphrase) {
+    installWalletSessionListeners()
+    unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
+  }
   const seed = await mnemonicToSeed(phrase)
   try {
     const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
     return derivePath("m/44'/501'/0'/0'", seedHex).key
   } finally { seed.fill(0) }
+}
+
+async function walletPhraseForSigning(record: WalletRecord, passphrase?: string) {
+  if (passphrase) return decryptWalletPhrase(record, passphrase)
+  const key = walletSessionKey(record.id)
+  if (!key) throw new Error('Unlock this wallet once in PDAO Wallet before approving its next transaction.')
+  return decryptWalletPhraseWithKey(record, key)
 }
 
 /** Used inside the private read worker. Keep the account seed inside its synchronous derivation. */
@@ -191,7 +265,7 @@ export async function signPrivatePayBalanceChallenge(record: WalletRecord, passp
 
 export async function signPreparedSolanaTransaction(
   record: WalletRecord,
-  passphrase: string,
+  passphrase: string | undefined,
   prepared: PreparedSolanaTransaction,
   expectedPayer: string,
 ): Promise<string> {
@@ -247,11 +321,24 @@ export async function signPreparedSolanaTransaction(
   }
 }
 
-export async function signNativeEvmTransaction(record: WalletRecord, passphrase: string, transaction: TransactionRequest): Promise<string> {
-  const phrase = await decryptWalletPhrase(record, passphrase)
+export async function signNativeEvmTransaction(record: WalletRecord, passphrase: string | undefined, transaction: TransactionRequest): Promise<string> {
+  const phrase = await walletPhraseForSigning(record, passphrase)
   const signer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0")
   if (signer.address.toLowerCase() !== record.evmAddress.toLowerCase()) throw new Error('The unlocked wallet does not match the selected EVM address.')
   return signer.signTransaction(transaction)
+}
+
+export async function signNativeEvmTypedData(
+  record: WalletRecord,
+  passphrase: string | undefined,
+  domain: TypedDataDomain,
+  types: Record<string, Array<TypedDataField>>,
+  value: Record<string, any>,
+): Promise<string> {
+  const phrase = await walletPhraseForSigning(record, passphrase)
+  const signer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0")
+  if (signer.address.toLowerCase() !== record.evmAddress.toLowerCase()) throw new Error('The unlocked wallet does not match the selected EVM address.')
+  return signer.signTypedData(domain, types, value)
 }
 
 export async function listWallets(): Promise<WalletRecord[]> {
@@ -268,6 +355,7 @@ export async function listWallets(): Promise<WalletRecord[]> {
 }
 
 export async function removeWallet(id: string): Promise<void> {
+  lockWalletSession(id)
   const database = await openDatabase()
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(storeName, 'readwrite')

@@ -13,8 +13,14 @@ describe('selecting the legs of a market swap', () => {
   it('preserves the other selected mint even when symbols collide', () => {
     const next = selectMarketLeg(pair, 'pay', sameSymbol)
     expect(next).toEqual({ pay: sameSymbol, receive: usdc })
-    expect(localMarketRoute(next)).toBeUndefined()
+    expect(localMarketRoute(next)).toBe('jupiter')
     expect(localMarketRoute(selectMarketLeg(next, 'receive', sol))).toBe('jupiter')
+  })
+  it('routes any distinct Solana token pair through the guarded Jupiter desk', () => {
+    const jup = { chain: 'solana' as const, address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', symbol: 'JUP', name: 'Jupiter' }
+    const bonk = { chain: 'solana' as const, address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', symbol: 'BONK', name: 'Bonk' }
+    expect(localMarketRoute({ pay: jup, receive: bonk })).toBe('jupiter')
+    expect(localMarketRoute({ pay: jup, receive: jup })).toBeUndefined()
   })
   it('flips direction only when selecting the actual opposite asset', () => {
     expect(selectMarketLeg(pair, 'pay', usdc)).toEqual({ pay: usdc, receive: sol })

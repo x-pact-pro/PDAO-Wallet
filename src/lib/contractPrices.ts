@@ -40,8 +40,6 @@ export function tokenImageUrl(value: unknown): string | undefined {
         /^\/coins\/images\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(url.pathname) && !url.search) return url.href
     if ((url.hostname === 'static.jup.ag' || url.hostname === 'img.jup.ag' ||
         url.hostname === 'static.datapi.jup.ag') && !url.port) return url.href
-    if (url.origin === 'https://cdn.helius-rpc.com' && !url.search &&
-        /^\/cdn-cgi\/image\/\/https:\/\/[A-Za-z0-9.-]+\/[^?#]+$/.test(url.pathname)) return url.href
     if (url.origin === 'https://static.alchemyapi.io' &&
         /^\/images\/assets\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(url.pathname) && !url.search) return url.href
   } catch { /* Invalid artwork is omitted; token identity remains usable. */ }

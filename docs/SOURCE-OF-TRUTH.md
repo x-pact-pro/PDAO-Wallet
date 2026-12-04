@@ -1,40 +1,41 @@
 # PDAO Wallet source of truth
 
-## Current release control — 2026-12-03
+## Current source and production baseline — 2026-12-04
 
-The canonical checkout is `x-pact-pro/PDAO-Wallet`, branch `main`, at deployed
-baseline `0677c0cbd63d07a18d289f8ac4f5ae7ed9e212c3`. The local workspace is
-`/home/x-pact/Desktop/PDAO Wallet/PDAO-Production-Workspace-2026-12-02/PDAO-Wallet`.
-At the start of the current repair, local `main` matched `origin/main` and was
-clean. The guarded release workflow deployed that reviewed commit to the
-Virginia Wallet Lambda and both Amplify apps; the one-source client workflow
-created release `wallet-v1.0.387`. Platform packages are built from the same
-source and carry a SHA-256 manifest.
+The canonical repository is `x-pact-pro/PDAO-Wallet`. Production `main` was
+`0993963c0a348d50e521226940c218200cf24fbd` (`wallet-v1.0.404`) at the start
+of this consolidation. Candidate branch `codex/wallet-monorepo-20261204`
+contains wallet repair commit `b719d4c` and imports the complete Agent
+Exchange history at `services/agent-exchange/` from upstream commit
+`392de1a4209fd9065033118b32214fa40585154f`. The candidate is not production
+until CI, review, and the guarded release complete.
 
-The Wallet Lambda `pdao-wallet-beta-api` runs `nodejs24.x`. The Amplify source
-app `d1yr54h1b2l04l` and custom-domain mirror `d2iwf2bo6lci0r` completed the
-guarded release. The mirror workflow verified runtime config on the apex and
-`www.pdaowallet.com`.
+The Wallet Lambda `pdao-wallet-beta-api` and Virginia Agent Exchange Lambda
+`PrivateDAOAgentExchange-Virginia-Standby` remain separately packaged services
+on managed `nodejs24.x`. The Wallet build app `d1yr54h1b2l04l` and production
+domain app `d2iwf2bo6lci0r` both serve the same application, with the latter
+serving `pdaowallet.com`. One Git source does not require merging these runtime
+or rollback boundaries.
 
-Firefox `1.0.1` candidate material passed validator checks but has not been
-published. Android APK/AAB candidates are unsigned, and Chrome store
-publication is pending publisher credentials. Funded Mainnet execution has not
-been established by these deployment checks.
+The latest observed source app build was job `204` for commit `0993963`; the
+production domain app's latest observed deployment was job `199`. No funded
+Mainnet transaction is implied by build or deployment checks.
 
 ### Live wallet diagnostics
 
-- The live wallet browser session was signed out. Its Solana inventory path
-  used public RPC endpoints that returned HTTP 403, leaving the watch-address
-  token inventory incomplete. Full Helius inventory remains on the protected
-  Wallet API and requires an Auth0 access token.
+- The repair routes Solana inventory, token metadata, native SOL balance, and
+  trade RPC through Alchemy. Helius is no longer an ordinary balance or trade
+  provider. Helius SPR remains a separately configured optional privacy
+  feature; its secret must not be removed until that feature is deliberately
+  retired and its Lambda environment is updated.
 - The Jupiter credential stored in Secrets Manager was checked without
   revealing it. A quote-only Mainnet request returned HTTP 200; no transaction
   was built or submitted. The guest frontend path still sent a keyless direct
   request and received HTTP 401. The current source repair removes that path,
-  sends configured Jupiter requests through the JWT-protected Virginia API,
-  and gives signed-out users a Google sign-in action. Verify the authenticated
-  browser request after release; do not treat this quote check as a funded
-  swap or proof that Auth0 token issuance works.
+  routes Jupiter requests through the JWT-protected Virginia API and gives
+  signed-out users an Auth0 sign-in action. Verify the authenticated browser
+  request after release; a quote check is not a funded swap or proof that
+  Auth0 token issuance works.
 - Authenticated portfolio requests on the current browser session reached the
   Virginia Lambda but were rejected before provider access because the API
   Gateway `aud` claim arrived as a multiply JSON-encoded array. The shared
@@ -47,10 +48,12 @@ been established by these deployment checks.
   change the x402 validator without the required Agent Exchange canonical-state
   document and current provider contract.
 
-See [the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
-automatic deployment order, platform update channels, and missing store
-credentials. The source change described above is not production until its
-commit-specific CI, guarded deployment and live authenticated-path check pass.
+See [the operations architecture](OPERATIONS-ARCHITECTURE.md) for service
+ownership, inputs/outputs and provider routes, and
+[the one-source client release runbook](ONE-SOURCE-CLIENT-RELEASE.md) for
+platform artifacts and update channels. The candidate is not production until
+its exact commit passes CI, guarded deployment, and live authenticated-path
+checks.
 The legacy dated paths and release observations below are historical records,
 not current deployment evidence.
 
@@ -63,9 +66,9 @@ earlier source and deployment map.
 
 ## Canonical ownership
 
-`https://github.com/x-pact-pro/PDAO-Wallet` is the only intended canonical
-repository for the wallet. The web app, Chrome extension, and Android app are
-separate release artifacts built from this same repository and commit.
+`https://github.com/x-pact-pro/PDAO-Wallet` is the canonical repository for
+Wallet and the Agent Exchange service. Web, browser extensions, Android and
+the Agent Exchange Lambda are released from the same reviewed Git commit.
 
 `PDAO-Wallet-Experience` is historical integration/design source. Its reviewed
 UI and Android implementation are already integrated here. The d1 and d2
@@ -82,7 +85,7 @@ and the actual public runtime configuration is `public/pdao-config.js`.
 | Web SPA | React/Vite root app | AWS Amplify in `us-east-1`; custom domain and Route 53/authoritative DNS require separate validation |
 | Chrome extension | `platforms/chrome/` manifest and `scripts/build-chrome.mjs` | `dist-chrome/`; publish as a separate extension package |
 | Android | `android/` Capacitor project | Signed Android artifact, separate from web and extension |
-| Agent Exchange / PrivatePAY | `https://github.com/x-pact-pro/PrivateDAO-Agent-Exchange` | Existing AWS API/Lambda deployment; wallet consumes its API |
+| Agent Exchange / PrivatePAY | `services/agent-exchange/` | Virginia API/Lambda, separately packaged and rolled back |
 
 ## Identity and wallet boundaries
 
@@ -101,7 +104,7 @@ and the actual public runtime configuration is `public/pdao-config.js`.
 
 - The same reviewed Git commit must be recorded for each platform artifact.
 - Do not copy `.env`, private keys, recovery phrases, keystores, or cloud
-  credentials between repositories.
+  credentials into the repository.
 - A successful build does not establish live DNS, production Auth0 callbacks,
   Descope token policy, funded settlement, exchange-region cutover, or store
   publication.
@@ -119,10 +122,10 @@ integration and Android-origin correction. Four existing uncommitted Trade
 lines were recovered from an older checkout. The reconciliation report and
 local final handoff identify the verified source, checks and cleanup.
 
-Agent Exchange remains separate. Public DNS currently invokes Stockholm
-Lambda version 390; Virginia invokes version 10 and matches the dedicated
-Exchange main application source. Do not embed another Exchange repository here.
-The recovered Trade change is not part of the inspected Amplify baseline.
+At the November 21 reconciliation, Agent Exchange remained a separate
+repository and DNS also referenced a Stockholm Lambda. The December
+consolidation imports Agent Exchange source history into this monorepo; it
+does not move the deployed API/Lambda or change public DNS routing.
 
 Source consolidation ends with one synchronized source and an evidence-based
 handoff. Remaining authentication, funded execution, DNS and store-release

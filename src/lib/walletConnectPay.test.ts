@@ -12,7 +12,7 @@ vi.mock('@walletconnect/pay', () => ({ WalletConnectPay: class {
   getPaymentOptions = sdk.getPaymentOptions
   getRequiredPaymentActions = sdk.getRequiredPaymentActions
 } }))
-const vault = vi.hoisted(() => ({ listWallets: vi.fn(), unlockWallet: vi.fn() }))
+const vault = vi.hoisted(() => ({ listWallets: vi.fn(), unlockWallet: vi.fn(), signNativeEvmTypedData: vi.fn() }))
 vi.mock('./walletVault', () => vault)
 
 const payer = Wallet.createRandom()
@@ -162,19 +162,33 @@ it.each(['method', 'amount', 'recipient', 'token', 'expiry', 'chain', 'extra', '
 it('binds an encrypted local signer without exposing the passphrase or phrase', async () => {
   const phrase = HDNodeWallet.createRandom().mnemonic!.phrase
   const signer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0")
+  let unlocked = false
   const owner = signer.address.toLowerCase()
   const record: WalletRecord = { id: 'fixture-local', evmAddress: owner, format: 1, createdAt: now,
     solanaAddress: '', ciphertext: 'cipher', salt: 'salt', iv: 'iv' }
   vault.listWallets.mockResolvedValue([record])
-  vault.unlockWallet.mockResolvedValue(phrase)
+  vault.signNativeEvmTypedData.mockImplementation(async (_record, unlockPassphrase, domain, types, message) => {
+    if (unlockPassphrase) {
+      expect(unlockPassphrase).toBe(passphrase)
+      unlocked = true
+    }
+    if (!unlocked) throw new Error('Unlock this wallet once before approving its next signature.')
+    return signer.signTypedData(domain, types, message)
+  })
   const local = localWalletConnectPaySigner(record, 8453)
   const data = payment(owner)
   const checkout = await readWalletConnectPayOptions(data.paymentId, local)
   const review = await prepareWalletConnectPay(checkout, data.option.id)
-  await expect(signWalletConnectPay(review, local)).rejects.toThrow(/passphrase/)
-  expect(vault.unlockWallet).not.toHaveBeenCalled()
+  await expect(signWalletConnectPay(review, local)).rejects.toThrow(/Unlock this wallet once/)
   const signed = await signWalletConnectPay(review, localWalletConnectPaySigner(record, 8453), undefined, passphrase)
-  expect(vault.unlockWallet).toHaveBeenCalledWith(record, passphrase)
+  expect(vault.signNativeEvmTypedData).toHaveBeenLastCalledWith(record, passphrase, data.domain,
+    expect.objectContaining({ ReceiveWithAuthorization: expect.any(Array) }), data.message)
+  const nextPayment = payment(owner)
+  const nextCheckout = await readWalletConnectPayOptions(nextPayment.paymentId, local)
+  const nextReview = await prepareWalletConnectPay(nextCheckout, nextPayment.option.id)
+  const nextSigned = await signWalletConnectPay(nextReview, local, undefined)
+  expect(vault.signNativeEvmTypedData).toHaveBeenLastCalledWith(record, undefined, nextPayment.domain,
+    expect.objectContaining({ ReceiveWithAuthorization: expect.any(Array) }), nextPayment.message)
   expect(network).not.toHaveBeenCalled()
   vault.listWallets.mockResolvedValue([])
   const reserve = vi.fn()
@@ -183,6 +197,10 @@ it('binds an encrypted local signer without exposing the passphrase or phrase', 
   vault.listWallets.mockResolvedValue([record])
   network.mockResolvedValueOnce(Response.json({ status: 'processing', isFinal: false }))
   expect(await confirmWalletConnectPay(signed, undefined, reserve)).toMatchObject({ status: 'processing' })
+  // A second authorization can use the same already-unlocked local vault session.
+  vault.listWallets.mockResolvedValue([record])
+  network.mockResolvedValueOnce(Response.json({ status: 'processing', isFinal: false }))
+  expect(await confirmWalletConnectPay(nextSigned, undefined, reserve)).toMatchObject({ status: 'processing' })
   const wire = String(network.mock.calls[0][1]?.body)
   expect(wire).not.toContain(phrase)
   expect(wire).not.toContain(passphrase)

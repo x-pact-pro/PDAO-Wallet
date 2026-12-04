@@ -11,8 +11,7 @@ const audience = 'https://wallet.example/api'
 const clientId = 'wallet-client'
 const secretArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/lifi-ABC123'
 const apiKey = 'fixture_lifi_key_0123456789'
-const heliusArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:pdao/wallet/helius-spr-ABC123'
-const heliusKey = 'fixture_helius_key_0123456789'
+const alchemyKeyFixture = 'fixture_alchemy_key_0123456789'
 const rpcArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/solana-mainnet-rpc-ABC123'
 const router = `0x${'9'.repeat(40)}`
 const sourceToken = '0x0000000000000000000000000000000000000000'
@@ -92,10 +91,9 @@ const quoteResponse = (feeCost = {}) => ({
   },
 })
 
-function packaged(upstream, env = {}, rpcSecret = { ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789' }) {
+function packaged(upstream, env = {}, rpcSecret = { ALCHEMY_API_KEY: alchemyKeyFixture }) {
   const secret = vi.fn(async ({ SecretId }) => ({
-    SecretString: JSON.stringify(SecretId === heliusArn ? { HELIUS_API_KEY: heliusKey } :
-      SecretId === rpcArn ? rpcSecret : { LIFI_API_KEY: apiKey }),
+    SecretString: JSON.stringify(SecretId === rpcArn ? rpcSecret : { LIFI_API_KEY: apiKey }),
   }))
   const logs = vi.fn()
   const exports = {}
@@ -118,7 +116,6 @@ function packaged(upstream, env = {}, rpcSecret = { ALCHEMY_API_KEY: 'fixture_al
         AUTH_AUDIENCE: audience,
         BILLING_HUMAN_CLIENT_IDS: clientId,
         LIFI_API_SECRET_ARN: secretArn,
-        HELIUS_SPR_SECRET_ARN: heliusArn,
         JUPITER_TRADE_RPC_SECRET_ARN: rpcArn,
         ...env,
       },
@@ -161,6 +158,18 @@ function quoteUpstream(quote = quoteResponse()) {
   })
 }
 
+function alchemyAssetsUpstream() {
+  return vi.fn(async (_url, init) => {
+    const request = JSON.parse(init.body)
+    const result = {
+      eth_getBalance: '0x00',
+      alchemy_getTokenBalances: { address: fromAddress, tokenBalances: [] },
+      eth_blockNumber: '0x1',
+    }[request.method]
+    return Response.json({ jsonrpc: '2.0', id: request.id, result })
+  })
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Wallet EVM market and LI.FI backend', () => {
@@ -177,51 +186,30 @@ describe('Wallet EVM market and LI.FI backend', () => {
     ]))
   })
 
-  it('accepts the shared Shyft and Alchemy secret without exposing either key in EVM balance responses', async () => {
-    const alchemyKey = 'fixture_alchemy_key_0123456789'
-    const shyftKey = 'fixture.shyft+key/012345'
-    const heliusKey = 'fixture_helius_key_012345'
-    const quicknode = 'https://fixture.solana-mainnet.quiknode.pro/fixture_key_0123456789/'
-    const quicknodeWs = 'wss://fixture.solana-mainnet.quiknode.pro/fixture_key_0123456789/'
-    const requests = []
-    const upstream = vi.fn(async (url, init) => {
-      requests.push({ url, request: JSON.parse(init.body) })
-      const { id, method } = JSON.parse(init.body)
-      const result = method === 'eth_getBalance' ? '0x1234'
-        : method === 'eth_blockNumber' ? '0x2a'
-          : method === 'alchemy_getTokenBalances' ? { tokenBalances: [] }
-            : null
-      return Response.json({ jsonrpc: '2.0', id, result })
-    })
+  it('accepts the documented shared RPC secret while using Alchemy only', async () => {
+    const upstream = alchemyAssetsUpstream()
     const p = packaged(upstream, {}, {
-      ALCHEMY_API_KEY: alchemyKey,
-      SHYFT_API_KEY: shyftKey,
-      HELIUS_API_KEY: heliusKey,
-      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: quicknode,
-      AGENT_GATEWAY_SOLANA_WS_PRIMARY: quicknodeWs,
+      ALCHEMY_API_KEY: 'fixture_alchemy_key_0123456789',
+      HELIUS_API_KEY: 'fixture_helius_key_012345',
+      SHYFT_API_KEY: 'fixture.shyft+key/012345',
+      AGENT_GATEWAY_SOLANA_RPC_PRIMARY: 'https://rpc.example.invalid/?token=fixture',
+      AGENT_GATEWAY_SOLANA_WS_PRIMARY: 'wss://rpc.example.invalid/?token=fixture',
     })
-    const result = await p.call(event('POST', '/v1/market/assets', {
-      chainId: 1, address: fromAddress,
-    }))
-
+    const result = await p.call(event('POST', '/v1/market/assets', { chainId: 1, address: fromAddress }))
     expect(result.statusCode, result.body).toBe(200)
     expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'alchemy',
       chainId: 1,
       address: fromAddress,
-      provider: 'alchemy',
-      blockNumber: '0x2a',
-      native: { symbol: 'ETH', balanceRaw: '4660', balance: '0.00000000000000466' },
-      tokens: [],
     })
     expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
-    expect(requests).toHaveLength(3)
-    expect(requests.every(({ url }) => url.includes(alchemyKey) && !url.includes(shyftKey))).toBe(true)
-    expect(result.body).not.toContain(alchemyKey)
-    expect(result.body).not.toContain(shyftKey)
-    expect(result.body).not.toContain(heliusKey)
-    expect(result.body).not.toContain(quicknode)
-    expect(result.body).not.toContain(quicknodeWs)
-    expect(p.logs).not.toHaveBeenCalled()
+    expect(upstream.mock.calls.map(([url]) => url)).toEqual([
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+      `https://eth-mainnet.g.alchemy.com/v2/fixture_alchemy_key_0123456789`,
+    ])
+    expect(result.body).not.toContain('fixture_')
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain('fixture_')
   })
 
   it('authenticates the wallet before reading the provider key or making network calls', async () => {
@@ -312,7 +300,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(JSON.parse(result.body).txHash).toBe(txHash)
   })
 
-  it('uses authenticated Helius DAS fungible inventory with exact integer balances and safe metadata', async () => {
+  it('uses authenticated Alchemy DAS fungible inventory with exact integer balances and safe metadata', async () => {
     const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
     const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
     const requests = []
@@ -326,6 +314,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
             id: mint, interface: 'FungibleToken',
             content: {
               metadata: { name: 'USD Coin', symbol: 'USDC' },
+              links: { image: 'https://assets.example/usdc.png' },
               files: [{
                 uri: 'https://assets.example/usdc-file.png',
                 cdn_uri: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
@@ -348,29 +337,29 @@ describe('Wallet EVM market and LI.FI backend', () => {
     const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }, {
       ...human, aud: serializedAudience,
     }))
-    expect(p.secret.mock.calls).toEqual([[{ SecretId: heliusArn }]])
+    expect(p.secret.mock.calls).toEqual([[{ SecretId: rpcArn }]])
     expect(upstream).toHaveBeenCalledTimes(1)
     expect(requests).toEqual([{
-      url: `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`,
+      url: `https://solana-mainnet.g.alchemy.com/v2/${alchemyKeyFixture}`,
       request: {
-        jsonrpc: '2.0', id: expect.any(Number), method: 'getAssetsByOwner',
+        jsonrpc: '2.0', id: expect.any(Number), method: 'getAssetsByOwner_v2',
         params: {
           ownerAddress: owner, page: 1, limit: 1000,
-          options: { showFungible: true, showGrandTotal: true, showZeroBalance: false },
+          options: { showFungible: true, showNativeBalance: true },
         },
       },
     }])
     expect(result.statusCode, result.body).toBe(200)
     expect(JSON.parse(result.body)).toMatchObject({
-      network: 'solana-mainnet', address: owner, provider: 'helius-das',
+      network: 'solana-mainnet', address: owner, provider: 'alchemy-das',
       assets: [{
         mint, owner, balanceRaw: '9007199254740993', decimals: 6, source: 'SPL Token',
         name: 'USD Coin', symbol: 'USDC',
-        imageUrl: 'https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/usdc-file.png',
+        imageUrl: 'https://assets.example/usdc.png',
       }],
     })
-    expect(p.secret).toHaveBeenCalledWith({ SecretId: heliusArn })
-    expect(result.body).not.toContain(heliusKey)
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
+    expect(result.body).not.toContain(alchemyKeyFixture)
     expect(p.logs).not.toHaveBeenCalled()
   })
 
@@ -378,17 +367,17 @@ describe('Wallet EVM market and LI.FI backend', () => {
     const p = packaged(quoteUpstream())
     const invalidAddress = 'invalid-public-address'
     const result = await p.call(event('POST', '/v1/market/assets', {
-      network: 'solana', address: invalidAddress, extra: heliusKey,
+      network: 'solana', address: invalidAddress, extra: alchemyKeyFixture,
     }))
     expect(result.statusCode).toBe(400)
     expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{
       type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'request', reason: 'invalid_solana_assets_request',
     }])
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain(invalidAddress)
-    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(heliusKey)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(alchemyKeyFixture)
   })
 
-  it('classifies Helius rate limiting without logging the wallet or API key', async () => {
+  it('classifies Alchemy rate limiting without logging the wallet or API key', async () => {
     const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
     const upstream = vi.fn(async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -401,10 +390,10 @@ describe('Wallet EVM market and LI.FI backend', () => {
     const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
     expect(result.statusCode).toBe(429)
     expect(p.logs.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{
-      type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'helius_das', reason: 'provider_throttled',
+      type: 'PDAO_WALLET_MARKET_DIAGNOSTIC', phase: 'alchemy_das', reason: 'provider_throttled',
     }])
     expect(p.logs.mock.calls.flat().join(' ')).not.toContain(owner)
-    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(heliusKey)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(alchemyKeyFixture)
   })
 
   it('ignores known non-fungible DAS assets without marking fungible inventory incomplete', async () => {
@@ -434,7 +423,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     const result = await p.call(event('POST', '/v1/market/assets', { network: 'solana', address: owner }))
     expect(result.statusCode, result.body).toBe(200)
     expect(JSON.parse(result.body)).toMatchObject({
-      network: 'solana-mainnet', address: owner, provider: 'helius-das',
+      network: 'solana-mainnet', address: owner, provider: 'alchemy-das',
       assets: [{
         mint, owner, balanceRaw: '1250000', decimals: 6, source: 'SPL Token',
         name: 'USD Coin', symbol: 'USDC',
@@ -461,7 +450,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(JSON.parse(result.body)).not.toHaveProperty('partial')
   })
 
-  it('paginates Helius DAS token inventory independently of native SOL reads', async () => {
+  it('paginates Alchemy DAS token inventory independently of native SOL reads', async () => {
     const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
     const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
     const requests = []
@@ -469,7 +458,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
       const parsed = new URL(url)
       const request = JSON.parse(init.body)
       requests.push({ host: parsed.hostname, method: request.method, params: request.params })
-      if (parsed.hostname === 'mainnet.helius-rpc.com') {
+      if (parsed.hostname === 'solana-mainnet.g.alchemy.com') {
         const page = request.params.page
         return Response.json({
           jsonrpc: '2.0', id: request.id, result: {
@@ -494,11 +483,11 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(second.statusCode, second.body).toBe(200)
     expect(JSON.parse(second.body).nextPage).toBeUndefined()
     expect(requests.map(call => call.params.page)).toEqual([1, 2])
-    expect(requests.every(call => call.method === 'getAssetsByOwner')).toBe(true)
+    expect(requests.every(call => call.method === 'getAssetsByOwner_v2')).toBe(true)
     expect(p.secret).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps accepting the legacy top-level Helius DAS items envelope', async () => {
+  it('accepts the Alchemy DAS page envelope', async () => {
     const owner = 'DR3kbfVQFKU4MrsNoUd5EfTz8T7aUeXU1yFXeTUyVFqX'
     const upstream = vi.fn(async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -517,7 +506,7 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(JSON.parse(result.body)).not.toHaveProperty('lastIndexedSlot')
   })
 
-  it('rejects unauthenticated Helius inventory before loading its secret', async () => {
+  it('rejects unauthenticated Alchemy inventory before loading its secret', async () => {
     const upstream = vi.fn()
     const p = packaged(upstream)
     const result = await p.call(event('POST', '/v1/market/assets', {

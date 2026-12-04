@@ -30,7 +30,7 @@
       "Type": "String",
       "Default": "",
       "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(privatedao/wallet/[A-Za-z0-9/_+=.@-]+|pdao/agent-exchange/solana-rpc)-[A-Za-z0-9]{6}$",
-      "Description": "Shared Wallet Alchemy Mainnet API key used by Solana RPC failover and EVM market reads. JSON field: ALCHEMY_API_KEY."
+      "Description": "Shared Wallet Alchemy Mainnet API key used by Solana wallet inventory, Solana RPC/trading, and EVM market reads. JSON field: ALCHEMY_API_KEY."
     },
     "JupiterApiSecretArn": {
       "Type": "String",

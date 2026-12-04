@@ -1,8 +1,8 @@
-import { getAddress, HDNodeWallet, Signature, TypedDataEncoder, verifyTypedData } from 'ethers'
+import { getAddress, Signature, TypedDataEncoder, verifyTypedData } from 'ethers'
 import type { WalletConnectPay } from '@walletconnect/pay'
 import type { ConnectedExternalWallet } from './externalWallets'
 import { isWalletConnectSigner } from './walletConnectSigner'
-import { listWallets, unlockWallet, type WalletRecord } from './walletVault'
+import { listWallets, signNativeEvmTypedData, type WalletRecord } from './walletVault'
 import { walletConnectPayIdPattern as PAYMENT_ID } from './paymentEntryIntent'
 
 const API_ORIGIN = 'https://api.pay.walletconnect.com'
@@ -371,13 +371,10 @@ export async function signWalletConnectPay(review: Review, wallet: ConnectedExte
     const { domain, types, message } = state.authorization
     let result: unknown
     if (isLocal(wallet)) {
-      if (!record || !passphrase) throw new Error('Enter the local wallet passphrase to approve the reviewed payment.')
-      const phrase = await unlockWallet(record, passphrase)
+      if (!record) throw new Error('The selected local wallet is unavailable.')
       signal?.throwIfAborted()
       assertCurrent(review)
-      const payer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0")
-      if (payer.address.toLowerCase() !== review.owner) unsupported()
-      result = await payer.signTypedData(domain, types, message)
+      result = await signNativeEvmTypedData(record, passphrase, domain, types, message)
     } else {
       const payload = JSON.stringify(TypedDataEncoder.getPayload(domain, types, message))
       result = await wallet.provider.request({ method: 'eth_signTypedData_v4', params: [review.owner, payload] }).catch(() => {

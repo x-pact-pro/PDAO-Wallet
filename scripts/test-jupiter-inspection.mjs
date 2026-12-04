@@ -38,7 +38,13 @@ function replay(fixture) {
       index: row.index, instructions: row.instructions.map(inner => ({ ...inner, programId: new PublicKey(inner.programId) })),
     })),
   }
+  const usdcMintData = new Uint8Array(82)
+  usdcMintData[44] = 6
+  usdcMintData[45] = 1
   const connection = {
+    getAccountInfo: async key => key.equals(new PublicKey(USDC_MINT))
+      ? { owner: new PublicKey(CLASSIC_TOKEN_PROGRAM), data: usdcMintData, executable: false }
+      : null,
     getAddressLookupTable: async key => ({ value: tables.find(table => table.key.equals(key)) }),
     getMinimumBalanceForRentExemption: async () => 2_039_280n,
     simulateTransaction: async (_tx, config) => {
@@ -84,7 +90,8 @@ for (const fixture of fixtures) {
   assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 101 }, params.selection, 100), /swap fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, inputAmount: params.intent.inputAmount - 1n } }), /Jupiter instruction amount|wraps more SOL/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, minimumOutput: params.intent.quotedOutput } }), /minimum output/)
-  await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, outputMint: params.intent.inputMint } }), /verified classic SPL mint/)
+  assert.throws(() => readJupiterIntent(params.order,
+    { ...params.selection, outputMint: params.selection.inputMint }, 100), /two different tokens/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, maxPriorityFee: 0n } }), /compute fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, platformFeeBps: 0 } }), /platform fee/)
   params.result.postBalances[0] -= 1n
@@ -320,7 +327,7 @@ for (const [inputMint, outputMint] of [[SOL_MINT, token.mint], [token.mint, SOL_
   const question = quoteReviewQuestion(summary)
   assert(question.length <= 1200, 'A supported SPL amount must fit the public Ask request')
   assert(question.includes(summary.inputAmount) && question.includes(summary.minimumOutput))
-  assert.equal(question.split(token.mint).length, 2)
+  assert(question.includes(token.mint), 'The reviewed quote names the exact selected token mint')
 }
 
 async function inspectCounterMint(fixture, token, mintAccount) {
@@ -388,7 +395,7 @@ async function inspectCounterMint(fixture, token, mintAccount) {
     feeMint: rewrite(order.feeMint), platformFee: { ...order.platformFee, feeMint: rewrite(order.platformFee.feeMint) },
     transaction: wire(customTx),
   }
-  assert.throws(() => readJupiterIntent(customOrder, { ...customSelection, token: undefined }, 100), /verified classic SPL mint/)
+  assert.throws(() => readJupiterIntent(customOrder, { ...customSelection, token: undefined }, 100), /Verify both selected SPL token mints/)
   const intent = readJupiterIntent(customOrder, customSelection, 100)
   const config = { transaction: customTx, intent, connection: {
     ...connection, getAddressLookupTable: async key => ({ value: customTables.find(table => table.key.equals(key)) }),

@@ -12,10 +12,15 @@ for historical deployment evidence.
 - Web, Chrome and Android share `src/`; platform packaging is in
   `platforms/chrome/` and `android/`. The runtime file is
   `public/pdao-config.js`.
-- Agent Exchange is a separate repository and API integration. Its source
-  does not belong inside this repository.
-- Before a wallet/payment/agent task, read
-  `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md`, as required by the workspace.
+- Agent Exchange and PrivatePAY are maintained in
+  `services/agent-exchange/` in this monorepo. Keep their Lambda package,
+  dependency lockfile, provider conformance rules, and production environment
+  boundary separate from the Wallet API. Do not create a second working copy.
+- The previously referenced `/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md`
+  is not present in this workspace. Use the versioned
+  `services/agent-exchange/docs/privatepay-*` runbooks and provider
+  conformance sources; do not change settlement semantics without their
+  current provider contract and tests.
 - Use actual provider SDK behavior and current official documentation. Report
   failed checks and unavailable authentication honestly.
 - Keep credentials out of commits, reports and terminal output. Existing
@@ -25,12 +30,14 @@ for historical deployment evidence.
 - Repair a shared payment or receipt issue once in the Core. Exercise the
   affected Wallet screen, including recovery of the original payment.
   Attribute an unavailable operation to its own route and provider.
-- Package web, Chrome MV3 and Android from the same clean Git commit.
+- Package web, Chrome MV3, Firefox, Android, and the Agent Exchange Lambda
+  from the same clean Git commit.
   Record that commit and the artifact digests in the build handoff.
 
-Source consolidation ends when the selected source is synchronized, preserved
-work is accounted for, and checks and remaining gaps are handed off. Further
-feature development is a subsequent owner-directed task.
+The canonical Git repository is `x-pact-pro/PDAO-Wallet`. Agent Exchange is
+part of this source tree with an independent Lambda/API deployment and
+rollback boundary. Do not deploy or delete provider resources until the
+matching source commit and rollback artifact are verified.
 
 ## Official service integrations
 

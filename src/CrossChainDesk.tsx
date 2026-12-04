@@ -51,6 +51,7 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
   const [journal, setJournal] = useState<BridgeJournal | null>(null)
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [passphrase, setPassphrase] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [recoverHash, setRecoverHash] = useState('')
   const [externalReceipt, setExternalReceipt] = useState('')
   const [notice, setNotice] = useState('')
@@ -72,6 +73,22 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
   const latestPayers = useRef(accounts.payers)
   useLayoutEffect(() => { latestPayers.current = accounts.payers }, [accounts.payers])
   const preferredPayer = journal?.destinationPayer
+  useEffect(() => {
+    if (!prepared?.payer.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    setLocalWalletUnlocked(false)
+    setPassphrase('')
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(prepared.payer.local!.id))
+    })
+    refresh()
+    const timer = window.setInterval(refresh, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [prepared?.payer.local?.id])
+
   useEffect(() => {
     if (preferredPayer) {
       const match = accounts.payers.find(row => row.id === preferredPayer.id && sameAddress(dest, row.address, preferredPayer.address))
@@ -171,6 +188,10 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
     if (!prepared) return
     const original = prepared
     const secret = passphrase
+    if (original.payer.local && !localWalletUnlocked) {
+      setError('Unlock PDAO Wallet on this device before signing this reviewed bridge step.')
+      return
+    }
     setPrepared(null)
     setPassphrase('')
     void run(async signal => lockBridge(accountScope, async () => {
@@ -209,7 +230,16 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       save({ ...base, phase: original.review.phase })
       const persist = (submission: BridgeSubmission) => save({ ...base, phase: original.review.phase, submission })
       try {
-        await submitBridgeStep(original.review, original.intent, original.payer, secret, persist, valid, signal)
+        if (original.payer.local) {
+          const vault = await import('./lib/walletVault')
+          if (secret) await vault.unlockWallet(original.payer.local, secret)
+          if (!vault.isWalletSessionUnlocked(original.payer.local.id)) {
+            setLocalWalletUnlocked(false)
+            throw new Error('Unlock this wallet on this device before signing the bridge step.')
+          }
+          setLocalWalletUnlocked(true)
+        }
+        await submitBridgeStep(original.review, original.intent, original.payer, undefined, persist, valid, signal)
       } catch (reason) {
         if (definitelyNotSubmitted(reason) && journalRef.current?.submission) {
           save({ ...base, phase: original.review.phase, submission: undefined })
@@ -218,6 +248,20 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       }
       if (!signal.aborted) setNotice('The transaction reference is saved. Check its finalized status.')
     }))
+  }
+
+  async function unlockPreparedWallet() {
+    const record = prepared?.payer.local
+    if (!record || !passphrase || busy) return
+    setError('')
+    try {
+      const { unlockWallet } = await import('./lib/walletVault')
+      await unlockWallet(record, passphrase)
+      setPassphrase('')
+      setLocalWalletUnlocked(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not unlock this wallet on this device.')
+    }
   }
 
   function advance() {
@@ -341,13 +385,18 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
         <input value={externalReceipt} onChange={e => setExternalReceipt(e.target.value)} autoComplete="off" spellCheck={false} /></label>
       <button type="button" className="button-secondary" disabled={busy || !externalReceipt.trim()} onClick={checkExternalReceipt}>Verify relayer receipt</button>
     </details>}
-    {prepared?.payer.local && <label className="cctp-control">Unlock local wallet for this step
-      <input type="password" value={passphrase} autoComplete="off" onChange={e => setPassphrase(e.target.value)} /></label>}
+    {prepared?.payer.local && !localWalletUnlocked && <div className="cctp-control">
+      <label>Unlock PDAO Wallet on this device
+        <input type="password" value={passphrase} autoComplete="current-password" onChange={e => setPassphrase(e.target.value)} /></label>
+      <button type="button" className="button-secondary" disabled={busy || !passphrase} onClick={() => void unlockPreparedWallet()}>Unlock once</button>
+      <small>Unlock stays in memory until five minutes of inactivity or page close.</small>
+    </div>}
+    {prepared?.payer.local && localWalletUnlocked && <p role="status">PDAO Wallet is unlocked on this device. Approve each bridge transaction here.</p>}
     <div className="cctp-actions">
       {ambiguous ? <button type="button" className="button-secondary" disabled={busy || !recoverHash.trim()} onClick={recover}>Recover original transaction</button>
         : submission || journal?.phase === 'attestation' ? <button type="button" className="button-secondary" disabled={busy} onClick={advance}>
           {journal?.phase === 'attestation' ? 'Check Circle attestation' : 'Check finalized transaction'}</button>
-        : prepared ? <button type="button" className="button-primary" disabled={busy || !activePayer || !destPayer || !!prepared.payer.local && !passphrase} onClick={sign}>
+        : prepared ? <button type="button" className="button-primary" disabled={busy || !activePayer || !destPayer || !!prepared.payer.local && !localWalletUnlocked} onClick={sign}>
           {prepared.review.phase === 'approval' ? 'Sign exact USDC approval' : prepared.review.phase === 'burn' ? 'Sign source burn' : 'Sign destination receive'}</button>
         : journal?.phase !== 'delivered' && <button type="button" className="button-secondary" disabled={busy || !activePayer || !destPayer || !journal && (!receiver || !amount.trim())}
           onClick={review}>{journal?.phase === 'receive' ? 'Review destination receive' : 'Review source transaction'}</button>}

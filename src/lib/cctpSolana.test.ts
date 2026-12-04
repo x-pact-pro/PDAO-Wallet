@@ -351,7 +351,12 @@ function fixture(sourceOwner = signer.publicKey) {
   return { state, calls, sends, simulations }
 }
 beforeEach(() => {
-  vi.stubGlobal('window', { PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://fixture.invalid' } } })
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: { alchemy: { ethereumRpc: 'https://fixture.invalid' } },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setInterval: vi.fn(),
+  })
   vi.mocked(readCctpEthereumBurn).mockResolvedValue({
     sourceTransaction: sourceTx,
     sourceMessage: proof.sourceMessage,
