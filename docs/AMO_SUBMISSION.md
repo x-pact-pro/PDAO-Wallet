@@ -50,10 +50,13 @@ attempt; do not create a duplicate listing to work around it.
 - Name: **PDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
 - Gecko add-on ID: `pdaowallet-firefox-v2@pdaowallet.com`
-- This ID is unchanged from the previous source-matched Firefox packages.
-  Keep it stable so an accepted update can reach installations of that same
-  add-on. Do not create a second listing or change the ID to work around the
-  current AMO restriction.
+- This new listing ID replaced the previous source ID
+  `wallet@pdaowallet.com` on 4 December 2026. It is now the stable ID for
+  this listing. Firefox installations using the old ID will not receive
+  updates from it; changing the ID again would create another distinct add-on.
+- For a public Firefox and Firefox for Android listing, select **On this site**
+  in AMO. **Enterprise add-on** is for managed enterprise distribution and
+  does not make the extension publicly listed.
 - Coinbase account API authorization is not part of this candidate. Import a
   Coinbase Exchange balance-only CSV as a read-only snapshot, or watch a public
   Coinbase Wallet address. Neither option needs a Coinbase API key; neither
@@ -76,6 +79,9 @@ attempt; do not create a duplicate listing to work around it.
   requires repository variable `AMO_NETWORK_BLOCK_CLEARED=true`; set that only
   after Mozilla confirms the current account/listing restriction is cleared.
   The issuer alone is not a signed JWT and cannot replace the API secret.
+- Do not submit a duplicate listing or use a different distribution mode to
+  work around Mozilla's restriction. Resume public submission only after the
+  existing AMO restriction is cleared.
 
 ## Rebuild
 
