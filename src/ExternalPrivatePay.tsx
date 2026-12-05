@@ -169,7 +169,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenAddressPayme
     <p>Browse registered global marketplace services, review a compatible merchant checkout link, or prepare a direct wallet transfer to a public address. Direct transfers are public and have no PDAO commission.</p>
     {onOpenExchange && <button type="button" className="button-secondary" onClick={onOpenExchange}>Browse global marketplace services</button>}
     <form onSubmit={event => { event.preventDefault(); inspect(link) }}>
-      <label>Merchant or service payment link<input type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={500} value={link}
+      <label>Merchant payment link<input type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={500} value={link}
         onChange={event => reset(event.target.value)} placeholder="Compatible MagicBlock, Agent Exchange or WalletConnect Pay link" /></label>
       <button type="submit" className="button-secondary" disabled={busy || !link}>Review link</button>
     </form>
