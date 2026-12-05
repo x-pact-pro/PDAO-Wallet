@@ -1,0 +1,44 @@
+---
+description: PrivateDAO source ownership, GitHub work, evidence and release contract.
+alwaysApply: true
+---
+
+Use this repository as the canonical `x-pact-pro/PDAO-Wallet` source.
+Read `AGENTS.md`, `docs/SOURCE-OF-TRUTH.md` and
+`docs/RECONCILIATION-2026-11-21.md` before work.
+
+On the owner's workstation, first read
+`/home/x-pact/PRIVATEPAY-X402-CANONICAL-STATE.md`, then
+`/home/x-pact/Desktop/PDAO-EXECUTION-TEAM-2026-11-21/START-HERE.md`
+and the assigned task. In a cloud checkout, use the committed repository
+instructions and the task's attached canonical-state evidence; explicitly
+report a missing input instead of inventing its contents.
+
+Codex ORCH owns task allocation, integration and shared-file reservations.
+Cursor hosts the native worker tasks. RELEASE is the single GitHub delivery
+and Amplify handoff owner; other workers deliver local changes and evidence
+to ORCH. This assigns responsibility without changing terminal permissions. Record
+the task ID, repository, base SHA and owned paths before implementation.
+Use a branch/worktree for parallel writes. Preserve other people's changes.
+
+Web, Android and Chrome share this application. Runtime configuration is
+`public/pdao-config.js`. Agent Exchange remains a separate repository.
+Use publisher-native tools, existing authentication and the committed
+dependency lockfile. Locate local tools through
+`/home/x-pact/PrivateDAO-TOOLS/TOOLCHAINS.md` and `registry/` when available.
+
+The user's terminal permissions, AWS/Bedrock authentication, OpenAI provider,
+proxy at `127.0.0.1:3003` and existing sessions are outside these tasks.
+Keep credential values out of prompts, command arguments, logs and commits.
+
+Reproduce a failure, fix its cause, run the relevant existing checks, and
+submit the patch and actual results for review. Do not close broken features
+by disabling their checks. A failed or unavailable check remains explicit.
+Native security-tool reports, including Certora where applicable, are the
+security evidence; an agent review is not a security certificate.
+
+Public release/listing requires the current candidate's actual user Mainnet/
+production tests and acceptance, ORCH review, native security reports, and
+the applicable original publishing authorization. Preparing a private test
+artifact is a separate step. Cards remain real authenticated Early Access
+enrollment plus the card design; live issuance/funding is outside that scope.
