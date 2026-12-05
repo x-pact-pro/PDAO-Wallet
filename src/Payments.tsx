@@ -218,7 +218,8 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           <option value="privatepay">Protected USDC</option>
         </select></label>}
         <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} /></label>
-        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind }}
+        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
+          inputSchema: selectedService.input_schema }}
           inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}
           connectedWallets={connectedWallets}
           accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
