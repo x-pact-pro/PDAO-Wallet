@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">PrivateDAO Wallet</string>
-    <string name="title_activity_main">PrivateDAO Wallet</string>
+    <string name="app_name">PDAO Wallet</string>
+    <string name="title_activity_main">PDAO Wallet</string>
     <string name="package_name">com.pdaowallet</string>
     <string name="custom_url_scheme">com.pdaowallet</string>
 </resources>

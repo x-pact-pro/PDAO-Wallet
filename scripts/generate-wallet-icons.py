@@ -56,7 +56,7 @@ def svg_raster(png, path, size):
     encoded = base64.b64encode(png).decode('ascii')
     path.write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" role="img">\n'
-        '  <title>PrivateDAO Wallet</title>\n'
+        '  <title>PDAO Wallet</title>\n'
         f'  <image width="{size}" height="{size}" href="data:image/png;base64,{encoded}"/>\n'
         '</svg>\n', encoding='utf-8',
     )

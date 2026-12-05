@@ -883,7 +883,7 @@ function App() {
         </div>
         <EcosystemResources detailsRef={ecosystemResources} onToast={setToast} />
         </div>
-        <footer className="page-footer"><span>PrivateDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>USD price sources and timestamps in Markets</span></footer>
+        <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>USD price sources and timestamps in Markets</span></footer>
       </div>
     </main>
     <nav className="mobile-tabs" aria-label="Quick navigation" inert={mobileNav}>
@@ -942,7 +942,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     <section className="wallet-entry" aria-labelledby="wallet-entry-title">
       <div className="wallet-entry-heading">
         <h1 id="wallet-entry-title">Open your wallet.</h1>
-        <p>Connect a wallet you own or sign in to your PrivateDAO workspace.</p>
+        <p>Connect a wallet you own or sign in to PDAO Wallet.</p>
       </div>
       <picture className="wallet-entry-art">
         <source media="(max-width: 700px) and (max-resolution: 2dppx)" srcSet={`${import.meta.env.BASE_URL}assets/pdao-brand-hero-384.webp`} />
@@ -2040,7 +2040,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
         <button id="on-device-wallet-restore" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} /> Import recovery phrase</button>
       </div>
       {records.length > 0 && <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
-        <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PrivateDAO wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
+        <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PDAO Wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
         <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>
         <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>
         <div className="record-actions"><span>{verifiedWalletId === record.id ? <><i className="status-light live" /> Wallet unlocked locally</> : 'Encrypted on this device'}</span><button onClick={() => {
@@ -2102,9 +2102,9 @@ function ReceiveAddresses({ records, connectedWallets, onToast }: { records: Wal
   }, [records.length])
   const addresses = [
     ...records.flatMap(record => [
-      { id: `local-sol-${record.id}`, name: 'PrivateDAO wallet', network: 'Solana', address: record.solanaAddress },
+      { id: `local-sol-${record.id}`, name: 'PDAO Wallet', network: 'Solana', address: record.solanaAddress },
       ...(['Ethereum Mainnet', 'Base Mainnet', 'Arbitrum One'] as const).map(network => ({
-        id: `local-evm-${network}-${record.id}`, name: 'PrivateDAO wallet', network, address: record.evmAddress,
+        id: `local-evm-${network}-${record.id}`, name: 'PDAO Wallet', network, address: record.evmAddress,
       })),
     ]),
     ...connectedWallets.map(wallet => ({ id: wallet.id, name: wallet.name, network: externalWalletNetwork(wallet), address: wallet.address })),
@@ -2317,7 +2317,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
           : 'WalletConnect import is unavailable in this deployment. You can still watch a public address.'}</p>}
     </div>
     {window.PDAO_CONFIG.web3auth.enabled && <>
-      <div className="wallet-embedded-option"><div><b>PrivateDAO embedded wallet</b><small>Separate wallet creation with Web3Auth. It never starts after Auth0 sign-in.</small></div><button className="button-secondary" onClick={onConnectEmbedded} disabled={embeddedAttempt?.state === 'pending'} aria-describedby={embeddedAttempt?.state === 'failed' ? 'embedded-wallet-error' : undefined}>{embeddedAttempt?.state === 'pending' ? 'Connecting…' : 'Create or connect'}</button></div>
+    <div className="wallet-embedded-option"><div><b>PDAO embedded wallet</b><small>Separate wallet creation with Web3Auth. It never starts after Auth0 sign-in.</small></div><button className="button-secondary" onClick={onConnectEmbedded} disabled={embeddedAttempt?.state === 'pending'} aria-describedby={embeddedAttempt?.state === 'failed' ? 'embedded-wallet-error' : undefined}>{embeddedAttempt?.state === 'pending' ? 'Connecting…' : 'Create or connect'}</button></div>
       {embeddedAttempt?.state === 'failed' && <p id="embedded-wallet-error" className="wallet-provider-error" role="alert" dir="auto">{embeddedAttempt.message}</p>}
     </>}
     {!nativeAndroid && (compatibleSolana.length > 0 || evmProviders.length > 0 ? <div className="wallet-provider-columns">
@@ -2793,8 +2793,8 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
   useEffect(() => { if (open) composer.current?.focus() }, [open])
   const starters = [
     { emoji: '🧭', label: 'Guide me here', prompt: compact
-      ? `What can I do in the ${sectionLabel} section of PrivateDAO Wallet? Walk me through the available controls.`
-      : 'Help me find the right section in PrivateDAO Wallet. Ask me what I want to do.' },
+      ? `What can I do in the ${sectionLabel} section of PDAO Wallet? Walk me through the available controls.`
+      : 'Help me find the right section in PDAO Wallet. Ask me what I want to do.' },
     { emoji: '😄', label: 'Make me laugh', prompt: 'Tell me a dry joke about crypto.' },
     { emoji: '🧠', label: 'Think with me', prompt: 'Help me think through a decision. Ask what I’m weighing up.' },
     { emoji: '🪙', label: 'PDAO utility', prompt: 'What can I use the PDAO token for in the wallet today?' },

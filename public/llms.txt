@@ -1,6 +1,6 @@
 # PDAO Wallet
 
-> PDAO Wallet is the PrivateDAO web wallet for exploring Solana and Ethereum balances, reviewing swap quotes, and researching a trade with Ask PDAO. Open pdaowallet.com and choose “Explore privately without sign-in” to visit the workspace as a guest.
+> PDAO Wallet is a self-custody web wallet for exploring Solana and Ethereum balances, reviewing swap quotes, and researching a trade with Ask PDAO. Open pdaowallet.com and choose “Explore privately without sign-in” to visit the workspace as a guest.
 
 ## Explore the wallet
 

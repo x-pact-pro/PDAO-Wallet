@@ -68,7 +68,7 @@ export function initializeMobileWalletAdapter(): Promise<MobileWalletAdapterSetu
     let authorization: Authorization | undefined
     registerMwa({
       appIdentity: {
-        name: 'PrivateDAO Wallet',
+        name: 'PDAO Wallet',
         uri: hostedWalletOrigin,
         icon: 'icons/pdao-128.png',
       },

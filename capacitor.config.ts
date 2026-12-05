@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'com.pdaowallet',
-  appName: 'PrivateDAO Wallet',
+  appName: 'PDAO Wallet',
   webDir: 'dist',
   android: {
     allowMixedContent: false,

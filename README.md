@@ -1,4 +1,4 @@
-# PrivateDAO Wallet
+# PDAO Wallet
 
 The canonical wallet source repository selected by the project owner. One React
 and TypeScript application feeds the AWS Amplify web app, Linux browser install,

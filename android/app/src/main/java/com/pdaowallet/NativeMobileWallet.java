@@ -57,7 +57,7 @@ import java.util.concurrent.TimeoutException;
 public class NativeMobileWallet extends Plugin {
     private static final String IDENTITY = "https://main.d1yr54h1b2l04l.amplifyapp.com";
     private static final String ICON = "icons/pdao-128.png";
-    private static final String NAME = "PrivateDAO Wallet";
+    private static final String NAME = "PDAO Wallet";
     private static final String CHAIN = ProtocolContract.CHAIN_SOLANA_MAINNET;
     private static final int REQUEST_TIMEOUT_MS = 90_000;
     private static final int CAPABILITIES_TIMEOUT_SECONDS = 3;
@@ -418,7 +418,7 @@ public class NativeMobileWallet extends Plugin {
 
     private static void reject(PluginCall call, String code, Stage stage) {
         String message = "ERROR_WALLET_NOT_FOUND".equals(code)
-            ? "Install a compatible Solana wallet in the same Android profile as PrivateDAO Wallet."
+            ? "Install a compatible Solana wallet in the same Android profile as PDAO Wallet."
             : "Native wallet request did not complete.";
         call.reject(message, code, new JSObject().put("stage", stage.name()));
     }

@@ -1,4 +1,4 @@
-# Product requirements — PrivateDAO Wallet Atelier
+# Product requirements — PDAO Wallet
 
 **Status:** In progress
 

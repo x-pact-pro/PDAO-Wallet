@@ -37,7 +37,7 @@ const page = (statusCode, ok) => ({ statusCode, headers: {
 }, cookies: [`${COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`],
 body: '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
   '<title>PrivateDAO account import</title><h1>' + (ok ? 'Account read finished' : 'Account import was not completed') +
-  '</h1><p>Return to PrivateDAO Wallet to check this import. No signing or trading permission was requested.</p></html>' })
+  '</h1><p>Return to PDAO Wallet to check this import. No signing or trading permission was requested.</p></html>' })
 function completionPage(row, proof) {
   const result = page(200, false)
   const payload = { type: 'pdao-coinbase-complete', attemptId: row.id, proof }
@@ -55,7 +55,7 @@ function completionPage(row, proof) {
   if (row.surface === 'android') {
     const url = new URL(NATIVE_RETURN)
     url.search = new URLSearchParams({ pdao_cex_attempt: row.id, pdao_cex_proof: proof }).toString()
-    content = `<p><a href="${url.href.replaceAll('&', '&amp;')}">Return to PrivateDAO Wallet</a></p>`
+    content = `<p><a href="${url.href.replaceAll('&', '&amp;')}">Return to PDAO Wallet</a></p>`
   } else {
     // Only the wallet window that opened consent receives this one-use proof.
     // It is never exposed by the authenticated polling endpoint.
@@ -67,7 +67,7 @@ function completionPage(row, proof) {
     const returnUrl = new URL(row.returnOrigin + '/')
     returnUrl.hash = new URLSearchParams({ pdao_cex_attempt: row.id, pdao_cex_proof: proof }).toString()
     content = `<p>Return to the wallet window that opened Coinbase, then complete this import there.</p>` +
-      `<p>If the window could not be notified, <a href="${returnUrl.href.replaceAll('&', '&amp;')}">return to PrivateDAO Wallet</a>` +
+      `<p>If the window could not be notified, <a href="${returnUrl.href.replaceAll('&', '&amp;')}">return to PDAO Wallet</a>` +
       ' and open Wallets, then Import exchange account.</p>' + `<script>${script}</script>`
   }
   result.body = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +

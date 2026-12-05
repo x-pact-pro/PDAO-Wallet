@@ -2,10 +2,10 @@
 
 ## Candidate package
 
-The latest unsigned Firefox XPI, matching rebuildable source archive, SHA-256
-digests, and listing draft are kept in the workspace `release-artifacts/`
-directory beside this repository. The XPI is built with the repository's
-required Node.js `24.23.0` runtime.
+The current unsigned Firefox XPI and its source-review archive are kept in the
+versioned review folder on the Desktop. The XPI is built with the repository's
+required Node.js `24.23.0` runtime. It is a review candidate, not a Mozilla
+signed release.
 
 The candidate has passed the repository Firefox provider gate, SPR asset
 integrity gate, package preflight, and ZIP validation. Mozilla Add-ons signing
@@ -13,26 +13,47 @@ is not performed by the local package step.
 
 ## Mozilla lint review
 
-The byte-identical Firefox application build previously passed `web-ext lint`
-with **0 errors and 18 warnings**:
+Firefox candidate `1.0.424` passed `web-ext lint` with **0 errors and 18
+warnings**. The supplied AMO report separately shows 0 errors and 0 warnings
+in its Security, Extension, Localization, and Compatibility test panels.
 
-- The manifest and inline-script warnings refer to the hash-pinned private
-  proof sandbox bootstrap. The sandbox has no network access and allows
-  WebAssembly for the local proof worker.
-- React and Lit warnings refer to bundled framework template handling.
-- `Function`/`eval` warnings originate in bundled dependency compatibility
-  fallbacks. The required Firefox runtime does not use those fallbacks.
-- The dynamic-import warning refers to the bundled Stencil component loader.
+- The manifest warning is the custom CSP for the SPR prover's isolated sandbox.
+  Its CSP denies network access and allows only a hash-pinned bootstrap script,
+  a blob worker, and WebAssembly needed for local proof generation. Before the
+  worker starts, the bootstrap verifies the packaged worker, WASM, and key
+  against pinned SHA-256 digests. Keep these controls intact and explain them
+  during Mozilla review; removing them would change the privacy feature's
+  security boundary.
+- The `innerHTML` and dynamic-import warnings are in bundled React, Lit,
+  Stencil/MetaMask, and provider dependency code. The wallet source does not
+  directly assign user or provider text to `innerHTML`, use
+  `dangerouslySetInnerHTML`, or construct import paths from user input.
+- `Function`/`eval` warnings come from bundled dependency compatibility code,
+  including Persona and Socket.IO helpers. They do not evaluate wallet input
+  or transaction data.
 
-These warnings remain visible for Mozilla review.
+These are lint warnings, not proof of an exploitable vulnerability. Keep the
+lint report with the exact package and dependency versions for reviewer
+follow-up.
+
+## Current AMO status
+
+On 5 December 2026, the owner reported that Developer Hub marked the existing
+add-on listing **Disabled by Mozilla** and version `1.0.423` **Restricted**.
+The release workflow's AMO approval poll timed out after submission. New
+versions cannot be submitted while AMO keeps this state. Resolve the existing
+restriction through its review or appeal process before another release
+attempt; do not create a duplicate listing to work around it.
 
 ## Listing details
 
-- Name: **PrivateDAO Wallet**
+- Name: **PDAO Wallet**
 - Summary: **A self-custody wallet and market workspace for Solana and EVM networks.**
 - Gecko add-on ID: `pdaowallet-firefox-v2@pdaowallet.com`
-- This is a new listing identity. Existing installs using the retired ID will
-  not receive updates from this listing.
+- This ID is unchanged from the previous source-matched Firefox packages.
+  Keep it stable so an accepted update can reach installations of that same
+  add-on. Do not create a second listing or change the ID to work around the
+  current AMO restriction.
 - Coinbase account API authorization is not part of this candidate. Import a
   Coinbase Exchange balance-only CSV as a read-only snapshot, or watch a public
   Coinbase Wallet address. Neither option needs a Coinbase API key; neither
@@ -50,6 +71,11 @@ These warnings remain visible for Mozilla review.
 - The listed submission metadata, including the MIT version license and
   Firefox/Android category, is maintained in `.github/amo-metadata.json` and
   supplied by the production client-release workflow.
+- The workflow requires separate GitHub Actions secrets `AMO_API_KEY` (the
+  Mozilla JWT issuer/key ID) and `AMO_API_SECRET` (its signing secret). It also
+  requires repository variable `AMO_NETWORK_BLOCK_CLEARED=true`; set that only
+  after Mozilla confirms the current account/listing restriction is cleared.
+  The issuer alone is not a signed JWT and cannot replace the API secret.
 
 ## Rebuild
 
@@ -57,8 +83,8 @@ From the matching source archive:
 
 ```sh
 npm ci --no-audit
-npm run build:firefox
-python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
+PDAO_RELEASE_VERSION=1.0.424 npm run build:firefox
+PDAO_RELEASE_VERSION=1.0.424 python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
 ```
 
 ## Release flow

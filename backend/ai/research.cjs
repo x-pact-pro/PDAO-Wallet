@@ -10,8 +10,8 @@ const WALLET = 'https://main.d2iwf2bo6lci0r.amplifyapp.com';
 const TOKEN_UTILITY = 'https://pdaowallet.com/pdao-token.html';
 const HELIUS_PRIVACY = 'https://www.helius.dev/docs/privacy';
 const CARD_PAGES = [
-  { title: 'PrivateDAO Wallet Terms of Use: Card early access', url: `${WALLET}/terms.html` },
-  { title: 'PrivateDAO Wallet Privacy Policy: Card early access', url: `${WALLET}/privacy.html` },
+  { title: 'PDAO Wallet Terms of Use: Card early access', url: `${WALLET}/terms.html` },
+  { title: 'PDAO Wallet Privacy Policy: Card early access', url: `${WALLET}/privacy.html` },
 ];
 const HEADERS = { 'User-Agent': 'PrivateDAO-Wallet-Research/1.0 (+https://privatedao.org)' };
 const MAX_BYTES = 320_000;

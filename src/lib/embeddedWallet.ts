@@ -2,7 +2,7 @@ import type { Web3Auth } from '@web3auth/modal'
 import { connectSolanaWallet, getExistingEvmAccount, type ConnectedExternalWallet } from './externalWallets'
 
 type EmbeddedConnection = NonNullable<Web3Auth['connection']>
-const name = 'PrivateDAO embedded wallet'
+const name = 'PDAO embedded wallet'
 let sdk: Web3Auth | undefined
 let initialization: Promise<Web3Auth> | undefined
 

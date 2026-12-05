@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "PrivateDAO Wallet",
+  "name": "PDAO Wallet",
   "version": "1.0.1",
   "description": "Your self-custody wallet, markets and intelligence workspace.",
   "permissions": ["identity"],
@@ -37,7 +37,7 @@
     "128": "icons/pdao-128.png"
   },
   "action": {
-    "default_title": "Open PrivateDAO Wallet",
+    "default_title": "Open PDAO Wallet",
     "default_icon": {
       "16": "icons/pdao-16.png",
       "32": "icons/pdao-32.png",

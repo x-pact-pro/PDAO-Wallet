@@ -48,7 +48,7 @@ export function getAccountClient(projectId: string): Promise<AccountClient> {
       projectId, relayUrl, storage, customStoragePrefix: `pdao-watch-${crypto.randomUUID()}`,
       telemetryEnabled: false, logger: 'silent',
       metadata: {
-        name: 'PrivateDAO Wallet', url: metadataOrigin,
+        name: 'PDAO Wallet', url: metadataOrigin,
         description: 'Import a public address for read-only viewing.', icons: [`${metadataOrigin}/icons/pdao-128.png`],
       },
     })).catch(error => { clients.delete(projectId); throw error })

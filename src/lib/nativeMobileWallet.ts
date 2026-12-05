@@ -18,7 +18,7 @@ export type NativeMobileWalletProvider = Readonly<{ packageName: NativeMobileWal
 const stages = ['launch', 'association', 'authorize', 'capabilities', 'sign'] as const
 type NativeMobileWalletStage = typeof stages[number]
 const failureMessages = {
-  ERROR_WALLET_NOT_FOUND: 'Install a compatible Solana wallet in the same Android profile as PrivateDAO Wallet.',
+  ERROR_WALLET_NOT_FOUND: 'Install a compatible Solana wallet in the same Android profile as PDAO Wallet.',
   ERROR_MWA_ASSOCIATION: 'The wallet did not establish a secure Mobile Wallet Adapter session. Open and unlock the wallet, then retry.',
   ERROR_AUTHORIZATION_FAILED: 'The wallet did not authorize access. Review its approval or app verification screen.',
   ERROR_MWA_CHAIN: 'The wallet did not return a Solana mainnet account.',

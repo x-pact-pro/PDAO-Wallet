@@ -1,4 +1,4 @@
-PrivateDAO Wallet brings on-chain assets and financial activity into one considered workspace.
+PDAO Wallet brings on-chain assets and financial activity into one considered workspace.
 
 • Create or restore a wallet. Recovery phrases are encrypted locally with your passphrase.
 • Connect compatible wallets available in your browser or Android wallet environment.

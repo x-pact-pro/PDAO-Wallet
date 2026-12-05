@@ -198,7 +198,7 @@ async function createClient(projectId: string, origin: string) {
     projectId, relayUrl: 'wss://relay.walletconnect.org', storage, customStoragePrefix: `pdao-eth-sign-${crypto.randomUUID()}`,
     telemetryEnabled: false, logger: 'silent',
     metadata: {
-      name: 'PrivateDAO Wallet', url: origin, description: 'Review and approve transactions on a selected supported EVM Mainnet.',
+      name: 'PDAO Wallet', url: origin, description: 'Review and approve transactions on a selected supported EVM Mainnet.',
       icons: [`${origin}/icons/pdao-128.png`],
     },
   })

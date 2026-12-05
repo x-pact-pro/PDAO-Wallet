@@ -83,7 +83,7 @@ describe('Public research sources', () => {
     const sources = await researchSources('PDAO treasury', async () => response('<main>Loading wallet</main>', 'text/html'))
     expect(sources).toEqual([])
   })
-  it.each(['PrivateDAO Wallet Card early access', 'إصدار بطاقة محفظة برايفت داو بعد التسجيل المبكر'])(
+  it.each(['PDAO Wallet Card early access', 'إصدار بطاقة محفظة برايفت داو بعد التسجيل المبكر'])(
     'returns only the actual Wallet legal subsections for %s', async topic => {
       const calls: string[] = []
       const sources = await researchSources(topic, publisherFixture(calls))

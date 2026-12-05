@@ -1,6 +1,6 @@
 {
-  "name": "PrivateDAO Wallet",
-  "short_name": "PrivateDAO",
+  "name": "PDAO Wallet",
+  "short_name": "PDAO",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

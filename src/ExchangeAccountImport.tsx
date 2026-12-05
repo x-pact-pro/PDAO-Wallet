@@ -71,7 +71,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     if (!value || !mounted.current) return
     setConsent(value); setAttemptId(value.attemptId); setMode('account'); setProvider('coinbase')
     try { sessionStorage.setItem(accountImportAttemptKey(accountScope), value.attemptId) } catch { /* No consent proof is persisted. */ }
-    setError(''); setNotice('Coinbase consent returned. Complete the account import in your signed-in PrivateDAO workspace to read balances.')
+    setError(''); setNotice('Coinbase consent returned. Complete the account import in your signed-in PDAO Wallet to read balances.')
   }
   useEffect(() => {
     const returned = (event: MessageEvent) => acceptConsent(parseCoinbaseConsentMessage(event, popup.current))
@@ -134,7 +134,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     const checkIdentity = () => {
       signal.throwIfAborted()
       if (!mounted.current || !identity.current.isAuthenticated || identity.current.sub !== accountScope)
-        throw new Error('Sign in to the current PrivateDAO workspace before authorizing an account.')
+        throw new Error('Sign in to PDAO Wallet before authorizing an account.')
     }
     checkIdentity()
     if (window.PDAO_CONFIG.walletApi.origin !== EXCHANGE_ACCOUNT_API) throw new Error('Unknown wallet account API.')

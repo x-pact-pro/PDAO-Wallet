@@ -63,7 +63,7 @@ def check_firefox():
     if manifest != source or manifest.get("manifest_version") != 3 or manifest.get("version") != expected_version:
         raise ValueError("Firefox package must contain the reviewed MV3 manifest")
     if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "pdaowallet-firefox-v2@pdaowallet.com":
-        raise ValueError("Firefox package must use the new add-on listing identity")
+        raise ValueError("Firefox package must keep the established PDAO Wallet add-on ID")
     if manifest.get("background", {}).get("scripts") != ["open-wallet.js"]:
         raise ValueError("Firefox package must use its local background script")
     if "service_worker" in manifest.get("background", {}):

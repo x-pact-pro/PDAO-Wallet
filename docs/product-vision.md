@@ -1,4 +1,4 @@
-# PrivateDAO Wallet Atelier — Product Vision
+# PDAO Wallet — Product Vision
 
 **Status:** In progress
 

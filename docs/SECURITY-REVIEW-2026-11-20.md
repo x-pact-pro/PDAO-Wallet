@@ -1,4 +1,4 @@
-# PrivateDAO Wallet security and operations review
+# PDAO Wallet security and operations review
 
 Date: 2026-11-20  
 Scope: PDAO Wallet Experience web SPA, Chrome Extension build, Android Capacitor application, Auth0, Web3Auth, Descope boundary, Agent Exchange and PrivatePAY integration.
