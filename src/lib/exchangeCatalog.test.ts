@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId } from './exchangeCatalog'
+import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
 
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
@@ -46,5 +46,34 @@ describe('Exchange catalog presentation', () => {
       { id: 'external.verify' }, { id: privatePayServiceId }, { id: '' }, { currency: 'USDT' },
       { payment_network: 'base-mainnet' }, { privatepay_x402_available: false }, { privatepay_x402_available: undefined },
     ]) expect(firstPartyPaymentService({ ...paid, ...override })).toBe(false)
+  })
+
+  it('does not fill an anyOf input choice with an empty required string', () => {
+    const service = {
+      id: 'verify.basic',
+      input_schema: {
+        type: 'object',
+        properties: {
+          mint: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
+          asset: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
+          record: { type: 'object' },
+        },
+        anyOf: [{ required: ['mint'] }, { required: ['asset'] }, { required: ['record'] }],
+        additionalProperties: false,
+      },
+    }
+    expect(serviceInputTemplate(service)).toBe('{}')
+    expect(validateServiceInput(service.input_schema, '{}')).toContain('mint')
+    expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('Enter a value')
+    expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('valid Solana or EVM')
+    expect(validateServiceInput(service.input_schema, '{"mint":"So11111111111111111111111111111111111111112"}')).toBeUndefined()
+    expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
+  })
+
+  it('rejects malformed JSON and values with the wrong declared type', () => {
+    const schema = { type: 'object', properties: { amount: { type: 'number' } }, required: ['amount'] }
+    expect(validateServiceInput(schema, '{')).toContain('valid JSON')
+    expect(validateServiceInput(schema, '{"amount":"1"}')).toContain('must be number')
+    expect(validateServiceInput(schema, '{"amount":1}')).toBeUndefined()
   })
 })

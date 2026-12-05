@@ -144,6 +144,21 @@ describe('PrivatePAY buyer balance', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['PRIVATEPAY_AUTH_LOGIN_REJECTED', 403, /rejected the signed read-only login/i],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 403, /denied the protected balance read after login/i],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 422, /do not deposit again/i],
+  ])('shows a safe stage-specific message for %s', async (code, status, expected) => {
+    const request = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'GET'
+      ? Response.json(challenge(wallet))
+      : Response.json({ error: 'request_failed', code }, { status }))
+    const client = createPrivatePayBalanceClient(request)
+    const proof = await client.challenge(wallet, signal)
+    await expect(client.read(wallet, proof,
+      async current => signAsync(privatePayBalanceMessage(current, wallet), seed), signal)).rejects.toThrow(expected)
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
   it('offers setup without a payer and only enables reading for the selected signer', () => {
     const { connection, provider } = browserWallet()
     const owner = { accountScope: 'guest', walletId: 'external:test', payer: wallet }
