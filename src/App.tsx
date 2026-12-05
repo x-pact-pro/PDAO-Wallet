@@ -972,6 +972,9 @@ function changeText(change: number | null) {
 function marketTime(at: number) {
   return <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString()}</time>
 }
+function portfolioPriceProviderLabel(provider: 'alchemy' | 'lifi' | 'Jupiter') {
+  return provider === 'lifi' ? 'LI.FI' : provider === 'alchemy' ? 'Alchemy' : provider
+}
 function MarketPriceDetails({ coin }: { coin: Market }) {
   return <details className="market-price-evidence"><summary aria-label={`${coin.name} USD price sources`}>
     <b>{marketPriceText(coin)}</b><small>{marketStatusLabel(coin.status)}</small>
@@ -1240,14 +1243,14 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
                   {isOfficialCircleUsdc(token.network, token.contract) && <span className="portfolio-official-badge" title="Official Circle USDC contract" aria-label="Official Circle USDC"><ShieldCheck size={13} aria-hidden="true" />Official</span>}
                 </span><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small>
               </span></span>
-                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? 'LI.FI price is stale' : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? `${portfolioPriceProviderLabel(token.marketPrice.provider)} price is stale` : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
               <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}{token.decimals !== null && <><dt>Decimals</dt><dd>{token.decimals}</dd></>}
                 {isOfficialCircleUsdc(token.network, token.contract) && <><dt>Issuer</dt><dd>Circle · official USDC address</dd></>}
                 <dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
                 <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
-                {token.marketPrice && <><dt>USD per token</dt><dd>LI.FI · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
+                {token.marketPrice && <><dt>USD per token</dt><dd>{portfolioPriceProviderLabel(token.marketPrice.provider)} · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
             </details>)}
           </section>

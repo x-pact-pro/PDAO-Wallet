@@ -475,6 +475,53 @@ it('uses the authenticated Wallet Market API for Alchemy Solana tokens and pagin
   expect(requests.every(request => request.authorization === 'Bearer fixture-user-access-token')).toBe(true)
 })
 
+it('values Solana holdings with fresh authenticated Jupiter prices and backfills missing token metadata', async () => {
+  vi.stubGlobal('window', {
+    PDAO_CONFIG: {
+      publicRpc: { ethereumRpc: 'https://eth-mainnet.g.alchemy.com/fixture' },
+      walletApi: { origin: walletMarketApi, jupiterApi: true },
+    },
+  })
+  const getToken = vi.fn(async () => 'fixture-user-access-token')
+  const requests: string[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.origin === walletMarketApi) {
+      const body = JSON.parse(String(init?.body))
+      requests.push(body.action ?? body.network)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-user-access-token')
+      if (body.action === 'token-search') {
+        expect(body.query).toBe(mint)
+        return marketReply({
+          provider: 'jupiter', capturedAt: new Date().toISOString(),
+          tokens: [{
+            address: mint, name: 'USD Coin', symbol: 'USDC', decimals: 6,
+            image: 'https://static.jup.ag/token.png', priceUsd: 1,
+          }],
+        })
+      }
+      expect(body).toMatchObject({ network: 'solana', address: owner, page: 1 })
+      return marketReply({
+        network: 'solana-mainnet', address: owner, provider: 'alchemy-das', page: 1, total: 1,
+        assets: [{ mint, owner, balanceRaw: '25000001', decimals: 6, source: 'SPL Token' }],
+        capturedAt: new Date().toISOString(), partial: false,
+      })
+    }
+    if (url.hostname === 'api-public.streamflow.finance') return streamflowReply()
+    throw Error(`Unexpected portfolio request: ${url.href}`)
+  })
+
+  const result = await portfolio.readPortfolioTokens([owner], [], undefined, getToken)
+  const holding = result.tokens[0]
+  expect(holding).toMatchObject({
+    contract: mint, amount: '25.000001', name: 'USD Coin', symbol: 'USDC',
+    image: 'https://static.jup.ag/token.png',
+    marketPrice: { network: 'solana-mainnet', address: mint, priceUsd: 1, provider: 'Jupiter' },
+  })
+  expect(portfolio.valuePortfolioToken(holding).usd).toBeCloseTo(25.000001)
+  expect(requests).toEqual(['solana', 'token-search'])
+})
+
 it('does not send Solana token inventory to public RPCs when the Wallet API rejects authorization', async () => {
   vi.stubGlobal('window', {
     PDAO_CONFIG: {

@@ -1,5 +1,5 @@
 import bs58 from 'bs58'
-import { tokenImageUrl } from './contractPrices'
+import { readContractPrices, tokenImageUrl } from './contractPrices'
 import { createNativeRpc, solanaBalanceValue } from './nativeSend'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
 
@@ -43,8 +43,8 @@ export type PortfolioToken = {
   image?: string
   fallbackImage?: string
   marketPrice?: {
-    network: EvmPortfolioNetwork; address: string; priceUsd: number; observedAt: number
-    provider: 'alchemy' | 'lifi'
+    network: PortfolioNetwork; address: string; priceUsd: number; observedAt: number
+    provider: 'alchemy' | 'lifi' | 'Jupiter'
   }
   scaledUnits?: boolean
   streamflow?: boolean
@@ -945,13 +945,59 @@ async function readAlchemyEvmTokenBalances(
 export function valuePortfolioToken(token: PortfolioToken, now = Date.now()) {
   const fresh = freshPortfolioObservation(token.observedAt, now)
   const market = token.marketPrice
-  const marketPrice = market && token.network !== 'solana-mainnet' && market.network === token.network &&
+  const marketPrice = market && market.network === token.network &&
     market.address === token.contract && freshPortfolioObservation(market.observedAt, now) ? market.priceUsd : undefined
   const priceUsd = marketPrice
   const value = fresh && !token.scaledUnits && token.decimals !== null && token.amount !== null && priceUsd != null
     ? Number(token.amount) * priceUsd : null
   const usd = value !== null && Number.isFinite(value) && (value > 0 || token.raw === '0') ? value : null
   return { ...token, fresh, usd }
+}
+
+async function enrichSolanaMarketPrices(
+  tokens: PortfolioToken[], getToken: PortfolioGetToken | undefined, attempted: WeakSet<PortfolioToken>, signal?: AbortSignal,
+) {
+  if (!getToken) return 0
+  const rowsByMint = new Map<string, PortfolioToken[]>()
+  for (const token of tokens) {
+    if (token.network !== 'solana-mainnet' || token.decimals === null || attempted.has(token)) continue
+    const rows = rowsByMint.get(token.contract) ?? []
+    rows.push(token)
+    rowsByMint.set(token.contract, rows)
+  }
+  const entries = [...rowsByMint]
+  let unavailable = 0
+  for (let offset = 0; offset < entries.length; offset += PRICE_TOKEN_LIMIT) {
+    signal?.throwIfAborted()
+    const batch = entries.slice(offset, offset + PRICE_TOKEN_LIMIT)
+    try {
+      const prices = await readContractPrices(
+        batch.map(([address, rows]) => ({ network: 'solana' as const, address, decimals: rows[0]?.decimals })),
+        signal, getToken,
+      )
+      for (const [address, rows] of batch) {
+        const price = prices.find(item => item.address === address)
+        for (const row of rows) {
+          attempted.add(row)
+          if (!price) continue
+          if (!row.name && price.metadata?.name) row.name = price.metadata.name
+          if (!row.symbol && price.metadata?.symbol) row.symbol = price.metadata.symbol
+          if (!row.image && price.metadata?.imageUrl) row.image = tokenImageUrl(price.metadata.imageUrl)
+          if (price.status !== 'single-source' || price.priceUsd === null || price.observedAt === null) continue
+          row.marketPrice = {
+            network: 'solana-mainnet', address, priceUsd: price.priceUsd,
+            observedAt: price.observedAt, provider: 'Jupiter',
+          }
+        }
+        if (price?.status !== 'single-source') unavailable += rows.length
+      }
+    } catch {
+      signal?.throwIfAborted()
+      unavailable += batch.reduce((count, [, rows]) => count + rows.length, 0)
+      for (const [, rows] of batch) for (const row of rows) attempted.add(row)
+    }
+  }
+  return unavailable
 }
 
 async function enrichEvmMarketPrices(
@@ -1032,13 +1078,17 @@ export async function readPortfolioTokens(
   async function snapshot(evm: EthereumTokenBatch): Promise<TokenSnapshot> {
     // Token balances and identity come from Alchemy DAS / RPC. Do not make
     // portfolio completeness depend on DEX, oracle, or NFT marketplace APIs.
-    // LI.FI prices are optional valuation data for EVM holdings only.
-    const evmPricingFailures = await enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal)
+    // Jupiter and LI.FI prices are optional valuation data; balances remain visible if pricing is unavailable.
+    const [solanaPricingUnavailable, evmPricingFailures] = await Promise.all([
+      enrichSolanaMarketPrices(solanaHoldings, getToken, attempted, signal),
+      enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal),
+    ])
     const notes: string[] = []
     if (solanaInventory.authorizationRequired) notes.push('Sign in to load complete Solana token balances and metadata.')
     else if (solanaInventory.failed) notes.push(`Solana token reads were incomplete for ${solanaInventory.failed} ${solanaInventory.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
     if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
+    if (solanaPricingUnavailable) notes.push(`Jupiter did not return current prices for ${solanaPricingUnavailable} Solana token${solanaPricingUnavailable === 1 ? '' : 's'}; their balances remain visible.`)
     if (evmPricingFailures) notes.push(`LI.FI prices were unavailable for ${evmPricingFailures} EVM token batch${evmPricingFailures === 1 ? '' : 'es'}.`)
     if (evm.failed) {
       if (getToken) {
