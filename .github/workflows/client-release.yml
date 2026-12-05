@@ -250,6 +250,7 @@ jobs:
             --source-dir "$RUNNER_TEMP/firefox-source" \
             --artifacts-dir "$RUNNER_TEMP/firefox-signed" \
             --channel listed \
+            --amo-metadata "$GITHUB_WORKSPACE/.github/amo-metadata.json" \
             --api-key "$AMO_API_KEY" \
             --api-secret "$AMO_API_SECRET"
           test -n "$(find "$RUNNER_TEMP/firefox-signed" -maxdepth 1 -name '*.xpi' -print -quit)"

@@ -47,6 +47,9 @@ These warnings remain visible for Mozilla review.
 - Data categories declared by the manifest: authentication information,
   financial and payment information, and personally identifying information.
 - Support: the channel linked from `privatedao.org`.
+- The listed submission metadata, including the MIT version license and
+  Firefox/Android category, is maintained in `.github/amo-metadata.json` and
+  supplied by the production client-release workflow.
 
 ## Rebuild
 
@@ -58,15 +61,16 @@ npm run build:firefox
 python3 scripts/package-firefox.py /tmp/pdaowallet-firefox.xpi
 ```
 
-## Remaining release steps
+## Release flow
 
 1. The approved privacy policy is live at
    `https://pdaowallet.com/privacy.html` (verified 3 December 2026; effective
-   19 November 2026). Recheck that URL before submitting the listing.
-2. The account owner signs in to Mozilla Add-ons, uploads the XPI and matching
-   source archive, completes the data-collection disclosure, and submits the
-   listing. The account owner completes any CAPTCHA in the browser.
-3. Mozilla reviews and signs the package.
+   19 November 2026).
+2. The production client-release workflow submits the source-matched XPI to
+   Mozilla AMO using the listing metadata above. The owner must complete any
+   account CAPTCHA or approval prompt if Mozilla requires one.
+3. Mozilla reviews and signs the package; submission alone does not make it
+   publicly installable.
 4. Install the signed add-on in Firefox and Firefox for Android, then verify
    sign-in, wallet connection, and read-only portfolio behavior before
    announcing it. No local Android device is currently connected for this
