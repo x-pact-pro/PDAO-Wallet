@@ -4,6 +4,7 @@ import { getWalletProviderId, signWithExternalSolanaWallet, type ConnectedExtern
 import { exchangeInput, withExchangePaymentLock } from './lib/exchangePurchase'
 import { formatUsdc, PRIVATEPAY_RESOURCE } from './lib/privatepay'
 import type { WalletRecord } from './lib/walletVault'
+import type { NativeNetwork, NativeSendDraft } from './lib/nativeSend'
 import { merchantRecordKey, merchantStatus, openMerchantCheckout, parseExternalLink, prepareMerchantPayment, readMerchantOffer,
   canRetryMerchant, isCurrentMerchantPurchase, recordMerchantDispatch, reserveMerchant, restoreMerchantSignature, savedMerchantPurchases, signMerchantPayment,
   startNextMerchantPurchase, submitMerchantPayment, terminalMerchantStatus, type SavedMerchantPurchase, type ExternalLink, type MerchantOffer, type MerchantCheckout,
@@ -14,6 +15,7 @@ export type ExternalPrivatePayProps = {
   payer?: string
   treasury: string
   onOpenWalletConnect: (link: string) => void
+  onOpenAddressPayment: (draft: NativeSendDraft) => void
   localPayer?: WalletRecord
   externalPayer?: Extract<ConnectedExternalWallet, { chain: 'solana' }>
   onOpenExchange?: () => void
@@ -29,8 +31,11 @@ export default function ExternalPrivatePay(props: ExternalPrivatePayProps) {
 type Selection = MerchantOffer | SellerOffer | Extract<ExternalLink, { rail: 'walletconnect' }>
 type Payment = { key: string; checkout: MerchantCheckout; observation: MerchantStatus; dispatched?: string; retryable?: boolean; review?: MerchantReview; signed?: MerchantSignature }
 
-function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, localPayer, externalPayer }: ExternalPrivatePayProps & { scope?: string }) {
+function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenAddressPayment, onOpenExchange, localPayer, externalPayer }: ExternalPrivatePayProps & { scope?: string }) {
   const [link, setLink] = useState(''), [selection, setSelection] = useState<Selection>()
+  const [addressNetwork, setAddressNetwork] = useState<NativeNetwork>('solana')
+  const [recipientAddress, setRecipientAddress] = useState('')
+  const [recipientAmount, setRecipientAmount] = useState('')
   const [payment, setPayment] = useState<Payment>(), [jobId, setJobId] = useState('')
   const [input, setInput] = useState('{}'), [password, setPassword] = useState(''), [error, setError] = useState('')
   const [busy, setBusy] = useState(false), [purchases, setPurchases] = useState<SavedMerchantPurchase[]>([])
@@ -158,12 +163,33 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
   const merchant = selection?.rail === 'magicblock' ? selection : undefined
   const seller = selection?.rail === 'exchange' ? selection : undefined
   const canPrepare = payment?.observation.status === 'created' && !payment.observation.signature && !payment.dispatched && payment.observation.expiresAt > Date.now()
+  const addressAsset = addressNetwork === 'solana' ? 'SOL' : addressNetwork === 'arc' ? 'USDC' : 'ETH'
   return <section className="payment-form card-surface" aria-label="External service payment">
-    <h3>Pay a merchant link</h3>
+    <h3>Pay a service or any public address</h3>
+    <p>Browse registered global marketplace services, review a compatible merchant checkout link, or prepare a direct wallet transfer to a public address. Direct transfers are public and have no PDAO commission.</p>
+    {onOpenExchange && <button type="button" className="button-secondary" onClick={onOpenExchange}>Browse global marketplace services</button>}
     <form onSubmit={event => { event.preventDefault(); inspect(link) }}>
-      <label>Merchant payment link<input type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={500} value={link}
-        onChange={event => reset(event.target.value)} placeholder="Paste a MagicBlock, Agent Exchange or WalletConnect Pay link" /></label>
+      <label>Merchant or service payment link<input type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={500} value={link}
+        onChange={event => reset(event.target.value)} placeholder="Compatible MagicBlock, Agent Exchange or WalletConnect Pay link" /></label>
       <button type="submit" className="button-secondary" disabled={busy || !link}>Review link</button>
+    </form>
+    <form className="external-address-payment" onSubmit={event => {
+      event.preventDefault()
+      onOpenAddressPayment({ network: addressNetwork, to: recipientAddress.trim(), amount: recipientAmount.trim() })
+    }}>
+      <label>Network<select value={addressNetwork} disabled={busy} onChange={event => setAddressNetwork(event.target.value as NativeNetwork)}>
+        <option value="solana">Solana · SOL</option><option value="ethereum">Ethereum · ETH</option>
+        <option value="base">Base · ETH</option><option value="arbitrum">Arbitrum · ETH</option>
+        <option value="robinhood">Robinhood · ETH</option><option value="arc">Arc · USDC</option>
+      </select></label>
+      <label>Recipient address<input type="text" autoComplete="off" spellCheck={false} maxLength={64} value={recipientAddress}
+        onChange={event => setRecipientAddress(event.target.value)} placeholder="Paste a public address from any source" /></label>
+      <label>Amount ({addressAsset})<input type="text" inputMode="decimal" autoComplete="off" maxLength={80} value={recipientAmount}
+        onChange={event => setRecipientAmount(event.target.value)} placeholder="0.00" /></label>
+      <button type="submit" className="button-secondary" disabled={!recipientAddress.trim() || !recipientAmount.trim()}>
+        Review in wallet
+      </button>
+      <small>Wallet review shows the exact recipient, amount and network fee before signing. Direct address transfers are not private.</small>
     </form>
     {purchases.length > 0 && <label>Original MagicBlock checkouts<select value="" disabled={busy} onChange={event => {
       const original = purchases.find(row => row.id === event.target.value)
@@ -205,10 +231,13 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
     </>}
     {seller && <>
       <h4><bdi>{seller.title}</bdi></h4><dl><dt>Registered service</dt><dd><code>{seller.serviceId}</code></dd><dt>Seller payout address</dt><dd><code>{seller.payout}</code></dd>
-        <dt>Seller proceeds after delivery</dt><dd>{formatUsdc(seller.proceeds)} USDC</dd><dt>Exchange platform fee</dt><dd>{formatUsdc(seller.platform)} USDC</dd>
+        <dt>Seller receives after delivery</dt><dd>{formatUsdc(seller.proceeds)} USDC</dd>
+        <dt>Platform commission</dt><dd>{formatUsdc(seller.platform)} USDC · received by PDAO Wallet treasury <code>{seller.owner}</code></dd>
         <dt>Processing fee</dt><dd>{formatUsdc(seller.processing)} USDC</dd>
-        {seller.mode === 'privatepay' && <><dt>PrivateDAO PrivatePAY fee</dt><dd>{formatUsdc(seller.privatePayFee)} USDC</dd></>}
-        <dt>Total to Exchange treasury</dt><dd>{formatUsdc(seller.total)} USDC · <code>{seller.owner}</code></dd>
+        {seller.mode === 'privatepay' && <><dt>PDAO Wallet PrivatePAY fee</dt><dd>{formatUsdc(seller.privatePayFee)} USDC · received by PDAO Wallet treasury <code>{seller.owner}</code></dd></>}
+        <dt>Merchant / service provider payout address</dt><dd><code>{seller.payout}</code></dd>
+        <dt>Payment collection address (x402 payTo)</dt><dd><code>{seller.owner}</code></dd>
+        <dt>Total charged</dt><dd>{formatUsdc(seller.total)} USDC</dd>
         <dt>Network fees</dt><dd>{seller.mode === 'privatepay' ? 'Zero-fee rollup transfer. Shield funding has separate network fees.' : 'Network fee and account rent are reviewed separately in SOL.'}</dd></dl>
       {!jobId && <><label>Payment method<select value={seller.mode} disabled={busy} onChange={event => {
         const base = seller.url.split('?')[0]
