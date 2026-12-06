@@ -7,8 +7,8 @@ const EVM_NETWORKS = Object.freeze({
   "robinhood-mainnet": {
     chainId: "0x1237",
     label: "Robinhood Chain Mainnet",
+    alchemySlug: "robinhood-mainnet",
     env: "PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL",
-    defaultRpcUrl: "https://rpc.mainnet.chain.robinhood.com",
   },
 });
 
@@ -63,10 +63,11 @@ export function evmRpcUrl(config, network) {
   const normalizedNetwork = normalizeNetworkId(network);
   const definition = evmNetwork(normalizedNetwork);
   if (!definition) throw new Error(`unsupported EVM network: ${network}`);
+  if (config.alchemyApiKey && definition.alchemySlug) {
+    return `https://${definition.alchemySlug}.g.alchemy.com/v2/${config.alchemyApiKey}`;
+  }
   const explicit = config.evmRpcUrls?.[normalizedNetwork];
   if (explicit) return explicit;
-  if (definition.defaultRpcUrl) return definition.defaultRpcUrl;
-  if (config.alchemyApiKey && definition.alchemySlug) return `https://${definition.alchemySlug}.g.alchemy.com/v2/${config.alchemyApiKey}`;
   throw new Error(`RPC is not configured for ${network}`);
 }
 
@@ -102,7 +103,7 @@ async function rpcCall(url, method, params = []) {
 }
 
 async function alchemyData(config, network, method, params = []) {
-  if (!config.alchemyApiKey || config.evmRpcUrls?.[network]) return null;
+  if (!config.alchemyApiKey || !evmNetwork(network)?.alchemySlug) return null;
   try {
     return await rpcCall(evmRpcUrl(config, network), method, params);
   } catch {
@@ -121,7 +122,7 @@ async function read(config, network, method, params = []) {
   if (!cachedChain || cachedChain.expiresAt <= Date.now())
     rpcCache.set(chainKey, { value: chainId, expiresAt: Date.now() + 60000 });
   if (chainId.toLowerCase() !== definition.chainId) throw new Error(`chain ID mismatch for ${network}`);
-  const providerClass = config.evmRpcUrls?.[network] ? "configured-rpc" : "alchemy";
+  const providerClass = config.alchemyApiKey && definition.alchemySlug ? "alchemy" : "configured-rpc";
   const dataKey = cacheableMethods.has(method) ? `${network}:${method}:${JSON.stringify(params)}` : null;
   const cachedData = dataKey ? rpcCache.get(dataKey) : null;
   if (cachedData && cachedData.expiresAt > Date.now()) {

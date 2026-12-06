@@ -18,6 +18,11 @@ function alchemySolanaRpcUrl(apiKey) {
 }
 
 export function getConfig(env = process.env) {
+  const alchemyRpc = alchemySolanaRpcUrl(env.ALCHEMY_API_KEY);
+  const testRpcFixtureUrl =
+    env.AGENT_EXCHANGE_TEST_MODE === "true"
+      ? "https://api.mainnet-beta.solana.com"
+      : "";
   const evmRpcUrls = Object.fromEntries(
       [
         ["ethereum-mainnet", "PDAO_EVM_ETHEREUM_MAINNET_RPC_URL"],
@@ -40,9 +45,9 @@ export function getConfig(env = process.env) {
     pdaoMint: env.PDAO_MINT || "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
     cluster: "mainnet-beta",
     mainnetGenesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
-    rpcPrimary:
-      env.AGENT_GATEWAY_SOLANA_RPC_PRIMARY ||
-      "https://api.mainnet-beta.solana.com",
+    // Prefer the production Alchemy key when configured. Explicit provider
+    // URLs remain an emergency option when Alchemy is not configured.
+    rpcPrimary: alchemyRpc || env.AGENT_GATEWAY_SOLANA_RPC_PRIMARY || testRpcFixtureUrl,
     rpcWsPrimary: env.AGENT_GATEWAY_SOLANA_WS_PRIMARY || "",
     rpcSecretId:
       env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID ||
@@ -50,10 +55,8 @@ export function getConfig(env = process.env) {
     adminSecretId:
       env.AGENT_EXCHANGE_ADMIN_SECRET_ID || "pdao/agent-exchange/admin-smoke",
     adminSmokeToken: "",
-    rpcSecondary: env.AGENT_GATEWAY_SOLANA_RPC_SECONDARY || alchemySolanaRpcUrl(env.ALCHEMY_API_KEY),
-    rpcFallback:
-      env.AGENT_GATEWAY_SOLANA_RPC_FALLBACK ||
-      "https://api.mainnet-beta.solana.com",
+    rpcSecondary: env.AGENT_GATEWAY_SOLANA_RPC_SECONDARY || "",
+    rpcFallback: env.AGENT_GATEWAY_SOLANA_RPC_FALLBACK || "",
     alchemyApiKey: env.ALCHEMY_API_KEY || "",
     alchemySecretId: env.AGENT_EXCHANGE_ALCHEMY_SECRET_ID || "",
     evmRpcUrls,
@@ -249,13 +252,13 @@ export async function hydrateConfig(config, env = process.env) {
   const values = env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID
     ? parseSecret((await client.send(new GetSecretValueCommand({ SecretId: env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID }))).SecretString)
     : {};
-  if (values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY)
+  if (values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY && !values.ALCHEMY_API_KEY)
     config.rpcPrimary = values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY;
   if (values.AGENT_GATEWAY_SOLANA_WS_PRIMARY)
     config.rpcWsPrimary = values.AGENT_GATEWAY_SOLANA_WS_PRIMARY;
   if (values.ALCHEMY_API_KEY) {
     config.alchemyApiKey = values.ALCHEMY_API_KEY;
-    if (!config.rpcSecondary) config.rpcSecondary = alchemySolanaRpcUrl(values.ALCHEMY_API_KEY);
+    config.rpcPrimary = alchemySolanaRpcUrl(values.ALCHEMY_API_KEY);
   }
   if (values.JUPITER_API_KEY) config.jupiterApiKey = values.JUPITER_API_KEY;
   if (values.PDAO_JUPITER_API_KEY) config.jupiterApiKey = values.PDAO_JUPITER_API_KEY;
@@ -270,7 +273,7 @@ export async function hydrateConfig(config, env = process.env) {
     const alchemyValues = parseSecret(alchemy.SecretString);
     if (alchemyValues.ALCHEMY_API_KEY) {
       config.alchemyApiKey = alchemyValues.ALCHEMY_API_KEY;
-      if (!config.rpcSecondary) config.rpcSecondary = alchemySolanaRpcUrl(alchemyValues.ALCHEMY_API_KEY);
+      config.rpcPrimary = alchemySolanaRpcUrl(alchemyValues.ALCHEMY_API_KEY);
     }
     for (const [network, key] of [
       ["ethereum-mainnet", "PDAO_EVM_ETHEREUM_MAINNET_RPC_URL"],

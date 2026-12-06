@@ -157,13 +157,21 @@ test("direct service and provider calls normalize EVM network aliases", async ()
 test("Alchemy URLs are constructed without exposing the key in results", () => {
   const url = evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "base-mainnet");
   assert.equal(url, "https://base-mainnet.g.alchemy.com/v2/test-only-key");
-  assert.equal(getConfig({ ALCHEMY_API_KEY: "test-only-key" }).rpcSecondary, "https://solana-mainnet.g.alchemy.com/v2/test-only-key");
+  const config = getConfig({
+    ALCHEMY_API_KEY: "test-only-key",
+    AGENT_GATEWAY_SOLANA_RPC_PRIMARY: "https://stale-provider.example/rpc",
+  });
+  assert.equal(config.rpcPrimary, "https://solana-mainnet.g.alchemy.com/v2/test-only-key");
+  assert.equal(config.rpcSecondary, "");
+  assert.equal(config.rpcFallback, "");
+  assert.equal(getConfig({}).rpcPrimary, "");
+  assert.equal(getConfig({ AGENT_EXCHANGE_TEST_MODE: "true" }).rpcPrimary, "https://api.mainnet-beta.solana.com");
 });
 
-test("Robinhood Chain uses its documented RPC endpoint unless one is explicitly configured", () => {
+test("Alchemy takes precedence for Robinhood when the production key is available", () => {
   const endpoint = "https://rpc.example/robinhood";
   assert.equal(evmRpcUrl({ evmRpcUrls: { "robinhood-mainnet": endpoint } }, "robinhood:mainnet"), endpoint);
-  assert.equal(evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "robinhood-mainnet"), "https://rpc.mainnet.chain.robinhood.com");
+  assert.equal(evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "robinhood-mainnet"), "https://robinhood-mainnet.g.alchemy.com/v2/test-only-key");
   assert.equal(getConfig({ PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL: endpoint }).evmRpcUrls["robinhood-mainnet"], endpoint);
 });
 
