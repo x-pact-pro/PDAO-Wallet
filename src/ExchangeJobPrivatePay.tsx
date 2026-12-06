@@ -8,7 +8,7 @@ import { createJobPrivatePayClient, ExpiredPrivateJobQuote, jobInputHash, loadPr
 import { assertFresh, canonical, formatUsdc, PRIVATEPAY_ORIGIN, signPayment, type PaymentProof } from './lib/privatepay'
 import type { WalletRecord } from './lib/walletVault'
 
-type Props = { service: JobService; inputText: string; accountScope: string; payer: string; signerId?: string;
+type Props = { service: JobService; inputText: string; inputError?: string; accountScope: string; payer: string; signerId?: string;
   connectedWallets: readonly ConnectedExternalWallet[]; onOpenWallets: () => void }
 const client = createJobPrivatePayClient((url, options) => fetch(url, options))
 
@@ -94,7 +94,7 @@ function PurchasedResult({ job, receiptId, local, external, current }: {
   </section>
 }
 
-export default function ExchangeJobPrivatePay({ service, inputText, accountScope, payer, signerId, connectedWallets, onOpenWallets }: Props) {
+export default function ExchangeJobPrivatePay({ service, inputText, inputError, accountScope, payer, signerId, connectedWallets, onOpenWallets }: Props) {
   const [jobs, setJobs] = useState<JobPurchase[]>([])
   const [active, setActive] = useState('')
   const [observation, setObservation] = useState<JobObservation>()
@@ -181,6 +181,12 @@ export default function ExchangeJobPrivatePay({ service, inputText, accountScope
     return result
   }
   function start() {
+    let original: JobPurchase | undefined
+    try { original = loadPrivatePayJobs(localStorage, accountScope, service).find(unresolvedPrivatePayJob) }
+    catch { setMessage('Saved PrivatePAY jobs could not be read. Resolve local recovery storage before paying.'); return }
+    const canRecoverOriginal = Boolean(original && original.payer === payer && original.inputHash === inputHash &&
+      !original.buyerPricing && !original.submitted && !original.recovery && !original.observeOnly)
+    if (inputError && !canRecoverOriginal) { setMessage(inputError); return }
     void run(async signal => {
       await client.capability(service, signal)
       const saved = loadPrivatePayJobs(localStorage, accountScope, service)
@@ -270,7 +276,9 @@ export default function ExchangeJobPrivatePay({ service, inputText, accountScope
     </select></label>}
     {available && (!jobs.some(unresolvedPrivatePayJob) || pendingCreate) && <>
       {!payer && <p>Choose the Solana payer for this service.</p>}
-      <button type="button" className="button-secondary" disabled={busy || !payer || Boolean(pendingCreate && (!originalPayer || !matchesOriginalInput))} onClick={start}>
+      <button type="button" className="button-secondary" disabled={busy || !payer ||
+        Boolean(inputError && !(pendingCreate && originalPayer && matchesOriginalInput)) ||
+        Boolean(pendingCreate && (!originalPayer || !matchesOriginalInput))} onClick={start}>
         {pendingCreate ? 'Recover original private quote' : 'Create private job quote'}</button>
       {pendingCreate && <p>Recovery uses the same service input, payer and creation key.</p>}
     </>}

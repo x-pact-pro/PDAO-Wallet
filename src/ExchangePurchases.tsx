@@ -155,7 +155,6 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
 
   function start() {
     if (!service || usePrivatePay || pendingSameService || (service.kind === 'paid' && !payer)) return
-    if (inputError) { setMessage(inputError); return }
     void run('start', async signal => withExchangePaymentLock(`create:${accountScope}:${service.id}`, async () => {
       const existing = readExchangePurchases(window.localStorage, accountScope)
         .find(item => item.serviceId === service.id && pendingPurchase(item, observations[item.jobId]))
@@ -167,9 +166,17 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       }
       const input = exchangeInput(inputText)
       const exchange = createExchangePurchaseClient()
+      const previousAttempt = readExchangeCreate(window.localStorage, accountScope, service.id)
+      if (createPending && !previousAttempt) {
+        throw new Error('The original Exchange request is missing. Check saved jobs before starting another request.')
+      }
+      const replayReservation = previousAttempt
+        ? reserveExchangeCreate(window.localStorage, accountScope, service.id, input, previousAttempt.idempotent, service.kind === 'paid' ? payer : undefined)
+        : undefined
+      if (inputError && !replayReservation) throw new Error(inputError)
       const supported = await exchange.idempotency(signal, service.seller)
       if (service.seller && !supported) throw new SellerCheckoutUnavailable('Recoverable seller checkout is currently unavailable.')
-      const { attempt, replay } = reserveExchangeCreate(window.localStorage, accountScope, service.id, input, supported, service.kind === 'paid' ? payer : undefined)
+      const { attempt, replay } = replayReservation ?? reserveExchangeCreate(window.localStorage, accountScope, service.id, input, supported, service.kind === 'paid' ? payer : undefined)
       setCreatePending(true)
       if (replay && (!attempt.idempotent || !supported)) {
         throw new Error('This Exchange request could not be recovered safely. Check saved jobs before contacting support.')
@@ -341,14 +348,17 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       </select></label> : <p>Connect a Solana signing wallet or use an on-device wallet to pay.</p>}
       <button type="button" className="text-action" disabled={!!activity} onClick={onOpenWallets}>Open Wallets</button>
     </div>}
-    {service && usePrivatePay && inputError && <p role="alert" className="form-error">{inputError}</p>}
-    {service && usePrivatePay && !inputError && <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText}
-      accountScope={accountScope} payer={payer ?? ''} signerId={payerId} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />}
+    {service && usePrivatePay && <>
+      {inputError && <p role="alert" className="form-error">{inputError}</p>}
+      <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText} inputError={inputError}
+        accountScope={accountScope} payer={payer ?? ''} signerId={payerId} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />
+    </>}
     {service && !usePrivatePay && <div className="service-run-side">
       {inputError && <p role="alert" className="form-error">{inputError}</p>}
       {pendingSameService ? <button className="button-secondary" type="button" disabled={!!activity}
         onClick={() => check(pendingSameService)}>Check original {service.title} job</button>
-        : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start} disabled={!!activity || Boolean(inputError) || (service.kind === 'paid' && !payer)}>
+        : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start}
+          disabled={!!activity || Boolean(inputError && !createPending) || (service.kind === 'paid' && !payer)}>
           {activity === 'start' ? 'Starting…' : createPending ? 'Recover original service request' :
             service.kind === 'paid' ? service.seller ? 'Create exact seller quote' : 'Create exact quote' : 'Run free service'}<ArrowRight size={15} />
         </button>}

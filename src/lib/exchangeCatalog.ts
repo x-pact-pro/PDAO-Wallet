@@ -94,6 +94,19 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
   if (!inputSchema) return
 
   const root = value as Record<string, unknown>
+  const matchesType = (candidate: unknown, expected: unknown): boolean => {
+    const types = Array.isArray(expected) ? expected : [expected]
+    return types.some(type => {
+      if (type === 'null') return candidate === null
+      if (type === 'string') return typeof candidate === 'string'
+      if (type === 'object') return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate)
+      if (type === 'array') return Array.isArray(candidate)
+      if (type === 'number') return typeof candidate === 'number' && Number.isFinite(candidate)
+      if (type === 'integer') return typeof candidate === 'number' && Number.isSafeInteger(candidate)
+      if (type === 'boolean') return typeof candidate === 'boolean'
+      return false
+    })
+  }
   const objectSchemaError = (schema: Record<string, unknown>, candidate: Record<string, unknown>): string | undefined => {
     const schemaProperties = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
       ? schema.properties as Record<string, unknown> : {}
@@ -114,19 +127,15 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
       const property = rawProperty as Record<string, unknown>
       const entry = candidate[name]
       const type = property.type
-      const matchesType = type === undefined || type === 'string' && typeof entry === 'string' ||
-        type === 'object' && Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry) ||
-        type === 'array' && Array.isArray(entry) ||
-        type === 'number' && typeof entry === 'number' && Number.isFinite(entry) ||
-        type === 'integer' && typeof entry === 'number' && Number.isSafeInteger(entry) ||
-        type === 'boolean' && typeof entry === 'boolean'
-      if (!matchesType) return `“${name}” must be ${String(type)}.`
-      if (typeof entry === 'string' && (name === 'mint' || name === 'asset') &&
-        property.pattern === '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$') {
-        if (!entry.trim()) return `Enter a value for “${name}” before running this service.`
-        if (!/^(?:[1-9A-HJ-NP-Za-km-z]{32,88}|0x[0-9a-fA-F]{40})$/.test(entry)) {
-          return `Enter a valid Solana or EVM contract address for “${name}”.`
-        }
+      if (type !== undefined && !matchesType(entry, type)) {
+        const expected = Array.isArray(type) ? type.join(' or ') : String(type)
+        return `“${name}” must be ${expected}.`
+      }
+      if (typeof entry === 'string' && typeof property.pattern === 'string') {
+        let pattern: RegExp
+        try { pattern = new RegExp(property.pattern) }
+        catch { return `The validation rule for “${name}” is unavailable. Refresh the service catalog before continuing.` }
+        if (!pattern.test(entry)) return `“${name}” does not match the required format.`
       }
       if (typeof entry === 'string' && typeof property.minLength === 'number' && entry.length < property.minLength) {
         return `“${name}” needs at least ${property.minLength} characters.`

@@ -65,8 +65,8 @@ describe('Exchange catalog presentation', () => {
     expect(serviceInputTemplate(service)).toBe('{}')
     expect(serviceInputTemplate({ input_schema: { properties: { mint: null, record: { type: 'object' } } } })).toBe('{}')
     expect(validateServiceInput(service.input_schema, '{}')).toContain('mint')
-    expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('Enter a value')
-    expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('valid Solana or EVM')
+    expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('required format')
+    expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('required format')
     expect(validateServiceInput(service.input_schema, '{"mint":"So11111111111111111111111111111111111111112"}')).toBeUndefined()
     expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
   })
@@ -76,5 +76,20 @@ describe('Exchange catalog presentation', () => {
     expect(validateServiceInput(schema, '{')).toContain('valid JSON')
     expect(validateServiceInput(schema, '{"amount":"1"}')).toContain('must be number')
     expect(validateServiceInput(schema, '{"amount":1}')).toBeUndefined()
+  })
+
+  it('accepts declared union types and checks patterns for every field name', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        transaction: { type: ['object', 'string'] },
+        inputMint: { type: 'string', pattern: '^mint_[a-z]+$' },
+      },
+      additionalProperties: false,
+    }
+    expect(validateServiceInput(schema, '{"transaction":{"recentBlockhash":"abc"},"inputMint":"mint_sol"}')).toBeUndefined()
+    expect(validateServiceInput(schema, '{"transaction":"serialized","inputMint":"mint_usdc"}')).toBeUndefined()
+    expect(validateServiceInput(schema, '{"transaction":[],"inputMint":"mint_sol"}')).toContain('must be object or string')
+    expect(validateServiceInput(schema, '{"transaction":"serialized","inputMint":"not-a-mint"}')).toContain('required format')
   })
 })
