@@ -91,7 +91,8 @@ describe('PrivatePAY buyer balance', () => {
     expect(request).toHaveBeenCalledTimes(2)
     if (local) {
       await expect(signPrivatePayBalanceChallenge(local, 'incorrect', proof, signal)).rejects.toThrow(/unlock/i)
-      await expect(signPrivatePayBalanceChallenge({ ...local, solanaAddress: wallet }, 'test only', proofFor(wallet), signal)).rejects.toThrow(/address mismatch/)
+      await expect(signPrivatePayBalanceChallenge({ ...local, solanaAddress: wallet }, 'test only', proofFor(wallet), signal))
+        .rejects.toThrow(/address mismatch|does not match the protected balance owner/i)
     }
   })
 
