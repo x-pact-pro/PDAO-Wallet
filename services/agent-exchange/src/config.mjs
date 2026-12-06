@@ -17,6 +17,24 @@ function alchemySolanaRpcUrl(apiKey) {
   return apiKey ? `https://solana-mainnet.g.alchemy.com/v2/${apiKey}` : "";
 }
 
+export function applySolanaRpcSecret(config, values) {
+  if (
+    values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY &&
+    !values.ALCHEMY_API_KEY &&
+    !config.alchemyApiKey
+  ) {
+    config.rpcPrimary = values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY;
+  }
+  if (values.AGENT_GATEWAY_SOLANA_WS_PRIMARY) {
+    config.rpcWsPrimary = values.AGENT_GATEWAY_SOLANA_WS_PRIMARY;
+  }
+  if (values.ALCHEMY_API_KEY) {
+    config.alchemyApiKey = values.ALCHEMY_API_KEY;
+    config.rpcPrimary = alchemySolanaRpcUrl(values.ALCHEMY_API_KEY);
+  }
+  return config;
+}
+
 export function getConfig(env = process.env) {
   const alchemyRpc = alchemySolanaRpcUrl(env.ALCHEMY_API_KEY);
   const testRpcFixtureUrl =
@@ -252,14 +270,7 @@ export async function hydrateConfig(config, env = process.env) {
   const values = env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID
     ? parseSecret((await client.send(new GetSecretValueCommand({ SecretId: env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID }))).SecretString)
     : {};
-  if (values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY && !values.ALCHEMY_API_KEY)
-    config.rpcPrimary = values.AGENT_GATEWAY_SOLANA_RPC_PRIMARY;
-  if (values.AGENT_GATEWAY_SOLANA_WS_PRIMARY)
-    config.rpcWsPrimary = values.AGENT_GATEWAY_SOLANA_WS_PRIMARY;
-  if (values.ALCHEMY_API_KEY) {
-    config.alchemyApiKey = values.ALCHEMY_API_KEY;
-    config.rpcPrimary = alchemySolanaRpcUrl(values.ALCHEMY_API_KEY);
-  }
+  applySolanaRpcSecret(config, values);
   if (values.JUPITER_API_KEY) config.jupiterApiKey = values.JUPITER_API_KEY;
   if (values.PDAO_JUPITER_API_KEY) config.jupiterApiKey = values.PDAO_JUPITER_API_KEY;
   for (const [network, key] of [
