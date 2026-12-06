@@ -119,22 +119,23 @@ async function alchemyData(config, network, method, params = []) {
 }
 
 async function read(config, network, method, params = []) {
-  const definition = evmNetwork(network);
-  const url = evmRpcUrl(config, network);
-  const chainKey = `${network}:eth_chainId`;
+  const normalizedNetwork = normalizeNetworkId(network);
+  const definition = evmNetwork(normalizedNetwork);
+  const url = evmRpcUrl(config, normalizedNetwork);
+  const chainKey = `${normalizedNetwork}:eth_chainId`;
   const cachedChain = rpcCache.get(chainKey);
   const chainId = cachedChain && cachedChain.expiresAt > Date.now()
     ? (rpcStats.cacheHits++, cachedChain.value)
     : await rpcCall(url, "eth_chainId");
   if (!cachedChain || cachedChain.expiresAt <= Date.now())
     rpcCache.set(chainKey, { value: chainId, expiresAt: Date.now() + 60000 });
-  if (chainId.toLowerCase() !== definition.chainId) throw new Error(`chain ID mismatch for ${network}`);
-  const providerClass = config.evmRpcUrls?.[network]
+  if (chainId.toLowerCase() !== definition.chainId) throw new Error(`chain ID mismatch for ${normalizedNetwork}`);
+  const providerClass = config.evmRpcUrls?.[normalizedNetwork]
     ? "configured-rpc"
     : config.alchemyApiKey && definition.alchemySlug
       ? "alchemy"
       : "configured-rpc";
-  const dataKey = cacheableMethods.has(method) ? `${network}:${method}:${JSON.stringify(params)}` : null;
+  const dataKey = cacheableMethods.has(method) ? `${normalizedNetwork}:${method}:${JSON.stringify(params)}` : null;
   const cachedData = dataKey ? rpcCache.get(dataKey) : null;
   if (cachedData && cachedData.expiresAt > Date.now()) {
     rpcStats.cacheHits += 1;

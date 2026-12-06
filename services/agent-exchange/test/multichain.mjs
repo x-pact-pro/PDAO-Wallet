@@ -129,6 +129,7 @@ test("direct service and provider calls normalize EVM network aliases", async ()
       eth_getCode: "0x6000",
       eth_call: "0x" + "0".repeat(64),
       eth_blockNumber: "0x10",
+      eth_gasPrice: "0x3b9aca00",
     }[method];
     response.setHeader("content-type", "application/json");
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
@@ -149,6 +150,8 @@ test("direct service and provider calls normalize EVM network aliases", async ()
     });
     assert.equal(viaIntelligence.network, "base-mainnet");
     assert.equal(evmRpcUrl(config, "base:mainnet"), `http://127.0.0.1:${port}`);
+    const health = await evmHealth({ ...config, alchemyApiKey: "test-only-key" }, "base:mainnet");
+    assert.equal(health.provider, "configured-rpc");
   } finally {
     server.close();
   }
