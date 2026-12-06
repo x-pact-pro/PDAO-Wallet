@@ -77,14 +77,14 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   useEffect(() => {
     let active = true
     void import('./lib/walletVault').then(module => module.listWallets()).then(records => {
-      if (active) setWallets(records)
+      if (active) setWallets(records.filter(record => record.solanaAddress))
     }).catch(() => { if (active) setLocalError('Local wallet storage could not be read.') })
     return () => { active = false }
   }, [])
   useEffect(() => {
     if (!payerId) {
       const first = connectedWallets.find(wallet => wallet.chain === 'solana')
-      if (wallets[0]) setPayerId(`local:${wallets[0].id}`)
+      if (wallets[0]?.solanaAddress) setPayerId(`local:${wallets[0].id}`)
       else if (first) setPayerId(`external:${first.id}`)
     }
   }, [payerId, wallets, connectedWallets])
@@ -195,7 +195,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       </div>
       <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
         <option value="">Select a Solana wallet</option>
-        {wallets.map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PrivateDAO · {wallet.solanaAddress.slice(0, 8)}…{wallet.solanaAddress.slice(-6)}</option>)}
+        {wallets.filter(wallet => wallet.solanaAddress).map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PDAO Wallet · {wallet.solanaAddress.slice(0, 8)}…{wallet.solanaAddress.slice(-6)}</option>)}
         {connectedWallets.filter(wallet => wallet.chain === 'solana').map(wallet => <option key={wallet.id} value={`external:${wallet.id}`}>{wallet.name} · {wallet.address.slice(0, 8)}…{wallet.address.slice(-6)}</option>)}
       </select>{payer && <small className="payer-address">{payer}</small>}</label>
       {!payer && <div className="wallet-needed"><span>Connect or select a Solana wallet to pay.</span><button className="text-action" onClick={() => onNavigate('wallet')}>Open wallets <ArrowUpRight size={14} /></button></div>}
@@ -218,7 +218,8 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           <option value="privatepay">Protected USDC</option>
         </select></label>}
         <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} /></label>
-        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind }}
+        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
+          inputSchema: selectedService.input_schema }}
           inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}
           connectedWallets={connectedWallets}
           accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
