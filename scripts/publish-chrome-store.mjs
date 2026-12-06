@@ -5,6 +5,35 @@ const API_ROOT = 'https://chromewebstore.googleapis.com/v2'
 const UPLOAD_ROOT = 'https://chromewebstore.googleapis.com/upload/v2'
 const OAUTH_URL = 'https://oauth2.googleapis.com/token'
 
+function safeProviderDetail(value) {
+  return String(value)
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, '[redacted JWT]')
+    .replace(/\bya29\.[\w.-]+/g, '[redacted OAuth token]')
+    .replace(/\b1\/\/[\w.-]+/g, '[redacted OAuth token]')
+    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|authorization)(["'=:\s]+)[^,\s"'}]+/gi, '$1$2[redacted]')
+    .replace(/https?:\/\/\S+/gi, '[URL]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 400)
+}
+
+function providerErrorMessage(payload) {
+  const error = payload?.error
+  if (!error || typeof error !== 'object') return ''
+  const details = []
+  if (typeof error.status === 'string') details.push(error.status)
+  if (typeof error.code === 'number') details.push(`code ${error.code}`)
+  if (typeof error.message === 'string') details.push(error.message)
+  if (Array.isArray(error.errors)) {
+    for (const item of error.errors) {
+      if (item && typeof item.message === 'string') details.push(item.message)
+      if (item && typeof item.reason === 'string') details.push(`reason ${item.reason}`)
+    }
+  }
+  return safeProviderDetail(details.join('; '))
+}
+
 export function chromeStoreUrls(publisherId, extensionId) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(publisherId) || !/^[a-p]{32}$/.test(extensionId)) {
     throw new Error('Invalid Chrome Web Store publisher or extension ID.')
@@ -18,7 +47,16 @@ export function chromeStoreUrls(publisherId, extensionId) {
 }
 
 async function responseJson(response, label) {
-  if (!response.ok) throw new Error(`${label} failed with HTTP ${response.status}.`)
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    let detail = ''
+    try {
+      detail = providerErrorMessage(JSON.parse(body))
+    } catch {
+      detail = ''
+    }
+    throw new Error(`${label} failed with HTTP ${response.status}.${detail ? ` ${detail}` : ''}`)
+  }
   return response.json()
 }
 
