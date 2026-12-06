@@ -81,8 +81,8 @@ const networkName = (network: NativeNetwork) => network === 'solana' ? 'Solana M
 const transferNetwork = (chain: NativeChain, network?: NativeNetwork): NativeNetwork => network ?? (chain === 'solana' ? 'solana' : 'ethereum')
 const evmTransferNetwork = (network: NativeNetwork) => network === 'solana' ? 'ethereum' : network
 
-export function SendNative({ records, connectedWallets, initialDraft }: {
-  records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[]; initialDraft?: NativeSendDraft
+export function SendNative({ records, connectedWallets, initialDraft, onClearInitialDraft }: {
+  records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[]; initialDraft?: NativeSendDraft; onClearInitialDraft?: () => void
 }) {
   const draftChain = initialDraft && (initialDraft.network === 'solana' ? 'solana' : 'evm')
   const [network, setNetwork] = useState<NativeNetwork>(initialDraft?.network ?? 'solana')
@@ -329,6 +329,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
 
   function nextTransfer() {
     if (!pending || (status !== 'confirmed' && status !== 'failed')) return
+    onClearInitialDraft?.()
     void run(async () => {
       await navigator.locks.request(nativePendingKey, () => clearNativePending(window.localStorage, pending.id))
       window.dispatchEvent(new Event(nativePendingKey))

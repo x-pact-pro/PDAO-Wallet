@@ -87,8 +87,19 @@ export function createPrivatePayBalanceClient(fetchImpl: typeof fetch = fetch, t
         body: payload ? JSON.stringify(payload) : undefined, signal: bounded, cache: 'no-store',
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       })
-      if (response.status === 422 && payload) throw new Error('MagicBlock could not read this wallet’s shielded USDC account.')
-      if (response.status !== 200) throw new Error(`The Exchange could not complete this read (HTTP ${response.status}).`)
+      if (response.status !== 200) {
+        const failure = object(await response.json().catch(() => ({})))
+        if (failure.code === 'PRIVATEPAY_AUTH_LOGIN_REJECTED') {
+          throw new Error('MagicBlock rejected the signed read-only login. The wallet did not submit a transaction; check the selected account and try the balance read again.')
+        }
+        if (failure.code === 'PRIVATEPAY_PRIVATE_BALANCE_REJECTED') {
+          throw new Error('MagicBlock denied the protected balance read after login. Check this same account’s Shielded USDC in MagicBlock One. No deposit or payment was sent; do not deposit again to troubleshoot this read.')
+        }
+        if (response.status === 422 && payload) {
+          throw new Error('MagicBlock could not read this wallet’s existing shielded USDC account. No deposit or payment was sent; check the same account in MagicBlock One.')
+        }
+        throw new Error(`The Exchange could not complete this read (HTTP ${response.status}).`)
+      }
       const data = object(await response.json())
       bounded.throwIfAborted()
       return data

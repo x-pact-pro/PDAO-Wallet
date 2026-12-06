@@ -185,6 +185,7 @@ function App() {
   const [routeHash, setRouteHash] = useState(() => window.location.hash)
   const section = sectionFromHash(routeHash)
   const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
+  const [paymentSendDraft, setPaymentSendDraft] = useState<NativeSendDraft>()
   const invalidEntry = entry?.kind === 'invalid'
   const [welcome, setWelcome] = useState(!sessionStorage.getItem('pdao-entered'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
@@ -582,6 +583,7 @@ function App() {
   const currentMeta = sectionMeta[section]
 
   const changeSection = (id: Section) => {
+    if (id !== 'wallet') setPaymentSendDraft(undefined)
     if (window.location.hash !== `#${id}`) window.location.hash = id
     setRouteHash(`#${id}`)
     setAskOpen(false)
@@ -848,7 +850,8 @@ function App() {
           state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory}
           refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
         {section === 'wallet' && !invalidEntry && <Wallets
-          initialSendDraft={entry?.kind === 'send' ? entry.draft : undefined}
+          initialSendDraft={paymentSendDraft ?? (entry?.kind === 'send' ? entry.draft : undefined)}
+          onClearInitialSendDraft={() => setPaymentSendDraft(undefined)}
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           onViewBalances={() => changeSection('overview')}
           connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime}
@@ -860,7 +863,7 @@ function App() {
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
         />}
         {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
-        {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
+        {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} onOpenAddressPayment={draft => { setPaymentSendDraft(draft); changeSection('wallet') }} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
         {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
           if (authEnvironmentMismatch) { setToast('Dock sign-in is unavailable until production identity is configured.'); return }
@@ -1961,6 +1964,7 @@ function Exchange({ services, totals, state, query, setQuery, category, setCateg
   </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">The selected marketplace service receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
     <ExchangePurchases key={accountScope} accountScope={accountScope} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} inputText={inputText}
       service={selected?.id && canRun ? { id: selected.id, title: selected.title ?? selected.name ?? selected.id, kind: paid ? 'paid' : 'free',
+        inputSchema: selected.input_schema,
         ...(supportedSeller ? { seller: true as const, catalogPrice: terms?.label } : {}) } : undefined} />
     {state === 'live' ? <div className="service-grid">{services.map((service, index) => <ServiceCard key={service.id ?? index} service={service} onSelect={selectService} />)}{!services.length && <div className="table-empty">No catalog entries match this filter.</div>}</div> : <div className="service-empty card-surface"><Compass size={25} /><b>{state === 'loading' ? 'Loading live service catalog' : 'Could not reach the live catalog'}</b><p>Catalog details and prices come from the marketplace provider.</p><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Try again</button></div>}</div>
 }
@@ -1973,8 +1977,9 @@ function ServiceCard({ service, onSelect }: { service: Service; onSelect: (servi
   return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live marketplace service.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
 }
 
-function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
+function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onClearInitialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
   initialSendDraft?: NativeSendDraft
+  onClearInitialSendDraft: () => void
   onToast: (message: string) => void
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
@@ -2070,7 +2075,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
         </div>
       </Suspense>}
     </details>
-    <SendNative key={initialSendDraft ? `${initialSendDraft.network}:${initialSendDraft.to}:${initialSendDraft.amount}` : 'manual'} records={records} connectedWallets={connectedWallets} initialDraft={initialSendDraft} />
+    <SendNative key={initialSendDraft ? `${initialSendDraft.network}:${initialSendDraft.to}:${initialSendDraft.amount}` : 'manual'} records={records} connectedWallets={connectedWallets} initialDraft={initialSendDraft} onClearInitialDraft={onClearInitialSendDraft} />
     <ReceiveAddresses records={records} connectedWallets={connectedWallets} onToast={onToast} />
     {action && <LocalWalletDialog action={action} onClose={() => setAction(null)} onSaved={record => {
       setRecords(existing => [...existing, record])

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
+import { validateServiceInput } from './lib/exchangeCatalog'
 import { formatUsdc, PRIVATEPAY_ORIGIN } from './lib/privatepay'
 import ExchangeJobPrivatePay from './ExchangeJobPrivatePay'
 import {
@@ -12,7 +13,7 @@ import {
 import type { WalletRecord } from './lib/walletVault'
 
 type Props = {
-  service?: { id: string; title: string; kind: 'free' | 'paid'; seller?: true; catalogPrice?: string }
+  service?: { id: string; title: string; kind: 'free' | 'paid'; seller?: true; catalogPrice?: string; inputSchema?: Record<string, unknown> }
   inputText: string
   selectedPayerId?: string
   paymentMethod?: PaymentMethod
@@ -60,6 +61,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const operation = useRef<{ kind: Operation; abort: AbortController } | undefined>(undefined)
   const currentWallets = useRef(connectedWallets)
   const serviceId = service?.id
+  const inputError = service ? validateServiceInput(service.inputSchema, inputText) : undefined
   const purchase = purchases.find(item => item.jobId === activeId)
   const observed = purchase ? observations[purchase.jobId] : undefined
   const external = connectedWallets.filter(canSign)
@@ -153,6 +155,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
 
   function start() {
     if (!service || usePrivatePay || pendingSameService || (service.kind === 'paid' && !payer)) return
+    if (inputError) { setMessage(inputError); return }
     void run('start', async signal => withExchangePaymentLock(`create:${accountScope}:${service.id}`, async () => {
       const existing = readExchangePurchases(window.localStorage, accountScope)
         .find(item => item.serviceId === service.id && pendingPurchase(item, observations[item.jobId]))
@@ -338,12 +341,14 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       </select></label> : <p>Connect a Solana signing wallet or use an on-device wallet to pay.</p>}
       <button type="button" className="text-action" disabled={!!activity} onClick={onOpenWallets}>Open Wallets</button>
     </div>}
-    {service && usePrivatePay && <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText}
+    {service && usePrivatePay && inputError && <p role="alert" className="form-error">{inputError}</p>}
+    {service && usePrivatePay && !inputError && <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText}
       accountScope={accountScope} payer={payer ?? ''} signerId={payerId} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />}
     {service && !usePrivatePay && <div className="service-run-side">
+      {inputError && <p role="alert" className="form-error">{inputError}</p>}
       {pendingSameService ? <button className="button-secondary" type="button" disabled={!!activity}
         onClick={() => check(pendingSameService)}>Check original {service.title} job</button>
-        : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start} disabled={!!activity || (service.kind === 'paid' && !payer)}>
+        : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start} disabled={!!activity || Boolean(inputError) || (service.kind === 'paid' && !payer)}>
           {activity === 'start' ? 'Starting…' : createPending ? 'Recover original service request' :
             service.kind === 'paid' ? service.seller ? 'Create exact seller quote' : 'Create exact quote' : 'Run free service'}<ArrowRight size={15} />
         </button>}

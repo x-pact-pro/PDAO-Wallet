@@ -3,6 +3,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowUpRight, LockKeyhole, ShieldCheck } from 'lucide-react'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
+import type { NativeSendDraft } from './lib/nativeSend'
 import { canonical, formatUsdc, type PaymentOwner } from './lib/privatepay'
 import { PRIVATEPAY_STATUS_ENDPOINT, createPrivatePayClient, createPrivatePayStatusReader, signExternalPrivatePayStatus, type PrivatePayStatusSigner } from './lib/privatepayClient'
 import { openPrivatePayRecovery } from './lib/privatepayRecovery'
@@ -22,6 +23,7 @@ type Props = {
   onToast: (message: string) => void
   onNavigate: (section: 'wallet' | 'exchange') => void
   connectedWallets: ConnectedExternalWallet[]
+  onOpenAddressPayment: (draft: NativeSendDraft) => void
   services: ExchangeCatalogService[]
   catalogState: 'loading' | 'live' | 'unavailable'
   onRefreshCatalog: () => void
@@ -33,7 +35,7 @@ const emptySnapshot = () => emptyState
 const noSubscribe = () => () => {}
 type Session = ReturnType<typeof createPrivatePaySession>
 
-export default function Payments({ onToast, onNavigate, connectedWallets, services, catalogState, onRefreshCatalog, statusEndpoint = PRIVATEPAY_STATUS_ENDPOINT, initialIntent }: Props) {
+export default function Payments({ onToast, onNavigate, connectedWallets, onOpenAddressPayment, services, catalogState, onRefreshCatalog, statusEndpoint = PRIVATEPAY_STATUS_ENDPOINT, initialIntent }: Props) {
   const { user, isAuthenticated, isLoading } = useAuth0()
   const privateEntry = initialIntent?.rail === 'privatepay' && initialIntent.service === privatePayServiceId
   const entryLink = initialIntent?.rail === 'walletconnect' && isWalletConnectPayEntryLink(initialIntent.link) ? initialIntent.link : undefined
@@ -218,7 +220,8 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           <option value="privatepay">Protected USDC</option>
         </select></label>}
         <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} /></label>
-        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind }}
+        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
+          inputSchema: selectedService.input_schema }}
           inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}
           connectedWallets={connectedWallets}
           accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
@@ -252,7 +255,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
     </section>
-    <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenExchange={() => onNavigate('exchange')}
+    <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenAddressPayment={onOpenAddressPayment} onOpenExchange={() => onNavigate('exchange')}
       onOpenWalletConnect={link => { if (isWalletConnectPayEntryLink(link)) setWalletConnectRequest({ link }) }} />
     {!entryLink && walletConnectPanel}
   </div>
