@@ -10,6 +10,7 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from android_web_assets import check_android_assets
+from package_chrome_store import package as package_chrome_store
 
 
 def package_directory(source, destination):
@@ -118,7 +119,7 @@ def main(output):
     output.mkdir(mode=0o700)
     web_files = package_directory(Path("dist"), output / "web.zip")
     check_chrome()
-    package_directory(Path("dist-chrome"), output / "chrome-mv3.zip")
+    package_chrome_store(Path("dist-chrome"), output / "chrome-mv3.zip")
     check_firefox()
     package_directory(Path("dist-firefox"), output / "firefox-mv3.xpi")
 

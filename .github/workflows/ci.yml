@@ -47,6 +47,7 @@ jobs:
           npm test
           node --test scripts/release-version.test.mjs
           node --test scripts/publish-chrome-store.test.mjs
+          python3 scripts/test-package-chrome-store.py
           python3 scripts/test-verify-client-release.py
           node --test scripts/android-candidate-smoke.test.mjs
           python3 scripts/test-android-web-assets.py

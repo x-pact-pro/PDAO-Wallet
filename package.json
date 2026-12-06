@@ -23,6 +23,7 @@
     "android:open": "cap open android",
     "prebuild:chrome": "npm run provider:gate -- --surface chrome && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build:chrome": "node scripts/build-chrome.mjs",
+    "package:chrome-store": "python3 scripts/package_chrome_store.py",
     "prebuild:firefox": "npm run provider:gate -- --surface firefox && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build:firefox": "node scripts/build-firefox.mjs"
   },
