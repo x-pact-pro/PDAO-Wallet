@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { executeEvmService, evmHealth, evmRpcUrl, evmRuntimeStats } from "../src/evm.mjs";
 import { derivedTreasuryTokenAccount, mintEvidence, readRpc, solanaHealth, swapQuote, simulateSolanaTransaction, verifyPayment } from "../src/solana.mjs";
-import { getConfig } from "../src/config.mjs";
+import { applySolanaRpcSecret, getConfig } from "../src/config.mjs";
 import { enforceRateLimit, rateLimitKey, resetRuntimeControls } from "../src/runtime-controls.mjs";
 import { researchAsset, researchReport, explainTransaction, portfolioIntelligence } from "../src/intelligence.mjs";
 import { marketData } from "../src/market.mjs";
@@ -129,6 +129,7 @@ test("direct service and provider calls normalize EVM network aliases", async ()
       eth_getCode: "0x6000",
       eth_call: "0x" + "0".repeat(64),
       eth_blockNumber: "0x10",
+      eth_gasPrice: "0x3b9aca00",
     }[method];
     response.setHeader("content-type", "application/json");
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
@@ -149,6 +150,8 @@ test("direct service and provider calls normalize EVM network aliases", async ()
     });
     assert.equal(viaIntelligence.network, "base-mainnet");
     assert.equal(evmRpcUrl(config, "base:mainnet"), `http://127.0.0.1:${port}`);
+    const health = await evmHealth({ ...config, alchemyApiKey: "test-only-key" }, "base:mainnet");
+    assert.equal(health.provider, "configured-rpc");
   } finally {
     server.close();
   }
@@ -157,14 +160,46 @@ test("direct service and provider calls normalize EVM network aliases", async ()
 test("Alchemy URLs are constructed without exposing the key in results", () => {
   const url = evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "base-mainnet");
   assert.equal(url, "https://base-mainnet.g.alchemy.com/v2/test-only-key");
-  assert.equal(getConfig({ ALCHEMY_API_KEY: "test-only-key" }).rpcSecondary, "https://solana-mainnet.g.alchemy.com/v2/test-only-key");
+  assert.equal(
+    evmRpcUrl(
+      {
+        alchemyApiKey: "test-only-key",
+        evmRpcUrls: { "base-mainnet": "https://configured.example/base" },
+      },
+      "base-mainnet",
+    ),
+    "https://configured.example/base",
+  );
+  const config = getConfig({
+    ALCHEMY_API_KEY: "test-only-key",
+    AGENT_GATEWAY_SOLANA_RPC_PRIMARY: "https://stale-provider.example/rpc",
+  });
+  assert.equal(config.rpcPrimary, "https://solana-mainnet.g.alchemy.com/v2/test-only-key");
+  assert.equal(config.rpcSecondary, "");
+  assert.equal(config.rpcFallback, "");
+  assert.equal(getConfig({}).rpcPrimary, "");
+  assert.equal(getConfig({ AGENT_EXCHANGE_TEST_MODE: "true" }).rpcPrimary, "https://api.mainnet-beta.solana.com");
 });
 
-test("Robinhood Chain uses its documented RPC endpoint unless one is explicitly configured", () => {
+test("Alchemy is the Robinhood default and preserves an explicit RPC override", () => {
   const endpoint = "https://rpc.example/robinhood";
   assert.equal(evmRpcUrl({ evmRpcUrls: { "robinhood-mainnet": endpoint } }, "robinhood:mainnet"), endpoint);
-  assert.equal(evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "robinhood-mainnet"), "https://rpc.mainnet.chain.robinhood.com");
+  assert.equal(evmRpcUrl({ alchemyApiKey: "test-only-key", evmRpcUrls: {} }, "robinhood-mainnet"), "https://robinhood-mainnet.g.alchemy.com/v2/test-only-key");
   assert.equal(getConfig({ PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL: endpoint }).evmRpcUrls["robinhood-mainnet"], endpoint);
+});
+
+test("a configured Alchemy key cannot be displaced by a legacy Solana RPC secret", () => {
+  const config = getConfig({ ALCHEMY_API_KEY: "test-only-key" });
+  applySolanaRpcSecret(config, {
+    AGENT_GATEWAY_SOLANA_RPC_PRIMARY: "https://legacy-provider.example/rpc",
+  });
+  assert.equal(config.rpcPrimary, "https://solana-mainnet.g.alchemy.com/v2/test-only-key");
+
+  const legacyOnly = getConfig({});
+  applySolanaRpcSecret(legacyOnly, {
+    AGENT_GATEWAY_SOLANA_RPC_PRIMARY: "https://configured.example/solana",
+  });
+  assert.equal(legacyOnly.rpcPrimary, "https://configured.example/solana");
 });
 
 test("malformed runtime numeric settings fall back to bounded safe values", () => {

@@ -7,8 +7,8 @@ const EVM_NETWORKS = Object.freeze({
   "robinhood-mainnet": {
     chainId: "0x1237",
     label: "Robinhood Chain Mainnet",
+    alchemySlug: "robinhood-mainnet",
     env: "PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL",
-    defaultRpcUrl: "https://rpc.mainnet.chain.robinhood.com",
   },
 });
 
@@ -65,9 +65,16 @@ export function evmRpcUrl(config, network) {
   if (!definition) throw new Error(`unsupported EVM network: ${network}`);
   const explicit = config.evmRpcUrls?.[normalizedNetwork];
   if (explicit) return explicit;
-  if (definition.defaultRpcUrl) return definition.defaultRpcUrl;
-  if (config.alchemyApiKey && definition.alchemySlug) return `https://${definition.alchemySlug}.g.alchemy.com/v2/${config.alchemyApiKey}`;
+  if (config.alchemyApiKey && definition.alchemySlug) {
+    return `https://${definition.alchemySlug}.g.alchemy.com/v2/${config.alchemyApiKey}`;
+  }
   throw new Error(`RPC is not configured for ${network}`);
+}
+
+function alchemyRpcUrl(config, network) {
+  const definition = evmNetwork(network);
+  if (!config.alchemyApiKey || !definition?.alchemySlug) return null;
+  return `https://${definition.alchemySlug}.g.alchemy.com/v2/${config.alchemyApiKey}`;
 }
 
 async function rpcCall(url, method, params = []) {
@@ -102,27 +109,33 @@ async function rpcCall(url, method, params = []) {
 }
 
 async function alchemyData(config, network, method, params = []) {
-  if (!config.alchemyApiKey || config.evmRpcUrls?.[network]) return null;
+  const url = alchemyRpcUrl(config, network);
+  if (!url) return null;
   try {
-    return await rpcCall(evmRpcUrl(config, network), method, params);
+    return await rpcCall(url, method, params);
   } catch {
     return null;
   }
 }
 
 async function read(config, network, method, params = []) {
-  const definition = evmNetwork(network);
-  const url = evmRpcUrl(config, network);
-  const chainKey = `${network}:eth_chainId`;
+  const normalizedNetwork = normalizeNetworkId(network);
+  const definition = evmNetwork(normalizedNetwork);
+  const url = evmRpcUrl(config, normalizedNetwork);
+  const chainKey = `${normalizedNetwork}:eth_chainId`;
   const cachedChain = rpcCache.get(chainKey);
   const chainId = cachedChain && cachedChain.expiresAt > Date.now()
     ? (rpcStats.cacheHits++, cachedChain.value)
     : await rpcCall(url, "eth_chainId");
   if (!cachedChain || cachedChain.expiresAt <= Date.now())
     rpcCache.set(chainKey, { value: chainId, expiresAt: Date.now() + 60000 });
-  if (chainId.toLowerCase() !== definition.chainId) throw new Error(`chain ID mismatch for ${network}`);
-  const providerClass = config.evmRpcUrls?.[network] ? "configured-rpc" : "alchemy";
-  const dataKey = cacheableMethods.has(method) ? `${network}:${method}:${JSON.stringify(params)}` : null;
+  if (chainId.toLowerCase() !== definition.chainId) throw new Error(`chain ID mismatch for ${normalizedNetwork}`);
+  const providerClass = config.evmRpcUrls?.[normalizedNetwork]
+    ? "configured-rpc"
+    : config.alchemyApiKey && definition.alchemySlug
+      ? "alchemy"
+      : "configured-rpc";
+  const dataKey = cacheableMethods.has(method) ? `${normalizedNetwork}:${method}:${JSON.stringify(params)}` : null;
   const cachedData = dataKey ? rpcCache.get(dataKey) : null;
   if (cachedData && cachedData.expiresAt > Date.now()) {
     rpcStats.cacheHits += 1;
