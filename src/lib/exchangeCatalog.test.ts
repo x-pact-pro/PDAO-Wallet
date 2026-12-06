@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId } from './exchangeCatalog'
+import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
 
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
@@ -46,5 +46,50 @@ describe('Exchange catalog presentation', () => {
       { id: 'external.verify' }, { id: privatePayServiceId }, { id: '' }, { currency: 'USDT' },
       { payment_network: 'base-mainnet' }, { privatepay_x402_available: false }, { privatepay_x402_available: undefined },
     ]) expect(firstPartyPaymentService({ ...paid, ...override })).toBe(false)
+  })
+
+  it('does not fill an anyOf input choice with an empty required string', () => {
+    const service = {
+      id: 'verify.basic',
+      input_schema: {
+        type: 'object',
+        properties: {
+          mint: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
+          asset: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
+          record: { type: 'object' },
+        },
+        anyOf: [{ required: ['mint'] }, { required: ['asset'] }, { required: ['record'] }],
+        additionalProperties: false,
+      },
+    }
+    expect(serviceInputTemplate(service)).toBe('{}')
+    expect(serviceInputTemplate({ input_schema: { properties: { mint: null, record: { type: 'object' } } } })).toBe('{}')
+    expect(validateServiceInput(service.input_schema, '{}')).toContain('mint')
+    expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('required format')
+    expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('required format')
+    expect(validateServiceInput(service.input_schema, '{"mint":"So11111111111111111111111111111111111111112"}')).toBeUndefined()
+    expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
+  })
+
+  it('rejects malformed JSON and values with the wrong declared type', () => {
+    const schema = { type: 'object', properties: { amount: { type: 'number' } }, required: ['amount'] }
+    expect(validateServiceInput(schema, '{')).toContain('valid JSON')
+    expect(validateServiceInput(schema, '{"amount":"1"}')).toContain('must be number')
+    expect(validateServiceInput(schema, '{"amount":1}')).toBeUndefined()
+  })
+
+  it('accepts declared union types and checks patterns for every field name', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        transaction: { type: ['object', 'string'] },
+        inputMint: { type: 'string', pattern: '^mint_[a-z]+$' },
+      },
+      additionalProperties: false,
+    }
+    expect(validateServiceInput(schema, '{"transaction":{"recentBlockhash":"abc"},"inputMint":"mint_sol"}')).toBeUndefined()
+    expect(validateServiceInput(schema, '{"transaction":"serialized","inputMint":"mint_usdc"}')).toBeUndefined()
+    expect(validateServiceInput(schema, '{"transaction":[],"inputMint":"mint_sol"}')).toContain('must be object or string')
+    expect(validateServiceInput(schema, '{"transaction":"serialized","inputMint":"not-a-mint"}')).toContain('required format')
   })
 })

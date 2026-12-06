@@ -74,26 +74,90 @@ export function catalogCounts(services: CatalogTerms[]) {
 
 export function serviceInputTemplate(service: ExchangeCatalogService): string {
   const schema = service.input_schema as {
-    properties?: Record<string, { enum?: unknown[]; type?: unknown }>
+    properties?: Record<string, { default?: unknown; type?: unknown }>
     required?: unknown
-    anyOf?: Array<{ required?: unknown }>
   } | undefined
   const properties = schema?.properties ?? {}
-  const required = Array.isArray(schema?.required) ? schema.required.filter((name): name is string => typeof name === 'string') : []
-  const alternative = schema?.anyOf?.find(item => Array.isArray(item.required))?.required
-  const alternativeName = Array.isArray(alternative) ? alternative.find((name): name is string => typeof name === 'string') : undefined
-  const names = [...new Set([...required, ...(alternativeName ? [alternativeName] : [])])]
-  if (!names.length && properties.record) names.push('record')
   const input: Record<string, unknown> = {}
-  for (const name of names) {
-    const property = properties[name]
-    const option = property?.enum?.find(value => typeof value === 'string')
-    if (option !== undefined) input[name] = option
-    else if (property?.type === 'object') input[name] = {}
-    else if (property?.type === 'array') input[name] = []
-    else input[name] = ''
+  for (const [name, property] of Object.entries(properties)) {
+    if (!property || typeof property !== 'object' || Array.isArray(property)) continue
+    if (Object.hasOwn(property, 'default')) input[name] = property.default
   }
   return JSON.stringify(input, null, 2)
+}
+
+export function validateServiceInput(inputSchema: Record<string, unknown> | undefined, text: string): string | undefined {
+  let value: unknown
+  try { value = JSON.parse(text) }
+  catch { return 'Enter valid JSON before running this service.' }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'Service input must be a JSON object.'
+  if (!inputSchema) return
+
+  const root = value as Record<string, unknown>
+  const matchesType = (candidate: unknown, expected: unknown): boolean => {
+    const types = Array.isArray(expected) ? expected : [expected]
+    return types.some(type => {
+      if (type === 'null') return candidate === null
+      if (type === 'string') return typeof candidate === 'string'
+      if (type === 'object') return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate)
+      if (type === 'array') return Array.isArray(candidate)
+      if (type === 'number') return typeof candidate === 'number' && Number.isFinite(candidate)
+      if (type === 'integer') return typeof candidate === 'number' && Number.isSafeInteger(candidate)
+      if (type === 'boolean') return typeof candidate === 'boolean'
+      return false
+    })
+  }
+  const objectSchemaError = (schema: Record<string, unknown>, candidate: Record<string, unknown>): string | undefined => {
+    const schemaProperties = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
+      ? schema.properties as Record<string, unknown> : {}
+    const required = Array.isArray(schema.required)
+      ? schema.required.filter((name): name is string => typeof name === 'string') : []
+    for (const name of required) {
+      if (!Object.hasOwn(candidate, name)) return `This service requires the “${name}” field.`
+      if (typeof candidate[name] === 'string' && !candidate[name].trim()) {
+        return `Enter a value for “${name}” before running this service.`
+      }
+    }
+    if (schema.additionalProperties === false) {
+      const unexpected = Object.keys(candidate).find(name => !Object.hasOwn(schemaProperties, name))
+      if (unexpected) return `“${unexpected}” is not an input field for this service.`
+    }
+    for (const [name, rawProperty] of Object.entries(schemaProperties)) {
+      if (!Object.hasOwn(candidate, name) || !rawProperty || typeof rawProperty !== 'object' || Array.isArray(rawProperty)) continue
+      const property = rawProperty as Record<string, unknown>
+      const entry = candidate[name]
+      const type = property.type
+      if (type !== undefined && !matchesType(entry, type)) {
+        const expected = Array.isArray(type) ? type.join(' or ') : String(type)
+        return `“${name}” must be ${expected}.`
+      }
+      if (typeof entry === 'string' && typeof property.pattern === 'string') {
+        let pattern: RegExp
+        try { pattern = new RegExp(property.pattern) }
+        catch { return `The validation rule for “${name}” is unavailable. Refresh the service catalog before continuing.` }
+        if (!pattern.test(entry)) return `“${name}” does not match the required format.`
+      }
+      if (typeof entry === 'string' && typeof property.minLength === 'number' && entry.length < property.minLength) {
+        return `“${name}” needs at least ${property.minLength} characters.`
+      }
+      if (Array.isArray(property.enum) && !property.enum.some(option => option === entry)) {
+        return `Choose a supported value for “${name}”.`
+      }
+    }
+    if (Array.isArray(schema.anyOf)) {
+      const alternatives = schema.anyOf.filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+      if (alternatives.length && !alternatives.some(alternative => !objectSchemaError(alternative, candidate))) {
+        const fields = [...new Set(alternatives.flatMap(alternative =>
+          Array.isArray(alternative.required) ? alternative.required.filter((name): name is string => typeof name === 'string') : []))]
+        return fields.length
+          ? `Enter at least one non-empty field: ${fields.map(name => `“${name}”`).join(', ')}.`
+          : 'Service input does not meet any accepted input format.'
+      }
+    }
+    return
+  }
+  return objectSchemaError(inputSchema, root)
 }
 
 export function firstPartyPaymentService(service: ExchangeCatalogService) {

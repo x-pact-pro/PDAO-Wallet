@@ -91,7 +91,8 @@ describe('PrivatePAY buyer balance', () => {
     expect(request).toHaveBeenCalledTimes(2)
     if (local) {
       await expect(signPrivatePayBalanceChallenge(local, 'incorrect', proof, signal)).rejects.toThrow(/unlock/i)
-      await expect(signPrivatePayBalanceChallenge({ ...local, solanaAddress: wallet }, 'test only', proofFor(wallet), signal)).rejects.toThrow(/unlocked wallet/)
+      await expect(signPrivatePayBalanceChallenge({ ...local, solanaAddress: wallet }, 'test only', proofFor(wallet), signal))
+        .rejects.toThrow(/address mismatch|does not match the protected balance owner/i)
     }
   })
 
@@ -142,6 +143,21 @@ describe('PrivatePAY buyer balance', () => {
     await expect(createPrivatePayBalanceClient(request).read(wallet, proofFor(wallet),
       async p => signAsync(privatePayBalanceMessage(p, wallet), seed), signal)).rejects.toThrow(/did not verify/)
     expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['PRIVATEPAY_AUTH_LOGIN_REJECTED', 403, /rejected the signed read-only login/i],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 403, /denied the protected balance read after login/i],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 422, /do not deposit again/i],
+  ])('shows a safe stage-specific message for %s', async (code, status, expected) => {
+    const request = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'GET'
+      ? Response.json(challenge(wallet))
+      : Response.json({ error: 'request_failed', code }, { status }))
+    const client = createPrivatePayBalanceClient(request)
+    const proof = await client.challenge(wallet, signal)
+    await expect(client.read(wallet, proof,
+      async current => signAsync(privatePayBalanceMessage(current, wallet), seed), signal)).rejects.toThrow(expected)
+    expect(request).toHaveBeenCalledTimes(2)
   })
 
   it('offers setup without a payer and only enables reading for the selected signer', () => {
