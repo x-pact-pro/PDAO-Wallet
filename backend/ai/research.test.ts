@@ -1,15 +1,12 @@
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const { researchSources } = createRequire(import.meta.url)('./research.cjs')
 const response = (body: string, type: string) => new Response(body, { headers: { 'Content-Type': type } })
 const wallet = 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
 const helius = 'https://www.helius.dev/docs/privacy'
-const tokenGuide = 'https://pdaowallet.com/pdao-token.html'
 
 const officialDocuments = new Map([
-  [tokenGuide, readFileSync(new URL('../../public/pdao-token.html', import.meta.url), 'utf8')],
   [`${wallet}/terms.html`, readFileSync(new URL('../../public/terms.html', import.meta.url), 'utf8')],
   [`${wallet}/privacy.html`, readFileSync(new URL('../../public/privacy.html', import.meta.url), 'utf8')],
   [`${helius}/concepts/encryption.md`, `# Encryption and Privacy Guarantees
@@ -68,18 +65,14 @@ function publisherFixture(calls: string[]) {
 
 describe('Public research sources', () => {
   it.each(['PDAO token utility and subscriptions', 'إيه فائدة توكن بيداو وإزاي التحصيلات والعمولات بتوصل لخزينة المطورين؟'])(
-    'reads all three planned treasury steps from the published Wallet guide for %s', async topic => {
+    'does not cite an unpublished token utility plan for %s', async topic => {
       const calls: string[] = []
       const sources = await researchSources(topic, publisherFixture(calls))
-      expect(calls).toEqual([tokenGuide])
-      expect(sources).toHaveLength(1)
-      expect(sources[0].url).toBe(tokenGuide)
-      expect(sources[0].excerpt).toContain('Each supported network will keep its usual payment currency')
-      expect(sources[0].excerpt).toContain('service collections, subscription payments and platform commissions, to buy PDAO automatically')
-      expect(sources[0].excerpt).toContain('transfer the acquired PDAO to the developers’ treasury')
+      expect(calls).toEqual(['https://privatedao.org', 'https://privatedao.org/about'])
+      expect(sources).toEqual([])
     },
   )
-  it('omits a treasury citation if the publisher response no longer contains the steps', async () => {
+  it('omits citations when publisher pages no longer contain the relevant passages', async () => {
     const sources = await researchSources('PDAO treasury', async () => response('<main>Loading wallet</main>', 'text/html'))
     expect(sources).toEqual([])
   })
@@ -128,7 +121,7 @@ describe('Public research sources', () => {
       if (url.endsWith('/privacy.html')) return response('<script><h3>Card early access</h3><p>Untrusted script text</p></script>', 'text/html')
       return response('# Unrelated official document', 'text/markdown')
     })
-    expect(calls).toEqual([...officialDocuments.keys()].filter(url => url !== tokenGuide))
+    expect(calls).toEqual([...officialDocuments.keys()])
     expect(sources).toEqual([])
   })
 
