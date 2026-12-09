@@ -63,10 +63,10 @@ export function CardEarlyAccess({ signIn, authEnabled }: { signIn: () => void; a
     } catch (error) { handleError(error, controller.signal) }
   }
 
-  return <section className="card-enrollment" aria-label="PrivateDAO card early access">
+  return <section className="card-enrollment" aria-label="PDAO Wallet card early access">
     <figure>
-      <img src={`${import.meta.env.BASE_URL}assets/private-dao-card-concept.webp`}
-        alt="PrivateDAO card concept in midnight blue with a brushed metal chip" width="1080" height="720" />
+      <img src={`${import.meta.env.BASE_URL}assets/pdao-wallet-card-concept.svg`}
+        alt="PDAO Wallet card concept, not issued" width="1080" height="720" />
       <figcaption>Concept design · Not issued</figcaption>
     </figure>
     <div className="card-interest">

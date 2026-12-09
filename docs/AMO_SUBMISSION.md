@@ -34,7 +34,8 @@ in its Security, Extension, Localization, and Compatibility test panels.
 
 These are lint warnings, not proof of an exploitable vulnerability. Keep the
 lint report with the exact package and dependency versions for reviewer
-follow-up.
+follow-up. Ready-to-paste, package-specific notes for the Mozilla reviewer are
+in [AMO_REVIEW_NOTES.md](AMO_REVIEW_NOTES.md).
 
 ## Current AMO status
 
@@ -70,7 +71,7 @@ attempt; do not create a duplicate listing to work around it.
 - Privacy policy: `https://pdaowallet.com/privacy.html`
 - Data categories declared by the manifest: authentication information,
   financial and payment information, and personally identifying information.
-- Support: the channel linked from `privatedao.org`.
+- Support: the PDAO Wallet website at `https://pdaowallet.com`.
 - The listed submission metadata, including the MIT version license and
   Firefox/Android category, is maintained in `.github/amo-metadata.json` and
   supplied by the production client-release workflow.

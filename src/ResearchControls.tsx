@@ -21,7 +21,7 @@ export function ResearchControls({ topic, onChange, disabled }: {
       onClick={() => onChange(topic === null ? '' : null)}><Globe size={15} /> Search the web</button>
     {topic !== null && <label>Public search topic
       <input type="search" value={topic} dir="auto" maxLength={120} disabled={disabled}
-        placeholder="e.g. PrivateDAO coordination thesis" onChange={event => onChange(event.target.value)} />
+        placeholder="e.g. Solana launch activity" onChange={event => onChange(event.target.value)} />
       <small>Only this topic goes to public search services.</small>
     </label>}
   </div>

@@ -45,7 +45,7 @@ def check_auth0_public_assets(expected):
 
 def check_debug_apk(apk, app_id, dist):
     expected = {p.relative_to(dist).as_posix(): p for p in dist.rglob("*") if p.is_file()}
-    required = {"index.html", "pdao-config.js", "assets/private-dao-card-concept.webp",
+    required = {"index.html", "pdao-config.js", "assets/pdao-wallet-card-concept.svg",
                 "assets/helius-privacy-icon.svg", ".well-known/aws/securityagent-domain-verification.json"}
     if not required <= expected.keys():
         raise ValueError(f"Web build is missing candidate assets: {sorted(required - expected.keys())}")

@@ -9,7 +9,10 @@ import App from './App.tsx'
 import { listenForNativeAuth } from './authNative'
 import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
 import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
+import { applyInterfacePreferences, readInterfacePreferences } from './lib/interfacePreferences'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
+
+applyInterfacePreferences(readInterfacePreferences())
 
 const auth0 = window.PDAO_CONFIG.auth0
 const nativeRuntime = Capacitor.isNativePlatform()

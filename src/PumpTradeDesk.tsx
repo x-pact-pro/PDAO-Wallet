@@ -136,7 +136,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const revision = useRef(0)
   const mounted = useRef(false)
   const wallets = useMemo<TradeWallet[]>(() => [
-    ...localWallets.map(wallet => ({ id: `local:${wallet.id}`, name: 'PDAO Wallet', address: wallet.solanaAddress, local: wallet })),
+    ...localWallets.filter(wallet => wallet.solanaAddress).map(wallet => ({ id: `local:${wallet.id}`, name: 'PDAO Wallet', address: wallet.solanaAddress, local: wallet })),
     ...connectedWallets.filter(canSignMainnetSwap).map(wallet =>
       ({ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address, external: wallet })),
   ], [connectedWallets, localWallets])
@@ -188,7 +188,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => {
       if (!controller.signal.aborted) {
         setLocalWallets(records)
-        if (records.length === 1) setWalletId(id => id || `local:${records[0].id}`)
+        const solanaRecords = records.filter(record => record.solanaAddress)
+        if (solanaRecords.length === 1) setWalletId(id => id || `local:${solanaRecords[0].id}`)
       }
     }).catch(() => { /* Connected wallets remain available if local storage cannot be opened. */ })
     return () => controller.abort()

@@ -23,14 +23,6 @@
 - [Descope](https://docs.descope.com/sessions/validation): Supports a scoped agent-identity check in the backend gateway. Agent-client access is a separate rollout from human sign-in.
 - [MongoDB on Agent Exchange](https://agent.pdaowallet.com/api/providers/status): The Exchange uses MongoDB for service-job evidence and history. Its public provider status describes that role.
 
-## Roadmap
-
-- [PDAO token utility and the developers’ treasury](https://pdaowallet.com/pdao-token.html): Customers will pay in the currency accepted on each supported network. PrivateDAO plans to use all platform revenue, including service collections, subscriptions and commissions, to buy PDAO automatically. After each purchase, the acquired PDAO will be transferred to the developers’ treasury.
-- [Stripe Checkout](https://docs.stripe.com/payments/checkout): PrivateDAO is evaluating Stripe as a way to buy prepaid access.
-- [Chrome Web Store](https://developer.chrome.com/docs/webstore/publish): A PDAO Wallet Chrome extension has been built. Public store distribution is a release goal.
-- [Google Play](https://support.google.com/googleplay/android-developer/answer/9859348?hl=en): An Android app has been packaged for testing. Google Play distribution is a release goal.
-- [AWS Marketplace](https://aws.amazon.com/marketplace/partners/): PrivateDAO plans to pursue a Wallet listing for customers who buy software through AWS.
-
 ## Website and policies
 
 - [Official web wallet](https://pdaowallet.com/): The branded site supports TLS 1.3. Its domain certificate was issued by Amazon Trust Services.

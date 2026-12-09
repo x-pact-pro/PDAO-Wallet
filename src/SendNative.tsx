@@ -89,11 +89,11 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const accounts = useMemo(() => {
     const available: TransferAccount[] = [
       ...records.flatMap(local => [
-        { id: `local:sol:${local.id}`, chain: 'solana' as const, network: 'solana' as const, name: 'PrivateDAO · Solana', address: local.solanaAddress, local },
-        ...(['ethereum', 'base', 'arbitrum', 'robinhood', 'arc'] as const).map(evmNetwork => ({
+        ...(local.solanaAddress ? [{ id: `local:sol:${local.id}`, chain: 'solana' as const, network: 'solana' as const, name: 'PDAO Wallet · Solana', address: local.solanaAddress, local }] : []),
+        ...(local.evmAddress ? (['ethereum', 'base', 'arbitrum', 'robinhood', 'arc'] as const).map(evmNetwork => ({
           id: `local:evm:${evmNetwork}:${local.id}`, chain: 'evm' as const, network: evmNetwork,
-          name: `PrivateDAO · ${networkName(evmNetwork)}`, address: local.evmAddress, local,
-        })),
+          name: `PDAO Wallet · ${networkName(evmNetwork)}`, address: local.evmAddress, local,
+        })) : []),
       ]),
       ...connectedWallets.filter(wallet => wallet.chain === (network === 'solana' ? 'solana' : 'evm')
         && supportsNativeSend(wallet)

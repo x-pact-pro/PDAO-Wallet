@@ -1,7 +1,8 @@
 import type { SolanaMobileWalletAdapterWalletConfig } from '@solana-mobile/wallet-standard-mobile'
 import type { Wallet } from '@wallet-standard/base'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
-import { hostedWalletConnectionsUrl, parseWatchedWalletAddress } from './walletConnectionModes'
+import { hostedWalletConnectionsUrl, isBrowserWalletImportIntent, parseWatchedWalletAddress } from './walletConnectionModes'
 
 const {
   LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
@@ -111,14 +112,29 @@ it('validates public watch addresses and checks EVM mixed-case checksums', () =>
   expect(() => parseWatchedWalletAddress('evm', '0x5aEDA56215b167893e80B4fE645BA6d5Bab767DE')).toThrow('public Ethereum address')
 })
 
-it('pins the extension address import to the exact PrivateDAO origin and route', () => {
+it('pins the extension address import to the official PDAO Wallet origin and route', () => {
   const url = new URL(hostedWalletConnectionsUrl)
-  expect(url.origin).toBe('https://main.d1yr54h1b2l04l.amplifyapp.com')
+  expect(url.origin).toBe('https://pdaowallet.com')
   expect(url.pathname + url.search + url.hash).toBe('/#wallet')
+})
+
+it('accepts only one extension-generated browser-wallet import marker', () => {
+  expect(isBrowserWalletImportIntent('?pdao_import=123e4567-e89b-42d3-a456-426614174000')).toBe(true)
+  expect(isBrowserWalletImportIntent('')).toBe(false)
+  expect(isBrowserWalletImportIntent('?pdao_import=not-a-uuid')).toBe(false)
+  expect(isBrowserWalletImportIntent('?pdao_import=123e4567-e89b-42d3-a456-426614174000&pdao_import=123e4567-e89b-42d3-a456-426614174000')).toBe(false)
+})
+
+it('does not request persistent website access for Chrome browser-wallet discovery', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../platforms/chrome/manifest.json', import.meta.url), 'utf8'))
+  expect(manifest.host_permissions ?? []).toEqual([])
+  expect(manifest.optional_host_permissions).not.toContain('https://pdaowallet.com/*')
+  expect(manifest.optional_host_permissions).not.toContain('https://main.d1yr54h1b2l04l.amplifyapp.com/*')
+  expect(manifest.optional_host_permissions).toContain('https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*')
 })
 
 it.each(['chrome-extension:', 'moz-extension:'])('uses the public wallet metadata origin in %s', async protocol => {
   const { walletConnectMetadataOrigin } = await import('./walletConnectionModes')
   vi.stubGlobal('window', { location: { protocol, hostname: '', origin: `${protocol}//wallet-id` } })
-  expect(walletConnectMetadataOrigin()).toBe('https://main.d2iwf2bo6lci0r.amplifyapp.com')
+  expect(walletConnectMetadataOrigin()).toBe('https://pdaowallet.com')
 })

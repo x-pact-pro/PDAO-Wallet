@@ -18,9 +18,9 @@ import { freshPortfolioObservation, portfolioNetworkLabel, valuePortfolioToken, 
 import { canSignMainnetSwap, connectEvmWallet, connectEvmWalletAccounts, connectSolanaWalletAccounts, discoverEvmWallets, discoverSolanaWallets, disconnectSolanaWallet, createExternalWalletSessions, getExternalWalletProvider, getWalletProviderId, onSolanaWalletsChanged, signWithExternalSolanaWallet, type ConnectedExternalWallet, type EvmProviderOption, type EvmWalletDiscovery } from './lib/externalWallets'
 import {
   Activity, ArrowDownLeft, ArrowDownUp, ArrowLeftRight, ArrowRight, ArrowUpRight, SlidersHorizontal,
-  BookOpen, Bot, ChevronDown, CircleHelp, Coins, Command, Compass, Copy, CreditCard, ExternalLink,
-  Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Mail, Menu,
-  Layers, Link2, MessageCircle, Network, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck, Store,
+  Bot, BookOpen, ChevronDown, CircleHelp, Command, Compass, Copy, CreditCard, ExternalLink,
+  Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Menu,
+  Layers, LifeBuoy, Link2, Network, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck, Store, UsersRound,
   Settings as SettingsIcon, Sparkles, Star, Trash2, UserRound, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
@@ -78,7 +78,7 @@ import { SettingsPage } from './SettingsPage'
 import { readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, signInTradeVenue, type SignInSection } from './lib/signInDestination'
-import { initializeMobileWalletAdapter, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
+import { initializeMobileWalletAdapter, isBrowserWalletImportIntent, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
 import { nativeMobileWalletFailure } from './lib/nativeMobileWallet'
 import { CardEarlyAccess, CARD_API_AUDIENCE } from './CardEarlyAccess'
 import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, privatePayServiceId, serviceInputTemplate, type ExchangeCatalogService as Service } from './lib/exchangeCatalog'
@@ -96,6 +96,7 @@ import './SwapWorkspace.css'
 import { PortfolioAccountPicker, PortfolioAccountScope, PortfolioSnapshotRows, usePortfolioAccounts } from './PortfolioHome'
 import { SpatialTesseract } from './SpatialTesseract'
 import './SpatialWalletTheme.css'
+import './Welcome.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
@@ -142,7 +143,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   bots: { eyebrow: '', title: 'Bot workspace', subtitle: 'Manage trading policies and review execution status.' },
   wallet: { eyebrow: '', title: 'Your wallets', subtitle: 'Connect a wallet, receive funds, or import a public address.' },
   payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
-  cards: { eyebrow: 'EARLY ACCESS', title: 'The PrivateDAO card', subtitle: 'Explore the concept and register your interest.' },
+  cards: { eyebrow: 'EARLY ACCESS', title: 'PDAO Wallet card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
   settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Protected quotes require sign-in; transactions still need your wallet’s approval.' },
   ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
@@ -159,7 +160,7 @@ function walletConnectionError(reason: unknown, fallback: string) {
   return message.replace(/[\u202a-\u202e\u2066-\u2069]/gu, '').replace(/\s+/gu, ' ').trim().slice(0, 320) || fallback
 }
 function Mark({ size = 34 }: { size?: number }) {
-  return <img className="brand-mark" src={`${import.meta.env.BASE_URL}assets/private-dao-mark.png`} width={size} height={size} alt="" />
+  return <img className="brand-mark" src={`${import.meta.env.BASE_URL}assets/pdao-mark.png`} width={size} height={size} alt="" />
 }
 
 function BrandLockup({ detail, size }: { detail: string; size: number }) {
@@ -182,11 +183,12 @@ function App() {
   const extensionRuntime = isExtensionRuntime()
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
+  const browserWalletImportIntent = isBrowserWalletImportIntent(window.location.search)
   const [routeHash, setRouteHash] = useState(() => window.location.hash)
   const section = sectionFromHash(routeHash)
   const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(!sessionStorage.getItem('pdao-entered'))
+  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent)
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -870,6 +872,16 @@ function App() {
           authenticated={isAuthenticated}
           connectedWalletCount={connectedWallets.length}
           onNavigate={changeSection}
+          onAccountAction={() => {
+            if (isAuthenticated) void logout({
+              logoutParams: { returnTo: nativeAuth ? nativeRedirectUri : extensionRuntime ? extensionAuthRedirectUri('') : `${window.location.origin}${import.meta.env.BASE_URL}` },
+              ...(nativeAuth ? { openUrl: async (url: string) => { await Browser.open({ url, windowName: '_self' }) } } : {}),
+              ...(extensionRuntime ? { openUrl: async (url: string) => { await openExtensionAuthUrl(url, '') } } : {}),
+            })
+            else if (authEnabled) setWelcome(true)
+            else if (authEnvironmentMismatch) setToast('Secure sign-in is not configured for this release environment. You can still connect a wallet directly.')
+            else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
+          }}
         />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}
@@ -881,7 +893,7 @@ function App() {
           <Ask key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} sectionLabel={navItems.find(item => item.id === section)!.label}
             services={services} compact={section !== 'ask'} open={askOpen && canFloatAsk} onOpenTradeDesk={() => openTradeDesk('pump')} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'ask') : undefined} />
         </div>
-        <EcosystemResources detailsRef={ecosystemResources} onToast={setToast} />
+        <EcosystemResources detailsRef={ecosystemResources} />
         </div>
         <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>{authEnabled && <span className="auth0-attribution"><img src={`${import.meta.env.BASE_URL}assets/auth0-logo.png`} alt="" /> Powered by Auth0</span>}</span><span>USD price sources and timestamps in Markets</span></footer>
       </div>
@@ -937,29 +949,45 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
 }
 
 function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
-  return <main className="welcome-screen portfolio-welcome">
-    <header className="welcome-top"><div className="welcome-brand"><BrandLockup size={36} detail="Wallet" /></div></header>
-    <section className="wallet-entry" aria-labelledby="wallet-entry-title">
-      <div className="wallet-entry-heading">
-        <h1 id="wallet-entry-title">Open your wallet.</h1>
-        <p>Connect a wallet you own or sign in to PDAO Wallet.</p>
+  return <main className="welcome-screen pdao-entry-page">
+    <header className="pdao-entry-top">
+      <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
+      <span className="pdao-entry-network"><i /> SELF-CUSTODY · MULTI-CHAIN</span>
+    </header>
+    <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
+      <div className="pdao-entry-copy">
+        <span className="pdao-entry-eyebrow"><span /> YOUR ASSETS. YOUR DECISIONS.</span>
+        <h1 id="wallet-entry-title">A clearer view of <em>your wallet.</em></h1>
+        <p>One calm workspace for your wallets, balances, markets, and swaps. Connect a wallet, restore your own, or explore privately.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Wallet keys stay on your device. Every transaction needs your approval.</span></div>
+        <div className="pdao-entry-actions">
+          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
+          <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
+          <div className="pdao-entry-local" role="group" aria-label="On-device wallet actions">
+            <button type="button" onClick={onCreateWallet}><KeyRound size={15} /> Create wallet</button>
+            <button type="button" onClick={onRestoreWallet}><RotateCcw size={15} /> Import wallet</button>
+          </div>
+          <button className="pdao-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in <ArrowRight size={14} /></button>
+        </div>
       </div>
-      <picture className="wallet-entry-art">
-        <source media="(max-width: 700px) and (max-resolution: 2dppx)" srcSet={`${import.meta.env.BASE_URL}assets/pdao-brand-hero-384.webp`} />
-        <img src={`${import.meta.env.BASE_URL}assets/pdao-brand-hero.webp`} width="1024" height="1024" fetchPriority="high" alt="" />
-      </picture>
-      <div className="wallet-entry-controls">
-        <button className="wallet-entry-connect" type="button" onClick={onConnectWeb3}><Wallet size={19} aria-hidden="true" />Connect a Web3 wallet<ArrowRight size={17} aria-hidden="true" /></button>
-        <div className="wallet-entry-local" role="group" aria-label="On-device wallets">
-          <button type="button" onClick={onCreateWallet}><KeyRound size={16} aria-hidden="true" />Create a wallet</button>
-          <button type="button" onClick={onRestoreWallet}><RotateCcw size={16} aria-hidden="true" />Restore a wallet</button>
+      <div className="pdao-entry-visual" aria-hidden="true">
+        <div className="pdao-entry-glass-plane plane-back" />
+        <div className="pdao-entry-glass-plane plane-front" />
+        <div className="pdao-entry-orbit orbit-horizontal" />
+        <div className="pdao-entry-orbit orbit-vertical" />
+        <div className="pdao-entry-core">
+          <div className="pdao-entry-core-label"><span>05</span> SPATIAL CORE</div>
+          <SpatialTesseract />
+          <div className="pdao-entry-core-caption">PDAO <i /> WALLET</div>
         </div>
-        <div className="wallet-entry-account" role="group" aria-label="Workspace sign-in">
-          <button type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span>Continue with Google</button>
-        </div>
-        <button className="wallet-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in<ArrowRight size={15} aria-hidden="true" /></button>
+        <div className="pdao-entry-float float-market"><small>MARKET VIEW</small><b><i /> READY</b></div>
+        <div className="pdao-entry-float float-vault"><small>LOCAL VAULT</small><b><LockKeyhole size={12} /> ENCRYPTED</b></div>
       </div>
     </section>
+    <footer className="pdao-entry-footer">
+      <span><b>PDAO WALLET</b><i /> SELF-CUSTODY ACROSS CHAINS</span>
+      <span><a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a><a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a></span>
+    </footer>
   </main>
 }
 
@@ -1477,15 +1505,17 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     let active = true
     void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(records => { if (active) {
         setLocalWallets(records)
-        if (records.length === 1) setPayerId(id => id || `local:${records[0].id}`)
+        const solanaRecords = records.filter(record => record.solanaAddress)
+        if (solanaRecords.length === 1) setPayerId(id => id || `local:${solanaRecords[0].id}`)
       } })
       .catch(() => { /* Connected wallets still work if the vault is unavailable. */ })
     return () => { active = false }
   }, [])
+  const localSolanaWallets = localWallets.filter(wallet => wallet.solanaAddress)
   const connectedSolana = connectedWallets.filter(canSignMainnetSwap)
-  const externalChoices = connectedSolana.filter(wallet => !localWallets.some(local => local.solanaAddress === wallet.address))
+  const externalChoices = connectedSolana.filter(wallet => !localSolanaWallets.some(local => local.solanaAddress === wallet.address))
   const selectedExternal = connectedSolana.find(wallet => `external:${wallet.id}` === payerId)
-  const selectedLocal = localWallets.find(wallet => `local:${wallet.id}` === payerId)
+  const selectedLocal = localSolanaWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
   const [balanceRefresh, setBalanceRefresh] = useState(0)
   useEffect(() => {
@@ -1838,9 +1868,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <option value={50}>Allow up to 0.5% worse</option>
       <option value={100}>Allow up to 1% worse</option>
     </select></label></details>
-    {(connectedSolana.length > 0 || localWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={confirming} value={payerAddress ? payerId : ''} onChange={event => {
+    {(connectedSolana.length > 0 || localSolanaWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={confirming} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
-    }}><option value="">Select a Solana wallet</option>{localWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{externalChoices.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
+    }}><option value="">Select a Solana wallet</option>{localSolanaWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{externalChoices.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
     {selectedLocal && !order && !pending && <details className="swap-settings swap-deposit" open={inputBalance.balance === '0' || undefined}>
       <summary>Receive {from} in your PDAO wallet</summary>
       <p>{inputBalance.balance === '0' && `This PDAO wallet has 0 ${from}. `}Send {from} on Solana to this address. {inputMint === SOL_MINT ? 'Keep a little SOL available for network fees.' : 'Keep SOL in the same account for network fees.'}</p>
@@ -1896,14 +1926,14 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {!order && !pending && !payerAddress && <div className="swap-wallet-required">
       <p>Choose a Solana wallet you control to review and sign this swap.</p>
       <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
-        {connectedSolana.length || localWallets.length ? 'Choose a wallet' : 'Connect a wallet'}<Wallet size={16} />
+        {connectedSolana.length || localSolanaWallets.length ? 'Choose a wallet' : 'Connect a wallet'}<Wallet size={16} />
       </button>
     </div>}
-    {!order && !pending && !selectedLocal && <LocalWalletSetup compact={localWallets.length > 0} onSaved={record => {
+    {!order && !pending && !selectedLocal && <LocalWalletSetup compact={localSolanaWallets.length > 0} onSaved={record => {
       operation.current?.abort()
       clearQuote()
       setLocalWallets(records => [...records.filter(row => row.id !== record.id), record])
-      setPayerId(`local:${record.id}`)
+      if (record.solanaAddress) setPayerId(`local:${record.id}`)
     }} />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit"
       onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(busy || pending || !amount.trim())}>
@@ -2038,22 +2068,28 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
     </details>
     <details className="wallet-local-tools wallet-disclosure card-surface" open={openOnDeviceTools || records.length > 0 ? true : undefined}>
       <summary><KeyRound size={17} aria-hidden="true" /> On-device wallets <ChevronDown size={16} aria-hidden="true" /></summary>
-      <p>Your recovery phrase is encrypted with your passphrase and stays on this device.</p>
+      <p>Recovery phrases and imported private keys are encrypted with your passphrase and stay on this device.</p>
       <div className="wallet-buttons">
         <button id="portfolio-wallet-create" className="button-secondary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} /> Create a new wallet</button>
         <button id="on-device-wallet-restore" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} /> Import recovery phrase</button>
+        <button id="on-device-wallet-import-key" className="button-secondary" onClick={event => setAction({ mode: 'import-key', launcher: event.currentTarget })}><KeyRound size={16} /> Import private key</button>
       </div>
       {records.length > 0 && <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
         <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PDAO Wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
-        <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>
-        <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>
+        {record.solanaAddress && <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>}
+        {record.evmAddress && <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>}
         <div className="record-actions"><span>{verifiedWalletId === record.id ? <><i className="status-light live" /> Wallet unlocked locally</> : 'Encrypted on this device'}</span><button onClick={() => {
-          if (!window.confirm('Remove this encrypted wallet from this device? Make sure you have your recovery phrase backed up first.')) return
+          if (!window.confirm('Remove this encrypted wallet from this device? Make sure you have its recovery phrase or private key backed up first.')) return
           void import('./lib/walletVault').then(({ removeWallet }) => removeWallet(record.id)).then(() => {
             setRecords(items => items.filter(item => item.id !== record.id))
             if (verifiedWalletId === record.id) setVerifiedWalletId(null)
           })
         }}>Remove</button></div>
+        <div className="wallet-key-export-actions">
+          {(!record.keyKind || record.keyKind === 'mnemonic') && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-phrase', launcher: event.currentTarget, record })}>Export recovery phrase</button>}
+          {record.solanaAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'solana' })}>Export Solana private key</button>}
+          {record.evmAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'evm' })}>Export EVM private key</button>}
+        </div>
       </article>)}</div>}
     </details>
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
@@ -2106,14 +2142,14 @@ function ReceiveAddresses({ records, connectedWallets, onToast }: { records: Wal
   }, [records.length])
   const addresses = [
     ...records.flatMap(record => [
-      { id: `local-sol-${record.id}`, name: 'PDAO Wallet', network: 'Solana', address: record.solanaAddress },
-      ...(['Ethereum Mainnet', 'Base Mainnet', 'Arbitrum One'] as const).map(network => ({
+      ...(record.solanaAddress ? [{ id: `local-sol-${record.id}`, name: 'PDAO Wallet', network: 'Solana', address: record.solanaAddress }] : []),
+      ...(record.evmAddress ? (['Ethereum Mainnet', 'Base Mainnet', 'Arbitrum One'] as const).map(network => ({
         id: `local-evm-${network}-${record.id}`, name: 'PDAO Wallet', network, address: record.evmAddress,
-      })),
+      })) : []),
     ]),
     ...connectedWallets.map(wallet => ({ id: wallet.id, name: wallet.name, network: externalWalletNetwork(wallet), address: wallet.address })),
   ]
-  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE ASSETS</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Public deposit addresses</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Use the address for its matching network only. A PrivateDAO EVM address is shared across Ethereum, Base, and Arbitrum; confirm the sender selects the exact network. Never share a recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
+  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE ASSETS</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Public deposit addresses</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Use the address for its matching network only. Your EVM address is shared across Ethereum, Base, and Arbitrum; confirm the sender selects the exact network. Never share a recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
 }
 
 function externalWalletNetwork(wallet: ConnectedExternalWallet) {
@@ -2182,44 +2218,28 @@ function PublicWalletAddress({ address, label, addressType = 'public address', c
   </div>
 }
 
-const ecosystemSiteLinks = [
-  { label: 'Contact', href: 'https://privatedao.org/contact', icon: MessageCircle },
-  { label: 'Thesis', href: 'https://privatedao.org/thesis', icon: BookOpen },
-  { label: 'Products', href: 'https://privatedao.org/products', icon: Layers },
-]
 const ecosystemAgentLinks = [
   { label: 'Marketplace', href: `${PRIVATEPAY_ORIGIN}/marketplace`, icon: Store },
   { label: 'Connect', href: `${PRIVATEPAY_ORIGIN}/connect`, icon: Link2 },
   { label: 'A2A discovery', href: `${PRIVATEPAY_ORIGIN}/a2a`, icon: Network },
 ]
-const pdaoTokenMint = '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump'
-
-function EcosystemResources({ detailsRef, onToast }: {
+function EcosystemResources({ detailsRef }: {
   detailsRef: React.Ref<HTMLDetailsElement>
-  onToast: (message: string) => void
 }) {
   return <details className="ecosystem-resources" id="ecosystem-resources" ref={detailsRef}>
-    <summary><Mark size={22} /> Help &amp; ecosystem <ChevronDown size={16} aria-hidden="true" /></summary>
-    <nav className="ecosystem-links" aria-label="Community and support">
-      <a href="https://x.com/privateDAOOS" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.4 5.4 22H2.2l7.5-8.7L.9 2h6.5l4.6 6.9L18.9 2Zm-1.1 18h1.7L6.5 3.9H4.7L17.8 20Z" /></svg> @privateDAOOS on X</a>
-      <a href="https://t.me/PrivateDAOO" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M22.2 3.5 18.8 20c-.25 1.16-.95 1.45-1.92.9l-5.2-3.85-2.51 2.42c-.28.28-.51.51-1.04.51l.39-5.3L18.15 6c.42-.37-.09-.58-.65-.21L5.59 13.3.46 11.7c-1.11-.35-1.13-1.11.24-1.64L20.77 2.3c.93-.34 1.74.22 1.43 1.2Z" /></svg> @PrivateDAOO on Telegram</a>
-      <a href="mailto:support@privatedao.org"><Mail size={16} aria-hidden="true" /> support@privatedao.org</a>
+    <summary><Mark size={22} /> Community &amp; support <ChevronDown size={16} aria-hidden="true" /></summary>
+    <nav className="ecosystem-links ecosystem-primary-links" aria-label="Community and support">
+      <a href={`${import.meta.env.BASE_URL}community.html`}><UsersRound size={16} aria-hidden="true" /> Community</a>
+      <a href={`${import.meta.env.BASE_URL}support.html`}><LifeBuoy size={16} aria-hidden="true" /> Support center</a>
     </nav>
-    <nav className="ecosystem-links" aria-label="PrivateDAO site">
-      <a href={`${import.meta.env.BASE_URL}pdao-token.html`} target="_blank" rel="noopener noreferrer"><Mark size={16} /> PDAO token utility</a>
-      {ecosystemSiteLinks.map(({ label, href, icon: Icon }) => <a key={href} href={href} target="_blank" rel="noopener noreferrer"><Icon size={16} aria-hidden="true" /> {label}</a>)}
+    <nav className="ecosystem-links" aria-label="PDAO Wallet resources">
+      <a href={`${import.meta.env.BASE_URL}llms.txt`} target="_blank" rel="noopener noreferrer"><BookOpen size={16} aria-hidden="true" /> Wallet guide</a>
+      <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noopener noreferrer"><ShieldCheck size={16} aria-hidden="true" /> Privacy</a>
+      <a href={`${import.meta.env.BASE_URL}terms.html`} target="_blank" rel="noopener noreferrer"><BookOpen size={16} aria-hidden="true" /> Terms</a>
     </nav>
     <nav className="ecosystem-links" aria-label="Agent Exchange">
       {ecosystemAgentLinks.map(({ label, href, icon: Icon }) => <a key={href} href={href} target="_blank" rel="noopener noreferrer"><Icon size={16} aria-hidden="true" /> {label}</a>)}
     </nav>
-    <details className="ecosystem-token">
-      <summary><Coins size={16} aria-hidden="true" /> PDAO token <ChevronDown size={16} aria-hidden="true" /></summary>
-      <div>
-        <p>Solana mainnet mint</p>
-        <PublicWalletAddress address={pdaoTokenMint} label="PDAO Solana" addressType="mint address" onToast={onToast} />
-        <a className="ecosystem-token-page" href="https://privatedao.org/token" target="_blank" rel="noopener noreferrer">Official token page <ExternalLink size={14} aria-hidden="true" /></a>
-      </div>
-    </details>
   </details>
 }
 
@@ -2258,6 +2278,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
   const compatibleSolana = standardWallets.filter(wallet => wallet.chains.includes('solana:mainnet') && Boolean(wallet.features['standard:connect']))
   const embeddedAttempt = connectionAttempts.embedded
   const nativeAndroid = Capacitor.getPlatform() === 'android'
+  const browserWalletImportIntent = isBrowserWalletImportIntent(window.location.search)
   const browserWalletImport = extensionRuntime && !nativeAndroid &&
     typeof globalThis.chrome?.permissions?.request === 'function' &&
     typeof globalThis.chrome?.tabs?.getCurrent === 'function'
@@ -2286,7 +2307,8 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
       <p>View on-chain balances for connected Mainnet accounts in your portfolio.</p>
       <button type="button" className="button-secondary" onClick={onViewBalances}>View Mainnet balances <ArrowRight size={15} aria-hidden="true" /></button>
     </div>}
-    <details className="wallet-disclosure wallet-connection-options" ref={methods}>
+    <details className="wallet-disclosure wallet-connection-options" ref={methods}
+      open={browserWalletImportIntent || extensionRuntime}>
       <summary><Link2 size={17} aria-hidden="true" /> Connection options <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-hub-actions"><button type="button" className="refresh-inline" onClick={() => { onRescan(); if (nativeAndroid) setScanVersion(current => current + 1) }} aria-label="Scan for wallets again"><RefreshCw size={13} /> Scan again</button></div>
     {nativeAndroid && <div className="wallet-provider-group" role="group" aria-label="Connect a Solana wallet">

@@ -15,7 +15,7 @@ export type AccountImportAttempt = {
   expiresAt: number; launchUrl?: string; snapshot?: ImportedExchangeRecord
 }
 const errorMessage: Record<string, string> = {
-  authentication_required: 'Sign in to PrivateDAO again before authorizing an exchange account.',
+  authentication_required: 'Sign in to PDAO Wallet again before authorizing an exchange account.',
   coinbase_registration_required: 'Coinbase account authorization is not enabled: this wallet needs an approved Coinbase OAuth registration. Balance-file and watch imports remain available.',
   authorization_expired: 'The account authorization expired. Start a new account import.',
   authorization_not_found: 'This account import is unavailable in the current signed-in workspace.',

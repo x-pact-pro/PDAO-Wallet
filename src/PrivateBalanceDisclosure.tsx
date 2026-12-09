@@ -17,7 +17,8 @@ export function PrivateBalanceDisclosure({ records, accountScope, onAuthorize, i
   const [open, setOpen] = useState(initiallyOpen)
   const [selected, setSelected] = useState('')
   const summary = useRef<HTMLElement>(null)
-  const record = records.find(r => r.id === selected) ?? records[0]
+  const solanaRecords = records.filter(r => r.solanaAddress)
+  const record = solanaRecords.find(r => r.id === selected) ?? solanaRecords[0]
   const authenticated = Boolean(isAuthenticated && user?.sub && user.sub === accountScope && accountScope !== 'guest')
   useLayoutEffect(() => {
     if (initiallyOpen) {
@@ -36,7 +37,7 @@ export function PrivateBalanceDisclosure({ records, accountScope, onAuthorize, i
         {onAuthorize && <button type="button" className="button-secondary" onClick={onAuthorize}>Sign in for private balance</button>}</div>}
       {record && authenticated && <>
         <label className="modal-field">On-device Solana account<select value={record.id} onChange={e => setSelected(e.target.value)}>
-          {records.map((r, i) => <option key={r.id} value={r.id}>Wallet {i + 1} · {r.solanaAddress.slice(0, 6)}…{r.solanaAddress.slice(-6)}</option>)}
+          {solanaRecords.map((r, i) => <option key={r.id} value={r.id}>Wallet {i + 1} · {r.solanaAddress.slice(0, 6)}…{r.solanaAddress.slice(-6)}</option>)}
         </select></label>
         <bdi dir="ltr">{record.solanaAddress}</bdi>
         <PrivateReadForm key={`${accountScope}:${record.id}:${record.solanaAddress}:${record.ciphertext}`} record={record} onAuthorize={onAuthorize} />

@@ -28,6 +28,7 @@ assert.match(mainSource, /Native callbacks are consumed exactly once/)
 assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/)
 assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/)
 const firefoxManifest = JSON.parse(fs.readFileSync(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
+const chromeManifest = JSON.parse(fs.readFileSync(new URL('../platforms/chrome/manifest.json', import.meta.url), 'utf8'))
 const firefoxRegistration = fs.readFileSync(new URL('./register-wallet-web-origins.mjs', import.meta.url), 'utf8')
 assert.equal(firefoxManifest.browser_specific_settings.gecko.id, 'pdaowallet-firefox-v2@pdaowallet.com')
 assert.equal(firefoxManifest.browser_specific_settings.gecko_android.strict_min_version, '154.0')
@@ -40,14 +41,21 @@ assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.c
 assert.match(firefoxRegistration, /createHash\('sha1'\)\.update\(firefoxId\)\.digest\('hex'\)/)
 assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
 assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
+assert.match(firefoxRegistration, /'ckjgdmmkajjebofnmjmpfjlibkhpfdgh'/)
+assert.match(firefoxRegistration, /chromeExtensionIds\.map\(id => `https:\/\/\$\{id\}\.chromiumapp\.org\/callback`\)/)
+assert.match(firefoxRegistration, /chromeExtensionIds\.map\(id => `chrome-extension:\/\/\$\{id\}`\)/)
 assert.match(firefoxRegistration, /name: 'Google', enabled: true/)
 assert.match(firefoxRegistration, /name: 'Twitter', enabled: false/)
 assert.match(firefoxRegistration, /name: 'username\/password', enabled: false/)
+assert.ok(chromeManifest.permissions.includes('activeTab'))
+assert.deepEqual(chromeManifest.optional_permissions, ['scripting'])
+assert.ok(chromeManifest.side_panel.default_path === 'index.html')
+assert.ok(!chromeManifest.optional_host_permissions.some(origin => origin.includes('pdaowallet.com')))
 
 const originAdditions = {
-  callbacks: ['https://pdaowallet.com/auth/callback', 'https://firefox-extension.example/callback'],
-  web_origins: ['https://pdaowallet.com'],
-  allowed_logout_urls: ['https://pdaowallet.com/'],
+  callbacks: ['https://pdaowallet.com/auth/callback', 'https://firefox-extension.example/callback', 'https://chrome-extension.example/callback'],
+  web_origins: ['https://pdaowallet.com', 'chrome-extension://published-id'],
+  allowed_logout_urls: ['https://pdaowallet.com/', 'https://chrome-extension.example/'],
 }
 const retiredOrigins = {
   callbacks: ['https://wallet.privatedao.org/auth/callback', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback'],
@@ -74,12 +82,14 @@ assert.deepEqual(reconciledOrigins.patch.callbacks, [
   'http://localhost:5173/auth/callback',
   'https://pdaowallet.com/auth/callback',
   'https://firefox-extension.example/callback',
+  'https://chrome-extension.example/callback',
 ])
-assert.deepEqual(reconciledOrigins.patch.web_origins, ['https://pdaowallet.com'])
+assert.deepEqual(reconciledOrigins.patch.web_origins, ['https://pdaowallet.com', 'chrome-extension://published-id'])
 assert.deepEqual(reconciledOrigins.patch.allowed_origins, ['https://agent.privatedao.org'])
 assert.deepEqual(reconciledOrigins.patch.allowed_logout_urls, [
   'http://localhost:5173/',
   'https://pdaowallet.com/',
+  'https://chrome-extension.example/',
 ])
 assert.deepEqual(
   reconcileWalletOrigins(reconciledOrigins.expected, originAdditions, retiredOrigins).patch,

@@ -41,7 +41,7 @@ async function readAccounts(connection: EmbeddedConnection, loadSolana: boolean)
       : null,
     ethereumProvider && getExistingEvmAccount({
       provider: ethereumProvider,
-      info: { uuid: 'embedded', rdns: '', name, icon: `${import.meta.env.BASE_URL}assets/PrivateDAO_Symbol_Vector_Reconstructed.svg` },
+      info: { uuid: 'embedded', rdns: '', name, icon: `${import.meta.env.BASE_URL}assets/pdao-symbol.svg` },
     }),
   ])
   return [solana, evm].flatMap(wallet => wallet ? [{ ...wallet, name, id: `embedded:${wallet.id}` }] : [])

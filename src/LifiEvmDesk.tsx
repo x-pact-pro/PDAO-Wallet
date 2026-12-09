@@ -157,7 +157,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
   }, [isAuthenticated, user?.sub])
 
   const wallets = useMemo<Wallet[]>(() => [
-    ...walletRecords.map(local => ({
+    ...walletRecords.filter(local => local.evmAddress).map(local => ({
       id: `local:${local.id}`, address: local.evmAddress, name: 'PDAO Wallet', local,
     })),
     ...connectedWallets.flatMap(external => external.chain === 'evm'

@@ -162,7 +162,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
   }, [])
   const wallets = useMemo<Wallet[]>(
     () => [
-      ...records.map((local) => ({
+      ...records.filter((local) => local.evmAddress).map((local) => ({
         id: `local:${local.id}`,
         address: local.evmAddress,
         name: 'PDAO Wallet',

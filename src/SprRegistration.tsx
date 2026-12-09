@@ -112,15 +112,16 @@ function RegistrationForm({ record }: { record: WalletRecord }) {
 }
 
 export function SprRegistration({ records }: { records: readonly WalletRecord[] }) {
+  const solanaRecords = records.filter(item => item.solanaAddress)
   const [selected, setSelected] = useState('')
-  const record = records.find(item => item.id === selected) ?? records[0]
+  const record = solanaRecords.find(item => item.id === selected) ?? solanaRecords[0]
   return <section className="card-surface bot-panel" aria-labelledby="spr-registration-heading">
     <h2 id="spr-registration-heading">Register a private wallet</h2>
     <p>Registration links your Solana address to its public shielded keys in the Default Ring registry.</p>
     {record ? <>
       <label className="modal-field">On-device registration account
         <select value={record.id} onChange={event => setSelected(event.target.value)}>
-          {records.map((item, index) => <option key={item.id} value={item.id}>Wallet {index + 1} · {item.solanaAddress.slice(0, 6)}…{item.solanaAddress.slice(-6)}</option>)}
+          {solanaRecords.map((item, index) => <option key={item.id} value={item.id}>Wallet {index + 1} · {item.solanaAddress.slice(0, 6)}…{item.solanaAddress.slice(-6)}</option>)}
         </select>
       </label>
       <RegistrationForm key={`${record.id}:${record.solanaAddress}`} record={record} />

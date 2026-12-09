@@ -1,11 +1,11 @@
-import { readFile } from 'node:fs/promises'
+import { appendFile, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const API_ROOT = 'https://chromewebstore.googleapis.com/v2'
 const UPLOAD_ROOT = 'https://chromewebstore.googleapis.com/upload/v2'
 const OAUTH_URL = 'https://oauth2.googleapis.com/token'
 
-function safeProviderDetail(value) {
+export function safeProviderDetail(value) {
   return String(value)
     .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, '[redacted JWT]')
@@ -46,15 +46,33 @@ export function chromeStoreUrls(publisherId, extensionId) {
   }
 }
 
+export function isChromeStoreReviewLock(status, payload) {
+  const message = payload?.error?.message
+  return status === 400 &&
+    typeof message === 'string' &&
+    /you may not edit or publish an item that is in review/i.test(message)
+}
+
+class ChromeStoreReviewLockError extends Error {
+  constructor() {
+    super('Chrome Web Store item is already under review.')
+    this.name = 'ChromeStoreReviewLockError'
+  }
+}
+
 async function responseJson(response, label) {
   if (!response.ok) {
     const body = await response.text().catch(() => '')
-    let detail = ''
+    let payload
     try {
-      detail = providerErrorMessage(JSON.parse(body))
+      payload = JSON.parse(body)
     } catch {
-      detail = ''
+      payload = undefined
     }
+    if (isChromeStoreReviewLock(response.status, payload)) {
+      throw new ChromeStoreReviewLockError()
+    }
+    const detail = providerErrorMessage(payload)
     throw new Error(`${label} failed with HTTP ${response.status}.${detail ? ` ${detail}` : ''}`)
   }
   return response.json()
@@ -125,7 +143,27 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     await main()
   } catch (error) {
-    process.stderr.write(`${error.message}\n`)
-    process.exitCode = 1
+    if (error instanceof ChromeStoreReviewLockError) {
+      const message = 'Chrome Web Store submission deferred: this item is already under review. No new update was submitted; retry after the review finishes.'
+      process.stdout.write(`${message}\n`)
+      if (process.env.GITHUB_ACTIONS === 'true') {
+        process.stdout.write(`::warning title=Chrome Web Store update deferred::${message}\n`)
+      }
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        try {
+          await appendFile(
+            process.env.GITHUB_STEP_SUMMARY,
+            `### Chrome Web Store submission deferred\n\n${message}\n`,
+            'utf8',
+          )
+        } catch {
+          // Keep the known store review lock from turning into a failed release.
+        }
+      }
+      process.exitCode = 0
+    } else {
+      process.stderr.write(`${error.message}\n`)
+      process.exitCode = 1
+    }
   }
 }

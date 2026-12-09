@@ -6,9 +6,16 @@ import bs58 from 'bs58'
 import { getAddress } from 'ethers/address'
 import { getNativeMobileWalletProviders, makeNativeMobileWallet, type NativeMobileWalletPackage } from './nativeMobileWallet'
 
-// PrivateDAO origin used for wallet protocol identity and the Chrome address import.
-const hostedWalletOrigin = 'https://main.d1yr54h1b2l04l.amplifyapp.com'
+// Canonical PDAO Wallet origin used for wallet metadata and Chrome address import.
+const hostedWalletOrigin = 'https://pdaowallet.com'
 export const hostedWalletConnectionsUrl = `${hostedWalletOrigin}/#wallet`
+
+export function isBrowserWalletImportIntent(search: string): boolean {
+  const params = new URLSearchParams(search)
+  const values = params.getAll('pdao_import')
+  return values.length === 1 &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(values[0])
+}
 
 export function walletConnectMetadataOrigin() {
   if (typeof window === 'undefined') return
@@ -16,7 +23,7 @@ export function walletConnectMetadataOrigin() {
   const loopback = (protocol === 'http:' || protocol === 'https:') && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
   if (Capacitor.isNativePlatform() || protocol === 'chrome-extension:' ||
       protocol === 'moz-extension:' || loopback) {
-    return 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
+    return hostedWalletOrigin
   }
   if (protocol === 'https:') return origin
 }

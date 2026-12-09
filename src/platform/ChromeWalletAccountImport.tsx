@@ -1,17 +1,9 @@
 /// <reference types="chrome" />
 import { useEffect, useRef, useState } from 'react'
 import { importWatchAddress, saveExchangeImport, type ImportedExchangeRecord } from '../lib/exchangeAccountImport'
-import { hostedWalletConnectionsUrl } from '../lib/walletConnectionModes'
 import { readBrowserWallets, type BrowserWalletOption } from './chromeWalletDiscovery'
 
-type Session = { homeTab: number; hostTab: number; url: string; documentId?: string }
-
-async function closePicker(session: Session) {
-  try {
-    const tab = await chrome.tabs.get(session.hostTab)
-    if (tab.url === session.url || tab.pendingUrl === session.url) await chrome.tabs.remove(session.hostTab)
-  } catch { /* The user can close the picker tab first. */ }
-}
+type Session = { tabId: number; url: string; documentId?: string }
 
 export function ChromeWalletAccountImport(props: { accountScope: string; onToast: (message: string) => void }) {
   return <AccountPicker key={props.accountScope} {...props} />
@@ -28,9 +20,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
 
   function release() {
     generation.current++
-    const session = active.current
     active.current = null
-    if (session) void closePicker(session)
   }
   useEffect(() => () => release(), [])
 
@@ -44,29 +34,35 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     const attempt = generation.current
     setBusy(true)
     try {
-      const url = new URL(hostedWalletConnectionsUrl)
-      const granted = await chrome.permissions.request({ permissions: ['scripting'], origins: [`${url.origin}/*`] })
-      if (!granted) throw new Error('Chrome needs access to the PrivateDAO connection page to find browser wallets.')
-      if (typeof chrome.scripting?.executeScript !== 'function') throw new Error('Browser wallet import is unavailable in this browser.')
-      const home = await chrome.tabs.getCurrent()
+      // Request only the script injection capability from this direct click.
+      // `activeTab` is granted temporarily when the user opens the extension
+      // from the toolbar, so no persistent permission for the site is needed.
+      const granted = await chrome.permissions.request({ permissions: ['scripting'] })
+      if (!granted) throw new Error('Chrome needs your approval to inspect wallet providers on the active site.')
+      // Extension tabs can identify themselves directly. A Side Panel document
+      // is not a tab, so fall back to the active website tab in that window.
+      const current = await chrome.tabs.getCurrent()
+      const home = current?.id !== undefined
+        ? current
+        : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
       if (generation.current !== attempt) return
-      if (home?.id === undefined) throw new Error('Open PrivateDAO in its own extension tab and retry.')
-      url.searchParams.set('pdao_import', crypto.randomUUID())
-      const host = await chrome.tabs.create({ url: url.href, active: false, windowId: home.windowId })
-      if (host.id === undefined) throw new Error('Chrome could not open the connection page.')
-      const session: Session = { homeTab: home.id, hostTab: host.id, url: url.href }
-      if (generation.current !== attempt) { await closePicker(session); return }
-      active.current = session
-      const deadline = Date.now() + 20_000
-      while (true) {
-        if (generation.current !== attempt) return
-        const tab = await chrome.tabs.get(host.id)
-        if (tab.status === 'complete' && tab.url === session.url) break
-        if (Date.now() >= deadline) throw new Error('The PrivateDAO connection page did not load. Check the connection and retry.')
-        await new Promise(resolve => setTimeout(resolve, 100))
+      if (home?.id === undefined) throw new Error('Open the site where you want to find a wallet, then retry.')
+      let homeUrl: URL
+      try { homeUrl = new URL(home.url ?? '') } catch {
+        throw new Error('Open the site where you want to find a wallet, then retry.')
       }
+      if (homeUrl.protocol !== 'http:' && homeUrl.protocol !== 'https:') {
+        throw new Error('Open a dApp or website first. Wallet discovery does not scan browser settings pages.')
+      }
+      if (homeUrl.origin === 'https://pdaowallet.com') {
+        throw new Error('Open the dApp where the other wallet is connected, then retry. This scans the active site directly.')
+      }
+      if (typeof chrome.scripting?.executeScript !== 'function') throw new Error('Wallet discovery is unavailable in this browser.')
+      const session: Session = { tabId: home.id, url: homeUrl.href }
+      if (generation.current !== attempt) return
+      active.current = session
       const [response] = await chrome.scripting.executeScript({
-        target: { tabId: host.id, frameIds: [0] }, world: 'MAIN', func: readBrowserWallets, args: [session.url, null],
+        target: { tabId: session.tabId, frameIds: [0] }, world: 'MAIN', func: readBrowserWallets, args: [session.url, null],
       })
       if (generation.current !== attempt) return
       const result = response?.result
@@ -75,14 +71,12 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
         typeof p.name === 'string' && p.name.length > 0 && p.name.length <= 80 &&
         typeof p.id === 'string' && p.id.length > 0 && p.id.length <= 80).slice(0, 25) : []
       if (!response?.documentId || !options.length)
-        throw new Error('No compatible browser wallet was detected. Enable the wallet extension on the PrivateDAO page and retry.')
+        throw new Error('No compatible browser wallet was detected on this site. Unlock or enable a wallet extension, then retry.')
       session.documentId = response.documentId
       setProviders(options)
     } catch (error) {
       if (generation.current !== attempt) return
-      const session = active.current
       active.current = null
-      if (session) await closePicker(session)
       if (generation.current === attempt) setNotice(error instanceof Error ? error.message : 'Browser wallet search failed.')
     } finally { if (generation.current === attempt) setBusy(false) }
   }
@@ -93,9 +87,8 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     const attempt = generation.current
     setBusy(true); setNotice('')
     try {
-      await chrome.tabs.update(session.hostTab, { active: true })
       const [response] = await chrome.scripting.executeScript({
-        target: { tabId: session.hostTab, documentIds: [session.documentId] }, world: 'MAIN',
+        target: { tabId: session.tabId, documentIds: [session.documentId] }, world: 'MAIN',
         func: readBrowserWallets, args: [session.url, provider],
       })
       if (generation.current !== attempt) return
@@ -106,15 +99,10 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
         accountScope, provider: 'other', label: provider.name, network: provider.network, address,
       }))
       setAccounts(records); setSelected(records[0].id); setProviders([])
-      await closePicker(session)
-      active.current = null
     } catch (error) {
       if (generation.current === attempt) setNotice(error instanceof Error ? error.message : 'Wallet connection failed.')
     } finally {
-      if (generation.current === attempt) {
-        setBusy(false)
-        await chrome.tabs.update(session.homeTab, { active: true }).catch(() => {})
-      }
+      if (generation.current === attempt) setBusy(false)
     }
   }
 
@@ -128,7 +116,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save the address.') }
   }
   return <div className="chrome-wallet-import wallet-provider-context">
-    <p>Import a public address from an installed browser wallet and save it in PDAO for watching.</p>
+    <p>Find a wallet already enabled on the active dApp or website, then save its public address in PDAO for watching.</p>
     {!accounts.length && <button type="button" className="button-secondary" onClick={() => void search()} disabled={busy}>Find browser wallets</button>}
     {providers.map(p => <button type="button" className="button-secondary" key={`${p.network}:${p.id}`} disabled={busy} onClick={() => void connect(p)}>
       {p.name} · {p.network === 'solana-mainnet' ? 'Solana' : 'Ethereum'}</button>)}

@@ -8,11 +8,11 @@ const plugin = registerPlugin<{
   prepareLaunch(options: { id: string; walletId: string }): Promise<void>
 }>(pluginName)
 const appOrigin = 'https://localhost'
-const launchFailure = 'Could not open the selected wallet. Return to PrivateDAO and start a new pairing.'
+const launchFailure = 'Could not open the selected wallet. Return to PDAO Wallet and start a new pairing.'
 const launchErrors = new Map([
   ['wallet_unavailable', 'The selected wallet is no longer available for WalletConnect. Refresh the wallet list.'],
   ['invalid_pairing', 'The WalletConnect link is invalid, expired or already used. Start a new pairing.'],
-  ['not_foreground', 'Return to PrivateDAO and start a new pairing.'],
+  ['not_foreground', 'Return to PDAO Wallet and start a new pairing.'],
 ])
 
 export function isNativeWalletConnectHandoffAvailable(): boolean {

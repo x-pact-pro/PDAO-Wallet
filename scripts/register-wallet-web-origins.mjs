@@ -8,6 +8,13 @@ const walletClientId = 'wUmHt00awnKbC9Z3DXED0Ws6TYTVBNoh'
 const nativeClientId = 'njohdXm9hwDoX6xh6HYtKS6eisF5plR5'
 const nativeCallback = 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback'
 const obsoleteNativeCallback = `org.privatedao.wallet://${tenant}/capacitor/org.privatedao.wallet/callback`
+const chromeExtensionIds = [
+  'abaojepdpaahppmjjiaclbpldkccpide',
+  'ckjgdmmkajjebofnmjmpfjlibkhpfdgh',
+]
+const chromeExtensionOrigins = chromeExtensionIds.map(id => `chrome-extension://${id}`)
+const chromeIdentityCallbacks = chromeExtensionIds.map(id => `https://${id}.chromiumapp.org/callback`)
+const chromeLogoutUrls = chromeExtensionIds.map(id => `https://${id}.chromiumapp.org/`)
 const origins = [
   'https://pdaowallet.com',
   'https://www.pdaowallet.com',
@@ -25,9 +32,9 @@ const walletLoginConnections = [
 ]
 const walletClientIds = [walletClientId, nativeClientId]
 const additions = {
-  callbacks: [...origins.map(origin => `${origin}/auth/callback`), `${firefoxRedirect}/callback`],
-  web_origins: origins,
-  allowed_logout_urls: [...origins.map(origin => `${origin}/`), `${firefoxRedirect}/`],
+  callbacks: [...origins.map(origin => `${origin}/auth/callback`), `${firefoxRedirect}/callback`, ...chromeIdentityCallbacks],
+  web_origins: [...origins, ...chromeExtensionOrigins],
+  allowed_logout_urls: [...origins.map(origin => `${origin}/`), `${firefoxRedirect}/`, ...chromeLogoutUrls],
 }
 const retired = {
   callbacks: [

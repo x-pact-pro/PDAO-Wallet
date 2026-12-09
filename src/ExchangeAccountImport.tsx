@@ -140,7 +140,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     if (window.PDAO_CONFIG.walletApi.origin !== EXCHANGE_ACCOUNT_API) throw new Error('Unknown wallet account API.')
     const token = await getAccessTokenSilently({ authorizationParams: { audience: EXCHANGE_ACCOUNT_AUDIENCE } })
     checkIdentity()
-    if (!token) throw new Error('PrivateDAO account authorization is unavailable. Sign in again.')
+    if (!token) throw new Error('PDAO Wallet account authorization is unavailable. Sign in again.')
     return token
   } })
   const rememberAttempt = (value: AccountImportAttempt) => {
@@ -345,7 +345,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
     {mode === 'account' && <div className="exchange-import-account">
       {provider === 'coinbase' ? <>
         <p>Coinbase authorization reads your profile identifier and account balances. Tokens stay on the wallet server; the result is a read-only snapshot. Trading and withdrawal permissions are not requested.</p>
-        {!isAuthenticated || user?.sub !== accountScope ? <><p>Sign in to PrivateDAO to bind Coinbase consent to your workspace.</p>
+        {!isAuthenticated || user?.sub !== accountScope ? <><p>Sign in to PDAO Wallet to bind Coinbase consent to your workspace.</p>
           {onSignIn && <button className="button-primary" type="button" onClick={onSignIn}>Sign in for account import</button>}</>
           : <>
             <button className="button-primary" type="button" disabled={busy} onClick={() => void readAccount()}>

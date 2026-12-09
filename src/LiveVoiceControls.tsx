@@ -48,7 +48,7 @@ export default function LiveVoiceControls({
       <span className="live-voice-status" role="status" aria-live="polite">{status}</span>
     </div>
     {!active && availability.kind !== 'unavailable' &&
-      <p>Talk streams your microphone to PrivateDAO and Amazon Bedrock. {quoteShared
+      <p>Talk sends your microphone audio to PDAO Wallet’s assistant on Amazon Bedrock. {quoteShared
         ? 'It also shares this quote for explanation; Talk cannot sign or send a transaction.'
         : 'Stop at any time.'}</p>}
     {snapshot.error && <p className="form-error" role="alert">

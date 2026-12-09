@@ -8,10 +8,10 @@ export type DeskAddress = { id: string; chain: DeskChain; name: string; address:
 export type DeskPayer = DeskAddress & { local?: WalletRecord; external?: ConnectedExternalWallet }
 
 export function bridgeAccounts(records: WalletRecord[], wallets: ConnectedExternalWallet[], imports: ImportedExchangeRecord[]) {
-  const payers: DeskPayer[] = records.flatMap((local, index) => (['ethereum', 'solana'] as const).map(chain => ({
-    id: `local:${local.id}:${chain}`, chain, local, name: `On-device wallet ${index + 1}`,
-    address: chain === 'solana' ? local.solanaAddress : local.evmAddress,
-  })))
+  const payers: DeskPayer[] = records.flatMap((local, index) => (['ethereum', 'solana'] as const).flatMap(chain => {
+    const address = chain === 'solana' ? local.solanaAddress : local.evmAddress
+    return address ? [{ id: `local:${local.id}:${chain}`, chain, local, name: `On-device wallet ${index + 1}`, address }] : []
+  }))
   const receivers: DeskAddress[] = [...payers]
   for (const wallet of wallets) {
     const chain = wallet.chain === 'evm' ? 'ethereum' : 'solana'

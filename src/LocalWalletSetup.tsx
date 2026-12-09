@@ -1,11 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, X } from 'lucide-react'
 import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
 import type { WalletRecord } from './lib/walletVault'
 
 export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonElement } |
-  { mode: 'unlock'; launcher: HTMLButtonElement; record: WalletRecord }
+  { mode: 'unlock'; launcher: HTMLButtonElement; record: WalletRecord } |
+  { mode: 'import-key'; launcher: HTMLButtonElement } |
+  { mode: 'export-key'; launcher: HTMLButtonElement; record: WalletRecord; chain: 'solana' | 'evm' } |
+  { mode: 'export-phrase'; launcher: HTMLButtonElement; record: WalletRecord }
 
 export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   action: VaultAction
@@ -16,6 +19,11 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const { mode: flow, launcher } = action
   const [phrase, setPhrase] = useState(() => flow === 'create' ? createRecoveryPhrase() : '')
   const [passphrase, setPassphrase] = useState('')
+  const [privateKeyInput, setPrivateKeyInput] = useState('')
+  const [keyChain, setKeyChain] = useState<'solana' | 'evm'>('solana')
+  const [exportedKey, setExportedKey] = useState('')
+  const [exportedPhrase, setExportedPhrase] = useState('')
+  const [exportConfirmed, setExportConfirmed] = useState(false)
   const [backupConfirmed, setBackupConfirmed] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
@@ -24,6 +32,7 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const dialogTitle = useRef<HTMLHeadingElement>(null)
   const submitting = useRef(false)
   const backdropPress = useRef(false)
+  const clearExportTimer = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
     const dialog = vaultDialog.current
     if (!dialog) return
@@ -34,6 +43,9 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
       if (launcher.isConnected) launcher.focus({ preventScroll: true })
     }
   }, [launcher])
+  useEffect(() => () => {
+    if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
+  }, [])
 
   function closeFlow() { if (!submitting.current) onClose() }
 
@@ -58,8 +70,9 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
   }
 
-  const canSubmit = flow === 'unlock' ? Boolean(passphrase) : passphrase.length >= 12 &&
-    (flow === 'create' ? backupConfirmed : checkRecoveryPhrase(phrase))
+  const canSubmit = flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) &&
+    (flow === 'unlock' || exportConfirmed) : passphrase.length >= 12 &&
+      (flow === 'create' ? backupConfirmed : flow === 'import' ? checkRecoveryPhrase(phrase) : Boolean(privateKeyInput.trim()))
 
   async function submitWallet(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -70,10 +83,32 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     setError('')
     dialogTitle.current?.focus({ preventScroll: true })
     try {
-      const { saveWallet, unlockWallet } = await import('./lib/walletVault')
+      const { exportWalletPrivateKey, exportWalletRecoveryPhrase, saveWallet, saveWalletPrivateKey, unlockWallet } = await import('./lib/walletVault')
       if (action.mode === 'unlock') {
         await unlockWallet(action.record, passphrase)
         onUnlocked?.(action.record)
+      } else if (action.mode === 'export-key') {
+        const value = await exportWalletPrivateKey(action.record, passphrase, action.chain)
+        setExportedKey(value)
+        setPassphrase('')
+        setExportConfirmed(false)
+        setCopied(false)
+        if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
+        clearExportTimer.current = window.setTimeout(() => setExportedKey(''), 30_000)
+        return
+      } else if (action.mode === 'export-phrase') {
+        const value = await exportWalletRecoveryPhrase(action.record, passphrase)
+        setExportedPhrase(value)
+        setPassphrase('')
+        setExportConfirmed(false)
+        setCopied(false)
+        if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
+        clearExportTimer.current = window.setTimeout(() => setExportedPhrase(''), 30_000)
+        return
+      } else if (action.mode === 'import-key') {
+        const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase)
+        setPrivateKeyInput('')
+        onSaved(record)
       } else {
         const record = await saveWallet(phrase, passphrase)
         onSaved(record)
@@ -101,7 +136,10 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
           <div className="modal-heading"><div>
             <span className="small-label">LOCAL WALLET VAULT</span>
             <h2 id="wallet-modal-title" ref={dialogTitle} tabIndex={-1}>
-              {flow === 'create' ? 'Create your wallet' : flow === 'import' ? 'Restore your wallet' : 'Unlock your wallet'}
+              {flow === 'create' ? 'Create your wallet' : flow === 'import' ? 'Restore with recovery phrase'
+                : flow === 'import-key' ? 'Import a private key' : flow === 'export-key' ? `Export ${action.chain === 'solana' ? 'Solana' : 'EVM'} private key`
+                  : flow === 'export-phrase' ? 'Export recovery phrase'
+                  : 'Unlock your wallet'}
             </h2>
           </div><button type="button" className="icon-button" aria-label="Close" onClick={closeFlow}><X size={18} /></button></div>
           {flow === 'create' && <>
@@ -125,16 +163,59 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
               {phrase.trim() ? checkRecoveryPhrase(phrase) ? 'Recovery phrase verified' : 'Check the words and their order' : 'Phrase is processed on this device only'}
             </p>
           </>}
-          <label className="modal-field">Unlock passphrase<input type="password" value={passphrase}
-            onChange={event => setPassphrase(event.target.value)} minLength={flow === 'unlock' ? undefined : 12}
-            autoComplete={flow === 'unlock' ? 'current-password' : 'new-password'}
-            placeholder={flow === 'unlock' ? 'Your wallet passphrase' : 'At least 12 characters'} /></label>
-          {flow !== 'unlock' && <p className="passphrase-hint">This passphrase encrypts the wallet on this device. It cannot recover a lost recovery phrase.</p>}
+          {flow === 'import-key' && <>
+            <p className="modal-copy">The private key is encrypted on this device. It is never sent to PDAO or a provider. Import only a key you control.</p>
+            <label className="modal-field">Network<select value={keyChain} onChange={event => setKeyChain(event.target.value as 'solana' | 'evm')}>
+              <option value="solana">Solana</option><option value="evm">Ethereum and EVM networks</option>
+            </select></label>
+            <label className="modal-field">Private key<input type="password" autoComplete="off" spellCheck={false}
+              value={privateKeyInput} onChange={event => setPrivateKeyInput(event.target.value)}
+              placeholder={keyChain === 'solana' ? 'Base58 secret key or JSON byte array' : '64 hexadecimal characters'} /></label>
+          </>}
+          {flow === 'export-key' && <>
+            <p className="modal-copy">Anyone who sees this key can control the wallet’s funds. Export only on a trusted device and store it offline.</p>
+            {!exportedKey && <label className="backup-confirm"><input type="checkbox" checked={exportConfirmed}
+              onChange={event => setExportConfirmed(event.target.checked)} />
+              <span>I understand that revealing this private key gives full control of this account.</span>
+            </label>}
+            {exportedKey && <div className="exported-key" role="status">
+              <label className="modal-field">Private key<textarea readOnly value={exportedKey} rows={3} spellCheck={false} /></label>
+              <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedKey)
+                .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the key manually.'))}>
+                {copied ? 'Private key copied' : 'Copy private key'} <ArrowUpRight size={14} />
+              </button>
+              <p className="passphrase-hint">This key is hidden automatically after 30 seconds or when you close this dialog.</p>
+            </div>}
+          </>}
+          {flow === 'export-phrase' && <>
+            <p className="modal-copy">Anyone who sees these words can recover and control this wallet. Reveal them only on a trusted device, and keep the backup offline.</p>
+            {!exportedPhrase && <label className="backup-confirm"><input type="checkbox" checked={exportConfirmed}
+              onChange={event => setExportConfirmed(event.target.checked)} />
+              <span>I understand this recovery phrase gives full control of the wallet.</span>
+            </label>}
+            {exportedPhrase && <div className="exported-key" role="status">
+              <label className="modal-field">Recovery phrase<textarea readOnly value={exportedPhrase} rows={3} spellCheck={false} /></label>
+              <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedPhrase)
+                .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the phrase manually.'))}>
+                {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
+              </button>
+              <p className="passphrase-hint">Hidden automatically after 30 seconds or when you close this dialog.</p>
+            </div>}
+          </>}
+          <label className="modal-field">{flow === 'create' || flow === 'import' || flow === 'import-key' ? 'Vault passphrase' : 'Confirm vault passphrase'}<input type="password" value={passphrase}
+            onChange={event => setPassphrase(event.target.value)} minLength={flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? undefined : 12}
+            autoComplete={flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? 'current-password' : 'new-password'}
+            placeholder={flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? 'Your wallet passphrase' : 'At least 12 characters'} /></label>
+          {(flow === 'create' || flow === 'import' || flow === 'import-key') && <p className="passphrase-hint">This passphrase encrypts the wallet on this device. It cannot recover a lost recovery phrase or private key.</p>}
           {error && <div className="form-error" role="alert">{error}</div>}
           <div className="modal-actions">
             <button type="button" className="button-secondary" onClick={closeFlow}>Cancel</button>
             <button type="submit" className="button-primary" disabled={!canSubmit}>
-              {flow === 'unlock' ? busy ? 'Unlocking…' : 'Unlock wallet' : busy ? 'Encrypting…' : flow === 'create' ? 'Encrypt & save wallet' : 'Restore & encrypt'}
+              {flow === 'unlock' ? busy ? 'Unlocking…' : 'Unlock wallet'
+                : flow === 'export-key' ? exportedKey ? 'Key revealed' : busy ? 'Verifying…' : 'Reveal private key'
+                  : flow === 'export-phrase' ? exportedPhrase ? 'Phrase revealed' : busy ? 'Verifying…' : 'Reveal recovery phrase'
+                  : busy ? 'Encrypting…' : flow === 'create' ? 'Encrypt & save wallet'
+                    : flow === 'import-key' ? 'Import & encrypt key' : 'Restore & encrypt'}
             </button>
           </div>
         </fieldset>
@@ -151,6 +232,7 @@ export function LocalWalletSetup({ onSaved, onConnect, compact = false }: {
   const controls = <div className="local-wallet-setup">
     <button type="button" className="button-primary" onClick={e => setAction({ mode: 'create', launcher: e.currentTarget })}>Create a PDAO wallet</button>
     <button type="button" className="button-secondary" onClick={e => setAction({ mode: 'import', launcher: e.currentTarget })}>Restore a PDAO wallet</button>
+    <button type="button" className="button-secondary" onClick={e => setAction({ mode: 'import-key', launcher: e.currentTarget })}>Import a private key</button>
     {onConnect && <button type="button" className="button-secondary" onClick={onConnect}>Connect another wallet</button>}
     {action && <LocalWalletDialog action={action} onSaved={onSaved} onClose={() => setAction(null)} />}
   </div>

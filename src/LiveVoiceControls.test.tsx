@@ -15,7 +15,7 @@ it('offers direct Talk with English first and no speech-recognition/transcript f
   expect(html).toMatch(/<option value="en-US" selected="">English<\/option><option value="fr-FR"/)
   expect(html).toContain('Speech language')
   expect(html).toContain('Show live captions')
-  expect(html).toContain('streams your microphone to PrivateDAO and Amazon Bedrock')
+  expect(html).toContain('sends your microphone audio to PDAO Wallet’s assistant on Amazon Bedrock')
   expect(html).not.toMatch(/device speech|Google|Dictate|Use direct audio/)
 })
 it('discloses quote sharing only for an explicit quote conversation', () => {

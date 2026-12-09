@@ -207,7 +207,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
       <h4><bdi>{seller.title}</bdi></h4><dl><dt>Registered service</dt><dd><code>{seller.serviceId}</code></dd><dt>Seller payout address</dt><dd><code>{seller.payout}</code></dd>
         <dt>Seller proceeds after delivery</dt><dd>{formatUsdc(seller.proceeds)} USDC</dd><dt>Exchange platform fee</dt><dd>{formatUsdc(seller.platform)} USDC</dd>
         <dt>Processing fee</dt><dd>{formatUsdc(seller.processing)} USDC</dd>
-        {seller.mode === 'privatepay' && <><dt>PrivateDAO PrivatePAY fee</dt><dd>{formatUsdc(seller.privatePayFee)} USDC</dd></>}
+        {seller.mode === 'privatepay' && <><dt>PrivatePAY fee</dt><dd>{formatUsdc(seller.privatePayFee)} USDC</dd></>}
         <dt>Total to Exchange treasury</dt><dd>{formatUsdc(seller.total)} USDC · <code>{seller.owner}</code></dd>
         <dt>Network fees</dt><dd>{seller.mode === 'privatepay' ? 'Zero-fee rollup transfer. Shield funding has separate network fees.' : 'Network fee and account rent are reviewed separately in SOL.'}</dd></dl>
       {!jobId && <><label>Payment method<select value={seller.mode} disabled={busy} onChange={event => {

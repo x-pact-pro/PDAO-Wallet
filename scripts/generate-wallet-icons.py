@@ -72,7 +72,7 @@ def generate_icons(symbol):
     save(badge(symbol, 512, 'square', 0.75), ROOT / 'fastlane/metadata/android/en-US/images/icon.png')
     svg_raster((PUBLIC / 'icons/pdao-48.png').read_bytes(), PUBLIC / 'favicon.svg', 48)
     svg_raster((PUBLIC / 'icons/pdao-128.png').read_bytes(),
-               PUBLIC / 'assets/PrivateDAO_Symbol_Vector_Reconstructed.svg', 128)
+               PUBLIC / 'assets/pdao-symbol.svg', 128)
 
     for density, multiplier in DENSITIES.items():
         launcher = RES / f'mipmap-{density}'
@@ -89,8 +89,8 @@ def generate_icons(symbol):
 
 
 def generate_splashes(symbol, lockup):
-    save(center(symbol, (160, 160), (152, 152)), PUBLIC / 'assets/private-dao-mark.png')
-    save(center(symbol, (640, 640), (600, 600)), PUBLIC / 'assets/private-dao-emblem.png')
+    save(center(symbol, (160, 160), (152, 152)), PUBLIC / 'assets/pdao-mark.png')
+    save(center(symbol, (640, 640), (600, 600)), PUBLIC / 'assets/pdao-emblem.png')
     artwork = lockup if lockup is not None else symbol
     fraction = 0.63 if lockup is not None else 0.30
     for density, landscape in SPLASH_SIZES.items():
@@ -118,7 +118,7 @@ if __name__ == '__main__':
     parser.add_argument('lockup', type=Path, nargs='?',
                         help='Also refresh the in-app mark and splash art from a transparent lockup.')
     arguments = parser.parse_args()
-    symbol = load_artwork(arguments.symbol or ARTWORK / 'private-dao-symbol.png')
+    symbol = load_artwork(arguments.symbol or ARTWORK / 'pdao-symbol.png')
     generate_icons(symbol)
     if not arguments.symbol or arguments.lockup:
         generate_splashes(symbol, load_artwork(arguments.lockup) if arguments.lockup else None)

@@ -7,6 +7,7 @@ import {
 import type { WalletRecord } from './lib/walletVault'
 
 export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
+  const solanaRecords = records.filter(item => item.solanaAddress)
   const [selected, setSelected] = useState('')
   const [amount, setAmount] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -18,7 +19,7 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
   const [pending, setPending] = useState<SprDepositPending | null>(null)
   const [storageReady, setStorageReady] = useState(false)
   const active = useRef<AbortController | null>(null)
-  const record = records.find(item => item.id === selected) ?? records[0]
+  const record = solanaRecords.find(item => item.id === selected) ?? solanaRecords[0]
 
   useEffect(() => {
     const load = () => {
@@ -123,7 +124,7 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
       }}>Check private balance and history</button>
       <label className="modal-field">On-device Solana account
         <select disabled={busy || Boolean(quote)} value={record.id} onChange={event => { setSelected(event.target.value); resetReview() }}>
-          {records.map((item, index) => <option key={item.id} value={item.id}>Wallet {index + 1} · {item.solanaAddress.slice(0, 6)}…{item.solanaAddress.slice(-6)}</option>)}
+          {solanaRecords.map((item, index) => <option key={item.id} value={item.id}>Wallet {index + 1} · {item.solanaAddress.slice(0, 6)}…{item.solanaAddress.slice(-6)}</option>)}
         </select>
       </label>
       <label className="modal-field">Amount (SOL)

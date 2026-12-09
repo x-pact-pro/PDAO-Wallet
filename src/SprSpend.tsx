@@ -277,15 +277,16 @@ function SpendSession({ record, signedIn }: { record: WalletRecord; signedIn: bo
 
 export function SprSpend({ records }: { records: readonly WalletRecord[] }) {
   const { isAuthenticated, isLoading, user } = useAuth0()
+  const solanaRecords = records.filter(item => item.solanaAddress)
   const [selected, setSelected] = useState('')
-  const record = records.find(item => item.id === selected) ?? records[0]
+  const record = solanaRecords.find(item => item.id === selected) ?? solanaRecords[0]
   const subject = !isLoading && isAuthenticated ? user?.sub : undefined
   return <section className="card-surface bot-panel" aria-labelledby="spr-spend-heading" style={{ overflowWrap: 'anywhere' }}>
     <h2 id="spr-spend-heading">Spend private SOL</h2>
     {record ? <>
-      {records.length > 1 && <label className="modal-field">Private spend account
+      {solanaRecords.length > 1 && <label className="modal-field">Private spend account
         <select value={record.id} onChange={e => setSelected(e.target.value)}>
-          {records.map((r, i) => <option key={r.id} value={r.id}>Wallet {i + 1} · {r.solanaAddress.slice(0, 6)}…{r.solanaAddress.slice(-6)}</option>)}
+          {solanaRecords.map((r, i) => <option key={r.id} value={r.id}>Wallet {i + 1} · {r.solanaAddress.slice(0, 6)}…{r.solanaAddress.slice(-6)}</option>)}
         </select>
       </label>}
       <SpendSession key={JSON.stringify([subject, record.id, record.solanaAddress, record.format, record.salt, record.iv, record.ciphertext,
