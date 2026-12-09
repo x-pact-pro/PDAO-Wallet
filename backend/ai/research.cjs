@@ -199,6 +199,8 @@ async function researchSources(publicTopic, fetchImpl = fetch) {
   const privacy = /\b(?:solana privacy rings?|solana\s+(?:spr|default ring)|shielded utxos?)\b|\bhelius\b.{0,40}\b(?:spr|shielded|privacy|confidential|delegated)\b|حلق(?:ات|ة) (?:ال)?خصوصية (?:في |على )?(?:سولانا|هيليوس)|حلقة سولانا الخاصة/iu.test(topic) ||
     (/\b(?:spr|default ring)\b/iu.test(topic) &&
     /\b(?:helius|solana|privacy|indexer|wallet|transfer|deposit|withdraw\w*)\b|سولانا|هيليوس/iu.test(topic));
+  const unpublishedTreasuryPlan = /(?:\b(?:pdao|privatedao|private\s+dao)\b|بيداو|برايفت\s*داو)/iu.test(topic)
+    && /(?:\b(?:utility|treasur(?:y|ies)|commissions?|subscriptions?|revenue|collections?|tokenomics)\b|يوتيلتي|استخدام|فائدة|خز[اي]ن|تحصيل|عمو?ل[ةا]|اشتراك|إيراد)/iu.test(topic);
   if (card || privacy) {
     const tasks = [
       ...(card ? CARD_PAGES.map(source => cardSource(source, fetchImpl)) : []),
@@ -207,6 +209,7 @@ async function researchSources(publicTopic, fetchImpl = fetch) {
     const results = await Promise.allSettled(tasks);
     return results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
   }
+  if (unpublishedTreasuryPlan) return [];
   const project = /\b(pdao|privatedao|privatepay|fahd kotb)\b|برايفت\s*داو|فهد\s*قطب/i.test(topic);
   const news = /\b(latest|recent|news|headlines|today)\b|أخبار|اخبار|اليوم/i.test(topic);
   const tasks = [];

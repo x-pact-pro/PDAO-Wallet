@@ -69,7 +69,7 @@ describe('Public research sources', () => {
     'does not cite an unpublished token utility plan for %s', async topic => {
       const calls: string[] = []
       const sources = await researchSources(topic, publisherFixture(calls))
-      expect(calls).toEqual(['https://privatedao.org', 'https://privatedao.org/about'])
+      expect(calls).toEqual([])
       expect(sources).toEqual([])
     },
   )
