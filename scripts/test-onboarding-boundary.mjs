@@ -22,7 +22,7 @@ if (!source.includes('id="main-content"') || !source.includes('className="skip-l
   throw new Error('Main content must expose a keyboard skip target')
 }
 
-for (const label of ['Continue with Google', 'Create a wallet', 'Restore a wallet', 'Connect a Web3 wallet']) {
+for (const label of ['Continue with Google', 'Create wallet', 'Import wallet', 'Connect a wallet']) {
   if (!source.includes(label)) throw new Error(`Missing onboarding choice: ${label}`)
 }
 if (source.includes('Continue with email') || source.includes('Create an account')) {
