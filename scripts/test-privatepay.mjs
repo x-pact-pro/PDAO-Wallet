@@ -575,7 +575,7 @@ test('local vault derives the original payer before signing a purchase status me
   const signal = new AbortController().signal
   const signature = await signPrivatePayStatus(record, passphrase, proof, signal)
   assert.ok(await verifyAsync(signature, privatePayStatusMessage(proof), fixturePayer.publicKey.toBytes(), { zip215: false }))
-  await assert.rejects(signPrivatePayStatus({ ...record, solanaAddress: stranger }, passphrase, { ...proof, payer: stranger }, signal), /unlocked wallet/)
+  await assert.rejects(signPrivatePayStatus({ ...record, solanaAddress: stranger }, passphrase, { ...proof, payer: stranger }, signal), /address mismatch/i)
   await assert.rejects(signPrivatePayStatus(record, 'wrong passphrase', proof, signal), /did not unlock/)
 })
 
