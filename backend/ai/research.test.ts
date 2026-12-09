@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const { researchSources } = createRequire(import.meta.url)('./research.cjs')
