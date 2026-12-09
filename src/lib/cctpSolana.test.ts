@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js'
-import { SigningKey, computeAddress, getBytes, hexlify, keccak256, zeroPadValue } from 'ethers'
+import { HDNodeWallet, SigningKey, computeAddress, getBytes, hexlify, keccak256, zeroPadValue } from 'ethers'
 import bs58 from 'bs58'
 import type { ConnectedExternalWallet } from './externalWallets'
 import type { CctpIntent } from './cctpStatus'
@@ -497,7 +497,8 @@ it('signs both wire versions through the encrypted local vault and keeps an expi
   const { derivePath } = await import('ed25519-hd-key')
   const phrase = createRecoveryPhrase(),
     passphrase = 'ephemeral local test password',
-    seed = await mnemonicToSeed(phrase)
+    seed = await mnemonicToSeed(phrase),
+    evmAddress = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0").address
   const derived = derivePath("m/44'/501'/0'/0'", Buffer.from(seed).toString('hex')).key
   const payer = (await Keypair.fromSeed(derived)).publicKey
   seed.fill(0)
@@ -520,7 +521,7 @@ it('signs both wire versions through the encrypted local vault and keeps an expi
   const local = {
     id: 'fixture',
     createdAt: 1,
-    evmAddress: ethOwner,
+    evmAddress,
     solanaAddress: payer.toBase58(),
     salt: base64(salt),
     iv: base64(iv),
