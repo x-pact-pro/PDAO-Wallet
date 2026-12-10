@@ -35,8 +35,13 @@ def artifact_identity(archive: bytes) -> tuple[str, str, str]:
     )
 
 
-def allowed_change_set(changes: list[dict], *, allow_evm_rpc_route: bool = False) -> bool:
-    """Allow Lambda Code, its direct API URI, and the exact new EVM RPC route.
+def allowed_change_set(
+    changes: list[dict],
+    *,
+    allow_evm_rpc_route: bool = False,
+    allow_market_top_prices_route: bool = False,
+) -> bool:
+    """Allow Lambda Code, its direct API URI, and explicitly reviewed route additions.
 
     CloudFormation may report a Lambda Code update as multiple change records
     for the same logical resource (for example, S3Key and object version). All
@@ -51,7 +56,12 @@ def allowed_change_set(changes: list[dict], *, allow_evm_rpc_route: bool = False
         grouped.setdefault(logical_id, []).append(change)
 
     expected_resources = {"WalletFunction", "WalletIntegration"}
-    allowed_resources = expected_resources | ({"PostEvmTradeRpcRoute"} if allow_evm_rpc_route else set())
+    allowed_route_ids = set()
+    if allow_evm_rpc_route:
+        allowed_route_ids.add("PostEvmTradeRpcRoute")
+    if allow_market_top_prices_route:
+        allowed_route_ids.add("PostMarketTopPricesRoute")
+    allowed_resources = expected_resources | allowed_route_ids
     if not expected_resources.issubset(grouped) or not set(grouped).issubset(allowed_resources):
         return False
 
@@ -96,16 +106,19 @@ def allowed_change_set(changes: list[dict], *, allow_evm_rpc_route: bool = False
     )
     if not valid_integration:
         return False
-    if not allow_evm_rpc_route or "PostEvmTradeRpcRoute" not in grouped:
-        return True
-
-    routes = grouped["PostEvmTradeRpcRoute"]
-    return len(routes) == 1 and (
-        routes[0].get("Type") == "Resource"
-        and routes[0].get("ResourceChange", {}).get("Action") == "Add"
-        and routes[0].get("ResourceChange", {}).get("ResourceType") == "AWS::ApiGatewayV2::Route"
-        and routes[0].get("ResourceChange", {}).get("Replacement") in ("False", False, None)
-    )
+    for route_id in allowed_route_ids:
+        if route_id not in grouped:
+            continue
+        routes = grouped[route_id]
+        if not (
+            len(routes) == 1
+            and routes[0].get("Type") == "Resource"
+            and routes[0].get("ResourceChange", {}).get("Action") == "Add"
+            and routes[0].get("ResourceChange", {}).get("ResourceType") == "AWS::ApiGatewayV2::Route"
+            and routes[0].get("ResourceChange", {}).get("Replacement") in ("False", False, None)
+        ):
+            return False
+    return True
 
 
 def has_expected_lambda_integration(template: dict) -> bool:
@@ -131,6 +144,25 @@ def has_expected_evm_rpc_route(template: dict) -> bool:
             "RouteKey": "POST /v1/trade/evm-rpc",
         }
         and properties.get("AuthorizationType") == "JWT"
+    )
+
+
+def has_expected_market_top_prices_route(template: dict) -> bool:
+    resources = template.get("Resources", {})
+    route = resources.get("PostMarketTopPricesRoute", {})
+    properties = route.get("Properties", {})
+    return (
+        route.get("Type") == "AWS::ApiGatewayV2::Route"
+        and properties == {
+            "ApiId": {"Ref": "WalletHttpApi"},
+            "RouteKey": "POST /v1/market/top-prices",
+            "Target": {
+                "Fn::Join": ["", ["integrations/", {"Ref": "WalletIntegration"}]],
+            },
+            "AuthorizationType": "JWT",
+            "AuthorizerId": {"Ref": "WalletJwtAuthorizerId"},
+            "AuthorizationScopes": [],
+        }
     )
 
 
@@ -185,6 +217,8 @@ def main(archive_path: Path, template_path: Path) -> None:
         raise SystemExit("Wallet API integration must continue to invoke the reviewed WalletFunction.")
     if not has_expected_evm_rpc_route(decoded_template):
         raise SystemExit("Alchemy EVM Trade RPC must use the existing JWT authorizer and Wallet Lambda integration.")
+    if not has_expected_market_top_prices_route(decoded_template):
+        raise SystemExit("Alchemy top prices must use the existing JWT authorizer and Wallet Lambda integration.")
 
     cloudformation = boto3.client("cloudformation", region_name=REGION)
     s3 = boto3.client("s3", region_name=REGION)
@@ -261,10 +295,10 @@ def main(archive_path: Path, template_path: Path) -> None:
 
     detail = cloudformation.describe_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
     changes = detail.get("Changes", [])
-    if not allowed_change_set(changes, allow_evm_rpc_route=True):
+    if not allowed_change_set(changes, allow_evm_rpc_route=True, allow_market_top_prices_route=True):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
         raise SystemExit(
-            "Refusing the change set: only WalletFunction code and its direct API Gateway integration may change, without replacement. "
+            "Refusing the change set: only WalletFunction code, its direct API Gateway integration, and the reviewed EVM RPC/top-prices route additions may change without replacement. "
             "Safe change summary: "
             + json.dumps(summarize_changes(changes), sort_keys=True)
         )
