@@ -583,6 +583,18 @@
   font: .85rem/1.5 var(--mono);
 }
 
+.payments-layout .payment-input-help {
+  margin: -.35rem 0 .85rem;
+  color: var(--wallet-muted);
+  font-size: .82rem;
+  line-height: 1.55;
+}
+
+.payments-layout .payment-input-help code {
+  color: var(--wallet-silver);
+  font-family: var(--mono);
+}
+
 .payments-layout .payment-step :is(p, summary),
 .payments-layout [aria-label="External service payment"] :is(p, dd, dt) {
   font-size: .85rem;
