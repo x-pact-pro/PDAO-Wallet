@@ -9,6 +9,12 @@ from collections.abc import Mapping
 
 
 REQUIRED = {
+    "appgallery_candidate_ready": (
+        "ANDROID_UPLOAD_KEYSTORE_BASE64",
+        "ANDROID_UPLOAD_KEYSTORE_PASSWORD",
+        "ANDROID_UPLOAD_KEY_ALIAS",
+        "ANDROID_UPLOAD_KEY_PASSWORD",
+    ),
     "amo_ready": ("AMO_API_KEY", "AMO_API_SECRET"),
     "chrome_ready": (
         "CHROME_WEBSTORE_PUBLISHER_ID",
@@ -34,9 +40,18 @@ def evaluate_gates(env: Mapping[str, str]) -> dict[str, bool]:
     return gates
 
 
+def missing_channels(gates: Mapping[str, bool]) -> list[str]:
+    """Return channels that cannot publish automatically, excluding local builds."""
+    return [
+        name.removesuffix("_ready")
+        for name, ready in gates.items()
+        if name != "appgallery_candidate_ready" and not ready
+    ]
+
+
 def main(output_path: str) -> None:
     gates = evaluate_gates(os.environ)
-    missing = [name.removesuffix("_ready") for name, ready in gates.items() if not ready]
+    missing = missing_channels(gates)
     with open(output_path, "a", encoding="utf-8") as output:
         for name, ready in gates.items():
             output.write(f"{name}={str(ready).lower()}\n")

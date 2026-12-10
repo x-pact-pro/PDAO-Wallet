@@ -35,6 +35,7 @@ class ReleaseStoreGateTests(unittest.TestCase):
 
     def test_chrome_stays_closed_when_secrets_exist_without_manual_opt_in(self):
         gates = MODULE.evaluate_gates(self.complete_secrets())
+        self.assertTrue(gates["appgallery_candidate_ready"])
         self.assertTrue(gates["amo_ready"])
         self.assertTrue(gates["play_ready"])
         self.assertFalse(gates["chrome_ready"])
@@ -48,9 +49,23 @@ class ReleaseStoreGateTests(unittest.TestCase):
 
     def test_missing_store_secrets_keep_each_gate_closed(self):
         gates = MODULE.evaluate_gates({"PDAO_CHROME_STORE_PUBLISH": "true"})
+        self.assertFalse(gates["appgallery_candidate_ready"])
         self.assertFalse(gates["amo_ready"])
         self.assertFalse(gates["chrome_ready"])
         self.assertFalse(gates["play_ready"])
+
+    def test_appgallery_candidate_uses_signing_material_without_enabling_store_submission(self):
+        env = {
+            "ANDROID_UPLOAD_KEYSTORE_BASE64": "configured",
+            "ANDROID_UPLOAD_KEYSTORE_PASSWORD": "configured",
+            "ANDROID_UPLOAD_KEY_ALIAS": "configured",
+            "ANDROID_UPLOAD_KEY_PASSWORD": "configured",
+        }
+        gates = MODULE.evaluate_gates(env)
+        self.assertTrue(gates["appgallery_candidate_ready"])
+        self.assertFalse(gates["play_ready"])
+        self.assertFalse(gates["chrome_ready"])
+        self.assertEqual(MODULE.missing_channels(gates), ["amo", "chrome", "play"])
 
     def test_amo_stays_closed_until_mozilla_network_block_is_cleared(self):
         env = self.complete_secrets()
