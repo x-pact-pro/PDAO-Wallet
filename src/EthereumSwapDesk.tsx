@@ -201,7 +201,7 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
     <section className="card-surface eth-swap-desk" aria-label="Ethereum same-chain swap">
       <header className="eth-swap-heading"><h2>Market swap</h2><p>Ethereum Mainnet · Uniswap V3</p></header>
       {!isAuthenticated && <div className="swap-wallet-required" role="status">
-        <p>Sign in to use the protected Alchemy Ethereum trade connection.</p>
+        <p>Sign in to continue with an Ethereum trade.</p>
         {onSignIn && <button type="button" className="button-secondary" onClick={onSignIn}>Sign in to trade</button>}
       </div>}
       {vaultError && <p role="alert">{vaultError}</p>}
@@ -468,7 +468,7 @@ function EthereumAccountDesk({
             throw Error('Submission acknowledgement unavailable. Check the saved original transaction.')
           }
           if (hash !== known.hash)
-            throw Error('RPC reported a different hash. Check only the original signed transaction.')
+            throw Error('The network returned a different transaction hash. Check only the original signed transaction.')
         }
       } finally {
         db.close()

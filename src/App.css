@@ -218,3 +218,5 @@
 
 .finalized-swap-details dt { margin-top: 10px; font-size: 0.82rem; }
 .finalized-swap-details dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+.agent-access-state { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid rgba(201,183,135,.18); border-radius: 8px; background: rgba(201,183,135,.055); color: #d9c894; font: 8px var(--mono); white-space: nowrap; }
+.agent-access-state i { width: 6px; height: 6px; border-radius: 50%; background: #c6ae72; box-shadow: 0 0 8px rgba(198,174,114,.36); }

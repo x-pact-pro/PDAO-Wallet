@@ -74,7 +74,7 @@ export function explainPublicBalance(observation: AgentPublicBalance, modelAnswe
     } catch { /* Free-form replies use the wallet explanation. */ }
   }
   const detail = observation.rawUnits === 1n ? 'This is the smallest nonzero amount of this native asset.'
-    : observation.rawUnits === 0n ? 'The RPC reported a zero native balance at that point.' : ''
+    : observation.rawUnits === 0n ? 'The network reported no native balance at that point.' : ''
   return { label, content: [detail, ...topics.map(topic => balanceTopics[topic])].filter(Boolean).join(' ') }
 }
 
@@ -116,7 +116,7 @@ export async function readAgentPublicBalance(chain: PublicChain, input: string, 
     }
   } catch {
     signal.throwIfAborted()
-    throw new Error('The public RPC could not verify a finalized balance. Try again.')
+    throw new Error('Could not verify a finalized balance on this network. Try again.')
   }
   deadline.throwIfAborted()
   const observedAt = clock()

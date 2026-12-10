@@ -44,7 +44,7 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
 
   async function post(body: string, signal?: AbortSignal | null) {
     const { method, params } = JSON.parse(body)
-    if (requireProtected && !protectedRoute) throw Error('The protected Alchemy Solana Trade RPC is not configured.')
+    if (requireProtected && !protectedRoute) throw Error('Solana trading is temporarily unavailable in this release.')
     if (!reads.has(method) && !isUnsignedSimulation(method, params) && !isSignedSubmission(method, params)) {
       throw Error('This Trade connection supports reads and unsigned simulation, plus signed user submission only.')
     }
@@ -53,29 +53,29 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
     bounded.throwIfAborted()
     const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' })
     if (protectedRoute) {
-      if (config.origin !== BILLING_API_ORIGIN) throw Error('Unknown Wallet Trade API.')
-      if (isChromeAskPage() && !await abortable(hasChromeAskAccess(), bounded)) throw Error('Allow access to the Wallet API in the extension to use Trade RPC.')
+      if (config.origin !== BILLING_API_ORIGIN) throw Error('Trading is temporarily unavailable in this release.')
+      if (isChromeAskPage() && !await abortable(hasChromeAskAccess(), bounded)) throw Error('Allow the extension to connect to your wallet before trading.')
       bounded.throwIfAborted()
       let token: string | undefined
       try { token = await abortable(getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } }), bounded) }
-      catch { bounded.throwIfAborted(); throw Error('Wallet Trade RPC authorization is unavailable.') }
-      if (typeof token !== 'string' || !token || /\s/.test(token)) throw Error('Wallet Trade RPC authorization is unavailable.')
+      catch { bounded.throwIfAborted(); throw Error('Sign in again to continue with this trade.') }
+      if (typeof token !== 'string' || !token || /\s/.test(token)) throw Error('Sign in again to continue with this trade.')
       headers.set('Authorization', `Bearer ${token}`)
     }
     if (method === 'sendTransaction' && !protectedRoute) {
-      throw Error('Signed Solana trades require the protected Alchemy RPC.')
+      throw Error('Sign in again to continue with this trade.')
     }
     bounded.throwIfAborted()
     const response = await fetch(endpoint, { method: 'POST', body, headers, signal: bounded, cache: 'no-store',
       redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' })
     if (protectedRoute && [401, 403].includes(response.status)) {
-      throw Error('Sign in again to use the protected Alchemy Trade RPC.')
+      throw Error('Sign in again to continue with this trade.')
     }
     return response
   }
   const transport: RpcTransport = async <T>({ payload, signal }: Parameters<RpcTransport>[0]): Promise<T> => {
     const response = await post(stringifyJsonWithBigInts(payload), signal)
-    if (!response.ok) throw Error(`Trade RPC returned HTTP ${response.status}.`)
+    if (!response.ok) throw Error('Could not complete the trade request. Refresh the quote and try again.')
     return parseJsonWithBigInts(await response.text()) as T
   }
   const rpc = createSolanaRpcFromTransport(transport)
@@ -84,7 +84,7 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
     balances,
     connection(signal?: AbortSignal, commitment: Commitment = 'confirmed'): TradeConnection {
       return new Connection(endpoint, { commitment, disableRetryOnRateLimit: true, fetch: (url, init) => {
-        if (String(url) !== endpoint || init?.method !== 'POST' || typeof init.body !== 'string') throw Error('Invalid Trade RPC request.')
+        if (String(url) !== endpoint || init?.method !== 'POST' || typeof init.body !== 'string') throw Error('Could not prepare the trade request.')
         const combined = signal && init.signal ? AbortSignal.any([signal, init.signal]) : signal ?? init.signal
         return post(init.body, combined)
       } })

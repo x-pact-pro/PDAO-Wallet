@@ -55,7 +55,7 @@ describe('PDAO Agent public balance', () => {
   it('preserves an observed zero and closes the share path when the snapshot ages', async () => {
     const value = await fixture().readSol()
     expect(publicBalanceFact(value)).toContain('0.0 SOL (0 lamports).')
-    expect(explainPublicBalance(value, null).content).toContain('reported a zero native balance')
+    expect(explainPublicBalance(value, null).content).toContain('reported no native balance')
     expect(() => publicBalanceAnalysisPrompt(value, now + 301_000)).toThrow(/stale/)
   })
   it.each([

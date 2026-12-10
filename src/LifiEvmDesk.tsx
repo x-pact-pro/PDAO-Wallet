@@ -68,7 +68,7 @@ async function assertWalletNetwork(wallet: Wallet, chain: LifiEvmChain, readAlch
   } else {
     const chainId = await readAlchemy(chain, 'eth_chainId', [])
     if (typeof chainId !== 'string' || BigInt(chainId) !== BigInt(chain.id)) {
-      throw new Error(`The configured RPC did not verify ${chain.name}.`)
+      throw new Error(`Could not verify the selected ${chain.name} network.`)
     }
   }
 }
@@ -469,7 +469,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         setApprovalHash(signed.hash)
         const rawHash = await readAlchemy(fromChain, 'eth_sendRawTransaction', [wire])
         if (typeof rawHash !== 'string' || rawHash.toLowerCase() !== signed.hash.toLowerCase()) {
-          throw new Error('The RPC returned a different approval hash. Check only the original signed transaction.')
+          throw new Error('The network returned a different approval hash. Check only the original signed transaction.')
         }
         result = rawHash
       }
@@ -597,7 +597,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         setQuote(null)
         const result = await readAlchemy(fromChain, 'eth_sendRawTransaction', [wire])
         if (typeof result !== 'string' || result.toLowerCase() !== signed.hash.toLowerCase()) {
-          throw new Error('The RPC returned a different transaction hash. Check only the original signed transaction.')
+          throw new Error('The network returned a different transaction hash. Check only the original signed transaction.')
         }
         setTransactionHash(signed.hash)
         setStatusHashInput(signed.hash)

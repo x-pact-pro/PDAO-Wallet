@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  privatePaySetupLabel, projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
+  botStatusFailureLabel, privatePaySetupLabel, projectBotRoutes, projectBotTradingStatus,
+  readExchangeCatalog, readPrivatePayAutopilot,
 } from './botStatus'
 
 const enabledAutopilot = {
@@ -24,7 +25,19 @@ describe('PrivatePAY Autopilot status', () => {
     expect(privatePaySetupLabel({
       state: 'ready', value: { enabled: false, configured: false, storage: 'mongodb', blockers: ['disabled'] },
     })).toBe('Configuration incomplete')
-    expect(privatePaySetupLabel({ state: 'unavailable', reason: 'http', status: 503 })).toBe('Agent Exchange returned HTTP 503')
+    expect(privatePaySetupLabel({ state: 'unavailable', reason: 'http', status: 503 })).toBe('Could not complete the request. Try again.')
+  })
+
+  it('keeps infrastructure names and response codes out of customer-facing status copy', () => {
+    const labels = [
+      botStatusFailureLabel({ state: 'unavailable', reason: 'network' }),
+      botStatusFailureLabel({ state: 'unavailable', reason: 'permission', status: 403 }),
+      botStatusFailureLabel({ state: 'unavailable', reason: 'http', status: 503 }),
+      botStatusFailureLabel({ state: 'unavailable', reason: 'schema' }),
+      botStatusFailureLabel({ state: 'unavailable', reason: 'unsupported' }),
+      botStatusFailureLabel({ state: 'unavailable', reason: 'network-mismatch' }),
+    ]
+    for (const label of labels) expect(label).not.toMatch(/Agent Exchange|HTTP|RPC|MongoDB|Descope|Auth0/)
   })
 
   it('reads the public GET without credentials and does not infer trading or operational status', async () => {

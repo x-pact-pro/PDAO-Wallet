@@ -320,7 +320,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     event.preventDefault()
     if (busy || pending || !receiptReady || !wallet) return
     if (authenticated === false) {
-      setError('Sign in to use the protected Alchemy Solana trade connection.')
+      setError('Sign in to continue with this Solana trade.')
       return
     }
     edit()
@@ -446,7 +446,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       <h2 id={titleId}>Trade on Pump.fun</h2>
     </header>
     {authenticated === false && <div className="pump-trade-summary" role="status">
-      <p>Sign in to use Alchemy-protected Solana balances, quotes and submission.</p>
+      <p>Sign in to review and submit a Solana trade.</p>
       {onSignIn && <button type="button" className="button-secondary" onClick={onSignIn}>Sign in to trade</button>}
     </div>}
     {picker && <TradeTokenPicker title={`Select token to ${picker}`} chains={['solana']} onSelect={choose} onClose={() => setPicker(null)} />}
