@@ -41,7 +41,7 @@
     "LifiApiSecretArn": {
       "Type": "String",
       "Default": "",
-      "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:privatedao/wallet/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
+      "AllowedPattern": "^$|^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(privatedao/wallet|pdao-wallet)/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$",
       "Description": "Existing Wallet-owned LI.FI API secret with exactly one JSON field: LIFI_API_KEY. Required for EVM quotes with the configured 25 bps integrator fee."
     },
     "HeliusSprSecretArn": {
@@ -1035,10 +1035,7 @@
         "AutoDeploy": true,
         "AccessLogSettings": {
           "DestinationArn": {
-            "Fn::GetAtt": [
-              "WalletApiAccessLogs",
-              "Arn"
-            ]
+            "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WalletApiAccessLogs}"
           },
           "Format": "{\"requestId\":\"$context.requestId\",\"routeKey\":\"$context.routeKey\",\"status\":\"$context.status\",\"integrationStatus\":\"$context.integrationStatus\",\"integrationLatency\":\"$context.integrationLatency\"}"
         },
