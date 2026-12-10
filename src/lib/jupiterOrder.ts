@@ -127,13 +127,13 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   const signedMinimumOutput = quotedOutput * BigInt(10_000 - slippageBps) / 10_000n
   if (minimumOutput === 0n || signedMinimumOutput === 0n)
     throw new Error('The minimum received rounds to zero at this amount and price tolerance. Review the amount or tolerance before requesting another quote.')
-  // Alchemy's reported threshold may be slightly lower than the Jupiter Route
-  // instruction's exact floor due to provider-side quote rounding. The signed
-  // instruction encodes quotedOutput + slippageBps, so use that enforceable
-  // floor in the review and simulation. Reject a provider threshold above it:
-  // that would promise more than the transaction guarantees.
-  if (minimumOutput > signedMinimumOutput)
-    throw new Error('Alchemy reported a minimum above the signed route minimum. Request a fresh quote.')
+  // Alchemy's quote threshold is informational; the Jupiter instruction's
+  // output amount and slippage fields determine the enforceable floor. Use
+  // that exact floor in the review even if Alchemy rounds its threshold up or
+  // down. inspectRoute independently decodes the serialized instruction and
+  // verifies it cannot deliver less than this reviewed amount.
+  if (minimumOutput > quotedOutput)
+    throw new Error('Jupiter returned a minimum above its quoted output. Request a fresh quote.')
   const platformFeeBps = integer(row.feeBps, MAX_PLATFORM_FEE_BPS, 'swap fee')
   const platform = record(row.platformFee)
   if ((platform.feeBps ?? 0) !== platformFeeBps ||
