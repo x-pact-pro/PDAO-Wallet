@@ -100,6 +100,23 @@ Resources:
                 Action:
                   - apigateway:GET
                 Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk
+              - Sid: CreateWalletHttpApiRoutesForReviewedReleases
+                Effect: Allow
+                Action:
+                  - apigateway:POST
+                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes
+              - Sid: ReadWalletHttpApiRoutesForCloudFormation
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                Resource:
+                  - arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes
+                  - arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*
+              - Sid: RollBackWalletHttpApiRouteCreates
+                Effect: Allow
+                Action:
+                  - apigateway:DELETE
+                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*
               - Sid: UpdateOnlyWalletMarketLambda
                 Effect: Allow
                 Action:

@@ -13,6 +13,20 @@ SPEC.loader.exec_module(DEPLOY)
 
 
 class WalletLambdaReleaseGuardTests(unittest.TestCase):
+    def test_release_role_api_gateway_permissions_are_scoped_to_wallet_routes(self):
+        role_template = (MODULE_PATH.parent.parent / "infra/aws/wallet-amplify-release-role.yml").read_text()
+        for expected in (
+            "Sid: CreateWalletHttpApiRoutesForReviewedReleases",
+            "Action:\n                  - apigateway:POST\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes",
+            "Sid: ReadWalletHttpApiRoutesForCloudFormation",
+            "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
+            "Sid: RollBackWalletHttpApiRouteCreates",
+            "Action:\n                  - apigateway:DELETE\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
+        ):
+            self.assertIn(expected, role_template)
+        self.assertNotIn("apigateway:*", role_template)
+        self.assertNotIn("arn:aws:apigateway:us-east-1::*", role_template)
+
     def test_completed_rollback_is_a_stable_recoverable_stack_state(self):
         self.assertIn("CREATE_COMPLETE", DEPLOY.STABLE_STACK_STATUSES)
         self.assertIn("UPDATE_COMPLETE", DEPLOY.STABLE_STACK_STATUSES)
