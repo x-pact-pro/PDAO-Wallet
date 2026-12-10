@@ -14,7 +14,11 @@ import {
 type StoredDatabase = { stores: Map<string, Map<string, WalletRecord>> }
 
 class MemoryDatabase {
-  constructor(private readonly database: StoredDatabase) {}
+  private readonly database: StoredDatabase
+
+  constructor(database: StoredDatabase) {
+    this.database = database
+  }
 
   objectStoreNames = {
     contains: (name: string) => this.database.stores.has(name),
