@@ -291,4 +291,15 @@ describe('wallet beta stack Card routes', () => {
       AllowHeaders: expect.arrayContaining(['authorization', 'content-type']),
     })
   })
+  it('binds top-asset Alchemy prices to the existing JWT authorizer and wallet integration', () => {
+    const wallet = Resources.GetVaultRoute.Properties
+    const route = Resources.PostMarketTopPricesRoute.Properties
+    expect(route).toMatchObject({
+      ApiId: { Ref: 'WalletHttpApi' },
+      RouteKey: 'POST /v1/market/top-prices',
+      Target: wallet.Target,
+      AuthorizationType: 'JWT',
+      AuthorizerId: wallet.AuthorizerId,
+    })
+  })
 })

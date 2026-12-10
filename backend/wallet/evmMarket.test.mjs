@@ -181,11 +181,11 @@ describe('Wallet EVM market and LI.FI backend', () => {
     const result = await p.call(event('GET', '/v1/market/networks'))
     expect(result.statusCode).toBe(200)
     expect(JSON.parse(result.body).networks).toEqual(expect.arrayContaining([
-      { chainId: 1, name: 'Ethereum', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
-      { chainId: 8453, name: 'Base', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
-      { chainId: 42161, name: 'Arbitrum One', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
-      { chainId: 4663, name: 'Robinhood Chain', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
-      { chainId: 5042, name: 'Arc', nativeSymbol: 'USDC', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'lifi' },
+      { chainId: 1, name: 'Ethereum', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'alchemy', marketDataFallback: 'lifi' },
+      { chainId: 8453, name: 'Base', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'alchemy', marketDataFallback: 'lifi' },
+      { chainId: 42161, name: 'Arbitrum One', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'alchemy', marketDataFallback: 'lifi' },
+      { chainId: 4663, name: 'Robinhood Chain', nativeSymbol: 'ETH', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'alchemy', marketDataFallback: 'lifi' },
+      { chainId: 5042, name: 'Arc', nativeSymbol: 'USDC', alchemyIndexedBalances: true, alchemyIndexedTransfers: true, lifiRoutes: true, marketData: 'alchemy', marketDataFallback: 'lifi' },
     ]))
   })
 
@@ -312,6 +312,47 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
     expect(result.body).not.toContain(alchemyKeyFixture)
     expect(upstream).toHaveBeenCalledTimes(2)
+  })
+
+  it('serves allowlisted top-asset observations from Alchemy only after JWT authorization', async () => {
+    const upstream = vi.fn(async (url, init) => {
+      const parsed = new URL(url)
+      expect(parsed.origin).toBe('https://api.g.alchemy.com')
+      expect(parsed.pathname).toBe(`/prices/v1/${alchemyKeyFixture}/tokens/by-symbol`)
+      expect(init.method).toBe('GET')
+      expect(parsed.searchParams.get('symbols')).toBe('SOL,USDC')
+      expect(parsed.searchParams.get('currency')).toBe('USD')
+      expect(init.body).toBeUndefined()
+      return Response.json({ data: [
+        { symbol: 'SOL', prices: [{ currency: 'usd', value: '101.25', lastUpdatedAt: new Date().toISOString() }] },
+        { symbol: 'USDC', prices: [{ currency: 'USD', value: '0.9998', lastUpdatedAt: new Date().toISOString() }] },
+      ] })
+    })
+    const p = packaged(upstream)
+    const unauthenticated = await p.call({ rawPath: '/v1/market/top-prices',
+      requestContext: { http: { method: 'POST' } }, body: JSON.stringify({ symbols: ['SOL'] }) })
+    expect(unauthenticated.statusCode).toBe(401)
+    expect(upstream).not.toHaveBeenCalled()
+    expect(p.secret).not.toHaveBeenCalled()
+
+    for (const symbols of [[], ['SOL', 'SOL'], ['BTC', 'FAKE'], Array(8).fill('BTC')]) {
+      const invalid = await p.call(event('POST', '/v1/market/top-prices', { symbols }))
+      expect(invalid.statusCode).toBe(400)
+    }
+    expect(upstream).not.toHaveBeenCalled()
+
+    const result = await p.call(event('POST', '/v1/market/top-prices', { symbols: ['SOL', 'USDC'] }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      provider: 'alchemy', missingSymbols: [],
+      prices: [
+        { symbol: 'SOL', priceUsd: '101.25', provider: 'alchemy' },
+        { symbol: 'USDC', priceUsd: '0.9998', provider: 'alchemy' },
+      ],
+    })
+    expect(result.body).not.toContain(alchemyKeyFixture)
+    expect(p.logs.mock.calls.flat().join(' ')).not.toContain(alchemyKeyFixture)
+    expect(upstream).toHaveBeenCalledOnce()
   })
 
   it('uses Alchemy Prices API for case-sensitive Solana mint prices without treating mint addresses as EVM addresses', async () => {

@@ -1,5 +1,7 @@
-/** USD observations from fixed public market products. No owner/account is part of a request. */
-export type MarketProvider = 'CoinGecko' | 'Coinbase Exchange' | 'Kraken'
+import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
+
+/** USD observations from the public CoinGecko catalog and first-party Alchemy price route. */
+export type MarketProvider = 'CoinGecko' | 'Alchemy'
 export type MarketSource = {
   provider: MarketProvider; product: string; priceUsd: number | null; observedAt: number | null; available: boolean
 }
@@ -10,17 +12,18 @@ export type Market = {
   statsAt: number | null; change: number | null; volume: number | null; marketCap: number | null; sparkline?: number[]
 }
 
-type Product = { id: string; symbol: string; name: string; provider: 'Coinbase Exchange' | 'Kraken'; product: string }
+type Product = { id: string; symbol: string; name: string }
 const products: Product[] = [
-  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', provider: 'Coinbase Exchange', product: 'BTC-USD' },
-  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', provider: 'Coinbase Exchange', product: 'ETH-USD' },
-  { id: 'tether', symbol: 'USDT', name: 'Tether', provider: 'Kraken', product: 'USDTZUSD' },
-  { id: 'ripple', symbol: 'XRP', name: 'XRP', provider: 'Coinbase Exchange', product: 'XRP-USD' },
-  { id: 'solana', symbol: 'SOL', name: 'Solana', provider: 'Coinbase Exchange', product: 'SOL-USD' },
-  { id: 'usd-coin', symbol: 'USDC', name: 'USDC', provider: 'Kraken', product: 'USDCUSD' },
-  { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin', provider: 'Coinbase Exchange', product: 'DOGE-USD' },
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum' },
+  { id: 'tether', symbol: 'USDT', name: 'Tether' },
+  { id: 'ripple', symbol: 'XRP', name: 'XRP' },
+  { id: 'solana', symbol: 'SOL', name: 'Solana' },
+  { id: 'usd-coin', symbol: 'USDC', name: 'USDC' },
+  { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin' },
 ]
 const coinGeckoUrl = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=true&price_change_percentage=24h'
+const marketPricesUrl = `${BILLING_API_ORIGIN}/v1/market/top-prices`
 const maxAge = 5 * 60_000
 const maxPriceRatio = 1.05
 
@@ -57,7 +60,7 @@ function readGeckoMarkets(body: unknown) {
     const priceUsd = positiveDecimal(row.current_price)
     rows.set(id, { id, symbol, name: known?.name ?? row.name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, 100),
       image: typeof row.image === 'string' && /^https:\/\/(?:coin-images|assets)\.coingecko\.com\//.test(row.image) ? row.image : '',
-      sources: [{ provider: 'CoinGecko', product: id, observedAt, priceUsd, available: true }],
+      sources: [{ provider: 'CoinGecko', product: id, observedAt, priceUsd, available: priceUsd !== null && observedAt !== null }],
       priceUsd: null, status: 'unavailable', observedAt: null,
       statsAt: observedAt, change: finite(row.price_change_percentage_24h), volume: unsigned(row.total_volume), marketCap: unsigned(row.market_cap),
       sparkline: Array.isArray(history) && history.length >= 2 && history.length <= 200 && history.every(v => typeof v === 'number' && positiveDecimal(v) !== null) ? history : undefined,
@@ -65,21 +68,20 @@ function readGeckoMarkets(body: unknown) {
   }
   return rows
 }
-function lastTrade(product: Product, body: unknown): MarketSource {
-  const row = object(body)
-  let priceUsd: number | null = null, observedAt: number | null = null
-  if (product.provider === 'Coinbase Exchange' && Number.isSafeInteger(row.trade_id) && Number(row.trade_id) > 0 &&
-      (row.product_id === undefined || row.product_id === product.product)) {
-    // Exchange's ticker identifies the market by its exact request path. Redirects are refused.
-    priceUsd = positiveDecimal(row.price); observedAt = timestamp(row.time)
-  } else if (product.provider === 'Kraken' && Array.isArray(row.error) && row.error.length === 0) {
-    const list = object(row.result)[product.product]
-    const trade = Array.isArray(list) && list.length === 1 ? list[0] : undefined
-    if (Array.isArray(trade) && typeof trade[2] === 'number' && Number.isFinite(trade[2]) && trade[2] > 0) {
-      priceUsd = positiveDecimal(trade[0]); observedAt = finite(new Date(Math.floor(trade[2] * 1000)).getTime())
-    }
+function readAlchemyPrices(body: unknown): Map<string, MarketSource> {
+  const values = object(body).prices
+  const rows = new Map<string, MarketSource>()
+  if (!Array.isArray(values) || values.length > products.length) return rows
+  for (const value of values) {
+    const row = object(value), symbol = row.symbol
+    const product = products.find(item => item.symbol === symbol)
+    const priceUsd = positiveDecimal(row.priceUsd)
+    const observedAt = typeof row.observedAt === 'string' ? timestamp(row.observedAt) : null
+    if (!product || rows.has(product.symbol) || priceUsd === null || observedAt === null) continue
+    rows.set(product.symbol, { provider: 'Alchemy', product: product.symbol, priceUsd, observedAt,
+      available: true })
   }
-  return { provider: product.provider, product: product.product, priceUsd, observedAt, available: priceUsd !== null && observedAt !== null }
+  return rows
 }
 
 export function effectiveMarket(market: Market, now = Date.now()): Market {
@@ -114,33 +116,46 @@ export function marketChangeHints(prices: Market[], now = Date.now()) {
     .slice(0, 4).map(asset => `${asset.symbol} (${asset.id}) ${asset.change!.toFixed(2)}% at ${new Date(asset.statsAt!).toISOString()}`).join(', ')
 }
 
-export async function readMarketPrices(previous: Market[] = [], signal?: AbortSignal): Promise<Market[]> {
+type MarketTokenOptions = { authorizationParams: { audience: string } }
+type MarketGetToken = (options: MarketTokenOptions) => Promise<string | undefined>
+export async function readMarketPrices(previous: Market[] = [], signal?: AbortSignal, getToken?: MarketGetToken): Promise<Market[]> {
   const timeout = AbortSignal.timeout(9_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
-  const get = async (url: string) => {
+  const get = async (url: string, init: RequestInit = {}) => {
     try {
-      const response = await fetch(url, { signal: requestSignal, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { accept: 'application/json' } })
+      const response = await fetch(url, { ...init, signal: requestSignal, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { accept: 'application/json', ...init.headers } })
       if (response.ok) return await response.json() as unknown
     } catch { /* The remaining markets and their own evidence are still usable. */ }
     return null
   }
-  const [catalog, trades] = await Promise.all([get(coinGeckoUrl), Promise.all(products.map(async p => {
-    const url = p.provider === 'Kraken' ? `https://api.kraken.com/0/public/Trades?pair=${p.product}&count=1` : `https://api.exchange.coinbase.com/products/${p.product}/ticker`
-    return lastTrade(p, await get(url))
-  }))])
+  const [catalog, alchemyBody] = await Promise.all([
+    get(coinGeckoUrl),
+    (async () => {
+      if (!getToken) return null
+      try {
+        const token = await getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+        if (!token || token.length > 8192) return null
+        return await get(marketPricesUrl, { method: 'POST', headers: {
+          authorization: `Bearer ${token}`, 'content-type': 'application/json',
+        }, body: JSON.stringify({ symbols: products.map(product => product.symbol) }) })
+      } catch { return null }
+    })(),
+  ])
   signal?.throwIfAborted()
-  const now = Date.now(), rows = readGeckoMarkets(catalog)
+  const now = Date.now(), rows = readGeckoMarkets(catalog), alchemy = readAlchemyPrices(alchemyBody)
   const old = new Map(previous.map(row => [row.id, row]))
   const ids = new Set([...rows.keys(), ...(!rows.size ? old.keys() : []), ...products.map(p => p.id)])
   return Array.from(ids, id => {
-    const productIndex = products.findIndex(p => p.id === id), product = products[productIndex]
+    const product = products.find(item => item.id === id)
     const row = rows.get(id), prior = old.get(id)
-    const meta = row ?? prior ?? { ...emptyStats(), id, name: product.name, symbol: product.symbol }
-    const gecko = row?.sources[0] ?? { provider: 'CoinGecko' as const, product: id, observedAt: null, priceUsd: null, available: false }
-    const sources = (product ? [gecko, trades[productIndex]] : [gecko]).map(source => {
-      const last = prior?.sources.find(s => s.provider === source.provider)
-      return !source.available && last ? { ...last, available: false } : source
-    })
+    const meta = row ?? prior ?? { ...emptyStats(), id,
+      name: product?.name ?? id, symbol: product?.symbol ?? id.toUpperCase() }
+    const priorGecko = prior?.sources.find(source => source.provider === 'CoinGecko')
+    const gecko = row?.sources[0] ?? (priorGecko ? { ...priorGecko, available: false }
+      : { provider: 'CoinGecko' as const, product: id, observedAt: null, priceUsd: null, available: false })
+    const alchemySource = product ? alchemy.get(product.symbol) ?? prior?.sources.find(source => source.provider === 'Alchemy') : undefined
+    const sources = [gecko, ...(product ? [alchemySource ?? { provider: 'Alchemy' as const,
+      product: product.symbol, observedAt: null, priceUsd: null, available: false }] : [])]
     return effectiveMarket({ ...meta, sources, status: 'unavailable', priceUsd: null, observedAt: null }, now)
   })
 }

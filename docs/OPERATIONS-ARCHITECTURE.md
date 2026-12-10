@@ -149,7 +149,8 @@ response.
 | Method and route | Handler responsibility | Inputs accepted | Output and boundary |
 |---|---|---|---|
 | `POST /v1/market/assets` | `evmMarket.cjs` | bounded list of supported chains and public wallet addresses | native/token holdings, chain/account read diagnostics, provider provenance |
-| `POST /v1/market/prices` | `evmMarket.cjs` | supported chain/token identifiers | priced token metadata where the provider returns a usable price; no signing data |
+| `POST /v1/market/prices` | `evmMarket.cjs` | supported chain/token identifiers | Alchemy-first priced token metadata with bounded LI.FI EVM display fallback; no signing data |
+| `POST /v1/market/top-prices` | `evmMarket.cjs` | fixed allowlisted top-asset symbols | Alchemy price observations; JWT required and no wallet address sent |
 | `POST /v1/market/transfers` | `evmMarket.cjs` | supported chain and public address with bounded range | indexed transfer summaries; no private key or transaction signing |
 | `GET /v1/market/networks` | `evmMarket.cjs` | no body | supported LI.FI network metadata |
 | `POST /v1/trade/lifi/quote` | `evmMarket.cjs` | source/destination chains, token contracts, amounts and user wallet | reviewed route estimate/transaction request; wallet must review and sign locally |
