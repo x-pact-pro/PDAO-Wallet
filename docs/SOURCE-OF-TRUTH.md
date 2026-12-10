@@ -22,17 +22,20 @@ digest is checked against the content-addressed package during deployment; the
 workflow log and AWS `CodeSha256` are the deployment evidence. No funded
 Mainnet transaction is implied by build or deployment checks.
 
-### Live wallet diagnostics
+### Wallet diagnostics and current repair
 
-- The repair routes Solana inventory, token metadata, native SOL balance, and
-  trade RPC through Alchemy. Helius is no longer an ordinary balance or trade
-  provider. Helius SPR remains a separately configured optional privacy
-  feature; its secret must not be removed until that feature is deliberately
-  retired and its Lambda environment is updated.
-- The Jupiter credential is used server-side by the JWT-protected Virginia API;
-  no provider key is embedded in the client. The production quote path and
-  authenticated browser session still need an owner-driven end-to-end check.
-  No transaction was built, signed, or submitted during this release.
+- This release candidate routes Solana inventory, metadata, native SOL
+  balance, and trade RPC through Alchemy. This repair also routes EVM trade
+  reads, fee checks, simulations, receipts, and user-signed transaction
+  submission through the protected Alchemy RPC. Wallet signing remains on the
+  device or in the user's selected external wallet. Helius SPR remains a
+  separately configured privacy feature; do not remove its secret until that
+  feature and its Lambda environment are deliberately retired.
+- Alchemy Trader API supplies Solana swap quotes and builds; the protected
+  Wallet API keeps the Alchemy key server-side. Jupiter remains supplemental
+  for token discovery, metadata, and prices for newly indexed mints. LI.FI
+  supplies EVM route quotes. A read-only Alchemy build request returned
+  unsigned instructions; no wallet signed or submitted a transaction.
 - Authenticated portfolio requests on the current browser session reached the
   Virginia Lambda but were rejected before provider access because the API
   Gateway `aud` claim arrived as a multiply JSON-encoded array. The shared

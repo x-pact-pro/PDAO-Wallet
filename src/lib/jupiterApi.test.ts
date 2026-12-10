@@ -26,6 +26,22 @@ describe('Jupiter API routing', () => {
     expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
   })
 
+  it('sends wallet-bound unsigned swap builds through the authenticated Wallet API', async () => {
+    const getToken = vi.fn(async () => 'wallet-access-token')
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(getToken, { origin: BILLING_API_ORIGIN, jupiterApi: true })
+    const params = new URLSearchParams({
+      inputMint: 'input', outputMint: 'output', amount: '1', taker: 'payer',
+      slippageBps: '50', computeUnitPricePercentile: 'medium',
+    })
+
+    expect((await api.build(params)).status).toBe(200)
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
+    expect(JSON.parse(String(request?.body))).toEqual({ action: 'build', query: params.toString() })
+  })
+
   it('routes bounded token metadata search through the same Wallet JWT gateway', async () => {
     const getToken = vi.fn(async () => 'wallet-access-token')
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>

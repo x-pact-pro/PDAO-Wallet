@@ -4,7 +4,12 @@ import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenO
 const client = createClient({ integrator: 'pdao-wallet' })
 const SUPPORTED_EVM_MAINNETS = new Set([1, 8453, 42161, 4663, 5042])
 type WalletApiTokenGetter = (options: BillingTokenOptions) => Promise<string | undefined>
-type WalletApiOptions = { getToken: WalletApiTokenGetter; signal?: AbortSignal; fetchImpl?: typeof fetch }
+type WalletApiOptions = {
+  getToken: WalletApiTokenGetter
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+  headers?: Record<string, string>
+}
 
 type LifiRouteStatus = {
   txHash: string
@@ -165,12 +170,14 @@ export function validateLifiEvmQuote(quote: unknown, input: LifiQuoteValidation)
 async function walletApiRequest(
   path: string,
   body: unknown,
-  { getToken, signal, fetchImpl = fetch }: WalletApiOptions,
+  { getToken, signal, fetchImpl = fetch, headers: extraHeaders = {} }: WalletApiOptions,
 ) {
-  if (!['/v1/trade/lifi/quote', '/v1/trade/lifi/status'].includes(path))
-    throw new Error('Unknown Wallet LI.FI API route.')
+  if (!['/v1/trade/lifi/quote', '/v1/trade/lifi/status', '/v1/trade/evm-rpc'].includes(path))
+    throw new Error('Unknown Wallet Trade API route.')
   if (globalThis.window?.PDAO_CONFIG?.walletApi?.origin !== BILLING_API_ORIGIN)
-    throw new Error('The protected Wallet LI.FI API is not configured for this release.')
+    throw new Error('The protected Wallet Trade API is not configured for this release.')
+  if (path === '/v1/trade/evm-rpc' && globalThis.window?.PDAO_CONFIG?.walletApi?.alchemyEvmTradeRpc !== true)
+    throw new Error('The protected Alchemy EVM Trade RPC is not configured for this release.')
   const timeout = AbortSignal.timeout(15_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let token: string | undefined
@@ -180,15 +187,18 @@ async function walletApiRequest(
     requestSignal.throwIfAborted()
     const code = error && typeof error === 'object' && 'error' in error ? String(error.error) : ''
     if (['login_required', 'consent_required', 'interaction_required', 'missing_refresh_token'].includes(code))
-      throw new Error('Sign in again to authorize protected LI.FI route requests.')
-    throw new Error('Wallet LI.FI API authorization is unavailable.')
+      throw new Error('Sign in again to authorize protected Wallet Trade requests.')
+    throw new Error('Wallet Trade API authorization is unavailable.')
   }
   if (typeof token !== 'string' || !token || /\s/.test(token))
-    throw new Error('Wallet LI.FI API authorization is unavailable.')
+    throw new Error('Wallet Trade API authorization is unavailable.')
 
   const response = await fetchImpl(`${BILLING_API_ORIGIN}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      ...extraHeaders,
+      Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json',
+    },
     body: JSON.stringify(body),
     signal: requestSignal,
     cache: 'no-store',
@@ -197,22 +207,53 @@ async function walletApiRequest(
     referrerPolicy: 'no-referrer',
   })
   if (response.status === 401 || response.status === 403)
-    throw new Error('Sign in again to authorize protected LI.FI route requests.')
+    throw new Error('Sign in again to authorize protected Wallet Trade requests.')
   const length = Number(response.headers.get('content-length') ?? 0)
   if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
       (Number.isFinite(length) && length > 512_000))
-    throw new Error('The protected LI.FI route request is unavailable.')
+    throw new Error('The protected Wallet Trade request is unavailable.')
   let result: unknown
   try {
     const text = await response.text()
     if (new TextEncoder().encode(text).byteLength > 512_000) throw new Error()
     result = JSON.parse(text)
   } catch {
-    throw new Error('The protected LI.FI route returned an invalid response.')
+    throw new Error('The protected Wallet Trade API returned an invalid response.')
   }
   if (!result || typeof result !== 'object' || Array.isArray(result))
-    throw new Error('The protected LI.FI route returned an invalid response.')
+    throw new Error('The protected Wallet Trade API returned an invalid response.')
   return result as Record<string, unknown>
+}
+
+const ALCHEMY_EVM_TRADE_CHAINS = new Set([1, 8453, 42161, 4663, 5042])
+const ALCHEMY_EVM_TRADE_METHODS = new Set([
+  'eth_chainId', 'eth_call', 'eth_estimateGas', 'eth_gasPrice', 'eth_maxPriorityFeePerGas',
+  'eth_getBlockByNumber', 'eth_getCode', 'eth_getTransactionCount', 'eth_getBalance', 'eth_sendRawTransaction',
+  'eth_getTransactionReceipt', 'eth_getTransactionByHash', 'eth_blockNumber',
+])
+
+export async function requestAlchemyEvmRpc(
+  chainId: number,
+  method: string,
+  params: unknown[],
+  options: WalletApiOptions,
+): Promise<unknown> {
+  if (!ALCHEMY_EVM_TRADE_CHAINS.has(chainId) || !ALCHEMY_EVM_TRADE_METHODS.has(method) ||
+      !Array.isArray(params) || params.length > 8) {
+    throw new Error('Invalid Alchemy EVM Trade RPC request.')
+  }
+  const result = await walletApiRequest('/v1/trade/evm-rpc', {
+    jsonrpc: '2.0',
+    id: 1,
+    method,
+    params,
+  }, { ...options, headers: { ...options.headers, 'x-pdao-chain-id': String(chainId) } })
+  if (result.jsonrpc !== '2.0' || result.id !== 1 ||
+      Object.hasOwn(result, 'result') === Object.hasOwn(result, 'error')) {
+    throw new Error('The protected Alchemy EVM Trade RPC returned an invalid response.')
+  }
+  if (Object.hasOwn(result, 'error')) throw new Error(`Alchemy could not complete ${method} on the selected network.`)
+  return result.result
 }
 
 export async function requestLifiEvmQuote(

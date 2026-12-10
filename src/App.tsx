@@ -45,10 +45,11 @@ import { JupiterInstructionReviewError, JupiterSimulationError } from './lib/jup
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
 import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
+import { buildAlchemySwapTransaction } from './lib/alchemySwap'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
-  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, jupiterSwapToken, MAX_JUPITER_PRIORITY_LAMPORTS, jupiterReceiptKey,
+  assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, jupiterSwapToken, jupiterReceiptKey,
   readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint,
   SOL_MINT, USDC_MINT,
   type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
@@ -829,11 +830,13 @@ function App() {
               onSignInForVoice={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined}
               onAuthorizeTrade={authEnabled ? () => startHumanSignIn('google-oauth2', 'trade') : undefined} />}
             {tradeVenue === 'pump' && <PumpTradeDesk key={user?.sub ?? 'guest'} connectedWallets={connectedWallets}
-                onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap} />}
+                onOpenWallets={() => changeSection('wallet')} onReviewQuote={reviewLaunchQuote} onOpenRoutedSwap={openRoutedSwap}
+                onSignIn={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
             {tradeVenue === 'ethereum' && <EthereumSwapDesk key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} accountScope={user?.sub ?? 'guest'}
                 initialDirection={entry?.kind === 'ethereum' ? entry.direction : ethereumDirection}
                 initialAmount={entry?.kind === 'ethereum' ? entry.amount : undefined} onExternalPair={(pay, receive) => openMarketPair({ pay, receive })}
-                connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} />}
+                connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')}
+                onSignIn={authEnabled ? () => startHumanSignIn(undefined, 'trade') : undefined} />}
             {tradeVenue === 'evm-multichain' && <LifiEvmDesk key={`${user?.sub ?? 'guest'}-${tradeVenue}-${evmPair ? `${evmPair.pay.address}:${evmPair.receive.address}` : 'default'}`} initialPair={evmPair ?? undefined}
                 connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')}
                 onRefreshBalances={() => setPortfolioRefreshNonce(value => value + 1)}
@@ -1429,7 +1432,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 }) {
   const { user, isAuthenticated, getAccessTokenSilently } = useAuth0()
   const tradeRpc = useMemo(
-    () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined),
+    () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined,
+      window.PDAO_CONFIG.walletApi, true),
     [isAuthenticated, getAccessTokenSilently],
   )
   const tradeApi = useMemo(
@@ -1482,7 +1486,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const priceFloorRejected = error instanceof JupiterSimulationError && error.kind === 'price-floor'
   const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
   const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(),
-    Boolean(order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc, tradeApi)
+    Boolean(!isAuthenticated || order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc, tradeApi)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1684,6 +1688,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }
   const getQuote = async (alternate?: AlternateRouteRequest) => {
     if (operation.current || pending || !payerAddress || !amount.trim()) return
+    if (!isAuthenticated) {
+      setError(JUPITER_AUTH_REQUIRED)
+      return
+    }
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('quote'); clearQuote()
@@ -1702,22 +1710,21 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps,
         inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
       const params = new URLSearchParams({ inputMint, outputMint, amount: units,
-        taker: payerAddress, maxSupportedTransactionVersion: '0', excludeRouters: 'jupiterz,dflow,okx',
-        slippageBps: String(slippageBps),
-        priorityFeeLamports: String(MAX_JUPITER_PRIORITY_LAMPORTS), broadcastFeeType: 'maxCap',
+        taker: payerAddress, slippageBps: String(slippageBps), computeUnitPricePercentile: 'medium',
       })
       if (alternate) {
         if (alternate.params !== params.toString()) throw new Error('The swap changed. Review the new selection.')
         params.set('excludeDexes', PUMP_AMM_DEX_LABEL)
       }
       const requestedAt = Date.now()
-      const response = await tradeApi.order(params, signal)
-      const body: unknown = await response.json()
+      const response = await tradeApi.build(params, signal)
+      const providerBody: unknown = await response.json()
       if (response.status === 401) throw new Error(JUPITER_AUTH_REQUIRED)
-      if (!response.ok) throw new Error(`Jupiter quote returned HTTP ${response.status}.`)
+      if (!response.ok) throw new Error(`Alchemy swap build returned HTTP ${response.status}.`)
+      const body = await buildAlchemySwapTransaction(providerBody, selection, connection)
       const quote = readJupiterIntent(body, selection, requestedAt)
       const usesPump = pumpAmmInRoutePlan(body)
-      if (alternate && usesPump !== false) throw new Error('Jupiter did not return a route excluding Pump AMM.')
+      if (alternate && usesPump !== false) throw new Error('The swap route did not exclude Pump AMM.')
       if (alternate && (quote.platformFeeBps !== alternate.platformFeeBps ||
           quote.feeMint !== alternate.feeMint || quote.maxSignatureFee !== alternate.maxSignatureFee ||
           quote.maxPriorityFee !== alternate.maxPriorityFee))
@@ -1736,7 +1743,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       })
     } catch (reason) {
       if (operation.current === request && mounted.current && !request.signal.aborted) {
-        const detail = reason instanceof Error ? reason.message : 'Could not fetch a live Jupiter order.'
+        const detail = reason instanceof Error ? reason.message : 'Could not fetch an Alchemy swap build.'
         if (reason instanceof JupiterSimulationError || reason instanceof JupiterInstructionReviewError) {
           setError(reason)
           setAlternateRequest(alternate)
@@ -1755,6 +1762,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 
   const executeSwap = async () => {
     if (!order || !inspection || !payerAddress || pending || operation.current) return
+    if (!isAuthenticated) {
+      setError(JUPITER_AUTH_REQUIRED)
+      return
+    }
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('reinspect'); setError('')
@@ -1769,7 +1780,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const connection = tradeRpc.connection(request.signal)
       const result = await executeJupiterSwap({
         order, inspection, connection, storage: localStorage, assertCurrent: current,
-        request: tradeApi.request,
         acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
         reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
         async sign(prepared) {
@@ -1803,7 +1813,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         if (reason instanceof JupiterSimulationError || reason instanceof JupiterInstructionReviewError) {
           setError(reason)
           setAlternateRequest(reviewedSwap?.alternate)
-        } else setError(reason instanceof Error ? reason.message : 'The Jupiter order could not be submitted.')
+        } else setError(reason instanceof Error ? reason.message : 'The swap could not be submitted.')
       }
     } finally {
       if (operation.current === request) {
@@ -1882,7 +1892,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <dl>
         <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>Jupiter fee</dt><dd>{order.platformFeeBps} bps{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'Selected token'}` : ''}</dd>
+        <dt>Platform fee</dt><dd>{order.platformFeeBps} bps{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'Selected token'}` : ''}</dd>
         <dt>Network fee ceiling</dt><dd>{reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
         <dt>Account rent ceiling</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
       </dl>
@@ -1909,7 +1919,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       </details>
     </div>}
     {error && <div className="form-error" role="alert">{quoteRejected ? error.message : error}</div>}
-    {error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
+    {isAuthenticated && error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
       onClick={onAuthorizeTrade}>Sign in with Google to trade</button>}
     {priceFloorRejected && <button type="button" className="button-secondary" onClick={() => {
       if (swapSettings.current) swapSettings.current.open = true
@@ -1922,6 +1932,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} tradeRpc={tradeRpc} />}</div>}
+    {!isAuthenticated && <div className="swap-wallet-required" role="status">
+      <p>Sign in to use the protected Alchemy Solana trade connection.</p>
+      {onAuthorizeTrade && <button type="button" className="button-secondary" onClick={onAuthorizeTrade}>Sign in to trade</button>}
+    </div>}
     <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
     {!order && !pending && !payerAddress && <div className="swap-wallet-required">
       <p>Choose a Solana wallet you control to review and sign this swap.</p>
@@ -1936,7 +1950,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (record.solanaAddress) setPayerId(`local:${record.id}`)
     }} />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit"
-      onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(busy || pending || !amount.trim())}>
+      onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(!isAuthenticated || busy || pending || !amount.trim())}>
       {busy === 'quote' ? 'Getting quote…' : quoteRejected ? 'Get a fresh quote' : 'Review swap'}<ArrowRight size={16} /></button>}
     {busy === 'quote' && <button type="button" className="button-secondary trade-cancel" onClick={() => {
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()
@@ -1946,11 +1960,11 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         ? 'Your PDAO wallet is unlocked on this device. Review the amounts, then approve each swap here.'
         : 'Enter your wallet passphrase once to unlock this device. You will still approve every swap here.'}</p>}
       {selectedLocal && !localWalletUnlocked && <label className="trade-passphrase">Wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Unlock this device" /></label>}
-      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve & sign in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
+      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(!isAuthenticated || busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve & sign in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>
-      <p>Jupiter Metis quotes the selected pair. Review the minimum received and fees before approving in your wallet.</p>
+      <p>Alchemy Trader prepares the Solana quote. Review the minimum received and fees before approving in your wallet.</p>
       <nav className="trade-shortcuts" aria-label="Wallet actions"><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('send-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowUpRight size={15} /><b>Send</b></button><button onClick={() => { onNavigate('wallet'); window.setTimeout(() => document.getElementById('receive-assets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100) }}><ArrowDownLeft size={15} /><b>Deposit</b></button><button onClick={() => onNavigate('payments')}><LockKeyhole size={15} /><b>Pay privately</b></button><button onClick={() => onNavigate('ask')}><AgentAvatar size={16} /><b>Ask PDAO</b></button></nav>
     </details>
   </section></div>
@@ -2684,14 +2698,22 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
           <div className="bots-intro card-surface">
             <div className="bots-intro-icon" aria-hidden="true"><Bot size={22} /></div>
             <div className="bots-landing-summary">
-              <h2>Trading status</h2>
+              <h2>Bot execution</h2>
               <div aria-live="polite">
-                {trading.execution === 'local-configuration-only' && <p>Trading execution: local configuration only</p>}
+                {trading.execution === 'local-configuration-only' && <p>Automated orders are not configured. Bots can suggest trades; your wallet signs each order.</p>}
                 <p>Remote positions: {countLabel(trading.positions)} · Remote fills: {countLabel(trading.fills)}</p>
               </div>
             </div>
             <div className="bots-live-state">{trading.network?.label ?? 'Unknown policy network'}</div>
           </div>
+          {(policy.network === 'Ethereum' || policy.network === 'Base' || publicDesksAllowed) && <button
+            type="button"
+            className="button-secondary"
+            onClick={() => onOpenTradeDesk(policy.network === 'Ethereum' || policy.network === 'Base' ? 'evm-multichain' : 'jupiter')}
+          >
+            Open wallet-signed trading desk
+          </button>}
+          <p>Descope controls agent API access. It does not authorize wallet transactions or enable autonomous trading.</p>
           {solanaPolicy && <details className="assistant-plans">
             <summary>Private balance &amp; bot permissions</summary>
             <div className="assistant-plans-content">
@@ -2701,7 +2723,7 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
           </details>}
         </section>
       </div>
-      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT CONNECTED'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Runtime configured' : 'Agent authorization is not active'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Virginia gateway resource and agent.identity.read scope exist, but no client policy or verified scoped token is configured. Agents cannot authenticate through this wallet yet.'}</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only service status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
+      <aside className="bot-side-stack"><section className="bot-panel card-surface descope-security"><div className="descope-heading"><span className="descope-wordmark"><i aria-hidden="true"><b /><b /><b /></i>descope</span><span className="descope-state"><i /> {window.PDAO_CONFIG.descope.enabled ? 'ENABLED' : 'NOT ACTIVE'}</span></div><h3>Agent identity & access</h3><p>Descope is the identity and authorization layer for agents. Human wallet sign-in stays with Auth0; wallet signing keys remain on-device.</p><div className="descope-scopes"><span>Descope Resource</span><span>Per-route JWT scopes</span><span>Wallet-signed PrivatePAY</span></div><div className="descope-note"><ShieldCheck size={15} /><span><b>{window.PDAO_CONFIG.descope.enabled ? 'Identity runtime configured' : 'Client policy pending'}</b><small>{window.PDAO_CONFIG.descope.enabled ? 'Agent tokens must still be audience and scope checked by the API.' : 'The Resource and agent.identity.read scope exist, but Descope has no policy rule or verified scoped token.'} This gateway checks identity only; it does not execute bot trades. Creating a client policy alone will not enable trading.</small></span></div><a className="descope-doc-link" href="https://docs.descope.com/resources" target="_blank" rel="noreferrer">Descope resource server guide <ExternalLink size={13} /></a></section><section className="bot-panel card-surface autopilot-panel"><div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Delegated payment status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div><div className="autopilot-status" aria-live="polite"><span className={`network-health-dot ${autopilot.state === 'ready' && autopilot.value.enabled ? 'healthy' : ''}`} /><div><b>{autopilot.state === 'loading' ? 'Checking delegation status…' : autopilot.state === 'unavailable' ? botStatusFailureLabel(autopilot) : autopilot.value.enabled ? 'Delegation enabled' : 'Delegation disabled'}</b><small>{autopilot.state === 'ready' ? `${autopilot.value.configured ? 'Activation configured' : 'Activation not configured'} · ${autopilot.value.storage === 'mongodb' ? 'MongoDB configured' : 'Storage unavailable'}` : 'Read-only service status'}</small></div></div>{autopilot.state === 'ready' && autopilot.value.blockers.map(blocker => <p key={blocker}>{blocker}</p>)}<p>Configuration status only. Payment execution is unverified.</p><p>PrivatePAY Autopilot uses delegated agent sessions and explicit service, network, asset and recipient allowlists. It does not expose reusable payment credentials.</p><button className="button-secondary" onClick={() => onNavigate('payments')}>Open PrivatePAY <ArrowRight size={14} /></button></section>
         <section className="bot-panel card-surface">
           <div className="bot-panel-heading"><div><span className="small-label">MARKETPLACES</span><h3>Inspection &amp; research services</h3></div></div>
           <p role="status">{routeSummary}</p>
@@ -2727,7 +2749,7 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
           <button type="button" onClick={() => onOpenTradeDesk('pump')}>Trade a Pump.fun token</button>
         </div>
       </> : <>
-        <p>{solanaPolicy ? 'Private only blocks public swaps on Jupiter and Pump. You can review a Default Ring transfer in your policy.' : 'These trading desks use Solana Mainnet. Select that network in your policy to review a trade.'}</p>
+        <p>{solanaPolicy ? 'Private only blocks public routed swaps and Pump bonding-curve trades. You can review a Default Ring transfer in your policy.' : 'These trading desks use Solana Mainnet. Select that network in your policy to review a trade.'}</p>
         <button type="button" className="text-action" onClick={() => selectTab('Policy', true)}>Review bot policy <ArrowRight size={14} /></button>
       </>}
     </section>}

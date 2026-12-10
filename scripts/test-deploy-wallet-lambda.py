@@ -100,6 +100,20 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         self.assertTrue(DEPLOY.allowed_change_set([
             lambda_code_change, dict(lambda_code_change), integration_uri_change,
         ]))
+        route_add = {"Type": "Resource", "ResourceChange": {
+            "Action": "Add", "LogicalResourceId": "PostEvmTradeRpcRoute",
+            "ResourceType": "AWS::ApiGatewayV2::Route", "Replacement": False,
+        }}
+        self.assertTrue(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change, route_add,
+        ], allow_evm_rpc_route=True))
+        self.assertTrue(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change,
+        ], allow_evm_rpc_route=True))
+        self.assertFalse(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change,
+            {**route_add, "ResourceChange": {**route_add["ResourceChange"], "Action": "Modify"}},
+        ], allow_evm_rpc_route=True))
         self.assertFalse(DEPLOY.allowed_change_set([
             lambda_code_change,
             {"Type": "Resource", "ResourceChange": {
@@ -177,6 +191,35 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         self.assertTrue(DEPLOY.has_expected_lambda_integration(template))
         template["Resources"]["WalletIntegration"]["Properties"]["IntegrationUri"] = "https://example.invalid"
         self.assertFalse(DEPLOY.has_expected_lambda_integration(template))
+
+    def test_alchemy_evm_rpc_route_must_match_existing_jwt_trade_route(self):
+        reference = {
+            "Type": "AWS::ApiGatewayV2::Route",
+            "Condition": "HasJupiterTradeRpc",
+            "Properties": {
+                "ApiId": {"Ref": "WalletHttpApi"},
+                "RouteKey": "POST /v1/trade/solana-rpc",
+                "Target": {"Fn::Join": ["", ["integrations/", {"Ref": "WalletIntegration"}]]},
+                "AuthorizationType": "JWT",
+                "AuthorizerId": {"Ref": "WalletJwtAuthorizerId"},
+                "AuthorizationScopes": [],
+            },
+        }
+        route = {
+            "Type": "AWS::ApiGatewayV2::Route",
+            "Condition": "HasJupiterTradeRpc",
+            "Properties": {
+                **reference["Properties"],
+                "RouteKey": "POST /v1/trade/evm-rpc",
+            },
+        }
+        template = {"Resources": {
+            "PostJupiterTradeRpcRoute": reference,
+            "PostEvmTradeRpcRoute": route,
+        }}
+        self.assertTrue(DEPLOY.has_expected_evm_rpc_route(template))
+        route["Properties"]["AuthorizationType"] = "NONE"
+        self.assertFalse(DEPLOY.has_expected_evm_rpc_route(template))
 
     def test_change_summary_reports_only_property_names_not_values(self):
         changes = [{

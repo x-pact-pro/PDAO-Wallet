@@ -230,6 +230,36 @@ async function alchemyTokenPrices(chainId, addresses) {
   }
   return prices
 }
+async function alchemySolanaTokenPrices(addresses) {
+  if (!Array.isArray(addresses) || addresses.length > PRICE_TOKEN_LIMIT ||
+      addresses.some(address => !validSolanaAddress(address))) throw Error()
+  const key = await getAlchemyApiKey()
+  const { value, raw } = await fetchJson(`https://api.g.alchemy.com/prices/v1/${key}/tokens/by-address`, {
+    method: 'POST',
+    body: { addresses: addresses.map(address => ({ network: 'solana-mainnet', address })), currency: 'USD' },
+    headers: { 'content-type': 'application/json' },
+    timeout: 7000,
+  })
+  if (raw.includes(key) || !Array.isArray(value.data) || value.data.length > addresses.length) throw Error()
+  const requested = new Set(addresses)
+  const prices = new Map()
+  for (const row of value.data) {
+    if (!isObject(row) || row.network !== 'solana-mainnet' || !validSolanaAddress(row.address) ||
+        !requested.has(row.address) || !Array.isArray(row.prices)) continue
+    const usd = row.prices.find(price => isObject(price) &&
+      typeof price.currency === 'string' && price.currency.toUpperCase() === 'USD')
+    const observedAt = typeof usd?.lastUpdatedAt === 'string' ? Date.parse(usd.lastUpdatedAt) : NaN
+    const ageMs = Date.now() - observedAt
+    const priceUsd = typeof usd?.value === 'string' && DECIMAL_PRICE.test(usd.value) &&
+      Number.isFinite(Number(usd.value)) && Number(usd.value) > 0 && Number(usd.value) <= 1e12 &&
+      Number.isFinite(observedAt) && ageMs >= -60_000 && ageMs <= MAX_PRICE_AGE_MS
+      ? usd.value : undefined
+    if (priceUsd !== undefined) prices.set(row.address, {
+      address: row.address, priceUsd, provider: 'alchemy', observedAt: new Date(observedAt).toISOString(),
+    })
+  }
+  return prices
+}
 function authorize(event, { issuer, identityIssuer, audience }) {
   try {
     principalFromVerifiedAuthorizer(event, {
@@ -919,6 +949,9 @@ async function solanaNativeBalance(body, reply) {
   }
 }
 function validPriceRequest(body) {
+  if (exactFields(body, ['network', 'tokens']) && body.network === 'solana-mainnet' &&
+      Array.isArray(body.tokens) && body.tokens.length >= 1 && body.tokens.length <= PRICE_TOKEN_LIMIT)
+    return body.tokens.every(validSolanaAddress)
   return exactFields(body, ['chainId', 'tokens']) && validChainId(body.chainId) &&
     Array.isArray(body.tokens) && body.tokens.length >= 1 && body.tokens.length <= PRICE_TOKEN_LIMIT &&
     body.tokens.every(validAddress)
@@ -926,26 +959,33 @@ function validPriceRequest(body) {
 async function prices(event, reply) {
   const body = bodyOf(event)
   if (!validPriceRequest(body)) return reply(400, { error: 'market_prices_invalid_request' })
-  const tokens = [...new Map(body.tokens.map(address => [address.toLowerCase(), address])).values()]
+  const solana = body.network === 'solana-mainnet'
+  const identity = address => solana ? address : address.toLowerCase()
+  const network = solana ? body.network : CHAIN_ID[body.chainId].alchemy
+  const tokens = [...new Map(body.tokens.map(address => [identity(address), address])).values()]
   try {
     let alchemyPrices = new Map()
     const uncachedTokens = tokens.filter(address => {
-      const cached = priceCache.get(`${body.chainId}:${address.toLowerCase()}`)
+      const cached = priceCache.get(`${network}:${identity(address)}`)
       return !cached || cached.until <= Date.now()
     })
     if (uncachedTokens.length) {
-      try { alchemyPrices = await alchemyTokenPrices(body.chainId, uncachedTokens) }
+      try {
+        alchemyPrices = solana
+          ? await alchemySolanaTokenPrices(uncachedTokens)
+          : await alchemyTokenPrices(body.chainId, uncachedTokens)
+      }
       catch {
-        // LI.FI remains a bounded display-price fallback for unsupported tokens
-        // or networks and never supplies the wallet's balances or trade route.
+        // LI.FI remains a bounded EVM display-price fallback. Solana token
+        // discovery supplies a Jupiter price fallback in the wallet client.
       }
     }
     const rows = await mapLimit(tokens, 8, async address => {
-      const key = `${body.chainId}:${address.toLowerCase()}`
+      const key = `${network}:${identity(address)}`
       const cached = priceCache.get(key)
       if (cached?.until > Date.now()) return cached.price
-      let price = alchemyPrices.get(address.toLowerCase()) ?? null
-      if (!price) {
+      let price = alchemyPrices.get(identity(address)) ?? null
+      if (!price && !solana) {
         const url = new URL('https://li.quest/v1/token')
         url.searchParams.set('chain', String(body.chainId))
         url.searchParams.set('token', address)
@@ -971,13 +1011,14 @@ async function prices(event, reply) {
       return price
     })
     const prices = rows.filter(Boolean)
-    const returned = new Set(prices.map(item => item.address.toLowerCase()))
+    const returned = new Set(prices.map(item => identity(item.address)))
     const providers = new Set(prices.map(item => item.provider))
     return reply(200, {
-      chainId: body.chainId,
+      ...(solana ? { network } : { chainId: body.chainId }),
+      ...(!solana ? { network } : {}),
       provider: providers.size === 1 ? [...providers][0] : providers.size ? 'mixed' : 'alchemy',
       prices,
-      missingTokens: tokens.filter(address => !returned.has(address.toLowerCase())),
+      missingTokens: tokens.filter(address => !returned.has(identity(address))),
       capturedAt: new Date().toISOString(),
       cacheSeconds: 15,
     })

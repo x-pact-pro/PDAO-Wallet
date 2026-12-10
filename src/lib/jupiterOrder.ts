@@ -8,7 +8,7 @@ export { CLASSIC_TOKEN_PROGRAM } from './swapMint.ts'
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const JUPITER_REVIEW_MS = 60_000
-export const MAX_JUPITER_PRIORITY_LAMPORTS = 100_000
+export const MAX_JUPITER_PRIORITY_LAMPORTS = 1_000_000
 const MAX_SWAP_BPS = 100
 const MAX_U64 = (1n << 64n) - 1n
 const verifiedMint: unique symbol = Symbol('verified SPL mint')
@@ -189,17 +189,6 @@ export async function verifySignedJupiterOrder(base64: string, intent: JupiterIn
 }
 
 export type JupiterProviderResult = Readonly<{ state: 'unknown' | 'accepted' | 'failed'; detail: string }>
-export function normalizeJupiterExecution(body: unknown, httpOk: boolean, signature: string): JupiterProviderResult {
-  const row = record(body)
-  if (row.signature != null && row.signature !== signature)
-    return { state: 'unknown', detail: 'Jupiter returned a different signature. Checking the wallet-signed transaction.' }
-  if (httpOk && row.status === 'Success' && row.code === 0 && row.signature === signature)
-    return { state: 'accepted', detail: 'Jupiter reported success. Checking Solana independently.' }
-  if (row.status === 'Failed' || (typeof row.code === 'number' && Number.isInteger(row.code) && row.code !== 0))
-    return { state: 'failed', detail: `Jupiter reported a failure${typeof row.code === 'number' && Number.isInteger(row.code) ? ` (code ${row.code})` : ''}. Checking Solana independently.` }
-  return { state: 'unknown', detail: 'Jupiter submission status is unknown. Checking Solana independently.' }
-}
-
 export type JupiterChainState = 'pending' | 'confirmed' | 'finalized' | 'failed' | 'expired' | 'unavailable'
 type Blockhash = Parameters<Connection['isBlockhashValid']>[0]
 export type JupiterReceipt = Readonly<{

@@ -26,7 +26,7 @@ export function useJupiterEstimate(inputMint: string, outputMint: string, amount
         const connection = rpc.connection(signal)
         const tokenDecimals = mint === USDC_MINT ? 6 : (await readJupiterSwapMint(connection, mint)).decimals
         const units = parseTokenAmount(amount, inputMint === SOL_MINT ? 9 : tokenDecimals)
-        const params = new URLSearchParams({ inputMint, outputMint, amount: units, slippageBps: String(slippageBps), excludeRouters: 'jupiterz,dflow,okx' })
+        const params = new URLSearchParams({ inputMint, outputMint, amount: units, slippageBps: String(slippageBps) })
         const response = await api.order(params, signal)
         if (!response.ok) throw Error('Estimate unavailable')
         const result = await response.json()

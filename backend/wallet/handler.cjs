@@ -66,8 +66,12 @@ exports.handler = async event => {
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
     if (method === 'POST' && path === '/v1/trade/solana-rpc') {
-      const { jupiterRead } = require('./jupiterRpc.cjs')
-      return await jupiterRead(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+      const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
+      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+    }
+    if (method === 'POST' && path === '/v1/trade/evm-rpc') {
+      const { evmTradeRpc } = require('./evmTradeRpc.cjs')
+      return await evmTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
     }
     if (method === 'POST' && path === '/v1/trade/jupiter') {
       const { proxy } = require('./jupiterApi.cjs')

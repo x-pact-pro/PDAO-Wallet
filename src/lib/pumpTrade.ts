@@ -5,7 +5,6 @@ import { jupiterMessageHash, readJupiterChainStatus, readJupiterReceipt, saveJup
 import { parseTradePriceReview, type TradePriceReview } from './executionPrice'
 import { bytesToNativeBase64 } from './nativeSend'
 import { preparePumpCurve, simulatePump, type PumpQuote, type PumpQuoteRpc, type PumpSelection } from './pumpCurve'
-import { solanaMainnetRpcUrl } from './solanaMainnet'
 import type { PreparedSolanaTransaction } from './walletVault'
 import { assertNewSwapSignature, checkPriorSwap, pumpReceiptKey as receiptKey } from './swapReceiptHistory'
 
@@ -114,12 +113,11 @@ export function createPumpTradeAdapter(rpc: PumpRpc, storage: () => Pick<Storage
   }
 }
 
-const connection = new Connection(solanaMainnetRpcUrl, { commitment: 'confirmed', disableRetryOnRateLimit: true })
-export const pumpTradeAdapter = createPumpTradeAdapter(connection, () => globalThis.localStorage, async action => {
+export async function withPumpTradeLock(action: () => Promise<void>) {
   const locks = globalThis.navigator?.locks
   if (!locks) throw new Error('This browser cannot safely coordinate Pump trades across tabs.')
   await locks.request('pdao-pump-curve-execution', { ifAvailable: true }, async lock => {
     if (!lock) throw new Error('Another Pump transaction approval is already pending.')
     await action()
   })
-})
+}

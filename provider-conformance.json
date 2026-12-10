@@ -17,6 +17,12 @@
   "productionSurfaces": ["web", "chrome", "firefox", "android", "auth0"],
   "providers": [
     {
+      "id": "alchemy",
+      "publisher": "Alchemy",
+      "officialMcp": "mcp__alchemy",
+      "officialContract": "https://www.alchemy.com/docs"
+    },
+    {
       "id": "magicblock",
       "publisher": "MagicBlock",
       "officialMcp": "https://payments.magicblock.app/mcp",

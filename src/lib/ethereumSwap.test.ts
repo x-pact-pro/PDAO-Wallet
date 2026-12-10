@@ -3,7 +3,6 @@ import { Wallet, toQuantity } from 'ethers'
 import {
   checkSignedSwap,
   ETH_SWAP,
-  ethereumSwapRpc,
   localSwapTransaction,
   observeEthereumSwap,
   parseSwapSlippage,
@@ -257,13 +256,4 @@ it('pending hash-only recovery cannot become an approval, and exact approval rec
     observeEthereumSwap(rpcFor(q, 0n, { eth_getTransactionByHash: null }), { review, hash: null }, hash),
   ).rejects.toThrow(/not visible/)
   expect(await observeEthereumSwap(receiptRpc(review), attempt, hash)).toEqual({ state: 'approved', fee: '512', hash })
-})
-it('unavailable RPC never becomes a read result or triggers a second submission', async () => {
-  let calls = 0
-  const rpc = ethereumSwapRpc(async () => {
-    calls++
-    return new Response('{}', { status: 503 })
-  })
-  await expect(rpc('eth_sendRawTransaction', ['synthetic'])).rejects.toThrow(/503/)
-  expect(calls).toBe(1)
 })

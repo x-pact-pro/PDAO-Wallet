@@ -10,7 +10,7 @@ interface Window {
     voice?: { origin: string }
     persona: { templateId: string; environmentId: string }
     marketData: { origin: string }
-    walletApi: { origin: string; jupiterTradeRpc?: boolean; jupiterApi?: boolean }
+    walletApi: { origin: string; alchemyEvmTradeRpc?: boolean; jupiterTradeRpc?: boolean; jupiterApi?: boolean }
     publicRpc: { ethereumRpc: string; robinhoodRpc: string; arcRpc: string }
   }
 }

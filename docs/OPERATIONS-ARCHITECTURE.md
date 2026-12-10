@@ -22,12 +22,16 @@ It must never become a key custodian, a generic upstream proxy, or the owner of
 payment settlement.
 
 The Wallet API Lambda is a thin route adapter over focused modules. Alchemy
-credentials are loaded by one shared provider-secret module for both EVM and
-Solana reads; the old `JUPITER_TRADE_RPC_SECRET_ARN` setting remains accepted
-while `ALCHEMY_RPC_SECRET_ARN` is the clearer preferred name. The known shared
-secret fields are allowlisted, but only `ALCHEMY_API_KEY` is used by this
-Wallet's authenticated read paths. Browser RPC URLs are public fallbacks and
-are named `publicRpc` in the client configuration; they are not Alchemy keys.
+credentials are loaded by one shared provider-secret module for EVM and Solana
+reads, EVM trade preflight, and submission of locally signed EVM transactions.
+The old `JUPITER_TRADE_RPC_SECRET_ARN` setting remains accepted while
+`ALCHEMY_RPC_SECRET_ARN` is the clearer preferred name. The known shared
+secret fields are allowlisted, but only `ALCHEMY_API_KEY` is used by these
+authenticated network paths. Browser RPC URLs are public configuration, not
+Alchemy keys. Alchemy Prices API supplies address-based EVM and Solana prices;
+Alchemy Trader API supplies Solana swap quotes and builds. LI.FI supplies EVM
+route quotes. Jupiter supplements Solana token discovery and prices when a new
+token is not indexed by Alchemy. Neither service signs a user transaction.
 Helius remains scoped to the independent SPR privacy route.
 
 ```text
@@ -70,8 +74,8 @@ public route contract until all supported client versions have rolled forward.
 | Human login | Wallet web/native Auth0 client, Auth0 custom issuer `https://auth.pdaowallet.com/`, enabled Auth0 connections | Auth0 access token for the Wallet API audience | Auth0. Google is an Auth0 social connection; the Wallet does not call Google Cloud APIs for sign-in. |
 | Agent identity | Agent client request to the Descope-backed gateway | Scoped agent identity response | Descope service credentials remain in AWS; never in browser bundles |
 | Wallet portfolio | Public wallet addresses + authenticated API request | Native balances, token amounts, metadata and prices | Alchemy key stays in Secrets Manager; addresses are public input |
-| Solana trade quote/execute support | Reviewed quote/order plus user wallet public key | Quote/order or unsigned payload for local wallet review/signing | Jupiter API key is server-side; user signing remains in the wallet |
-| EVM quote/status | Chain/token/amount and authenticated API request | LI.FI route and status | LI.FI key is server-side; user signing remains in the wallet |
+| Solana trade quote/execute support | Reviewed quote plus user wallet public key | Alchemy Trader API quote/build; locally assembled unsigned transaction for wallet review/signing | Alchemy and supplemental Jupiter keys are server-side; user signing remains in the wallet |
+| EVM quote/status | Chain/token/amount and authenticated API request | LI.FI route/status plus protected Alchemy RPC reads and signed-transaction submission | LI.FI and Alchemy keys are server-side; user signing remains in the wallet |
 | PrivatePAY x402 | Merchant/resource/amount and wallet-signed provider challenge or payment payload | Readiness, quote/challenge, verification and settlement receipt | Agent Exchange secrets and MagicBlock provider state stay server-side; the client wallet signs each requested transaction |
 | External wallet connection | User-selected MetaMask, WalletConnect, or supported provider | Connected public address and provider-signed request | Signing stays with the selected user-controlled wallet |
 | Embedded wallet | Explicit Web3Auth creation/login flow | User-controlled embedded wallet session | Web3Auth client configuration; never substitute Auth0 login for wallet creation |
@@ -80,8 +84,8 @@ public route contract until all supported client versions have rolled forward.
 
 | Provider | Current responsibility | Configuration location |
 |---|---|---|
-| Alchemy | Primary authenticated EVM balances, ERC-20 metadata and batched address-based USD prices; Solana native balance, DAS owner inventory/metadata, and Solana read/simulation RPC. This is the source for holdings and on-chain state, not a DEX route engine. | `ALCHEMY_API_KEY` in Secrets Manager; never expose the key through client RPC URLs |
-| Jupiter | Solana Swap API v2 order/execute aggregation; token search and exact-mint metadata enrichment when Alchemy DAS omits descriptive fields; recent pool-based token discovery. Jupiter metadata can fill name, symbol and image only; mint, token program, decimals and balance stay tied to the validated Alchemy/on-chain record. | Server-side API secret reference; wallet reviews and signs transactions locally |
+| Alchemy | Primary authenticated EVM and Solana token prices by network and contract/mint address; EVM balances, ERC-20 metadata and chain RPC; Solana DAS inventory/metadata, read/simulation RPC, Trader API quote/build, and signed transaction submission. Alchemy builds the unsigned Solana transaction; the wallet verifies lookup tables, simulates, reviews, and signs it locally. | `ALCHEMY_API_KEY` in Secrets Manager; never expose the key through client RPC URLs |
+| Jupiter | Supplemental Solana token-name search and recent-pool discovery, exact-mint metadata enrichment when Alchemy DAS omits descriptive fields, and a fresh display-price fallback for newly listed mints absent from Alchemy Prices. Jupiter metadata can fill name, symbol and image only; mint, token program, decimals and balance stay tied to the validated Alchemy/on-chain record. It is not the swap executor. | Server-side API secret reference |
 | LI.FI | EVM and cross-chain quote/status routes and the verified route token list. It supplies a display-price fallback only when Alchemy has no price for a requested token. Quotes are independent of Alchemy's RPC and balance reads. | Server-side API secret reference |
 | Pump.fun | Direct on-chain quote and transaction construction for selected SOL-paired bonding-curve tokens before migration. The current wallet builder is pinned to Pump v2 and rejects a buy that crosses the remaining curve supply; migrated tokens must use a routed pool swap. This does not discover every pre-pool launch. | Pump program state through configured Solana RPC; no provider API key |
 | Solana Tracker | Recommended indexed launch-feed and research source for new, graduating and graduated Solana tokens, with token metadata, pool data and risk fields. Its `/tokens/multi/all` feed spans Pump.fun, letsbonk.fun and Jupiter Studio; the current Jupiter recent feed is pool-based and does not replace pre-pool launch indexing. Not yet connected to the Wallet API. | Requires a server-side `x-api-key`; the documented free tier is limited, so cache and rate-limit before enabling a public launch feed |
@@ -97,7 +101,8 @@ public route contract until all supported client versions have rolled forward.
 
 - For balances, use owner-scoped Alchemy inventory or on-chain RPC results. Never infer holdings from a market index, symbol search, or DEX feed.
 - For Solana display metadata, prefer Alchemy DAS; query Jupiter by exact mint only to fill missing name, symbol, or image. A provider's `verified` or risk label is informational and is not proof that a token is safe or an official stablecoin.
-- For swap routing, use Jupiter for Solana and LI.FI for supported EVM/cross-chain routes. Keep the selected input/output mint, route, price protection, maximum debit and minimum receipt visible before the local wallet signs.
+- For Solana swaps, use Alchemy Trader API `/swap/v2/order` for quote-only previews and `/swap/v2/build` for the wallet-bound unsigned transaction. Verify every returned address lookup table against the active on-chain table, then simulate and inspect the transaction before the local wallet signs. Submit the signed transaction once through the protected Alchemy Solana RPC and reconcile the saved signature if the response is uncertain. Keep the selected input/output mint, route, price protection, maximum debit and minimum receipt visible.
+- For supported EVM and cross-chain routes, use LI.FI quotes and the protected Alchemy EVM RPC for chain reads and signed transaction submission. PrivatePAY private-balance login and shielded settlement remain on the MagicBlock/x402-specific endpoints; Alchemy is not a replacement for that provider contract.
 - For bonding-curve trade state, read and simulate the Pump program transaction against the selected mint and current chain state. For launch discovery before a pool exists, use a launch indexer such as Solana Tracker or operate an indexed on-chain feed; don't treat a recent-pool list as a complete launch stream.
 - The current Pump code uses v2 instructions. Pump's official SDK package now publishes v3 builders and a post-completion buy path, but v3 is not wired into this wallet. Keep the current conservative route until v3 accounts, quote math, simulation and finalized receipt attribution are independently ported and verified.
 
@@ -149,8 +154,9 @@ response.
 | `GET /v1/market/networks` | `evmMarket.cjs` | no body | supported LI.FI network metadata |
 | `POST /v1/trade/lifi/quote` | `evmMarket.cjs` | source/destination chains, token contracts, amounts and user wallet | reviewed route estimate/transaction request; wallet must review and sign locally |
 | `POST /v1/trade/lifi/status` | `evmMarket.cjs` | provider transaction ID and exact route chain context | execution status only |
-| `POST /v1/trade/jupiter` | `jupiterApi.cjs` | bounded order/execute, token search, or recent-pool request; user public key where required | sanitized token metadata or quote/order and provider-built unsigned payload; wallet performs user approval/signing |
-| `POST /v1/trade/solana-rpc` | `jupiterRpc.cjs` | allowlisted read/simulation JSON-RPC methods and bounded parameters | read/simulation result; proxy does not broadcast a user transaction |
+| `POST /v1/trade/evm-rpc` | `evmTradeRpc.cjs` | authenticated, bounded JSON-RPC calls for allowlisted Alchemy EVM networks and methods | EVM reads, fee estimates, simulations, receipts, and already-signed raw transaction submission; the server never signs |
+| `POST /v1/trade/jupiter` | `jupiterApi.cjs` | bounded Alchemy quote/build request or supplemental Jupiter token search/recent request; public wallet key only for build | provider quote or unsigned build instructions; client verifies tables, assembles, simulates, reviews and signs |
+| `POST /v1/trade/solana-rpc` | `jupiterRpc.cjs` | allowlisted read/simulation methods and one already-signed wallet transaction | Alchemy read/simulation result or one signed submission; the proxy never signs |
 | `POST /v1/spr/{method}` | `sprGateway.cjs` | method-specific, bounded privacy-read request | SPR privacy read result; independent of portfolio/trade RPC |
 | `POST /v1/cards/early-access` | wallet handler | validated application request | acknowledgement; does not process card data |
 | `GET /v1/cards/early-access` | wallet handler | authenticated account | account application status |
@@ -229,7 +235,7 @@ Compare source and deployed Lambda variables by secret ARN reference only:
 - `JUPITER_TRADE_RPC_SECRET_ARN`: Alchemy Solana/EVM read-RPC key. The old
   variable name remains for compatibility with the Solana RPC handler; the
   secret payload contract is `ALCHEMY_API_KEY`.
-- `JUPITER_API_SECRET_ARN`: Jupiter quote/order API key.
+- `JUPITER_API_SECRET_ARN`: supplemental Jupiter token-search and recent-pool metadata key.
 - `LIFI_API_SECRET_ARN`: LI.FI quote/status API key.
 - `HELIUS_SPR_SECRET_ARN`: optional privacy-only SPR key; not ordinary balance,
   metadata, SOL, or transaction RPC.
@@ -239,7 +245,7 @@ Compare source and deployed Lambda variables by secret ARN reference only:
 - `privatedao/wallet/1inch-api` and `privatedao/wallet/gmgn-api`: reserved
   provider secrets with no current Wallet Lambda environment references. The
   current Wallet does not use 1inch for swaps or GMGN API credentials for
-  trading; LI.FI and Jupiter handle the current quote paths.
+  trading; Alchemy handles Solana swap builds and LI.FI handles EVM route quotes.
 
 Agent Exchange owns its independent MagicBlock, treasury, model, storage, and
 settlement settings. Move only credentials that the selected runtime still

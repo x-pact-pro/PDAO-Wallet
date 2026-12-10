@@ -92,22 +92,6 @@ export function parseSwapSlippage(text: string): number {
     throw Error('Enter slippage from 0% to below 100%, with up to two decimal places.')
   return Number(parseUnits(text, 2))
 }
-export function ethereumSwapRpc(request = fetch): EthRpc {
-  return async (method, params) => {
-    const response = await request('https://ethereum-rpc.publicnode.com', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'omit',
-      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
-      signal: AbortSignal.timeout(15000),
-    })
-    if (!response.ok) throw Error(`Ethereum RPC returned HTTP ${response.status}.`)
-    const body = object(await response.json())
-    if (body.id !== 1 || body.jsonrpc !== '2.0' || body.error || !Object.hasOwn(body, 'result'))
-      throw Error(`Ethereum RPC could not complete ${method}.`)
-    return body.result
-  }
-}
 async function mainnet(rpc: EthRpc) {
   if (quantity(await rpc('eth_chainId', [])) !== 1n) throw Error('Ethereum Mainnet is required.')
 }

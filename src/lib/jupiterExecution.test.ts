@@ -1,4 +1,4 @@
-import { Keypair, PublicKey, TransactionMessage, VersionedTransaction, type VersionedTransactionResponse } from '@solana/web3.js'
+import { Keypair, PublicKey, TransactionMessage, VersionedTransaction, type SendOptions, type VersionedTransactionResponse } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { describe, expect, it, vi } from 'vitest'
 import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
@@ -35,15 +35,15 @@ async function fixture(lifetime = 33, lastValidBlockHeight = '120') {
   }
   const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash,
     priceReview: describeJupiterPriceReview(order) }
-  const request = vi.fn<typeof fetch>(async () => Response.json({ status: 'Success', code: 0, signature }))
   return {
-    order, inspection, signedTransaction, receipt, storage, request,
+    order, inspection, signedTransaction, receipt, storage,
     connection: {
       getTransaction: vi.fn().mockResolvedValue(null),
       getGenesisHash: vi.fn(async () => new PublicKey('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d').toBase58()),
       getSignatureStatuses: vi.fn(async () => ({ context: { slot: 1n }, value: [null] })),
       getBlockHeight: vi.fn(async () => 115n),
       isBlockhashValid: vi.fn(async (_hash: typeof blockhash) => ({ context: { slot: 1n }, value: true })),
+      sendRawTransaction: vi.fn(async (_wire: Uint8Array, _config?: SendOptions) => signature),
     },
     assertCurrent: vi.fn(), reinspect: vi.fn(async () => inspection),
     sign: vi.fn(async () => signedTransaction), onReceipt: vi.fn(),
@@ -51,7 +51,7 @@ async function fixture(lifetime = 33, lastValidBlockHeight = '120') {
   }
 }
 
-describe('Jupiter keyless execution', () => {
+describe('Alchemy wallet-signed swap execution', () => {
   it('shows exact observed payer changes and network fee from the original finalized transaction', async () => {
     const f = await fixture()
     const transaction = VersionedTransaction.deserialize(Buffer.from(f.signedTransaction, 'base64'))
@@ -73,21 +73,17 @@ describe('Jupiter keyless execution', () => {
     await expect(inspectFinalizedSwap({ ...f.receipt, signature: response.transaction.signatures[0] }, response)).rejects.toThrow()
     await expect(inspectFinalizedSwap(f.receipt, null)).rejects.toThrow()
   })
-  it('persists the original signature before one keyless POST with the reviewed execution fields', async () => {
+  it('persists the signed receipt before one Alchemy RPC submission', async () => {
     const f = await fixture()
-    f.request.mockImplementationOnce(async (url, init) => {
-      expect(url).toBe('https://api.jup.ag/swap/v2/execute')
-      expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' })
-      expect(new Headers(init?.headers).has('x-api-key')).toBe(false)
-      expect(JSON.parse(String(init?.body))).toEqual({
-        signedTransaction: f.signedTransaction, requestId: f.order.requestId,
-      })
+    f.connection.sendRawTransaction.mockImplementationOnce(async (wire, config) => {
+      expect(Buffer.from(wire)).toEqual(Buffer.from(f.signedTransaction, 'base64'))
+      expect(config).toEqual({ skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0n })
       expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
       expect(f.storage.getItem(jupiterReceiptKey)).not.toContain(f.signedTransaction)
-      return Response.json({ status: 'Success', code: 0, signature: f.receipt.signature })
+      return f.receipt.signature
     })
     await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state: 'accepted' })
-    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
     expect(f.sign).toHaveBeenCalledWith({ transactionBase64: f.order.transactionBase64, version: 'v0', requiredSigners: [f.order.payer] })
   })
 
@@ -125,27 +121,25 @@ describe('Jupiter keyless execution', () => {
   })
 
   it.each([
-    [401, 'failed', /authorization/], [403, 'failed', /authorization/], [429, 'failed', /rate-limited/],
-    [400, 'failed', /payload/], [503, 'unknown', /unknown/], [409, 'unknown', /unknown/],
-  ])('keeps the receipt after HTTP %i and never resubmits while unresolved', async (status, state, detail) => {
+    ['RPC error', 'unknown'], ['mismatched signature', 'unknown'],
+  ])('keeps the receipt after an uncertain %s and never resubmits while unresolved', async (failure, state) => {
     const f = await fixture()
-    f.request.mockResolvedValueOnce(Response.json({ status: 'Failed' }, { status }))
-    await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state, detail: expect.stringMatching(detail) })
+    if (failure === 'RPC error') f.connection.sendRawTransaction.mockRejectedValueOnce(Error('provider timeout'))
+    else f.connection.sendRawTransaction.mockResolvedValueOnce('different-signature')
+    await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state })
     const nextReview = { ...f.inspection, messageHash: 'a'.repeat(64) }
     await expect(executeJupiterSwap({ ...f, inspection: nextReview })).rejects.toThrow(/awaiting.*chain check/)
     expect(f.connection.getSignatureStatuses).toHaveBeenLastCalledWith([f.receipt.signature], { searchTransactionHistory: true })
-    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
     expect(f.sign).toHaveBeenCalledOnce()
     expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
   })
 
-  it.each(['timeout', 'mismatched signature', 'provider unknown code'])('preserves the original receipt after %s', async failure => {
+  it.each(['timeout'])('preserves the original receipt after %s', async failure => {
     const f = await fixture()
-    if (failure === 'timeout') f.request.mockRejectedValueOnce(new DOMException('Fixture timeout', 'TimeoutError'))
-    else f.request.mockResolvedValueOnce(Response.json(failure === 'mismatched signature'
-      ? { status: 'Success', code: 0, signature: 'other' } : { status: 'Failed', code: -1001, signature: f.receipt.signature }))
+    if (failure === 'timeout') f.connection.sendRawTransaction.mockRejectedValueOnce(new DOMException('Fixture timeout', 'TimeoutError'))
     await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state: 'unknown' })
-    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
     expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
   })
 
@@ -162,7 +156,7 @@ describe('Jupiter keyless execution', () => {
         case 'corrupt saved receipt': f.storage.setItem(jupiterReceiptKey, '{bad'); break
       }
       await expect(executeJupiterSwap(f)).rejects.toThrow()
-      expect(f.request).not.toHaveBeenCalled()
+      expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
       expect(f.onReceipt).not.toHaveBeenCalled()
     },
   )
@@ -182,7 +176,7 @@ describe('Jupiter keyless execution', () => {
       }
       await expect(executeJupiterSwap(f)).rejects.toThrow(/expired/)
       expect(readJupiterReceipt(f.storage)).toBeNull()
-      expect(f.request).not.toHaveBeenCalled()
+      expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
       expect(f.onReceipt).not.toHaveBeenCalled()
     } finally {
       now.mockRestore()
@@ -195,7 +189,7 @@ describe('Jupiter keyless execution', () => {
     f.sign.mockImplementationOnce(async () => { active = false; return f.signedTransaction })
     f.assertCurrent.mockImplementation(() => { if (!active) throw new Error('Wallet changed') })
     await expect(executeJupiterSwap(f)).rejects.toThrow('Wallet changed')
-    expect(f.request).not.toHaveBeenCalled()
+    expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
     expect(readJupiterReceipt(f.storage)).toBeNull()
   })
 
@@ -205,7 +199,7 @@ describe('Jupiter keyless execution', () => {
     const reloadedSigner = vi.fn(async () => f.signedTransaction)
     await expect(executeJupiterSwap({ ...f, sign: reloadedSigner })).rejects.toThrow(/already recorded/)
     expect(reloadedSigner).not.toHaveBeenCalled()
-    expect(f.request).toHaveBeenCalledOnce()
+    expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
     expect(readJupiterReceipt(f.storage)).toEqual(f.receipt)
   })
 
@@ -247,7 +241,7 @@ describe('Jupiter keyless execution', () => {
     await expect(executeJupiterSwap({ ...fresh, storage: old.storage, acknowledgedSignature: legacy.signature })).rejects.toThrow(/storage full/)
     expect(readJupiterReceipt(old.storage)).toEqual(legacy)
     expect(fresh.sign).not.toHaveBeenCalled()
-    expect(fresh.request).not.toHaveBeenCalled()
+    expect(fresh.connection.sendRawTransaction).not.toHaveBeenCalled()
   })
 
   it('requires acknowledgment of the exact original and archives it before a distinct signature', async () => {
@@ -267,8 +261,8 @@ describe('Jupiter keyless execution', () => {
     await expect(attempt(old.receipt.signature)).resolves.toHaveProperty('state', 'accepted')
     expect(readJupiterReceipt(old.storage)).toEqual(fresh.receipt)
     await expect(executeJupiterSwap({ ...old, acknowledgedSignature: old.receipt.signature })).rejects.toThrow(/archived/)
-    expect(old.request).toHaveBeenCalledOnce()
-    expect(fresh.request).toHaveBeenCalledOnce()
+    expect(old.connection.sendRawTransaction).toHaveBeenCalledOnce()
+    expect(fresh.connection.sendRawTransaction).toHaveBeenCalledOnce()
   })
 
   it('refuses a simultaneous approval across wallet windows', async () => {
@@ -284,7 +278,7 @@ describe('Jupiter keyless execution', () => {
       const first = executeJupiterSwap({ ...f, withLock: withJupiterExecutionLock })
       await expect(executeJupiterSwap({ ...f, withLock: withJupiterExecutionLock })).rejects.toThrow(/already in progress/)
       await first
-      expect(f.request).toHaveBeenCalledOnce()
+      expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
       expect(f.sign).toHaveBeenCalledOnce()
     } finally { vi.unstubAllGlobals() }
   })

@@ -9,6 +9,7 @@ import EvmTokenPicker from './EvmTokenPicker'
 import {
   loadLifiEvmChains,
   loadLifiEvmTokens,
+  requestAlchemyEvmRpc,
   readLifiEvmStatus,
   requestLifiEvmQuote,
   type LifiEvmChain,
@@ -50,36 +51,9 @@ function asHex(value: unknown, label: string): string {
   return `0x${BigInt(value).toString(16)}`
 }
 
-function rpcUrl(chain: LifiEvmChain): string {
-  if (chain.id === 5042) {
-    const configured = window.PDAO_CONFIG.publicRpc.arcRpc
-    if (configured === 'https://rpc.mainnet.arc.io') return configured
-    throw new Error('The configured Arc Mainnet RPC is unavailable.')
-  }
-  const url = chain.metamask.rpcUrls.find(value => {
-    try { return new URL(value).protocol === 'https:' } catch { return false }
-  })
-  if (!url) throw new Error(`No secure read RPC is available for ${chain.name}.`)
-  return url
-}
+type AlchemyRead = (chain: LifiEvmChain, method: string, params: unknown[]) => Promise<unknown>
 
-async function readRpc(chain: LifiEvmChain, wallet: Wallet, method: string, params: unknown[]): Promise<unknown> {
-  if (wallet.external) return wallet.external.provider.request({ method, params })
-  const response = await fetch(rpcUrl(chain), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(12_000),
-  })
-  if (!response.ok) throw new Error(`${chain.name} RPC returned HTTP ${response.status}.`)
-  const body = await response.json() as { jsonrpc?: unknown; id?: unknown; result?: unknown; error?: unknown }
-  if (body.jsonrpc !== '2.0' || body.id !== 1 || body.error || !Object.hasOwn(body, 'result')) {
-    throw new Error(`${chain.name} RPC could not complete ${method}.`)
-  }
-  return body.result
-}
-
-async function assertWalletNetwork(wallet: Wallet, chain: LifiEvmChain) {
+async function assertWalletNetwork(wallet: Wallet, chain: LifiEvmChain, readAlchemy: AlchemyRead) {
   if (wallet.external) {
     const [accounts, chainId] = await Promise.all([
       wallet.external.provider.request({ method: 'eth_accounts' }),
@@ -92,7 +66,7 @@ async function assertWalletNetwork(wallet: Wallet, chain: LifiEvmChain) {
       throw new Error(`Switch the connected wallet to ${chain.name} before continuing.`)
     }
   } else {
-    const chainId = await readRpc(chain, wallet, 'eth_chainId', [])
+    const chainId = await readAlchemy(chain, 'eth_chainId', [])
     if (typeof chainId !== 'string' || BigInt(chainId) !== BigInt(chain.id)) {
       throw new Error(`The configured RPC did not verify ${chain.name}.`)
     }
@@ -127,6 +101,9 @@ function actionTransaction(quote: LifiEvmQuote, gas: string, fee: EvmFeeReview, 
 
 export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWallets, onRefreshBalances, onSignIn }: Props) {
   const { isAuthenticated, isLoading: authLoading, getAccessTokenSilently, user } = useAuth0()
+  const readAlchemy: AlchemyRead = (chain, method, params) => requestAlchemyEvmRpc(chain.id, method, params, {
+    getToken: options => getAccessTokenSilently(options),
+  })
   const [initialDraft] = useState(() => readLifiEvmDraft())
   const [chains, setChains] = useState<LifiEvmChain[]>([])
   const [chainError, setChainError] = useState('')
@@ -316,7 +293,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     const tolerance = Number(slippage)
     if (!Number.isFinite(tolerance) || tolerance < 0.05 || tolerance > 5) throw new Error('Slippage must be between 0.05% and 5%.')
     if (!isAuthenticated) throw new Error('Sign in to request a protected quote that includes the PDAO routing fee.')
-    await assertWalletNetwork(selected, fromChain)
+    await assertWalletNetwork(selected, fromChain, readAlchemy)
     const route = await requestLifiEvmQuote({
       fromChainId, toChainId, fromToken, toToken, fromAmount, owner: selected.address,
       slippage: tolerance / 100,
@@ -330,12 +307,12 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
       data: tx.data!,
       value: asHex(tx.value ?? '0x0', 'transaction value'),
     }
-    await readRpc(fromChain, selected, 'eth_call', [call, 'latest'])
+    await readAlchemy(fromChain, 'eth_call', [call, 'latest'])
     const [rawGas, fee, rawNonce, rawBalance] = await Promise.all([
-      readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-      reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
-      readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
-      readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']),
+      readAlchemy(fromChain, 'eth_estimateGas', [call]),
+      reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readAlchemy(fromChain, method, params)),
+      readAlchemy(fromChain, 'eth_getTransactionCount', [selected.address, 'pending']),
+      readAlchemy(fromChain, 'eth_getBalance', [selected.address, 'latest']),
     ])
     const estimatedGas = BigInt(asHex(rawGas, 'gas estimate'))
     if (estimatedGas === 0n || estimatedGas > 10_000_000n) throw new Error('The source transaction gas estimate is outside the wallet safety limit.')
@@ -348,13 +325,13 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     if (balance < txValue + networkFee) throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the transaction and estimated network fee.`)
     if (fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase()) {
       const balanceData = erc20.encodeFunctionData('balanceOf', [selected.address])
-      const rawTokenBalance = await readRpc(fromChain, selected, 'eth_call', [{ to: getAddress(fromToken.address), data: balanceData }, 'latest'])
+      const rawTokenBalance = await readAlchemy(fromChain, 'eth_call', [{ from: selected.address, to: getAddress(fromToken.address), data: balanceData }, 'latest'])
       const [decoded] = erc20.decodeFunctionResult('balanceOf', String(rawTokenBalance))
       if (decoded < BigInt(fromAmount)) throw new Error(`The selected wallet does not have enough ${fromToken.symbol}.`)
       const spender = getAddress(route.estimate.approvalAddress)
       if (spender !== ZeroAddress) {
         const allowanceData = erc20.encodeFunctionData('allowance', [selected.address, spender])
-        const rawAllowance = await readRpc(fromChain, selected, 'eth_call', [{ to: getAddress(fromToken.address), data: allowanceData }, 'latest'])
+        const rawAllowance = await readAlchemy(fromChain, 'eth_call', [{ from: selected.address, to: getAddress(fromToken.address), data: allowanceData }, 'latest'])
         const [allowance] = erc20.decodeFunctionResult('allowance', String(rawAllowance))
         setNeedsApproval(allowance < BigInt(fromAmount))
       } else {
@@ -421,19 +398,19 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     setBusy(true)
     setError('')
     try {
-      await assertWalletNetwork(selected, fromChain)
+      await assertWalletNetwork(selected, fromChain, readAlchemy)
       const spender = getAddress(quote.estimate.approvalAddress)
       const data = erc20.encodeFunctionData('approve', [spender, BigInt(fromAmount)])
       const call = { from: selected.address, to: getAddress(fromToken.address), data, value: '0x0' }
-      const simulation = await readRpc(fromChain, selected, 'eth_call', [call, 'latest'])
+      const simulation = await readAlchemy(fromChain, 'eth_call', [call, 'latest'])
       if (typeof simulation !== 'string' || simulation === '0x') throw new Error('The token did not return a successful approval simulation.')
       const [approvalResult] = erc20.decodeFunctionResult('approve', simulation)
       if (approvalResult !== true) throw new Error('The token rejected the exact approval simulation.')
       const [gasResult, fee, nonceResult, nativeBalanceResult] = await Promise.all([
-        readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
-        readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
-        readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']),
+        readAlchemy(fromChain, 'eth_estimateGas', [call]),
+        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readAlchemy(fromChain, method, params)),
+        readAlchemy(fromChain, 'eth_getTransactionCount', [selected.address, 'pending']),
+        readAlchemy(fromChain, 'eth_getBalance', [selected.address, 'latest']),
       ])
       const gas = `0x${((BigInt(asHex(gasResult, 'approval gas estimate')) * 120n + 99n) / 100n).toString(16)}`
       const nonce = asHex(nonceResult, 'transaction nonce')
@@ -441,7 +418,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the approval network fee.`)
       }
       const allowanceData = erc20.encodeFunctionData('allowance', [selected.address, spender])
-      const currentAllowance = await readRpc(fromChain, selected, 'eth_call', [{ to: getAddress(fromToken.address), data: allowanceData }, 'latest'])
+      const currentAllowance = await readAlchemy(fromChain, 'eth_call', [{ from: selected.address, to: getAddress(fromToken.address), data: allowanceData }, 'latest'])
       const [allowance] = erc20.decodeFunctionResult('allowance', String(currentAllowance))
       if (allowance >= BigInt(fromAmount)) {
         setNeedsApproval(false)
@@ -449,7 +426,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         setStatus('The exact token allowance is now available. Request a fresh route quote.')
         return
       }
-      await assertWalletNetwork(selected, fromChain)
+      await assertWalletNetwork(selected, fromChain, readAlchemy)
       const localTx = {
         from: getAddress(selected.address), to: getAddress(fromToken.address), data, value: 0n,
         gasLimit: BigInt(gas), ...evmFeeTransactionFields(fee), nonce: Number(BigInt(nonce)), chainId: fromChain.id,
@@ -490,7 +467,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
           throw new Error('The locally signed approval differs from the exact amount and spender review.')
         }
         setApprovalHash(signed.hash)
-        const rawHash = await readRpc(fromChain, selected, 'eth_sendRawTransaction', [wire])
+        const rawHash = await readAlchemy(fromChain, 'eth_sendRawTransaction', [wire])
         if (typeof rawHash !== 'string' || rawHash.toLowerCase() !== signed.hash.toLowerCase()) {
           throw new Error('The RPC returned a different approval hash. Check only the original signed transaction.')
         }
@@ -513,7 +490,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     setError('')
     try {
       if (needsApproval) throw new Error('Approve the exact token amount first, then review a fresh quote.')
-      await assertWalletNetwork(selected, fromChain)
+      await assertWalletNetwork(selected, fromChain, readAlchemy)
       const route = await requestLifiEvmQuote({
         fromChainId, toChainId, fromToken: fromToken!, toToken: toToken!, fromAmount, owner: selected.address,
         slippage: Number(slippage) / 100,
@@ -531,11 +508,11 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         from: selected.address, to: getAddress(tx.to!), data: tx.data!,
         value: asHex(tx.value ?? '0x0', 'transaction value'),
       }
-      await readRpc(fromChain, selected, 'eth_call', [call, 'latest'])
+      await readAlchemy(fromChain, 'eth_call', [call, 'latest'])
       const [gasResult, fee, nonceResult] = await Promise.all([
-        readRpc(fromChain, selected, 'eth_estimateGas', [call]),
-        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readRpc(fromChain, selected, method, params)),
-        readRpc(fromChain, selected, 'eth_getTransactionCount', [selected.address, 'pending']),
+        readAlchemy(fromChain, 'eth_estimateGas', [call]),
+        reviewEvmFees(fromChain.id === 5042 ? 'arc' : 'evm', (method, params) => readAlchemy(fromChain, method, params)),
+        readAlchemy(fromChain, 'eth_getTransactionCount', [selected.address, 'pending']),
       ])
       const estimatedGas = BigInt(asHex(gasResult, 'gas estimate'))
       if (estimatedGas === 0n || estimatedGas > 10_000_000n) throw new Error('The source transaction gas estimate is outside the wallet safety limit.')
@@ -543,7 +520,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
       const nonce = asHex(nonceResult, 'transaction nonce')
       if (BigInt(nonce) > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('The source chain returned an invalid transaction nonce.')
       const networkFee = BigInt(gas) * maxEvmFeePerGas(fee)
-      const nativeBalance = BigInt(asHex(await readRpc(fromChain, selected, 'eth_getBalance', [selected.address, 'latest']), 'native balance'))
+      const nativeBalance = BigInt(asHex(await readAlchemy(fromChain, 'eth_getBalance', [selected.address, 'latest']), 'native balance'))
       const txValue = BigInt(asHex(call.value, 'transaction value'))
       if (nativeBalance < txValue + networkFee) throw new Error(`Not enough ${fromChain.nativeToken.symbol} to cover the transaction and estimated network fee.`)
       if (sourceGasFee && networkFee > BigInt(parseUnits(sourceGasFee, fromChain.metamask.nativeCurrency.decimals)) * 105n / 100n) {
@@ -552,14 +529,14 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         throw new Error('The maximum network fee increased by more than 5%. Review the updated fee before signing.')
       }
       if (fromToken!.address.toLowerCase() !== ZeroAddress.toLowerCase()) {
-        const tokenBalance = await readRpc(fromChain, selected, 'eth_call', [{
-          to: getAddress(fromToken!.address), data: erc20.encodeFunctionData('balanceOf', [selected.address]),
+        const tokenBalance = await readAlchemy(fromChain, 'eth_call', [{
+          from: selected.address, to: getAddress(fromToken!.address), data: erc20.encodeFunctionData('balanceOf', [selected.address]),
         }, 'latest'])
         const [available] = erc20.decodeFunctionResult('balanceOf', String(tokenBalance))
         if (available < BigInt(fromAmount)) throw new Error(`The selected wallet no longer has enough ${fromToken!.symbol}.`)
         const spender = getAddress(route.estimate.approvalAddress)
-        const rawAllowance = await readRpc(fromChain, selected, 'eth_call', [{
-          to: getAddress(fromToken!.address), data: erc20.encodeFunctionData('allowance', [selected.address, spender]),
+        const rawAllowance = await readAlchemy(fromChain, 'eth_call', [{
+          from: selected.address, to: getAddress(fromToken!.address), data: erc20.encodeFunctionData('allowance', [selected.address, spender]),
         }, 'latest'])
         const [allowance] = erc20.decodeFunctionResult('allowance', String(rawAllowance))
         if (allowance < BigInt(fromAmount)) {
@@ -569,7 +546,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         }
       }
       const txForWallet = actionTransaction(route, gas, fee, nonce)
-      await assertWalletNetwork(selected, fromChain)
+      await assertWalletNetwork(selected, fromChain, readAlchemy)
       if (selected.external) {
         if (isWalletConnectSigner(selected.external.provider)) {
           authorizeWalletConnectTransaction(selected.external.provider, txForWallet, Date.now() + 300_000)
@@ -618,7 +595,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         setStatusHashInput(signed.hash)
         savePendingAttempt(signed.hash)
         setQuote(null)
-        const result = await readRpc(fromChain, selected, 'eth_sendRawTransaction', [wire])
+        const result = await readAlchemy(fromChain, 'eth_sendRawTransaction', [wire])
         if (typeof result !== 'string' || result.toLowerCase() !== signed.hash.toLowerCase()) {
           throw new Error('The RPC returned a different transaction hash. Check only the original signed transaction.')
         }
@@ -667,8 +644,8 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     setBusy(true)
     setError('')
     try {
-      await assertWalletNetwork(selected, fromChain)
-      const receipt = await readRpc(fromChain, selected, 'eth_getTransactionReceipt', [approvalHash]) as { status?: unknown; blockNumber?: unknown } | null
+      await assertWalletNetwork(selected, fromChain, readAlchemy)
+      const receipt = await readAlchemy(fromChain, 'eth_getTransactionReceipt', [approvalHash]) as { status?: unknown; blockNumber?: unknown } | null
       if (!receipt) {
         setStatus('Approval is pending. Do not submit another approval.')
         return
@@ -678,14 +655,14 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         throw new Error('The exact token approval reverted. Review the route again before retrying.')
       }
       if (typeof receipt.blockNumber !== 'string') throw new Error('The approval receipt has no inclusion block.')
-      const head = await readRpc(fromChain, selected, 'eth_blockNumber', [])
+      const head = await readAlchemy(fromChain, 'eth_blockNumber', [])
       if (BigInt(asHex(head, 'latest block')) < BigInt(asHex(receipt.blockNumber, 'approval block')) + 1n) {
         setStatus('Approval is included. Waiting for another block before using it.')
         return
       }
       const spender = getAddress(quote.estimate.approvalAddress)
       const data = erc20.encodeFunctionData('allowance', [selected.address, spender])
-      const raw = await readRpc(fromChain, selected, 'eth_call', [{ to: getAddress(fromToken.address), data }, 'latest'])
+      const raw = await readAlchemy(fromChain, 'eth_call', [{ from: selected.address, to: getAddress(fromToken.address), data }, 'latest'])
       const [allowance] = erc20.decodeFunctionResult('allowance', String(raw))
       setNeedsApproval(allowance < BigInt(fromAmount))
       setStatus(allowance >= BigInt(fromAmount)

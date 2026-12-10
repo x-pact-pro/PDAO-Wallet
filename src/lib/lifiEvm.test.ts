@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 import {
-  readLifiEvmStatus, requestLifiEvmQuote, validateLifiEvmQuote,
+  readLifiEvmStatus, requestAlchemyEvmRpc, requestLifiEvmQuote, validateLifiEvmQuote,
   type LifiEvmQuote, type LifiEvmToken,
 } from './lifiEvm'
 import { searchEvmTokens } from './evmTokenSearch'
@@ -178,6 +178,50 @@ describe('protected Wallet LI.FI routes', () => {
       getToken: async () => { throw { error: 'consent_required' } },
       fetchImpl,
     })).rejects.toThrow('Sign in again')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sends authenticated EVM RPC reads through the protected Alchemy route', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: {
+      origin: BILLING_API_ORIGIN, alchemyEvmTradeRpc: true,
+    } } })
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({
+      jsonrpc: '2.0', id: 1, result: '0x1',
+    }))
+    const getToken = vi.fn(async () => 'wallet-access-token')
+
+    await expect(requestAlchemyEvmRpc(1, 'eth_chainId', [], { getToken, fetchImpl })).resolves.toBe('0x1')
+
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    const [url, request] = fetchImpl.mock.calls[0]
+    if (!request) throw new Error('Missing Wallet API request options.')
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/evm-rpc`)
+    expect(request.headers).toMatchObject({
+      Authorization: 'Bearer wallet-access-token',
+      'x-pdao-chain-id': '1',
+    })
+    expect(JSON.parse(String(request.body))).toEqual({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] })
+  })
+
+  it('rejects unsupported Alchemy chains and RPC methods before network access', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: {
+      origin: BILLING_API_ORIGIN, alchemyEvmTradeRpc: true,
+    } } })
+    const fetchImpl = vi.fn()
+    const options = { getToken: async () => 'wallet-access-token', fetchImpl }
+
+    await expect(requestAlchemyEvmRpc(999, 'eth_chainId', [], options)).rejects.toThrow('Invalid Alchemy')
+    await expect(requestAlchemyEvmRpc(1, 'eth_accounts', [], options)).rejects.toThrow('Invalid Alchemy')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('fails closed when the protected Alchemy endpoint is not configured', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: { origin: BILLING_API_ORIGIN } } })
+    const fetchImpl = vi.fn()
+
+    await expect(requestAlchemyEvmRpc(1, 'eth_chainId', [], {
+      getToken: async () => 'wallet-access-token', fetchImpl,
+    })).rejects.toThrow('not configured')
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })

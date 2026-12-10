@@ -314,6 +314,42 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(upstream).toHaveBeenCalledTimes(2)
   })
 
+  it('uses Alchemy Prices API for case-sensitive Solana mint prices without treating mint addresses as EVM addresses', async () => {
+    const secondMint = 'So11111111111111111111111111111111111111112'
+    const upstream = vi.fn(async (url, init) => {
+      const parsed = new URL(url)
+      expect(parsed.origin).toBe('https://api.g.alchemy.com')
+      expect(parsed.pathname).toBe(`/prices/v1/${alchemyKeyFixture}/tokens/by-address`)
+      expect(JSON.parse(init.body)).toEqual({
+        addresses: [
+          { network: 'solana-mainnet', address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' },
+          { network: 'solana-mainnet', address: secondMint },
+        ],
+        currency: 'USD',
+      })
+      return Response.json({ data: [{
+        network: 'solana-mainnet', address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+        prices: [{ currency: 'usd', value: '0.9999', lastUpdatedAt: new Date().toISOString() }],
+      }] })
+    })
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/market/prices', {
+      network: 'solana-mainnet', tokens: ['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', secondMint],
+    }))
+    expect(result.statusCode, result.body).toBe(200)
+    expect(JSON.parse(result.body)).toMatchObject({
+      network: 'solana-mainnet', provider: 'alchemy',
+      prices: [{
+        address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+        priceUsd: '0.9999', provider: 'alchemy',
+      }],
+      missingTokens: [secondMint],
+    })
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: rpcArn })
+    expect(upstream).toHaveBeenCalledOnce()
+    expect(result.body).not.toContain(alchemyKeyFixture)
+  })
+
   it('uses Alchemy’s Arc network key for the native USDC display price', async () => {
     const arcUsdc = '0x3600000000000000000000000000000000000000'
     const upstream = vi.fn(async (url, init) => {

@@ -1,15 +1,15 @@
 import {
-  decodeJupiterTransaction, describeJupiterPriceReview, jupiterReceiptKey, normalizeJupiterExecution, readJupiterChainStatus, readJupiterReceipt,
+  decodeJupiterTransaction, describeJupiterPriceReview, jupiterReceiptKey, readJupiterChainStatus, readJupiterReceipt,
   saveJupiterReceipt, verifySignedJupiterOrder,
   type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
 } from './jupiterOrder'
+import { Buffer } from 'buffer'
 import type { InspectedSwap } from './solanaTransactionSecurity'
 import type { PreparedSolanaTransaction } from './walletVault'
 import { assertNewSwapSignature, checkPriorSwap } from './swapReceiptHistory'
 
-type ReceiptConnection = Parameters<typeof readJupiterChainStatus>[0]
+type ReceiptConnection = Parameters<typeof readJupiterChainStatus>[0] & Pick<import('@solana/web3.js').Connection, 'sendRawTransaction'>
 type ExecuteLock = <T>(action: () => Promise<T>) => Promise<T>
-const executeUrl = 'https://api.jup.ag/swap/v2/execute'
 const unknown: JupiterProviderResult = {
   state: 'unknown', detail: 'Submission status is unknown. Checking the original signature on Solana.',
 }
@@ -30,23 +30,14 @@ function readSavedReceipt(raw: string | null) {
   return receipt
 }
 
-async function submitOnce(request: typeof fetch, signedTransaction: string, order: JupiterIntent, signature: string) {
+async function submitOnce(connection: ReceiptConnection, signedTransaction: string, signature: string) {
   try {
-    const response = await request(executeUrl, {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ signedTransaction, requestId: order.requestId }),
-      signal: AbortSignal.timeout(20_000), redirect: 'error', credentials: 'omit', cache: 'no-store',
+    const acceptedSignature = await connection.sendRawTransaction(Buffer.from(signedTransaction, 'base64'), {
+      skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0n,
     })
-    if (response.status === 401 || response.status === 403)
-      return { state: 'failed', detail: 'Jupiter refused keyless authorization. Checking the saved Solana signature.' } as const
-    if (response.status === 429)
-      return { state: 'failed', detail: 'Jupiter rate-limited submission. Checking the saved Solana signature.' } as const
-    if (response.status >= 500 || response.status === 408 || response.status === 409 || response.status === 425) return unknown
-    const body: unknown = await response.json()
-    if (body && typeof body === 'object' && 'code' in body && (body.code === -1001 || body.code === -2001)) return unknown
-    if (response.status === 400 || response.status === 422)
-      return { state: 'failed', detail: 'Jupiter refused the transaction payload. Checking the saved Solana signature.' } as const
-    return normalizeJupiterExecution(body, response.ok, signature)
+    if (acceptedSignature === signature)
+      return { state: 'accepted', detail: 'Alchemy accepted the wallet-signed transaction. Checking Solana independently.' } as const
+    return { state: 'unknown', detail: 'Alchemy returned a different signature. Checking the wallet-signed transaction.' } as const
   } catch {
     return unknown
   }
@@ -54,7 +45,7 @@ async function submitOnce(request: typeof fetch, signedTransaction: string, orde
 
 export async function executeJupiterSwap({
   order, inspection, connection, storage, assertCurrent, reinspect, sign, onReceipt,
-  acknowledgedSignature, request = fetch, withLock = withJupiterExecutionLock,
+  acknowledgedSignature, withLock = withJupiterExecutionLock,
 }: {
   order: JupiterIntent
   inspection: InspectedSwap
@@ -65,7 +56,6 @@ export async function executeJupiterSwap({
   sign(transaction: PreparedSolanaTransaction): Promise<string>
   onReceipt(receipt: JupiterReceipt): void
   acknowledgedSignature?: string
-  request?: typeof fetch
   withLock?: ExecuteLock
 }): Promise<JupiterProviderResult> {
   return withLock(async () => {
@@ -117,7 +107,7 @@ export async function executeJupiterSwap({
       else storage.setItem(jupiterReceiptKey, priorValue)
       throw error
     }
-    const submitted = submitOnce(request, signed, order, signature)
+    const submitted = submitOnce(connection, signed, signature)
     onReceipt(receipt)
     return submitted
   })

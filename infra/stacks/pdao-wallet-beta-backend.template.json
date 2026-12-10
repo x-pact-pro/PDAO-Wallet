@@ -587,6 +587,32 @@
         "AuthorizationScopes": []
       }
     },
+    "PostEvmTradeRpcRoute": {
+      "Condition": "HasJupiterTradeRpc",
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "WalletHttpApi"
+        },
+        "RouteKey": "POST /v1/trade/evm-rpc",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "WalletIntegration"
+              }
+            ]
+          ]
+        },
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "WalletJwtAuthorizerId"
+        },
+        "AuthorizationScopes": []
+      }
+    },
     "PostJupiterApiRoute": {
       "Condition": "HasJupiterApi",
       "Type": "AWS::ApiGatewayV2::Route",

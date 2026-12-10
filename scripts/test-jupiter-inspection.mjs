@@ -5,7 +5,7 @@ import { AddressLookupTableAccount, Keypair, PublicKey, TransactionMessage, Vers
 import bs58 from 'bs58'
 import {
   assertJupiterReviewCurrent, decodeJupiterTransaction, jupiterMessageHash, JUPITER_REVIEW_MS,
-  CLASSIC_TOKEN_PROGRAM, normalizeJupiterExecution, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt,
+  CLASSIC_TOKEN_PROGRAM, readJupiterChainStatus, readJupiterIntent, readJupiterReceipt,
   readJupiterSwapMint, saveJupiterReceipt, SOL_MINT, USDC_MINT, verifySignedJupiterOrder,
 } from '../src/lib/jupiterOrder.ts'
 import { inspectJupiterSwap } from '../src/lib/solanaTransactionSecurity.ts'
@@ -436,12 +436,6 @@ saveJupiterReceipt({ setItem: (_key, value) => { stored = value } }, receipt)
 assert.deepEqual(readJupiterReceipt({ getItem: () => stored }), receipt)
 assert.equal(readJupiterReceipt({ getItem: () => '{' }), null)
 assert.equal(readJupiterReceipt({ getItem: () => { throw new Error('Storage denied') } }), null)
-
-assert.equal(normalizeJupiterExecution({ status: 'Success', code: 0, signature }, true, signature).state, 'accepted')
-assert.equal(normalizeJupiterExecution({ status: 'Success', code: -1001, signature }, true, signature).state, 'failed')
-assert.equal(normalizeJupiterExecution({ status: 'Success', code: 0, signature: 'other' }, true, signature).state, 'unknown')
-assert.equal(normalizeJupiterExecution({ status: 'Success', code: 0 }, true, signature).state, 'unknown')
-assert.equal(normalizeJupiterExecution({ status: 'Success', code: 0, signature }, false, signature).state, 'unknown')
 
 let status = null, height = 100n, valid = true
 const rpc = {

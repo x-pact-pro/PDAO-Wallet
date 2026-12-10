@@ -20,12 +20,31 @@ function unsignedV0(encoded) {
   return bytes.toString('base64') === encoded && bytes.length >= 136 && bytes.length <= 1232 &&
     bytes[0] === 1 && bytes.subarray(1, 65).every(byte => byte === 0) && bytes[65] === 0x80 && bytes[66] === 1
 }
+function signedTransaction(encoded) {
+  if (typeof encoded !== 'string' || encoded.length > 1644) return false
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.toString('base64') !== encoded || bytes.length < 67 || bytes.length > 1232 || bytes[0] !== 1) return false
+  const messageOffset = 1 + 64 * bytes[0]
+  if (messageOffset >= bytes.length) return false
+  for (let offset = 1; offset < messageOffset; offset += 64) {
+    if (bytes.subarray(offset, offset + 64).every(byte => byte === 0)) return false
+  }
+  const first = bytes[messageOffset]
+  const requiredSignatures = first === 0x80 ? bytes[messageOffset + 1] : first
+  return requiredSignatures === 1
+}
+function slot(value) {
+  return value === undefined || (Number.isSafeInteger(value) && value >= 0)
+}
 function validParams(method, p = []) {
   if (!Array.isArray(p)) return false
   const [v, c] = p
   switch (method) {
     case 'getGenesisHash': return p.length === 0
     case 'getBlockHeight': return p.length <= 1 && config(v)
+    case 'getLatestBlockhash': return p.length <= 1 && config(v, ['minContextSlot']) && slot(v?.minContextSlot)
+    case 'getFeeForMessage': return p.length === 2 && typeof v === 'string' && v.length > 0 && v.length <= 1644 &&
+      Buffer.from(v, 'base64').toString('base64') === v && config(c, ['minContextSlot']) && slot(c.minContextSlot)
     case 'getBalance': case 'isBlockhashValid': return p.length <= 2 && pubkey(v) && config(c)
     case 'getMinimumBalanceForRentExemption': return p.length <= 2 && [0, 137, 165, 166, 170].includes(v) && config(c)
     case 'getMultipleAccounts': return p.length === 2 && Array.isArray(v) && v.length > 0 && v.length <= 4 && v.every(pubkey) &&
@@ -37,9 +56,15 @@ function validParams(method, p = []) {
       SIGNATURE.test(v[0]) && fields(c, ['searchTransactionHistory']) && c.searchTransactionHistory === true
     case 'getTransaction': return p.length === 2 && typeof v === 'string' && SIGNATURE.test(v) && config(c, ['maxSupportedTransactionVersion', 'encoding']) &&
       c.commitment !== 'confirmed' && c.maxSupportedTransactionVersion === 0 && (c.encoding === undefined || c.encoding === 'json')
-    case 'simulateTransaction': return p.length === 2 && unsignedV0(v) && config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash']) &&
-      c.commitment === 'confirmed' && c.encoding === 'base64' && c.innerInstructions === true &&
-      [false, undefined].includes(c.sigVerify) && [false, undefined].includes(c.replaceRecentBlockhash)
+    case 'simulateTransaction': return p.length === 2 && unsignedV0(v) && config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash', 'minContextSlot']) &&
+      c.commitment === 'confirmed' && c.encoding === 'base64' && [true, undefined].includes(c.innerInstructions) &&
+      [false, undefined].includes(c.sigVerify) && [false, undefined].includes(c.replaceRecentBlockhash) &&
+      slot(c.minContextSlot)
+    case 'sendTransaction': return p.length === 2 && signedTransaction(v) &&
+      fields(c, ['encoding', 'skipPreflight', 'preflightCommitment', 'maxRetries', 'minContextSlot']) &&
+      c.encoding === 'base64' && c.skipPreflight === false &&
+      ['confirmed', 'finalized'].includes(c.preflightCommitment) &&
+      Number.isSafeInteger(c.maxRetries) && c.maxRetries >= 0 && c.maxRetries <= 2 && slot(c.minContextSlot)
     default: return false
   }
 }
@@ -104,7 +129,7 @@ async function providerRead(url, request, keys) {
   // Preserve u64 JSON number tokens and bank evidence, including result.value.err, byte for byte.
   return raw
 }
-async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
+async function jupiterTradeRpc(event, { issuer, identityIssuer, audience, reply }) {
   try { principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
   catch (e) {
     const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
@@ -125,4 +150,4 @@ async function jupiterRead(event, { issuer, identityIssuer, audience, reply }) {
   } catch (e) { return reply(e instanceof RateLimited ? 429 : 502, { error: 'trade_rpc_provider_unavailable' }) }
 }
 
-module.exports = { jupiterRead }
+module.exports = { jupiterTradeRpc }

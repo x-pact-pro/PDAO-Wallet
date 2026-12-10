@@ -9,7 +9,6 @@ let root: ReturnType<typeof createRoot>
 let preview: ReturnType<typeof useJupiterEstimate>
 const request = vi.fn<typeof fetch>()
 const fixtureApi: JupiterApi = {
-  request,
   searchTokens() {
     return Promise.resolve(Response.json({ provider: 'jupiter', tokens: [] }))
   },
@@ -18,6 +17,9 @@ const fixtureApi: JupiterApi = {
   },
   order(params, signal) {
     return request(`https://fixture.jupiter.invalid/swap/v2/order?${params}`, { signal, credentials: 'omit' })
+  },
+  build(params, signal) {
+    return request(`https://fixture.jupiter.invalid/swap/v2/build?${params}`, { signal, credentials: 'omit' })
   },
 }
 

@@ -1,0 +1,113 @@
+import {
+  AddressLookupTableAccount, PublicKey, VersionedTransaction,
+} from '@solana/web3.js'
+import { describe, expect, it, vi } from 'vitest'
+import { Buffer } from 'buffer'
+import { buildAlchemySwapTransaction } from './alchemySwap'
+import { SOL_MINT, USDC_MINT, type SwapSelection } from './jupiterOrder'
+
+const payer = new PublicKey(new Uint8Array(32).fill(17))
+const blockhashBytes = Array.from({ length: 32 }, (_, index) => index + 1)
+const selection: SwapSelection = {
+  payer: payer.toBase58(), inputMint: SOL_MINT, outputMint: USDC_MINT,
+  inputAmount: 10_000n, slippageBps: 50,
+}
+const instruction = (programId = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', accounts = [{ pubkey: payer.toBase58(), isSigner: true, isWritable: true }]) => ({
+  programId, accounts, data: btoa('\x01'),
+})
+const program = (byte: number) => new PublicKey(new Uint8Array(32).fill(byte)).toBase58()
+function build(overrides: Record<string, unknown> = {}) {
+  return {
+    inputMint: selection.inputMint, outputMint: selection.outputMint, inAmount: '10000',
+    outAmount: '20000', otherAmountThreshold: '19900', swapMode: 'ExactIn', slippageBps: 50,
+    routePlan: [{ swapInfo: { inputMint: selection.inputMint, outputMint: selection.outputMint, label: 'Fixture DEX' } }],
+    computeBudgetInstructions: [], setupInstructions: [], otherInstructions: [],
+    swapInstruction: instruction(), cleanupInstruction: null, tipInstruction: null,
+    addressesByLookupTableAddress: {},
+    blockhashWithMetadata: { blockhash: blockhashBytes, lastValidBlockHeight: 1000, fetchedAt: '2026-12-10T00:00:00Z' },
+    ...overrides,
+  }
+}
+
+describe('Alchemy Solana swap build', () => {
+  it('assembles provider instructions into a wallet-paid v0 transaction with exact lifetime metadata', async () => {
+    const ordered = build({
+      computeBudgetInstructions: [instruction(program(41))],
+      setupInstructions: [instruction(program(42))],
+      cleanupInstruction: instruction(program(43)),
+      otherInstructions: [instruction(program(44))],
+      tipInstruction: instruction(program(45)),
+    })
+    const result = await buildAlchemySwapTransaction(ordered, selection, {
+      getAddressLookupTable: vi.fn(),
+    })
+    const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
+    expect(transaction.version).toBe(0)
+    expect(transaction.message.staticAccountKeys[0]?.toBase58()).toBe(selection.payer)
+    expect(transaction.message.recentBlockhash).toBe(new PublicKey(blockhashBytes).toBase58())
+    expect(transaction.message.header.numRequiredSignatures).toBe(1)
+    expect(transaction.message.compiledInstructions.map(({ programIdIndex }) =>
+      transaction.message.staticAccountKeys[programIdIndex]?.toBase58())).toEqual([
+      program(41), program(42), 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+      program(43), program(44), program(45),
+    ])
+    expect(result).toMatchObject({
+      router: 'metis', gasless: false, taker: selection.payer,
+      lastValidBlockHeight: 1000, feeBps: 0, signatureFeeLamports: 5000,
+      prioritizationFeeLamports: 1_000_000,
+    })
+  })
+
+  it('verifies returned lookup table addresses against the active on-chain table', async () => {
+    const key = new PublicKey(new Uint8Array(32).fill(35))
+    const addresses = Array.from({ length: 12 }, (_, index) => new PublicKey(new Uint8Array(32).fill(index + 45)))
+    const table = new AddressLookupTableAccount({
+      key,
+      state: {
+        deactivationSlot: 0xffffffffffffffffn, lastExtendedSlot: 1n, lastExtendedSlotStartIndex: 0,
+        authority: undefined, addresses,
+      },
+    })
+    const getAddressLookupTable = vi.fn(async () => ({ context: { slot: 1n }, value: table }))
+    const result = await buildAlchemySwapTransaction(build({
+      addressesByLookupTableAddress: { [key.toBase58()]: addresses.slice(0, 10).map(address => address.toBase58()) },
+      swapInstruction: instruction(undefined, [
+        { pubkey: payer.toBase58(), isSigner: true, isWritable: true },
+        ...addresses.slice(0, 10).map(address => ({ pubkey: address.toBase58(), isSigner: false, isWritable: true })),
+      ]),
+    }), selection, { getAddressLookupTable })
+    const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
+    expect(getAddressLookupTable).toHaveBeenCalledWith(key, { commitment: 'confirmed' })
+    expect(transaction.message.version).toBe(0)
+    if (transaction.message.version !== 0) throw new Error('Expected a v0 transaction.')
+    expect(transaction.message.addressTableLookups).toHaveLength(1)
+  })
+
+  it.each([
+    ['different amount', { inAmount: '10001' }],
+    ['different pair', { outputMint: SOL_MINT }],
+    ['bad block height', { blockhashWithMetadata: { blockhash: blockhashBytes, lastValidBlockHeight: 0 } }],
+    ['invalid instruction data', { swapInstruction: { ...instruction(), data: 'not-base64' } }],
+  ])('rejects a build with %s before it can be reviewed', async (_label, override) => {
+    await expect(buildAlchemySwapTransaction(build(override), selection, {
+      getAddressLookupTable: vi.fn(),
+    })).rejects.toThrow()
+  })
+
+  it('rejects lookup table data that is not an on-chain prefix', async () => {
+    const key = new PublicKey(new Uint8Array(32).fill(37))
+    const actualAddress = new PublicKey(new Uint8Array(32).fill(38))
+    const foreignAddress = new PublicKey(new Uint8Array(32).fill(39))
+    const table = new AddressLookupTableAccount({
+      key,
+      state: {
+        deactivationSlot: 0xffffffffffffffffn, lastExtendedSlot: 1n, lastExtendedSlotStartIndex: 0,
+        authority: undefined, addresses: [actualAddress],
+      },
+    })
+    await expect(buildAlchemySwapTransaction(build({
+      addressesByLookupTableAddress: { [key.toBase58()]: [foreignAddress.toBase58()] },
+    }), selection, { getAddressLookupTable: vi.fn(async () => ({ context: { slot: 1n }, value: table })) }))
+      .rejects.toThrow(/differs from the active Solana table/)
+  })
+})

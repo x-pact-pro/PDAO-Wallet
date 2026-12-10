@@ -4,7 +4,7 @@ import { createJupiterApi } from './jupiterApi'
 
 export type ContractPriceAsset = { network: 'solana' | 'ethereum'; address: string; decimals?: number | null }
 export type ContractPriceSource = {
-  provider: 'Jupiter' | 'LI.FI'
+  provider: 'Alchemy' | 'Jupiter' | 'LI.FI'
   status: 'current' | 'stale' | 'unavailable'
   priceUsd: number | null
   observedAt: number | null
@@ -94,8 +94,7 @@ async function getAccessToken(getToken: ContractPriceGetToken | undefined, signa
 function unavailable(
   asset: ContractPriceAsset, address: string, metadata?: ContractPrice['metadata'], decimals = asset.decimals ?? null,
 ): ContractPrice {
-  const provider = asset.network === 'solana' ? 'Jupiter' : 'LI.FI'
-  const source: ContractPriceSource = { provider, status: 'unavailable', priceUsd: null, observedAt: null, timeBasis: 'retrieved' }
+  const source: ContractPriceSource = { provider: 'Alchemy', status: 'unavailable', priceUsd: null, observedAt: null, timeBasis: 'retrieved' }
   return { network: asset.network, address, decimals, currency: 'USD',
     status: 'unavailable', priceUsd: null, observedAt: null, sources: [source], ...(metadata && { metadata }) }
 }
@@ -113,7 +112,7 @@ export function effectiveContractPrice(result: ContractPrice, now = Date.now()):
   return { ...result, status: 'single-source' }
 }
 
-/** Read only from the authenticated wallet backend and Jupiter. No browser DEX or oracle calls. */
+/** Prefer the authenticated Alchemy Prices API; retain Jupiter and LI.FI display-price fallbacks. */
 export function createContractPriceReader({
   fetchImpl = fetch, now = Date.now, config = globalThis.window?.PDAO_CONFIG?.walletApi,
 }: {
@@ -142,21 +141,37 @@ export function createContractPriceReader({
         if (asset.network === 'solana') {
           if (!getToken) throw new Error('Sign in to view token prices.')
           const api = createJupiterApi(getToken, config)
-          const result = await api.searchTokens(address, bounded)
-          body = await responseJson(result)
-          const rows = Array.isArray(body.tokens) ? body.tokens : []
-          const token = rows.map(object).find(row => row.address === address)
-          if (!token || !Number.isInteger(token.decimals) ||
-              (asset.decimals !== undefined && asset.decimals !== null && token.decimals !== asset.decimals))
+          const bearer = await getAccessToken(getToken, bounded)
+          const [jupiterResult, alchemyResult] = await Promise.allSettled([
+            api.searchTokens(address, bounded).then(responseJson),
+            abortable(fetchImpl(`${BILLING_API_ORIGIN}/v1/market/prices`, {
+              method: 'POST', body: JSON.stringify({ network: 'solana-mainnet', tokens: [address] }),
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${bearer}` },
+              cache: 'no-store', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: bounded,
+            }), bounded).then(responseJson),
+          ])
+          const jupiterBody = jupiterResult.status === 'fulfilled' ? jupiterResult.value : undefined
+          const tokenRows = Array.isArray(jupiterBody?.tokens) ? jupiterBody.tokens : []
+          const token = tokenRows.map(object).find(row => row.address === address)
+          if (token && (!Number.isInteger(token.decimals) ||
+              (asset.decimals !== undefined && asset.decimals !== null && token.decimals !== asset.decimals)))
             return unavailable(asset, address)
-          priceUsd = usd(token.priceUsd)
-          decimals = token.decimals as number
-          metadata = {
-            name: boundedText(token.name, 80), symbol: boundedText(token.symbol, 32),
-            imageUrl: tokenImageUrl(token.image),
+          if (token) {
+            decimals = token.decimals as number
+            metadata = {
+              name: boundedText(token.name, 80), symbol: boundedText(token.symbol, 32),
+              imageUrl: tokenImageUrl(token.image),
+            }
           }
-          provider = 'Jupiter'
-          observedAt = Date.parse(typeof body.capturedAt === 'string' ? body.capturedAt : '')
+          const alchemyBody = alchemyResult.status === 'fulfilled' ? alchemyResult.value : undefined
+          const alchemyRow = alchemyBody?.network === 'solana-mainnet' && Array.isArray(alchemyBody.prices)
+            ? alchemyBody.prices.map(object).find(row => row.address === address && row.provider === 'alchemy')
+            : undefined
+          priceUsd = usd(alchemyRow?.priceUsd)
+          provider = priceUsd === undefined ? 'Jupiter' : 'Alchemy'
+          observedAt = Date.parse(typeof alchemyRow?.observedAt === 'string'
+            ? alchemyRow.observedAt : typeof jupiterBody?.capturedAt === 'string' ? jupiterBody.capturedAt : '')
+          if (priceUsd === undefined) priceUsd = usd(token?.priceUsd)
         } else {
           const bearer = await getAccessToken(getToken, bounded)
           const reply = await abortable(fetchImpl(`${BILLING_API_ORIGIN}/v1/market/prices`, {
@@ -165,12 +180,13 @@ export function createContractPriceReader({
             cache: 'no-store', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: bounded,
           }), bounded)
           body = await responseJson(reply)
-          if (body.chainId !== 1 || body.provider !== 'lifi' ||
+          if (body.chainId !== 1 || body.network !== 'eth-mainnet' ||
+              !['alchemy', 'lifi', 'mixed'].includes(String(body.provider)) ||
               !Array.isArray(body.prices) || typeof body.capturedAt !== 'string') throw new Error()
           const row = body.prices.map(object).find(value => typeof value.address === 'string' && value.address.toLowerCase() === address)
           if (!row) return unavailable(asset, address)
           priceUsd = usd(row.priceUsd)
-          provider = 'LI.FI'
+          provider = row.provider === 'alchemy' ? 'Alchemy' : 'LI.FI'
           observedAt = Date.parse(typeof row.observedAt === 'string' ? row.observedAt : body.capturedAt)
           decimals = asset.decimals ?? null
         }

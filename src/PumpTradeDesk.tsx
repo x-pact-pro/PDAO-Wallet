@@ -1,5 +1,6 @@
 import { LocalWalletSetup } from './LocalWalletSetup'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import type { FormEvent } from 'react'
 import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { getCatalogTradeToken, NATIVE_SOL_ADDRESS, TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
@@ -13,7 +14,8 @@ import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory
 import { pumpReceiptKey } from './lib/swapReceiptHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
 import { PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
-import { describePumpPriceReview, pumpTradeAdapter } from './lib/pumpTrade'
+import { createJupiterTradeRpc, type JupiterTradeRpc } from './lib/jupiterTradeRpc'
+import { createPumpTradeAdapter, describePumpPriceReview, withPumpTradeLock } from './lib/pumpTrade'
 import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
 import { tradePriceSummary } from './lib/executionPrice'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
@@ -48,6 +50,7 @@ export type PumpTradeDeskProps = {
   onOpenWallets: () => void
   onOpenRoutedSwap?: (mint: string, side: 'buy' | 'sell', draft: { amount: string; slippageBps: PumpSlippageBps }) => void
   onReviewQuote?: (summary: string, signal: AbortSignal) => Promise<{ answer: string }>
+  onSignIn?: () => void
 }
 
 function sameWallet(left: TradeWallet | undefined, right: TradeWallet | undefined) {
@@ -106,10 +109,24 @@ function Fee({ fee }: { fee: PumpDeskQuote['fees'][number] }) {
 }
 
 export default function PumpTradeDesk(props: PumpTradeDeskProps) {
-  return <PumpTradeDeskView {...props} adapter={pumpTradeAdapter} />
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const tradeRpc = useMemo(
+    () => createJupiterTradeRpc(options => getAccessTokenSilently(options), globalThis.window?.PDAO_CONFIG?.walletApi, true),
+    [getAccessTokenSilently],
+  )
+  const adapter = useMemo(
+    () => createPumpTradeAdapter(tradeRpc.connection(), () => globalThis.localStorage, withPumpTradeLock),
+    [tradeRpc],
+  )
+  return <PumpTradeDeskView {...props} adapter={adapter} tradeRpc={tradeRpc} authenticated={isAuthenticated} />
 }
 
-export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoutedSwap, onReviewQuote, adapter }: PumpTradeDeskProps & { adapter: PumpTradeAdapter }) {
+export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoutedSwap, onReviewQuote, onSignIn,
+  adapter, tradeRpc, authenticated }: PumpTradeDeskProps & {
+  adapter: PumpTradeAdapter
+  tradeRpc?: JupiterTradeRpc
+  authenticated?: boolean
+}) {
   const titleId = useId()
   const [tokenInput, setTokenInput] = useState('')
   const [picker, setPicker] = useState<'pay' | 'receive' | null>(null)
@@ -141,7 +158,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       ({ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address, external: wallet })),
   ], [connectedWallets, localWallets])
   const wallet = wallets.find(option => option.id === walletId)
-  const balance = useSwapBalance(wallet?.address ?? '', side === 'buy' ? NATIVE_SOL_ADDRESS : tokenInput)
+  const balance = useSwapBalance(wallet?.address ?? '', side === 'buy' ? NATIVE_SOL_ADDRESS : tokenInput, undefined, 0, undefined, tradeRpc)
   const activeWallet = useRef(wallet)
   const receipt = observation?.receipt
   const pending = Boolean(observation && !['finalized', 'failed'].includes(observation.status) &&
@@ -293,6 +310,10 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   function requestQuote(event: FormEvent) {
     event.preventDefault()
     if (busy || pending || !receiptReady || !wallet) return
+    if (authenticated === false) {
+      setError('Sign in to use the protected Alchemy Solana trade connection.')
+      return
+    }
     edit()
     const identity = parseLaunchTokenInput(tokenInput)
     if (!identity) { setError('Enter a Solana token mint or a supported Pump.fun or GMGN token link.'); return }
@@ -413,6 +434,10 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     <header>
       <h2 id={titleId}>Trade on Pump.fun</h2>
     </header>
+    {authenticated === false && <div className="pump-trade-summary" role="status">
+      <p>Sign in to use Alchemy-protected Solana balances, quotes and submission.</p>
+      {onSignIn && <button type="button" className="button-secondary" onClick={onSignIn}>Sign in to trade</button>}
+    </div>}
     {picker && <TradeTokenPicker title={`Select token to ${picker}`} chains={['solana']} onSelect={choose} onClose={() => setPicker(null)} />}
     <form onSubmit={requestQuote}>
       <div className="pump-market-legs">
@@ -451,7 +476,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         </label>}
       <div className="pump-trade-actions">
         {wallet
-          ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady)}>Get quote</button>
+          ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady || authenticated === false)}>Get quote</button>
           : null}
         {!localWallets.length && !pending && !review && <LocalWalletSetup onConnect={onOpenWallets} onSaved={record => {
           edit()

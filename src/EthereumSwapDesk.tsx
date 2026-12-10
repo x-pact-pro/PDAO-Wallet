@@ -1,5 +1,6 @@
 import { LocalWalletSetup } from './LocalWalletSetup'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowDownUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { formatUnits, getAddress, ZeroAddress } from 'ethers'
 import { getCatalogTradeToken, TradeTokenPicker, type TradeToken } from './TradeTokenPicker'
@@ -11,10 +12,10 @@ import { checkNativeWallet } from './lib/nativeSend'
 import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './lib/walletConnectSigner'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
+import { requestAlchemyEvmRpc } from './lib/lifiEvm'
 import {
   ETH_SWAP,
   checkSignedSwap,
-  ethereumSwapRpc,
   localSwapTransaction,
   observeEthereumSwap,
   prepareEthereumReview,
@@ -25,6 +26,7 @@ import {
   type EthAttempt,
   type EthOutcome,
   type EthReview,
+  type EthRpc,
   type SwapDirection,
 } from './lib/ethereumSwap'
 import { ethereumSwapRecovery } from './lib/ethereumSwapRecovery'
@@ -36,6 +38,7 @@ type Props = {
   initialDirection?: SwapDirection
   initialAmount?: string
   onExternalPair?: (pay: TradeToken, receive: TradeToken) => void
+  onSignIn?: () => void
 }
 type SwapDraft = { direction: SwapDirection; input: string; slippage: string }
 const ether: TradeToken = getCatalogTradeToken('ethereum', ZeroAddress) ??
@@ -50,7 +53,6 @@ type Wallet = {
   local?: WalletRecord
   external?: Extract<ConnectedExternalWallet, { chain: 'evm' }>
 }
-const rpc = ethereumSwapRpc()
 const show = (units: string, decimals: number) => formatUnits(BigInt(units), decimals)
 const statusLabels: Record<EthOutcome['state'], string> = {
   pending: 'Waiting for the original transaction.',
@@ -138,7 +140,11 @@ function EthereumMarketForm({ draft, onChange, disabled = false, estimate, walle
   </div>
 }
 
-export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', initialAmount = '', onExternalPair }: Props) {
+export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpenWallets, initialDirection = 'ETH to USDC', initialAmount = '', onExternalPair, onSignIn }: Props) {
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const rpc = useMemo<EthRpc>(() => (method, params) => requestAlchemyEvmRpc(1, method, params, {
+    getToken: options => getAccessTokenSilently(options),
+  }), [getAccessTokenSilently])
   const [draft, setDraft] = useState<SwapDraft>({ direction: initialDirection, input: initialAmount, slippage: String(DEFAULT_SWAP_SLIPPAGE_BPS / 100) })
   const [records, setRecords] = useState<WalletRecord[]>([]),
     [vaultError, setVaultError] = useState(''),
@@ -194,6 +200,10 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
   return (
     <section className="card-surface eth-swap-desk" aria-label="Ethereum same-chain swap">
       <header className="eth-swap-heading"><h2>Market swap</h2><p>Ethereum Mainnet · Uniswap V3</p></header>
+      {!isAuthenticated && <div className="swap-wallet-required" role="status">
+        <p>Sign in to use the protected Alchemy Ethereum trade connection.</p>
+        {onSignIn && <button type="button" className="button-secondary" onClick={onSignIn}>Sign in to trade</button>}
+      </div>}
       {vaultError && <p role="alert">{vaultError}</p>}
       {!selected ? (
         <EthereumMarketForm draft={draft} onChange={setDraft} walletControl={walletControl} onExternalPair={onExternalPair}
@@ -203,12 +213,14 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
           key={JSON.stringify([accountScope, selected.id, selected.address])}
           scope={accountScope}
           wallet={selected}
+          rpc={rpc}
           setBusyWallet={setBusyWallet}
           draft={draft}
           setDraft={setDraft}
           onExternalPair={onExternalPair}
           walletControl={walletControl}
           localSetup={selected.external && setup}
+          authenticated={isAuthenticated}
         />
       )}
     </section>
@@ -217,21 +229,25 @@ export default function EthereumSwapDesk({ connectedWallets, accountScope, onOpe
 function EthereumAccountDesk({
   scope,
   wallet,
+  rpc,
   setBusyWallet,
   draft,
   setDraft,
   walletControl,
   localSetup,
+  authenticated,
   onExternalPair,
 }: {
   onExternalPair?: Props['onExternalPair']
   scope: string
   wallet: Wallet
+  rpc: EthRpc
   setBusyWallet: (value: string) => void
   draft: SwapDraft
   setDraft: (draft: SwapDraft) => void
   walletControl: ReactNode
   localSetup?: ReactNode
+  authenticated: boolean
 }) {
   const { direction, input, slippage } = draft
   const [password, setPassword] = useState('')
@@ -353,6 +369,7 @@ function EthereumAccountDesk({
     update()
   }
   function quote() {
+    if (!authenticated) return
     void run(async (version) => {
       setReview(null)
       setPassword('')
@@ -365,6 +382,7 @@ function EthereumAccountDesk({
     })
   }
   function confirm(r: EthReview) {
+    if (!authenticated) return
     void run(async (version) => {
       const db = await ethereumSwapRecovery(scope, wallet.address)
       const guard = async () => {
@@ -507,7 +525,7 @@ function EthereumAccountDesk({
         <EthereumMarketForm draft={draft} onChange={(next) => change(() => setDraft(next))} onExternalPair={onExternalPair}
           disabled={busy || !ready} estimate={q ? show(q.quoted, buy ? 6 : 18) : undefined}
           walletControl={<>{walletControl}{!review && !busy && localSetup}</>}
-          action={<button type="button" className="button-primary eth-swap-action" disabled={busy || !ready || !input} onClick={quote}>
+          action={<button type="button" className="button-primary eth-swap-action" disabled={!authenticated || busy || !ready || !input} onClick={quote}>
             Review Ethereum swap
           </button>} />
       )}
@@ -556,7 +574,7 @@ function EthereumAccountDesk({
               <button
                 type="button"
                 className="button-primary"
-                disabled={busy || Boolean(wallet.local && !localWalletUnlocked)}
+                disabled={!authenticated || busy || Boolean(wallet.local && !localWalletUnlocked)}
                 onClick={() => confirm(displayed)}
               >
                 {displayed.action === 'approval' ? 'Confirm exact USDC approval' : 'Confirm Ethereum swap'}

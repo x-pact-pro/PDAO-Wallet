@@ -6,11 +6,13 @@ import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermis
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 const gateway = `${BILLING_API_ORIGIN}/v1/trade/solana-rpc`
-const reads = new Set(['getGenesisHash', 'getBlockHeight', 'getBalance', 'isBlockhashValid', 'getMinimumBalanceForRentExemption',
-  'getMultipleAccounts', 'getAccountInfo', 'getSignatureStatuses', 'getTransaction'])
+const reads = new Set(['getGenesisHash', 'getBlockHeight', 'getLatestBlockhash', 'getFeeForMessage', 'getBalance',
+  'isBlockhashValid', 'getMinimumBalanceForRentExemption', 'getMultipleAccounts', 'getAccountInfo',
+  'getSignatureStatuses', 'getTransaction'])
 type GetToken = (options: BillingTokenOptions) => Promise<string | undefined>
 type TradeConnection = Pick<Connection, 'getGenesisHash' | 'getBlockHeight' | 'isBlockhashValid' | 'getMinimumBalanceForRentExemption' |
-  'getAddressLookupTable' | 'getAccountInfo' | 'getParsedAccountInfo' | 'getSignatureStatuses' | 'getTransaction' | 'simulateTransaction'>
+  'getAddressLookupTable' | 'getAccountInfo' | 'getParsedAccountInfo' | 'getSignatureStatuses' | 'getTransaction' |
+  'getMultipleAccountsInfoAndContext' | 'getLatestBlockhashAndContext' | 'getFeeForMessage' | 'simulateTransaction' | 'sendRawTransaction'>
 
 function isUnsignedSimulation(method: string, params: unknown) {
   if (method !== 'simulateTransaction' || !Array.isArray(params) || params.length !== 2) return false
@@ -20,15 +22,32 @@ function isUnsignedSimulation(method: string, params: unknown) {
   return packet.length >= 136 && packet.length <= 1232 && packet.charCodeAt(0) === 1 &&
     packet.slice(1, 65) === '\0'.repeat(64) && packet.charCodeAt(65) === 128 && packet.charCodeAt(66) === 1
 }
+function isSignedSubmission(method: string, params: unknown) {
+  if (method !== 'sendTransaction' || !Array.isArray(params) || params.length !== 2) return false
+  const [encoded, config] = params
+  if (typeof encoded !== 'string' || encoded.length > 1644 || !config || config.encoding !== 'base64' ||
+      config.skipPreflight !== false || !['confirmed', 'finalized'].includes(config.preflightCommitment) ||
+      !Number.isSafeInteger(config.maxRetries) || config.maxRetries < 0 || config.maxRetries > 2 ||
+      (config.minContextSlot !== undefined && (!Number.isSafeInteger(config.minContextSlot) || config.minContextSlot < 0))) return false
+  const packet = atob(encoded)
+  if (btoa(packet) !== encoded || packet.length < 67 || packet.length > 1232 || packet.charCodeAt(0) !== 1) return false
+  let signatureIsPresent = false
+  for (let index = 1; index < 65; index++) signatureIsPresent ||= packet.charCodeAt(index) !== 0
+  const first = packet.charCodeAt(65)
+  return signatureIsPresent && (first === 0x80 ? packet.charCodeAt(66) : first) === 1
+}
 
 /** The funded provider route is available only to an authenticated Wallet user. */
-export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.window?.PDAO_CONFIG?.walletApi) {
+export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.window?.PDAO_CONFIG?.walletApi, requireProtected = false) {
   const protectedRoute = config?.jupiterTradeRpc === true && getToken !== undefined
   const endpoint = protectedRoute ? gateway : solanaMainnetRpcUrl
 
   async function post(body: string, signal?: AbortSignal | null) {
     const { method, params } = JSON.parse(body)
-    if (!reads.has(method) && !isUnsignedSimulation(method, params)) throw Error('This Trade connection supports reads and unsigned simulation only.')
+    if (requireProtected && !protectedRoute) throw Error('The protected Alchemy Solana Trade RPC is not configured.')
+    if (!reads.has(method) && !isUnsignedSimulation(method, params) && !isSignedSubmission(method, params)) {
+      throw Error('This Trade connection supports reads and unsigned simulation, plus signed user submission only.')
+    }
     const deadline = AbortSignal.timeout(18_000)
     const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline
     bounded.throwIfAborted()
@@ -43,9 +62,16 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
       if (typeof token !== 'string' || !token || /\s/.test(token)) throw Error('Wallet Trade RPC authorization is unavailable.')
       headers.set('Authorization', `Bearer ${token}`)
     }
+    if (method === 'sendTransaction' && !protectedRoute) {
+      throw Error('Signed Solana trades require the protected Alchemy RPC.')
+    }
     bounded.throwIfAborted()
-    return fetch(endpoint, { method: 'POST', body, headers, signal: bounded, cache: 'no-store',
+    const response = await fetch(endpoint, { method: 'POST', body, headers, signal: bounded, cache: 'no-store',
       redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' })
+    if (protectedRoute && [401, 403].includes(response.status)) {
+      throw Error('Sign in again to use the protected Alchemy Trade RPC.')
+    }
+    return response
   }
   const transport: RpcTransport = async <T>({ payload, signal }: Parameters<RpcTransport>[0]): Promise<T> => {
     const response = await post(stringifyJsonWithBigInts(payload), signal)

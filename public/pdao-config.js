@@ -29,6 +29,7 @@ window.PDAO_CONFIG = Object.freeze({
     origin: 'https://api.coingecko.com',
   }),
   walletApi: Object.freeze({
+    alchemyEvmTradeRpc: true,
     jupiterTradeRpc: true,
     jupiterApi: true,
     origin: 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com',
