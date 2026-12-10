@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { BadgeCheck, Search, X } from 'lucide-react'
 import { TokenArtwork } from './TokenDiscovery'
 import { EVM_NATIVE_TOKEN_ADDRESS, searchEvmTokens } from './lib/evmTokenSearch'
 import type { LifiEvmToken } from './lib/lifiEvm'
@@ -16,6 +16,14 @@ type Props = {
 
 function shortAddress(address: string) {
   return `${address.slice(0, 7)}…${address.slice(-5)}`
+}
+
+function VerificationMark({ status }: { status?: LifiEvmToken['verificationStatus'] }) {
+  if (status === 'verified') return <span className="evm-token-verified" aria-label="Verified by LI.FI" title="Verified by LI.FI">
+    <BadgeCheck size={15} aria-hidden="true" /> Verified
+  </span>
+  if (status === 'unverified') return <span className="evm-token-unverified">Unverified</span>
+  return null
 }
 
 export default function EvmTokenPicker({ label, network, token, tokens, disabled = false, onSelect }: Props) {
@@ -64,10 +72,11 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined}
       aria-labelledby={`${selectionId}-label ${selectionId}`}
       onClick={() => { setQuery(''); setOpen(true) }}>
-      <TokenArtwork label={token?.symbol ?? '?'} address={token?.address ?? EVM_NATIVE_TOKEN_ADDRESS} />
+      <TokenArtwork image={token?.logoURI} label={token?.symbol ?? '?'} address={token?.address ?? EVM_NATIVE_TOKEN_ADDRESS} />
       <span id={selectionId} className="lifi-token-trigger-copy">
         <strong>{token?.symbol ?? 'Choose token'}</strong>
         <small>{token ? `${token.name} · ${shortAddress(token.address)}` : network}</small>
+        {token && <VerificationMark status={token.verificationStatus} />}
       </span>
       <span className="lifi-token-trigger-network">{network}</span>
       <Search size={16} aria-hidden="true" />
@@ -80,7 +89,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <p className="evm-token-help" id={helpId}>Search the supported LI.FI token list by name, symbol, or contract address.</p>
+      <p className="evm-token-help" id={helpId}>Search the supported LI.FI token list by name, symbol, or contract address. Logos and verification labels come from LI.FI and are not issuer endorsements.</p>
       <search className="evm-token-search">
         <label htmlFor={searchId}>Find a token</label>
         <div className="evm-token-search-control">
@@ -102,16 +111,17 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
         {matches.map(candidate => <li key={`${candidate.chainId}:${candidate.address.toLowerCase()}`}>
           <button type="button" className="evm-token-result"
             onClick={() => choose(candidate)}>
-            <TokenArtwork label={candidate.symbol} address={candidate.address} />
+            <TokenArtwork image={candidate.logoURI} label={candidate.symbol} address={candidate.address} />
             <span className="evm-token-result-copy">
               <strong>{candidate.symbol}</strong>
               <span>{candidate.name}</span>
               <small dir="ltr">{candidate.address}</small>
             </span>
-            {candidate.verificationStatus === 'unverified' &&
-              <span className="evm-token-unverified">Unverified</span>}
-            {candidate.address.toLowerCase() === EVM_NATIVE_TOKEN_ADDRESS &&
-              <span className="evm-token-native">Native</span>}
+            <span className="evm-token-status-badges">
+              <VerificationMark status={candidate.verificationStatus} />
+              {candidate.address.toLowerCase() === EVM_NATIVE_TOKEN_ADDRESS &&
+                <span className="evm-token-native">Native</span>}
+            </span>
           </button>
         </li>)}
       </ul>}

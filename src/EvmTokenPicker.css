@@ -34,6 +34,7 @@
 .lifi-token-trigger-copy strong,
 .lifi-token-trigger-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lifi-token-trigger-copy small { color: #c9b9bd; font-size: .75rem; }
+.lifi-token-trigger-copy .evm-token-verified { justify-self: start; }
 .lifi-token-trigger-network { color: #c9b9bd; font-size: .75rem; }
 .evm-token-dialog {
   box-sizing: border-box;
@@ -131,6 +132,15 @@
 .evm-token-result-copy span { color: #e7d9d9; font-size: .82rem; }
 .evm-token-result-copy small { color: #c9b9bd; font: .7rem/1.4 ui-monospace, monospace; }
 .evm-token-native { color: #f4bdc5; font-size: .75rem; }
+.evm-token-status-badges { display: inline-flex; align-items: center; gap: .4rem; }
+.evm-token-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  color: #94e3bd;
+  font-size: .7rem;
+  white-space: nowrap;
+}
 .evm-token-unverified {
   align-self: center;
   padding: .18rem .4rem;

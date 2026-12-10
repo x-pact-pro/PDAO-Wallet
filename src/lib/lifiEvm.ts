@@ -48,6 +48,7 @@ export type LifiEvmToken = {
   name: string
   decimals: number
   priceUSD?: string
+  logoURI?: string
   verificationStatus?: 'verified' | 'unverified' | 'flagged'
   tags?: string[]
 }
