@@ -118,6 +118,8 @@ test("merchant checkout validates treasury payTo before signing and surfaces pri
   assert.match(source, /\["merchant_id", provider\?\.extra\?\.merchantId, local\?\.payTo\]/);
   assert.match(source, /\/api\/privatepay\/private-auth-challenge/);
   assert.match(source, /\/api\/privatepay\/private-balance/);
+  assert.match(source, /challenge\.cluster!==\x27mainnet-private\x27/);
+  assert.match(source, /provider_error_code===\x27RPC_ERROR\x27/);
   assert.match(source, /id="privatePayReadPrivateBalance"/);
   assert.match(source, /id="privatePayPrivateBalance"/);
   assert.doesNotMatch(source, /privatePayX402.*rawSecret/i);

@@ -1772,7 +1772,7 @@ const readAuthenticatedBalance=async item=>{
     const challengeResponse=await fetch('/api/privatepay/private-auth-challenge?wallet='+encodeURIComponent(payer),{cache:'no-store'});
     const challenge=await challengeResponse.json().catch(()=>({}));
     if(!challengeResponse.ok)throw Error(challenge.message||'Private balance challenge unavailable');
-    if(challenge.wallet!==payer||challenge.cluster!=='mainnet'||!challenge.challenge||!challenge.message)
+    if(challenge.wallet!==payer||challenge.cluster!=='mainnet-private'||!challenge.challenge||!challenge.message)
       throw Error('Private balance challenge did not match this Mainnet wallet');
     const signed=await item.provider.signMessage(new TextEncoder().encode(challenge.message));
     const signatureBytes=signed?.signature||signed;
@@ -1780,7 +1780,7 @@ const readAuthenticatedBalance=async item=>{
       throw Error('Wallet did not return a valid 64-byte signed message');
     const balanceResponse=await fetch('/api/privatepay/private-balance',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({wallet:payer,challenge:challenge.challenge,signature:encode(signatureBytes)})});
     const privateBalance=await balanceResponse.json().catch(()=>({}));
-    if(!balanceResponse.ok)throw Error(privateBalance.message||'Authenticated private balance unavailable');
+    if(!balanceResponse.ok){if(privateBalance.code==='PRIVATEPAY_AUTH_LOGIN_REJECTED'&&privateBalance.provider_error_code==='RPC_ERROR')throw Error('The private balance service could not verify this read. No transaction or payment was sent. Try again later; do not deposit again to troubleshoot.');throw Error(privateBalance.message||'Authenticated private balance unavailable')}
     if(privateBalance.authenticated!==true||privateBalance.wallet!==payer||privateBalance.location!=='ephemeral')
       throw Error('Authenticated private balance binding mismatch');
     privateBalanceBox.textContent='Shielded USDC: '+privateBalance.amount_usdc+' · wallet authenticated · ready for private checkout';

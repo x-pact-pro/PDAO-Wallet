@@ -146,13 +146,14 @@ describe('PrivatePAY buyer balance', () => {
   })
 
   it.each([
-    ['PRIVATEPAY_AUTH_LOGIN_REJECTED', 403, /rejected the signed read-only login/i],
-    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 403, /denied the protected balance read after login/i],
-    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 422, /do not deposit again/i],
-  ])('shows a safe stage-specific message for %s', async (code, status, expected) => {
+    ['PRIVATEPAY_AUTH_LOGIN_REJECTED', 403, /rejected the signed read-only login/i, undefined],
+    ['PRIVATEPAY_AUTH_LOGIN_REJECTED', 403, /no transaction or payment was sent.*do not deposit again/i, 'RPC_ERROR'],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 403, /denied the protected balance read after login/i, undefined],
+    ['PRIVATEPAY_PRIVATE_BALANCE_REJECTED', 422, /do not deposit again/i, undefined],
+  ])('shows a safe stage-specific message for %s', async (code, status, expected, provider_error_code) => {
     const request = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'GET'
       ? Response.json(challenge(wallet))
-      : Response.json({ error: 'request_failed', code }, { status }))
+      : Response.json({ error: 'request_failed', code, ...(provider_error_code ? { provider_error_code } : {}) }, { status }))
     const client = createPrivatePayBalanceClient(request)
     const proof = await client.challenge(wallet, signal)
     await expect(client.read(wallet, proof,
