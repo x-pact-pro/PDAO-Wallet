@@ -48,6 +48,15 @@ empty integration status on a 4xx indicates the request did not reach the
 Lambda integration; inspect the Auth0 token issuer/audience and API Gateway JWT
 authorizer configuration without logging or copying the token.
 
+Provider credentials are owned by the Wallet account and referenced by ARN;
+the stack grants the Wallet Lambda `GetSecretValue` only for each configured
+provider secret. The LI.FI parameter accepts both the legacy
+`privatedao/wallet/` path and the Wallet-owned `pdao-wallet/` path while the
+runtime migrates; use the current Wallet-owned secret ARN for new deployments.
+Do not put credential values in template parameters. The API Gateway v2 stage
+uses the exact CloudWatch log-group ARN returned by the live stage (without a
+trailing `:*`); keep its log format limited to the fields listed above.
+
 ## Wallet backend stack ownership
 
 | Stack | Template | Lambda source | Live function |

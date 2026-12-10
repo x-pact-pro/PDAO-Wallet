@@ -1,6 +1,20 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "PDAO Wallet beta vault, card, Solana trade, and EVM market/route API",
+  "Description": "PDAO Wallet API for vault, card, Solana trades, and EVM routing — restricts provider secrets to the Wallet Lambda and keeps access logs redacted.",
+  "Metadata": {
+    "AWSToolsMetrics": {
+      "AWSAgentToolkit": "aws-cloudformation@3"
+    },
+    "com.aws.cloudformation.Context": {
+      "ref": [
+        {
+          "at": "infra/README.md",
+          "has": "wallet backend deployment, provider-secret ownership, and redacted access-log constraints",
+          "scope": "Wallet beta backend stack"
+        }
+      ]
+    }
+  },
   "Parameters": {
     "Auth0Issuer": {
       "Type": "String",
