@@ -453,19 +453,17 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         </div></div>
       </div>
       {pickedToken && <p className="swap-mint">Selected mint <bdi>{pickedToken.address}</bdi></p>}
-      <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span><small>{slippageBps / 100}% protection</small><ChevronDown size={16}/></summary>
-        <label className="pump-trade-wide">Price protection
-          <select value={slippageBps} disabled={inputsLocked} onChange={event => {
-            const value = Number(event.target.value)
-            if (value === 0 || value === 50 || value === 100) {
+      <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span><small>{(slippageBps / 100).toFixed(2)}% protection</small><ChevronDown size={16}/></summary>
+        <label className="pump-trade-wide pump-slippage-control">Price protection · {(slippageBps / 100).toFixed(2)}%
+          <input type="range" min="0" max="9990" step="1" aria-label="Pump price protection"
+            aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={inputsLocked}
+            onChange={event => {
+              const value = Number(event.target.value)
+              if (!Number.isInteger(value) || value < 0 || value > 9990) return
               edit()
               setSlippageBps(value)
-            }
-          }}>
-            <option value={0}>Quoted price or better (0%)</option>
-            <option value={50}>Allow up to 0.5% lower</option>
-            <option value={100}>Allow up to 1% lower</option>
-          </select>
+            }} />
+          <small>Set this limit for the current Pump curve quote. Review the minimum output before approval.</small>
         </label>
       </details>
         {wallets.length > 0 && <label className="pump-trade-wide">Pay from

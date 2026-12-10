@@ -4,7 +4,7 @@ import { mnemonicToSeed } from '@scure/bip39'
 import { HDNodeWallet, Wallet, type TransactionRequest, type TypedDataDomain, type TypedDataField } from 'ethers'
 import { derivePath } from 'ed25519-hd-key'
 import { Keypair, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { checkRecoveryPhrase } from './mnemonic.ts'
+import { checkRecoveryPhrase, toEthersMnemonic } from './mnemonic.ts'
 import { privatePayJobResultMessage, privatePayStatusMessage, type PrivatePayJobResultProof, type PrivatePayStatusProof } from './privatepayClient.ts'
 import { privatePayBalanceMessage, type BalanceChallenge } from './privatePayBalance.ts'
 
@@ -30,7 +30,7 @@ export type WalletRecord = {
 }
 
 type WalletPayload =
-  | { phrase: string }
+  | { phrase: string; mnemonicPassphrase?: string }
   | { kind: 'solana-private-key'; privateKey: string }
   | { kind: 'evm-private-key'; privateKey: string }
 
@@ -178,14 +178,16 @@ async function decryptWalletPayloadWithKey(record: WalletRecord, key: CryptoKey)
   }
   try {
     const payload = JSON.parse(decoder.decode(plaintext)) as Record<string, unknown>
-    if ('phrase' in payload && typeof payload.phrase === 'string' && checkRecoveryPhrase(payload.phrase)) {
+    if ('phrase' in payload && typeof payload.phrase === 'string' &&
+      (payload.mnemonicPassphrase === undefined || typeof payload.mnemonicPassphrase === 'string') &&
+      checkRecoveryPhrase(payload.phrase)) {
       if (record.keyKind && record.keyKind !== 'mnemonic') throw new Error('Wallet type mismatch.')
-      const addresses = await deriveAddresses(payload.phrase)
+      const addresses = await deriveAddresses(payload.phrase, payload.mnemonicPassphrase)
       if ((record.solanaAddress && addresses.solanaAddress !== record.solanaAddress) ||
         (record.evmAddress && addresses.evmAddress.toLowerCase() !== record.evmAddress.toLowerCase())) {
         throw new Error('Wallet address mismatch.')
       }
-      return { phrase: payload.phrase }
+      return { phrase: payload.phrase, ...(payload.mnemonicPassphrase ? { mnemonicPassphrase: payload.mnemonicPassphrase } : {}) }
     }
     if (payload.kind === 'solana-private-key' && typeof payload.privateKey === 'string' &&
       record.keyKind === 'solana-private-key' && record.solanaAddress) {
@@ -211,26 +213,33 @@ async function decryptWalletPayloadWithKey(record: WalletRecord, key: CryptoKey)
   }
 }
 
-async function deriveAddresses(phrase: string) {
-  const seed = await mnemonicToSeed(phrase)
-  const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
-  const solanaSeed = derivePath("m/44'/501'/0'/0'", seedHex).key
-  const solanaAddress = bs58.encode(await getPublicKeyAsync(solanaSeed))
-  const evmAddress = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/0").address
-  return { solanaAddress, evmAddress }
+async function deriveAddresses(phrase: string, mnemonicPassphrase = '') {
+  const seed = await mnemonicToSeed(phrase, mnemonicPassphrase)
+  let solanaSeed: Uint8Array | undefined
+  try {
+    const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
+    solanaSeed = derivePath("m/44'/501'/0'/0'", seedHex).key
+    const solanaAddress = bs58.encode(await getPublicKeyAsync(solanaSeed))
+    const evmAddress = HDNodeWallet.fromMnemonic(toEthersMnemonic(phrase, mnemonicPassphrase), "m/44'/60'/0'/0/0").address
+    return { solanaAddress, evmAddress }
+  } finally {
+    seed.fill(0)
+    solanaSeed?.fill(0)
+  }
 }
 
-export async function saveWallet(phraseInput: string, passphrase: string): Promise<WalletRecord> {
+export async function saveWallet(phraseInput: string, passphrase: string, mnemonicPassphrase = ''): Promise<WalletRecord> {
   const phrase = phraseInput.trim().split(/\s+/).join(' ').normalize('NFKD')
   if (!checkRecoveryPhrase(phrase)) throw new Error('That recovery phrase is not valid. Check the words and their order.')
   if (passphrase.length < 12) throw new Error('Choose an unlock passphrase with at least 12 characters.')
+  const normalizedMnemonicPassphrase = mnemonicPassphrase.normalize('NFKD')
   const [addresses, salt, iv] = await Promise.all([
-    deriveAddresses(phrase),
+    deriveAddresses(phrase, normalizedMnemonicPassphrase),
     crypto.getRandomValues(new Uint8Array(16)),
     crypto.getRandomValues(new Uint8Array(12)),
   ])
   const key = await deriveEncryptionKey(passphrase, salt)
-  const plaintext = encoder.encode(JSON.stringify({ phrase }))
+  const plaintext = encoder.encode(JSON.stringify({ phrase, ...(normalizedMnemonicPassphrase ? { mnemonicPassphrase: normalizedMnemonicPassphrase } : {}) }))
   try {
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
     const record: WalletRecord = {
@@ -313,7 +322,7 @@ async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string
     unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
   }
   if ('phrase' in payload) {
-    const seed = await mnemonicToSeed(payload.phrase)
+    const seed = await mnemonicToSeed(payload.phrase, payload.mnemonicPassphrase ?? '')
     try {
       const seedHex = Array.from(seed, byte => byte.toString(16).padStart(2, '0')).join('')
       const derived = derivePath("m/44'/501'/0'/0'", seedHex).key
@@ -342,7 +351,7 @@ async function walletPayloadForSigning(record: WalletRecord, passphrase?: string
 
 function evmSigner(record: WalletRecord, payload: WalletPayload) {
   const signer = 'phrase' in payload
-    ? HDNodeWallet.fromPhrase(payload.phrase, undefined, "m/44'/60'/0'/0/0")
+    ? HDNodeWallet.fromMnemonic(toEthersMnemonic(payload.phrase, payload.mnemonicPassphrase ?? ''), "m/44'/60'/0'/0/0")
     : payload.kind === 'evm-private-key'
       ? new Wallet(payload.privateKey)
       : undefined
@@ -367,12 +376,12 @@ export async function exportWalletPrivateKey(record: WalletRecord, passphrase: s
   return evmSigner(record, payload).privateKey
 }
 
-export async function exportWalletRecoveryPhrase(record: WalletRecord, passphrase: string): Promise<string> {
+export async function exportWalletRecoveryPhrase(record: WalletRecord, passphrase: string): Promise<{ phrase: string; mnemonicPassphrase: string }> {
   const payload = await decryptWalletPayload(record, passphrase)
   if (!('phrase' in payload) || (record.keyKind && record.keyKind !== 'mnemonic')) {
     throw new Error('This wallet was imported with a private key and has no recovery phrase to export.')
   }
-  return payload.phrase
+  return { phrase: payload.phrase, mnemonicPassphrase: payload.mnemonicPassphrase ?? '' }
 }
 
 /** Used inside the private read worker. Keep the account seed inside its synchronous derivation. */

@@ -3,13 +3,14 @@ import { PACKET_DATA_SIZE, PublicKey, VersionedTransaction, type Connection, typ
 import bs58 from 'bs58'
 import { parseTradePriceReview, type TradePriceReview } from './executionPrice.ts'
 import { CLASSIC_TOKEN_PROGRAM, decodeSwapMint, TOKEN_2022_PROGRAM, type SwapTokenProgram } from './swapMint.ts'
+import { MAX_SWAP_SLIPPAGE_BPS } from './swapAmounts.ts'
 export { CLASSIC_TOKEN_PROGRAM } from './swapMint.ts'
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const JUPITER_REVIEW_MS = 60_000
 export const MAX_JUPITER_PRIORITY_LAMPORTS = 1_000_000
-const MAX_SWAP_BPS = 100
+const MAX_PLATFORM_FEE_BPS = 100
 const MAX_U64 = (1n << 64n) - 1n
 const verifiedMint: unique symbol = Symbol('verified SPL mint')
 export type VerifiedSwapMint = Readonly<{ mint: string; decimals: number; program: SwapTokenProgram; [verifiedMint]: true }>
@@ -120,13 +121,20 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
     throw new Error('Jupiter order does not match the selected wallet, assets and amount.')
   const quotedOutput = units(row.outAmount, 'estimated output')
   const minimumOutput = units(row.otherAmountThreshold, 'minimum output')
-  const slippageBps = integer(row.slippageBps, MAX_SWAP_BPS, 'slippage')
+  const slippageBps = integer(row.slippageBps, MAX_SWAP_SLIPPAGE_BPS, 'slippage')
   if (slippageBps !== selection.slippageBps)
     throw new Error('Jupiter returned a different slippage limit. Request a fresh quote.')
-  if (minimumOutput === 0n) throw new Error('The minimum received rounds to zero at this amount and price tolerance. Review the amount or tolerance before requesting another quote.')
-  if (minimumOutput !== quotedOutput * BigInt(10_000 - slippageBps) / 10_000n)
-    throw new Error('Jupiter minimum output does not match the quoted slippage.')
-  const platformFeeBps = integer(row.feeBps, MAX_SWAP_BPS, 'swap fee')
+  const signedMinimumOutput = quotedOutput * BigInt(10_000 - slippageBps) / 10_000n
+  if (minimumOutput === 0n || signedMinimumOutput === 0n)
+    throw new Error('The minimum received rounds to zero at this amount and price tolerance. Review the amount or tolerance before requesting another quote.')
+  // Alchemy's reported threshold may be slightly lower than the Jupiter Route
+  // instruction's exact floor due to provider-side quote rounding. The signed
+  // instruction encodes quotedOutput + slippageBps, so use that enforceable
+  // floor in the review and simulation. Reject a provider threshold above it:
+  // that would promise more than the transaction guarantees.
+  if (minimumOutput > signedMinimumOutput)
+    throw new Error('Alchemy reported a minimum above the signed route minimum. Request a fresh quote.')
+  const platformFeeBps = integer(row.feeBps, MAX_PLATFORM_FEE_BPS, 'swap fee')
   const platform = record(row.platformFee)
   if ((platform.feeBps ?? 0) !== platformFeeBps ||
       (platformFeeBps !== 0 && ((row.feeMint !== inputMint && row.feeMint !== outputMint) || platform.feeMint !== row.feeMint)))
@@ -145,7 +153,7 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   }
   return Object.freeze({
     ...selection, transactionBase64: row.transaction, requestId: row.requestId, lastValidBlockHeight: lastValidBlockHeight as string,
-    expiresAt: requestedAt + JUPITER_REVIEW_MS, quotedOutput, minimumOutput, slippageBps, platformFeeBps,
+    expiresAt: requestedAt + JUPITER_REVIEW_MS, quotedOutput, minimumOutput: signedMinimumOutput, slippageBps, platformFeeBps,
     feeMint: platformFeeBps === 0 ? null : row.feeMint as string, intermediateMints,
     maxSignatureFee: BigInt(integer(row.signatureFeeLamports, 5_000, 'signature fee')),
     maxPriorityFee: BigInt(integer(row.prioritizationFeeLamports, MAX_JUPITER_PRIORITY_LAMPORTS, 'priority fee')),

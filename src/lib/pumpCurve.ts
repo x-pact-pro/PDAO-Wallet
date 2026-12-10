@@ -1,6 +1,7 @@
 import { PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction, type AccountInfoWithSpace,
   type Connection, type RpcResponseAndContext, type SimulatedTransactionResponse, type SimulateTransactionConfig } from '@solana/web3.js'
 import { SOL_MINT } from './jupiterOrder'
+import { MAX_SWAP_SLIPPAGE_BPS } from './swapAmounts.ts'
 
 // Fixed Pump v2 account order and discriminators from the publisher's IDL.
 // https://github.com/pump-fun/pump-public-docs/blob/bc35796152027d2744ca02066d305438e34b67e7/idl/pump.json
@@ -30,7 +31,7 @@ const u64 = (data: Uint8Array, offset: number) => view(data).getBigUint64(offset
 const keyAt = (data: Uint8Array, offset: number) => new PublicKey(data.slice(offset, offset + 32))
 const ceilFee = (amount: bigint, bps: bigint) => (amount * bps + BS - 1n) / BS
 
-export type PumpSlippageBps = 0 | 50 | 100
+export type PumpSlippageBps = number
 export type PumpSelection = Readonly<{ mint: string; side: 'buy' | 'sell'; amount: string; payer: string; slippageBps?: PumpSlippageBps }>
 export type PumpAmount = Readonly<{ units: bigint; decimals: number; asset: 'SOL' | 'token' }>
 export type PumpQuote = Readonly<{
@@ -97,7 +98,8 @@ function feeRates(data: Uint8Array, marketCap: bigint) {
 export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state: {
   virtualSol: bigint; virtualTokens: bigint; realSol: bigint; realTokens: bigint; protocol: bigint; creator: bigint
 }, slippageBps: PumpSlippageBps = PUMP_SLIPPAGE_BPS) {
-  if (slippageBps !== 0 && slippageBps !== 50 && slippageBps !== 100) throw new Error('Choose a supported Pump price tolerance.')
+  if (!Number.isSafeInteger(slippageBps) || slippageBps < 0 || slippageBps > MAX_SWAP_SLIPPAGE_BPS)
+    throw new Error('Choose a whole-number Pump price tolerance from 0 to 9990 basis points.')
   const { virtualSol, virtualTokens, realSol, realTokens, protocol, creator } = state
   if (input <= 0n || input > U64_MAX || virtualSol <= 0n || virtualTokens <= 0n || realTokens <= 0n ||
       protocol < 0n || creator < 0n || protocol + creator >= BS) throw new Error('The active Pump curve cannot quote this amount.')

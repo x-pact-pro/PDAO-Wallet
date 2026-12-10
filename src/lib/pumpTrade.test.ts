@@ -86,7 +86,7 @@ async function fixture({ side = 'buy', slippageBps, missingAta = false, simulate
   return { adapter, rpc, selection, execution, economics, amount, storage, advance: () => { now += 25_000 } }
 }
 
-const choices = [0, 50, 100, undefined] as const
+const choices = [0, 50, 100, 250, 500, 9990, undefined] as const
 const terms = (['buy', 'sell'] as const).flatMap(side => choices.map(slippageBps => ({ side, slippageBps })))
 it.each(terms)('builds and simulates a $side instruction with the selected $slippageBps bps', async ({ side, slippageBps }) => {
   const fx = await fixture({ side, slippageBps, missingAta: side === 'buy' })
@@ -133,7 +133,7 @@ it('rejects unowned or completed curves, unusable simulation and amounts above r
   const failed = await fixture({ simulatedMismatch: true })
   await expect(failed.adapter.quote(failed.selection, signal)).rejects.toThrow(/minimum output/)
   expect(() => quotePumpCurve(1_000_000_000_000n, 'buy', state)).toThrow(/remaining/)
-  for (const invalid of [-1, 1, 51, 101, '50', null]) {
+  for (const invalid of [-1, 9991, 10000, 1.5, '50', null]) {
     expect(() => quotePumpCurve(10_000_000n, 'buy', state, invalid as PumpSlippageBps)).toThrow(/tolerance/)
   }
   expect(() => pumpUnits('1.0000000001', 9)).toThrow(/decimal/)

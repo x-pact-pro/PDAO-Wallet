@@ -38,7 +38,7 @@ function orderQuery(value, { build }) {
   const taker = params.get('taker')
   if (taker !== null && !PUBKEY.test(taker)) return false
   const slippage = params.get('slippageBps')
-  if (slippage !== null && !/^(0|[1-9]\d{0,2})$/.test(slippage)) return false
+  if (slippage !== null && (!/^(0|[1-9]\d{0,3})$/.test(slippage) || Number(slippage) > 9990)) return false
   const dexes = params.get('excludeDexes')
   if (dexes !== null && !/^[A-Za-z0-9 ,_-]{1,128}$/.test(dexes)) return false
   const percentile = params.get('computeUnitPricePercentile')

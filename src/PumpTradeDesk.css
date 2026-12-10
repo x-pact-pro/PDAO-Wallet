@@ -56,7 +56,7 @@
   overflow-wrap: anywhere;
 }
 
-.pump-trade-desk input:not([type='checkbox']),
+.pump-trade-desk input:not([type='checkbox']):not([type='range']),
 .pump-trade-desk select {
   box-sizing: border-box;
   width: 100%;
@@ -69,6 +69,8 @@
   background: var(--ink-2);
   font: inherit;
 }
+.pump-trade-desk input[type='range'] { width: 100%; accent-color: var(--brand, #e72f48); }
+.pump-trade-desk input[type='range']:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
 .pump-trade-desk input[type='checkbox'] {
   accent-color: var(--gold);

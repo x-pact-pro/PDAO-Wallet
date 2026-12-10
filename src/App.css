@@ -195,6 +195,8 @@
 .routed-trade .trade-submit,
 .routed-trade .trade-cancel { min-height: 44px; }
 .routed-trade .trade-payer-select select:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.routed-trade .trade-slippage-control input[type='range'] { width: 100%; accent-color: var(--gold); }
+.routed-trade .trade-slippage-control input[type='range']:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .routed-trade-review-actions { display: grid; gap: 8px; }
 .routed-trade .trade-cancel { margin-top: 8px; }
 .routed-trade-help { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }

@@ -1405,12 +1405,12 @@ function reviewLaunchQuote(summary: string, signal: AbortSignal) {
     responseLanguage: preferredResponseLanguage() }), false, signal)
 }
 
-type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageBps?: 0 | 50 | 100 }
+type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageBps?: number }
 type AlternateRouteRequest = Pick<JupiterIntent, 'platformFeeBps' | 'feeMint' | 'maxSignatureFee' | 'maxPriorityFee'> & { params: string }
 
 let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; pay: TradeToken; receive: TradeToken; amount: string
-  slippageBps: 0 | 50 | 100
+  slippageBps: number
 } | undefined
 
 function solanaTradeToken(address: string): TradeToken {
@@ -1458,9 +1458,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     if (pickReceiveOnEntry) onPickerOpened?.()
   }, [pickReceiveOnEntry, onPickerOpened])
   const [amount, setAmount] = useState(draft?.amount ?? initialToken?.amount ?? '')
-  const [slippageBps, setSlippageBps] = useState<0 | 50 | 100>(draft?.slippageBps ?? initialToken?.slippageBps ?? DEFAULT_SWAP_SLIPPAGE_BPS)
+  const [slippageBps, setSlippageBps] = useState<number>(draft?.slippageBps ?? initialToken?.slippageBps ?? DEFAULT_SWAP_SLIPPAGE_BPS)
   const swapSettings = useRef<HTMLDetailsElement>(null)
-  const priceTolerance = useRef<HTMLSelectElement>(null)
+  const priceTolerance = useRef<HTMLInputElement>(null)
   const inputToken = payToken
   const outputToken = receiveToken
   const inputMint = inputToken.address
@@ -1866,18 +1866,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {(inputToken.chain === 'solana' && inputMint !== SOL_MINT && !getCatalogTradeToken('solana', inputMint) ||
       outputToken.chain === 'solana' && outputMint !== SOL_MINT && !getCatalogTradeToken('solana', outputMint)) &&
       <p className="swap-mint">Review token mint addresses under Wallet and route details before approval.</p>}
-    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageBps / 100}% tolerance</small><ChevronDown size={16}/></summary>
-    <label className="trade-payer-select">Price tolerance<select ref={priceTolerance} value={slippageBps} disabled={confirming} onChange={event => {
+    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{(slippageBps / 100).toFixed(2)}% tolerance</small><ChevronDown size={16}/></summary>
+    <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
+      <input ref={priceTolerance} type="range" min="0" max="9990" step="1" aria-label="Price tolerance"
+        aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
-      if (value !== 0 && value !== 50 && value !== 100) return
+      if (!Number.isInteger(value) || value < 0 || value > 9990) return
       if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
       setSlippageBps(value)
       clearQuote(priceFloorRejected || awaitingToleranceReview)
-    }}>
-      <option value={0}>Quoted price or better (0%)</option>
-      <option value={50}>Allow up to 0.5% worse</option>
-      <option value={100}>Allow up to 1% worse</option>
-    </select></label></details>
+    }} />
+      <small>Set this limit per swap. The signed minimum appears in the review before approval.</small>
+    </label></details>
     {(connectedSolana.length > 0 || localSolanaWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={confirming} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{localSolanaWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{externalChoices.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}

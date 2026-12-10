@@ -150,6 +150,16 @@ describe('Wallet Jupiter API proxy', () => {
     expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
     expect(upstream).toHaveBeenCalledOnce()
   })
+  it('accepts user-selected slippage up to the non-zero-minimum application ceiling', async () => {
+    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9990&computeUnitPricePercentile=medium`
+    const upstream = vi.fn(async url => {
+      expect(url).toContain(`slippageBps=9990`)
+      return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10' })
+    })
+    expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
+    const invalid = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9991&computeUnitPricePercentile=medium`
+    expect((await packaged().call(event(build(invalid)))).statusCode).toBe(400)
+  })
   it('rejects unrecognized parameters, duplicate keys, extra payload and invalid secret binding', async () => {
     const p = packaged()
     const invalid = [

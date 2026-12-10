@@ -85,7 +85,11 @@ for (const fixture of fixtures) {
   assertJupiterReviewCurrent(params.intent, params.selection, 100 + JUPITER_REVIEW_MS - 1)
   assert.throws(() => assertJupiterReviewCurrent(params.intent, params.selection, 100 + JUPITER_REVIEW_MS), /expired/)
   assert.throws(() => assertJupiterReviewCurrent(params.intent, { ...params.selection, payer: 'changed' }, 100), /changed/)
-  assert.throws(() => readJupiterIntent({ ...params.order, otherAmountThreshold: '1' }, params.selection, 100), /minimum output/)
+  const roundedProviderMinimum = BigInt(params.order.otherAmountThreshold) - 1n
+  assert.equal(readJupiterIntent({ ...params.order, otherAmountThreshold: String(roundedProviderMinimum) }, params.selection, 100)
+    .minimumOutput, params.intent.minimumOutput)
+  assert.throws(() => readJupiterIntent({ ...params.order,
+    otherAmountThreshold: String(params.intent.minimumOutput + 1n) }, params.selection, 100), /above the signed route minimum/)
   assert.throws(() => readJupiterIntent({ ...params.order, swapMode: 'ExactOut' }, params.selection, 100), /ExactIn/)
   assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 101 }, params.selection, 100), /swap fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, inputAmount: params.intent.inputAmount - 1n } }), /Jupiter instruction amount|wraps more SOL/)

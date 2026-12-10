@@ -102,7 +102,7 @@ describe('Alchemy wallet-signed swap execution', () => {
     expect(readJupiterReceipt(f.storage)?.priceReview).toBeUndefined()
   })
 
-  it('rejects a provider minimum above or below the floor encoded by the quoted output and slippage', async () => {
+  it('uses the signed route minimum when the provider threshold is rounded down and rejects over-promises', async () => {
     const { order } = await fixture()
     const fields = {
       router: 'metis', swapMode: 'ExactIn', taker: order.payer, signatureFeePayer: order.payer,
@@ -111,9 +111,11 @@ describe('Alchemy wallet-signed swap execution', () => {
       feeBps: 0, signatureFeeLamports: 5000, prioritizationFeeLamports: 0, lastValidBlockHeight: '120',
     }
     expect(readJupiterIntent({ ...fields, otherAmountThreshold: '9900' }, order, 100).minimumOutput).toBe(9900n)
-    for (const otherAmountThreshold of ['9899', '9901']) {
-      expect(() => readJupiterIntent({ ...fields, otherAmountThreshold }, order, 100)).toThrow(/minimum output/)
-    }
+    // Alchemy may round its provider threshold below the exact floor encoded
+    // by the signed Jupiter route; the user review must show the signed floor.
+    expect(readJupiterIntent({ ...fields, otherAmountThreshold: '9899' }, order, 100).minimumOutput).toBe(9900n)
+    expect(() => readJupiterIntent({ ...fields, otherAmountThreshold: '9901' }, order, 100))
+      .toThrow(/minimum above the signed route minimum/)
     const strict = { ...fields, slippageBps: 0, otherAmountThreshold: '10000' }
     expect(readJupiterIntent(strict, { ...order, slippageBps: 0 }, 100).minimumOutput).toBe(10000n)
     expect(() => readJupiterIntent({ ...fields, otherAmountThreshold: '9900' }, { ...order, slippageBps: 0 }, 100))

@@ -30,9 +30,9 @@ describe('routed Trade wallet entry', () => {
       onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
-    expect(html).toContain('<option value="0">Quoted price or better (0%)</option>')
-    expect(html).toContain('<option value="50" selected="">Allow up to 0.5% worse</option>')
-    expect(html).toContain('<option value="100">Allow up to 1% worse</option>')
+    expect(html).toContain('aria-label="Price tolerance"')
+    expect(html).toContain('min="0" max="9990" step="1"')
+    expect(html).toContain('value="50"')
     expect(html).toContain('Create a PDAO wallet')
     expect(html).toContain('Restore a PDAO wallet')
     expect(html).toContain('<details class="routed-trade-help">')
@@ -40,11 +40,11 @@ describe('routed Trade wallet entry', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it.each([0, 50, 100] as const)('retains a Pump draft’s chosen %i bps when opening Swap', slippageBps => {
+  it.each([0, 50, 100, 750, 9990])('retains a Pump draft’s chosen %i bps when opening Swap', slippageBps => {
     const html = renderToStaticMarkup(<Trade prices={[]} priceState="unavailable" onNavigate={vi.fn()} connectedWallets={[]}
       initialToken={{ mint, side: 'buy', amount: '0.005', slippageBps }} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value="0.005"')
-    expect(html).toContain(`<option value="${slippageBps}" selected="">`)
+    expect(html).toContain(`value="${slippageBps}"`)
     expect(html).toContain(mint)
   })
 

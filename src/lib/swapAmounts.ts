@@ -1,4 +1,8 @@
 export const DEFAULT_SWAP_SLIPPAGE_BPS = 50
+// Keep automatic tolerance changes out of signed orders. Users may choose a
+// per-swap limit up to the provider-supported range, excluding 100% because
+// that would allow a zero-output order.
+export const MAX_SWAP_SLIPPAGE_BPS = 9_990
 
 export function parseTokenAmount(value: string, decimals: number): string {
   if (!/^\d+(\.\d*)?$/.test(value.trim())) throw new Error('Enter a valid positive amount.')

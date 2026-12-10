@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, X } from 'lucide-react'
-import { checkRecoveryPhrase, createRecoveryPhrase } from './lib/mnemonic'
+import {
+  checkRecoveryPhrase,
+  createRecoveryPhrase,
+  getRecoveryPhraseLanguage,
+  RECOVERY_PHRASE_LANGUAGES,
+  type RecoveryPhraseLanguage,
+  type RecoveryPhraseWordCount,
+} from './lib/mnemonic'
 import type { WalletRecord } from './lib/walletVault'
 
 export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonElement } |
@@ -17,12 +24,16 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   onUnlocked?: (record: WalletRecord) => void
 }) {
   const { mode: flow, launcher } = action
-  const [phrase, setPhrase] = useState(() => flow === 'create' ? createRecoveryPhrase() : '')
+  const [phraseLanguage, setPhraseLanguage] = useState<RecoveryPhraseLanguage>('english')
+  const [phraseWordCount, setPhraseWordCount] = useState<RecoveryPhraseWordCount>(12)
+  const [phrase, setPhrase] = useState(() => flow === 'create' ? createRecoveryPhrase(12, 'english') : '')
+  const [mnemonicPassphrase, setMnemonicPassphrase] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [privateKeyInput, setPrivateKeyInput] = useState('')
   const [keyChain, setKeyChain] = useState<'solana' | 'evm'>('solana')
   const [exportedKey, setExportedKey] = useState('')
   const [exportedPhrase, setExportedPhrase] = useState('')
+  const [exportedMnemonicPassphrase, setExportedMnemonicPassphrase] = useState('')
   const [exportConfirmed, setExportConfirmed] = useState(false)
   const [backupConfirmed, setBackupConfirmed] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -47,13 +58,27 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
   }, [])
 
-  function closeFlow() { if (!submitting.current) onClose() }
+  function clearSensitiveState() {
+    setPhrase('')
+    setMnemonicPassphrase('')
+    setPassphrase('')
+    setPrivateKeyInput('')
+    setExportedKey('')
+    setExportedPhrase('')
+    setExportedMnemonicPassphrase('')
+  }
+
+  function closeFlow() {
+    if (submitting.current) return
+    clearSensitiveState()
+    onClose()
+  }
 
   function handleDialogKey(event: React.KeyboardEvent<HTMLDialogElement>) {
     // Keep app-level shortcuts from acting on the inert page behind the dialog.
     event.stopPropagation()
     if (event.key !== 'Tab') return
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled')
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled, select:enabled')
     const first = controls[0]
     const last = controls[controls.length - 1]
     const active = document.activeElement
@@ -98,19 +123,24 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
         return
       } else if (action.mode === 'export-phrase') {
         const value = await exportWalletRecoveryPhrase(action.record, passphrase)
-        setExportedPhrase(value)
+        setExportedPhrase(value.phrase)
+        setExportedMnemonicPassphrase(value.mnemonicPassphrase)
         setPassphrase('')
         setExportConfirmed(false)
         setCopied(false)
         if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
-        clearExportTimer.current = window.setTimeout(() => setExportedPhrase(''), 30_000)
+        clearExportTimer.current = window.setTimeout(() => {
+          setExportedPhrase('')
+          setExportedMnemonicPassphrase('')
+        }, 30_000)
         return
       } else if (action.mode === 'import-key') {
         const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase)
-        setPrivateKeyInput('')
+        clearSensitiveState()
         onSaved(record)
       } else {
-        const record = await saveWallet(phrase, passphrase)
+        const record = await saveWallet(phrase, passphrase, mnemonicPassphrase)
+        clearSensitiveState()
         onSaved(record)
       }
       onClose()
@@ -144,7 +174,27 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
           </div><button type="button" className="icon-button" aria-label="Close" onClick={closeFlow}><X size={18} /></button></div>
           {flow === 'create' && <>
             <p className="modal-copy">Write these words down and keep them offline. This is the only recovery key to your wallet.</p>
-            <div className="phrase-grid">{phrase.split(' ').map((word, index) => <div key={`${word}-${index}`}>
+            <div className="wallet-recovery-options">
+              <label className="modal-field">Phrase language<select value={phraseLanguage} onChange={event => {
+                const language = event.target.value as RecoveryPhraseLanguage
+                setPhraseLanguage(language)
+                setPhrase(createRecoveryPhrase(phraseWordCount, language))
+                setBackupConfirmed(false)
+                setCopied(false)
+              }}>
+                {RECOVERY_PHRASE_LANGUAGES.map(language => <option key={language.id} value={language.id}>{language.label}</option>)}
+              </select></label>
+              <label className="modal-field">Word count<select value={phraseWordCount} onChange={event => {
+                const count = Number(event.target.value) as RecoveryPhraseWordCount
+                setPhraseWordCount(count)
+                setPhrase(createRecoveryPhrase(count, phraseLanguage))
+                setBackupConfirmed(false)
+                setCopied(false)
+              }}>
+                {[12, 15, 18, 21, 24].map(count => <option key={count} value={count}>{count} words</option>)}
+              </select></label>
+            </div>
+            <div className="phrase-grid">{phrase.normalize('NFKD').trim().split(/\s+/u).map((word, index) => <div key={`${word}-${index}`}>
               <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
             </div>)}</div>
             <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
@@ -153,15 +203,26 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
               {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
             </button>
             <label className="backup-confirm"><input type="checkbox" checked={backupConfirmed} onChange={event => setBackupConfirmed(event.target.checked)} />
-              <span>I’ve written the recovery phrase down and stored it offline.</span>
+              <span>I’ve stored these words and any optional BIP39 passphrase offline.</span>
             </label>
+            <label className="modal-field">BIP39 passphrase (optional)<input type="password" autoComplete="off" spellCheck={false}
+              value={mnemonicPassphrase} onChange={event => setMnemonicPassphrase(event.target.value)}
+              placeholder="Extra phrase used by some wallets" /></label>
+            <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, you must keep it with your recovery words to restore the same addresses.</p>
           </>}
           {flow === 'import' && <>
             <label className="modal-field">Recovery phrase<textarea value={phrase} onChange={event => setPhrase(event.target.value)}
-              placeholder="Enter your 12 or 24 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label>
+              placeholder="Enter your BIP39 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label>
             <p className={`phrase-validity ${phrase.trim() ? checkRecoveryPhrase(phrase) ? 'valid' : 'invalid' : ''}`}>
-              {phrase.trim() ? checkRecoveryPhrase(phrase) ? 'Recovery phrase verified' : 'Check the words and their order' : 'Phrase is processed on this device only'}
+              {phrase.trim() ? checkRecoveryPhrase(phrase)
+                ? `${phrase.trim().split(/\s+/u).length} words · ${RECOVERY_PHRASE_LANGUAGES.find(language => language.id === getRecoveryPhraseLanguage(phrase))?.label} BIP39 phrase verified`
+                : 'Check the supported language, words, order, and checksum'
+                : 'Supports 12, 15, 18, 21, or 24 words in the listed languages. Processed on this device only.'}
             </p>
+            <label className="modal-field">BIP39 passphrase (optional)<input type="password" autoComplete="off" spellCheck={false}
+              value={mnemonicPassphrase} onChange={event => setMnemonicPassphrase(event.target.value)}
+              placeholder="Enter it if your wallet used one" /></label>
+            <p className="passphrase-hint">A wrong or missing BIP39 passphrase creates different addresses, even when the recovery words are correct.</p>
           </>}
           {flow === 'import-key' && <>
             <p className="modal-copy">The private key is encrypted on this device. It is never sent to PDAO or a provider. Import only a key you control.</p>
@@ -199,6 +260,12 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the phrase manually.'))}>
                 {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
               </button>
+              {exportedMnemonicPassphrase && <label className="modal-field">BIP39 passphrase<textarea readOnly value={exportedMnemonicPassphrase} rows={2} spellCheck={false} />
+                <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedMnemonicPassphrase)
+                  .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the passphrase manually.'))}>
+                  Copy BIP39 passphrase <ArrowUpRight size={14} />
+                </button>
+              </label>}
               <p className="passphrase-hint">Hidden automatically after 30 seconds or when you close this dialog.</p>
             </div>}
           </>}
