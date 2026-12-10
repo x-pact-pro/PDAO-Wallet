@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import bs58 from 'bs58'
+import { Wallet } from 'ethers'
+import { Keypair } from '@solana/web3.js'
+import {
+  exportWalletPrivateKey,
+  exportWalletRecoveryPhrase,
+  lockWalletSession,
+  saveWallet,
+  saveWalletPrivateKey,
+  type WalletRecord,
+} from './walletVault'
+
+type StoredDatabase = { stores: Map<string, Map<string, WalletRecord>> }
+
+class MemoryDatabase {
+  private readonly database: StoredDatabase
+
+  constructor(database: StoredDatabase) {
+    this.database = database
+  }
+
+  objectStoreNames = {
+    contains: (name: string) => this.database.stores.has(name),
+  }
+
+  createObjectStore(name: string, options: { keyPath: string }) {
+    if (options.keyPath !== 'id') throw new Error('Unexpected object store key path.')
+    this.database.stores.set(name, new Map())
+    return {}
+  }
+
+  transaction(name: string, _mode: 'readonly' | 'readwrite') {
+    const records = this.database.stores.get(name)
+    if (!records) throw new Error(`Unexpected object store: ${name}`)
+    const transaction: {
+      oncomplete?: () => void
+      onerror?: () => void
+      onabort?: () => void
+      objectStore: () => {
+        put: (record: WalletRecord) => void
+        getAll: () => { result?: WalletRecord[]; onsuccess?: () => void; onerror?: () => void }
+        delete: (id: string) => void
+      }
+    } = {
+      objectStore: () => ({
+        put: (record: WalletRecord) => { records.set(record.id, record); queueMicrotask(() => transaction.oncomplete?.()) },
+        getAll: () => {
+          const request: { result?: WalletRecord[]; onsuccess?: () => void; onerror?: () => void } = {}
+          queueMicrotask(() => { request.result = [...records.values()]; request.onsuccess?.() })
+          return request
+        },
+        delete: (id: string) => { records.delete(id); queueMicrotask(() => transaction.oncomplete?.()) },
+      }),
+    }
+    return transaction
+  }
+
+  close() {}
+}
+
+class MemoryIndexedDB {
+  private readonly databases = new Map<string, StoredDatabase>()
+
+  open(name: string) {
+    const database = this.databases.get(name) ?? { stores: new Map<string, Map<string, WalletRecord>>() }
+    this.databases.set(name, database)
+    const request: {
+      result: MemoryDatabase
+      onupgradeneeded?: () => void
+      onsuccess?: () => void
+      onerror?: () => void
+    } = { result: new MemoryDatabase(database) }
+    queueMicrotask(() => {
+      request.onupgradeneeded?.()
+      request.onsuccess?.()
+    })
+    return request
+  }
+}
+
+const vaultPassphrase = 'test-only vault passphrase'
+let memoryIndexedDB: MemoryIndexedDB
+
+beforeEach(() => {
+  lockWalletSession()
+  memoryIndexedDB = new MemoryIndexedDB()
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: memoryIndexedDB })
+})
+
+afterEach(() => {
+  lockWalletSession()
+  Reflect.deleteProperty(globalThis, 'indexedDB')
+})
+
+describe('local wallet import and export helpers', () => {
+  it('round-trips generated EVM private keys and rejects malformed keys or a short vault passphrase', async () => {
+    const fixtureWallet = Wallet.createRandom()
+    const inputWithoutPrefix = fixtureWallet.privateKey.slice(2)
+    const record = await saveWalletPrivateKey('evm', inputWithoutPrefix, vaultPassphrase)
+
+    expect(record.evmAddress.toLowerCase()).toBe(fixtureWallet.address.toLowerCase())
+    expect(record.solanaAddress).toBe('')
+    expect(JSON.stringify(record)).not.toContain(fixtureWallet.privateKey)
+    expect(await exportWalletPrivateKey(record, vaultPassphrase, 'evm')).toBe(fixtureWallet.privateKey)
+    await expect(exportWalletPrivateKey(record, 'wrong test-only vault passphrase', 'evm'))
+      .rejects.toThrow('passphrase did not unlock')
+    await expect(exportWalletRecoveryPhrase(record, vaultPassphrase))
+      .rejects.toThrow('no recovery phrase')
+    await expect(saveWalletPrivateKey('evm', '0x1234', vaultPassphrase))
+      .rejects.toThrow('valid 32-byte EVM private key')
+    await expect(saveWalletPrivateKey('evm', fixtureWallet.privateKey, 'short'))
+      .rejects.toThrow('at least 12 characters')
+  })
+
+  it('round-trips a Solana Base58 secret key and a JSON seed-byte-array import', async () => {
+    const base58Fixture = await Keypair.generate()
+    const base58Record = await saveWalletPrivateKey('solana', bs58.encode(base58Fixture.secretKey), vaultPassphrase)
+    expect(base58Record.solanaAddress).toBe(base58Fixture.publicKey.toBase58())
+    expect(base58Record.evmAddress).toBe('')
+    expect(JSON.stringify(base58Record)).not.toContain(bs58.encode(base58Fixture.secretKey))
+    expect(await exportWalletPrivateKey(base58Record, vaultPassphrase, 'solana'))
+      .toBe(bs58.encode(base58Fixture.secretKey))
+
+    const seedFixture = new Uint8Array(32)
+    crypto.getRandomValues(seedFixture)
+    const seedKeypair = await Keypair.fromSeed(seedFixture)
+    const seedRecord = await saveWalletPrivateKey('solana', JSON.stringify([...seedFixture]), vaultPassphrase)
+    expect(seedRecord.solanaAddress).toBe(seedKeypair.publicKey.toBase58())
+    expect(await exportWalletPrivateKey(seedRecord, vaultPassphrase, 'solana'))
+      .toBe(bs58.encode(seedKeypair.secretKey))
+    await expect(saveWalletPrivateKey('solana', 'not-a-valid-key', vaultPassphrase))
+      .rejects.toThrow('valid Solana private key')
+    await expect(exportWalletPrivateKey(seedRecord, vaultPassphrase, 'evm'))
+      .rejects.toThrow('does not have an EVM private key')
+  })
+
+  it('round-trips a BIP39 recovery phrase and optional BIP39 passphrase without persisting plaintext', async () => {
+    const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+    const mnemonicPassphrase = 'test-only optional BIP39 phrase'
+    const record = await saveWallet(phrase, vaultPassphrase, mnemonicPassphrase)
+
+    expect(record.keyKind).toBe('mnemonic')
+    expect(JSON.stringify(record)).not.toContain(phrase)
+    expect(JSON.stringify(record)).not.toContain(mnemonicPassphrase)
+    await expect(exportWalletRecoveryPhrase(record, vaultPassphrase))
+      .resolves.toEqual({ phrase, mnemonicPassphrase })
+    await expect(exportWalletRecoveryPhrase(record, 'wrong test-only vault passphrase'))
+      .rejects.toThrow('passphrase did not unlock')
+    await expect(saveWallet('not a valid recovery phrase', vaultPassphrase))
+      .rejects.toThrow('recovery phrase is not valid')
+  })
+})
