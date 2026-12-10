@@ -8,6 +8,7 @@ import './index.css'
 import App from './App.tsx'
 import { listenForNativeAuth } from './authNative'
 import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
+import { webAuthRedirectUri } from './lib/authCallback'
 import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
 import { applyInterfacePreferences, readInterfacePreferences } from './lib/interfacePreferences'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
@@ -19,7 +20,7 @@ const nativeRuntime = Capacitor.isNativePlatform()
 const extensionRuntime = isExtensionRuntime()
 const callbackUri = nativeRuntime ? auth0.nativeRedirectUri
   : extensionRuntime ? extensionAuthRedirectUri()!
-    : `${window.location.origin}${import.meta.env.BASE_URL}auth/callback`
+    : webAuthRedirectUri(window.location.origin, import.meta.env.BASE_URL, auth0.callbackPath)
 
 function NativeAuthRedirectHandler() {
   const { handleRedirectCallback } = useAuth0()

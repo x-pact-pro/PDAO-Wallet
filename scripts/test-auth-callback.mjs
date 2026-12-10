@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
-import { isNativeAuthCallback } from '../src/lib/authCallback.ts'
+import { isNativeAuthCallback, webAuthRedirectUri } from '../src/lib/authCallback.ts'
 import {
   chromeAuthRedirectUri, extensionAuthRedirectUri, isChromeExtensionRuntime, isExtensionRuntime,
   openChromeAuthUrl, openExtensionAuthUrl,
@@ -22,11 +22,27 @@ for (const url of [
 
 const mainSource = fs.readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
 const publicRuntimeConfig = fs.readFileSync(new URL('../public/pdao-config.js', import.meta.url), 'utf8')
+const androidManifest = fs.readFileSync(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8')
 assert.match(mainSource, /skipRedirectCallback=\{nativeRuntime \|\| extensionRuntime\}/)
 assert.match(mainSource, /useRefreshTokens=\{nativeRuntime \|\| extensionRuntime\}/)
+assert.match(mainSource, /webAuthRedirectUri\(window\.location\.origin, import\.meta\.env\.BASE_URL, auth0\.callbackPath\)/)
 assert.match(mainSource, /Native callbacks are consumed exactly once/)
 assert.match(publicRuntimeConfig, /domain:\s*'auth\.pdaowallet\.com'/)
 assert.doesNotMatch(publicRuntimeConfig, /dev-xojmajo443e15z7n\.us\.auth0\.com/)
+const nativeRedirectUri = publicRuntimeConfig.match(/nativeRedirectUri:\s*'([^']+)'/)?.[1]
+const callbackPath = publicRuntimeConfig.match(/callbackPath:\s*'([^']+)'/)?.[1]
+assert.ok(nativeRedirectUri, 'Runtime Auth0 config must define the native redirect URI')
+assert.ok(callbackPath, 'Runtime Auth0 config must define the web callback path')
+assert.equal(webAuthRedirectUri('https://pdaowallet.com', '/', callbackPath), 'https://pdaowallet.com/auth/callback')
+assert.equal(webAuthRedirectUri('https://pdaowallet.com', '/wallet/', callbackPath), 'https://pdaowallet.com/wallet/auth/callback')
+assert.throws(() => webAuthRedirectUri('https://pdaowallet.com', 'https://attacker.example/', callbackPath), /application origin/)
+assert.throws(() => webAuthRedirectUri('https://pdaowallet.com', '/', '/../callback'), /relative path/)
+const androidCallbackFilter = androidManifest.match(/<data\s+android:scheme="([^"]+)"\s+android:host="([^"]+)"\s+android:pathPrefix="([^"]+)"\s*\/>/)
+assert.ok(androidCallbackFilter, 'Android must register an Auth0 deep-link intent filter')
+const nativeRedirect = new URL(nativeRedirectUri)
+assert.equal(nativeRedirect.protocol.slice(0, -1), androidCallbackFilter[1])
+assert.equal(nativeRedirect.host, androidCallbackFilter[2])
+assert.ok(nativeRedirect.pathname.startsWith(androidCallbackFilter[3]), 'Android callback path prefix must receive the configured Auth0 redirect')
 const firefoxManifest = JSON.parse(fs.readFileSync(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
 const chromeManifest = JSON.parse(fs.readFileSync(new URL('../platforms/chrome/manifest.json', import.meta.url), 'utf8'))
 const firefoxRegistration = fs.readFileSync(new URL('./register-wallet-web-origins.mjs', import.meta.url), 'utf8')
