@@ -68,7 +68,8 @@
       "id": "lifi",
       "publisher": "LI.FI",
       "officialDocs": "https://docs.li.fi",
-      "mcpGap": "No publisher-operated LI.FI MCP server is configured. The wallet requests fee-bearing EVM Mainnet quotes and status through its Auth0-protected Wallet API; the backend uses LI.FI's documented API, while transaction simulation and user signing remain in the wallet."
+      "officialMcp": "https://mcp.li.quest/mcp",
+      "evidenceGap": "The official LI.FI MCP reports hasAPIKey:false, so authenticated quote evidence is unavailable. Provider discovery is available; the wallet requests fee-bearing EVM Mainnet quotes and status through its Auth0-protected Wallet API, while transaction simulation and user signing remain in the wallet."
     },
     {
       "id": "web3auth",
