@@ -1,4 +1,5 @@
 import { digest } from "./canonical.mjs";
+import bs58 from "bs58";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader } from "@x402/core/http";
 import { parsePaymentPayload, parsePaymentRequirements } from "@x402/core/schemas";
 import { PublicKey, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
@@ -734,14 +735,16 @@ export async function requestPrivatePayWalletChallenge(config, wallet, fetchImpl
   if (!response.ok)
     throw Object.assign(new Error("MagicBlock wallet challenge was rejected"), { statusCode: 503, code: "PRIVATEPAY_AUTH_CHALLENGE_REJECTED", provider_status: response.status });
   const body = await response.json().catch(() => ({}));
-  if (typeof body.challenge !== "string" || !body.challenge || body.challenge.length > 4096
-      || (body.message != null && (typeof body.message !== "string" || body.message.length > 4096)))
+  if (typeof body.challenge !== "string" || !body.challenge || body.challenge.length > 4096)
     throw Object.assign(new Error("MagicBlock returned an invalid wallet challenge"), { statusCode: 503, code: "PRIVATEPAY_AUTH_CHALLENGE_INVALID" });
   return {
     wallet,
     cluster: providerCluster(config),
     challenge: body.challenge,
-    message: body.message || body.challenge,
+    // The official MagicBlock API defines the challenge string as the exact
+    // message to sign. Ignore undocumented `message` fields so the signed
+    // bytes always match the challenge submitted to `/v1/spl/login`.
+    message: body.challenge,
     expires_at: typeof body.expiresAt === "string" ? body.expiresAt : null,
     authorization_purpose: "read_shielded_balance",
     requires_wallet_message_signature: true,
@@ -755,8 +758,9 @@ export async function readAuthenticatedPrivatePayBalance(config, input = {}, fet
   const signature = String(input.signature || "");
   if (!SOLANA_ADDRESS.test(wallet))
     throw Object.assign(new Error("A valid Solana wallet is required"), { statusCode: 400, code: "PRIVATEPAY_INVALID_WALLET" });
+  const signatureBytes = Buffer.from(signature, "base64");
   if (!challenge || challenge.length > 4096 || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)
-      || Buffer.from(signature, "base64").length !== 64)
+      || signatureBytes.length !== 64 || signatureBytes.toString("base64") !== signature)
     throw Object.assign(new Error("A signed MagicBlock wallet challenge is required"), { statusCode: 400, code: "PRIVATEPAY_AUTH_SIGNATURE_INVALID" });
   const cluster = providerCluster(config);
   let loginResponse;
@@ -764,7 +768,9 @@ export async function readAuthenticatedPrivatePayBalance(config, input = {}, fet
     loginResponse = await fetchImpl(privatePayProviderUrl(config, "/v1/spl/login"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pubkey: wallet, challenge, signature, cluster }),
+      // MagicBlock's official JavaScript SDK encodes wallet signatures as
+      // base58 before submitting the login request.
+      body: JSON.stringify({ pubkey: wallet, challenge, signature: bs58.encode(signatureBytes), cluster }),
       signal: AbortSignal.timeout(8000),
     });
   } catch {
