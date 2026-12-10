@@ -104,7 +104,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
   const [passphrase, setPassphrase] = useState('')
   const [vaults, setVaults] = useState<WalletRecord[]>([])
   const [available, setAvailable] = useState(false)
-  const [capabilityMessage, setCapabilityMessage] = useState('Checking hosted job checkout…')
+  const [capabilityMessage, setCapabilityMessage] = useState('Checking PrivatePAY availability…')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const operation = useRef<AbortController | null>(null)

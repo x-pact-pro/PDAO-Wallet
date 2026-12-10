@@ -81,7 +81,7 @@ test("external PrivatePAY lifecycle keeps public receipts redacted and provider 
         amount: checkoutRequest.amount,
         payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
         maxTimeoutSeconds: 60,
-        extra: { paymentId: "d".repeat(64), cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: Buffer.from("fixture-private-transfer").toString("base64") },
+        extra: { paymentId: "d".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: Buffer.from("fixture-private-transfer").toString("base64") },
       };
       return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource, description: "fixture" }, accepts: [accepted] }) } });
     }

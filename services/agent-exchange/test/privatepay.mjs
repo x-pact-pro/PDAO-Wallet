@@ -192,6 +192,20 @@ test("MagicBlock merchant checkout follows the official payments contract", asyn
   assert.doesNotMatch(JSON.stringify(result), /merchant-api-key-fixture|payer/);
 });
 
+test("MagicBlock checkout create is attempted once when its response is uncertain", async () => {
+  let calls = 0;
+  await assert.rejects(createPrivatePayCheckout(magicBlockCheckoutConfig(), {
+    payer: TEST_PAYER,
+    amount_base_units: "1000",
+    resource: "https://agents.example/api/service/verify",
+    external_reference: "job_uncertain_create",
+  }, async () => {
+    calls += 1;
+    throw new Error("connection reset after request dispatch");
+  }), (error) => error.code === "PRIVATEPAY_PROVIDER_UNAVAILABLE" && error.statusCode === 503);
+  assert.equal(calls, 1);
+});
+
 test("MagicBlock merchant checkout rejects the merchant wallet as payer before the provider call", async () => {
   let providerCalled = false;
   await assert.rejects(

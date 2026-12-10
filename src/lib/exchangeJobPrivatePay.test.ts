@@ -243,13 +243,38 @@ describe('job-specific PrivatePAY', () => {
     expect(loadPrivatePayJobs(store, 'guest', service)).toEqual([{ ...legacy, receiptId }])
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([`${PRIVATEPAY_ORIGIN}/api/jobs/${jobId}`, `${PRIVATEPAY_ORIGIN}/api/receipts/${receiptId}`])
   })
-  it('requires the correct marker for each paid rail before a checkout', async () => {
-    const fetcher = vi.fn(async () => Response.json({ version: 1, scope: 'privatepay' }))
+  it('checks the live rail and keyed v1 capability before first-party checkout', async () => {
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/api/jobs/privatepay/idempotency')
+      ? Response.json({ version: 1, scope: 'privatepay', idempotency_key_format: 'uuidv4', payer_scoped: true })
+      : Response.json({
+        status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+        privacy_rail: 'magicblock-private-ephemeral-rollup',
+        supported_payment_networks: [PRIVATEPAY_NETWORK],
+      }))
     const client = createJobPrivatePayClient(fetcher)
-    await expect(client.capability({ id: 'external.agent_fixture_commerce.paid_read', title: 'Seller', kind: 'paid', seller: true }, signal)).rejects.toThrow('Hosted seller')
-    expect(fetcher).toHaveBeenCalledOnce()
-    expect(fetcher).toHaveBeenCalledWith(`${PRIVATEPAY_ORIGIN}/api/external/jobs/privatepay/idempotency`, expect.objectContaining({ method: 'GET' }))
+    await expect(client.capability(service, signal)).resolves.toBeUndefined()
+    await expect(client.capability({ id: 'external.agent_fixture_commerce.paid_read', title: 'Seller', kind: 'paid', seller: true }, signal))
+      .rejects.toThrow('not enabled for external seller checkout')
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher).toHaveBeenNthCalledWith(1, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, expect.objectContaining({ method: 'GET' }))
+    expect(fetcher).toHaveBeenNthCalledWith(2, `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`, expect.objectContaining({ method: 'GET' }))
+    expect(fetcher).toHaveBeenNthCalledWith(3, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, expect.objectContaining({ method: 'GET' }))
     expect(() => newPrivatePayJob({ ...service, id: 'privatepay.x402' }, payer, '{}')).toThrow()
+  })
+  it('explains a missing hosted keyed PrivatePAY capability instead of claiming checkout is ready', async () => {
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/api/privatepay/status')
+      ? Response.json({ status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+        privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK] })
+      : Response.json({ error: 'not_found' }, { status: 404 }))
+    await expect(createJobPrivatePayClient(fetcher).capability(service, signal))
+      .rejects.toThrow('Hosted first-party checkout has not confirmed keyed PrivatePAY v1 (HTTP 404).')
+  })
+  it('fails closed when the live PrivatePAY rail status is unavailable or incomplete', async () => {
+    const client = createJobPrivatePayClient(async () => Response.json({
+      status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+      privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [],
+    }))
+    await expect(client.capability(service, signal)).rejects.toThrow('PrivatePAY rail is unavailable')
   })
   it('recovers the same key/body and pins the body and header of the original 402', async () => {
     const challenge = expiredChallenge()

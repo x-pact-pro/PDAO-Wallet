@@ -7,7 +7,7 @@ import { canRetryMerchant, isCurrentMerchantPurchase, merchantRecordKey, merchan
   submitMerchantPayment, type MerchantStatus } from './externalPrivatePay'
 import { createSellerHandoff, readSellerOffer, savedSellerOffer } from './externalPrivatePaySeller'
 import { readExchangeCreate, readExchangePurchases } from './exchangePurchase'
-import { canonical, PRIVATEPAY_NETWORK, PRIVATEPAY_USDC, PRIVATEPAY_VALIDATOR } from './privatepay'
+import { PRIVATEPAY_NETWORK, PRIVATEPAY_USDC, PRIVATEPAY_VALIDATOR } from './privatepay'
 import { loadPrivatePayJobs } from './exchangeJobPrivatePay'
 
 const magic = 'https://payments.magicblock.app', exchange = 'https://agent.pdaowallet.com'
@@ -260,48 +260,28 @@ it('rejects substituted seller recipients, inconsistent totals, unauthorized rou
   }
 })
 
-it('opens the same protected seller job after a pending response and hands its verified, itemized challenge to managed PrivatePAY', async () => {
+it('keeps protected seller checkout closed until hosted keyed PrivatePAY v1 is implemented', async () => {
   const f = await sellerFixture(), url = `${f.link.url}?payment_mode=privatepay`, link = parseExternalLink(url)
   if (link.rail !== 'exchange') throw Error('fixture')
   const source = { ...f.source, service_link: url, terms_hash: 'c'.repeat(64),
     merchant: { pay_to: f.owner, scheme: 'exact-magicblock', settlement: 'ephemeral-rollup' }, checkout: { ...f.source.checkout, payment_mode: 'privatepay' },
     pricing: { ...f.source.pricing, total_base_units: '1250000', privatepay_fee_base_units: '100000' } }
-  const read = (data: object) => readSellerOffer(link, f.owner, signal, async () => response(data))
-  await expect(read({ ...source, merchant: { ...source.merchant, pay_to: f.merchant } })).rejects.toThrow()
-  await expect(read({ ...source, pricing: { ...source.pricing, privatepay_fee_base_units: '0' } })).rejects.toThrow()
-  const offer = await read(source)
-  const resource = `${exchange}/api/jobs/${f.jobId}/privatepay`
-  const requestId = `pp_${digest(canonical({ resource, providerId: link.serviceId, amount: offer.total, nonce: null })).slice(0, 32)}`
-  const tx = Transaction.from(Buffer.from(f.prepare.transactionBase64, 'base64'))
-  tx.instructions[0]!.keys[1]!.pubkey = await ata(f.treasury.publicKey)
-  const transaction = Buffer.from(await tx.serialize({ requireAllSignatures: false })).toString('base64')
-  const requirement = { x402Version: 2, resource: { url: resource }, accepts: [{ scheme: 'exact-magicblock', asset: PRIVATEPAY_USDC, network: PRIVATEPAY_NETWORK,
-    payTo: f.owner, amount: offer.total, maxTimeoutSeconds: 60, extra: { resource, payer: f.payer, paymentId: f.checkout.payment.id, merchantId: f.owner,
-      validator: PRIVATEPAY_VALIDATOR, cluster: 'mainnet-private', settlement: 'ephemeral-rollup', paymentFlow: 'upfront', assetTransferMethod: 'delegated-spl',
-      expiresAt: f.checkout.payment.expiresAt, transaction, recentBlockhash: f.prepare.recentBlockhash, lastValidBlockHeight: 123 } }] }
-  const keys: string[] = [], input = { query: 'fixture' }
-  const fetcher: typeof fetch = async (url, init) => {
-    if (url === `${exchange}/api/external/jobs/privatepay/idempotency`) return response({ version: 1, scope: 'external_privatepay' })
-    if (url === `${exchange}/api/privatepay/status`) return response({ enabled: true, operational: true })
-    if (url === `${exchange}/api/privatepay/route-audit`) return response({ read_only: true, asset: PRIVATEPAY_USDC, merchant_pay_to_matches_treasury: true, treasury: f.owner, privatepay_x402_pay_to: f.owner })
-    expect(url).toBe(`${exchange}/api/external/jobs`)
-    expect(JSON.parse(String(init?.body))).toEqual({ service_id: link.serviceId, payer: f.payer, payment_mode: 'privatepay', input, expected_terms_hash: offer.hash })
-    keys.push(new Headers(init?.headers).get('Idempotency-Key')!)
-    const ids = { job_id: f.jobId, request_id: requestId }
-    if (keys.length === 1) return response({ ...ids, code: 'PRIVATEPAY_CHECKOUT_PENDING' }, 202)
-    return Response.json({ ...ids, quote: { quote_id: f.intent.quoteId, expected_terms_hash: offer.hash }, payment_required: requirement },
-      { status: 402, headers: { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(requirement)).toString('base64') } })
+  const offer = await readSellerOffer(link, f.owner, signal, async () => response(source))
+  const calls: string[] = []
+  const fetcher: typeof fetch = async url => {
+    calls.push(String(url))
+    if (url === `${exchange}/api/privatepay/status`) return response({
+      status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+      privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK],
+    })
+    throw new Error(`Unexpected request to ${String(url)}`)
   }
-  const start = (body = input) => createSellerHandoff(offer, 'guest', f.payer, body, f.storage, signal, fetcher)
-  await expect(start()).rejects.toThrow('pending')
   const service = { id: link.serviceId, kind: 'paid', title: offer.title, seller: true } as const
-  expect(loadPrivatePayJobs(f.storage, 'guest', service)).toMatchObject([{ token: keys[0], recovery: true, submitted: false }])
-  await expect(start({ query: 'changed' })).rejects.toThrow('original service input')
-  const original = await start()
-  expect(original).toMatchObject({ jobId: f.jobId, requestId, payer: f.payer, quote: { recipient: f.owner, amount: offer.total }, submitted: false })
-  expect(loadPrivatePayJobs(f.storage, 'guest', service)).toEqual([original])
-  expect(await start()).toEqual(original)
-  expect(keys).toEqual([keys[0], keys[0]])
+  await expect(createSellerHandoff(offer, 'guest', f.payer, { query: 'fixture' }, f.storage, signal, fetcher))
+    .rejects.toThrow('not enabled for external seller checkout')
+  expect(calls).toEqual([`${exchange}/api/privatepay/status`])
+  expect(loadPrivatePayJobs(f.storage, 'guest', service)).toEqual([])
+  expect(f.storage.getItem(`pdao-external-seller:v1:guest:${link.serviceId}:${f.payer}`)).toBeNull()
 })
 
 it('retains an ambiguous seller creation and releases the key only after a definite stale-terms rejection', async () => {
