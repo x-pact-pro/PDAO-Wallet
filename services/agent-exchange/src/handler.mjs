@@ -1772,7 +1772,7 @@ const readAuthenticatedBalance=async item=>{
     const challengeResponse=await fetch('/api/privatepay/private-auth-challenge?wallet='+encodeURIComponent(payer),{cache:'no-store'});
     const challenge=await challengeResponse.json().catch(()=>({}));
     if(!challengeResponse.ok)throw Error(challenge.message||'Private balance challenge unavailable');
-    if(challenge.wallet!==payer||challenge.cluster!=='mainnet'||!challenge.challenge||!challenge.message)
+    if(challenge.wallet!==payer||challenge.cluster!=='mainnet-private'||!challenge.challenge||!challenge.message)
       throw Error('Private balance challenge did not match this Mainnet wallet');
     const signed=await item.provider.signMessage(new TextEncoder().encode(challenge.message));
     const signatureBytes=signed?.signature||signed;
