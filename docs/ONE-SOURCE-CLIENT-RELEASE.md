@@ -61,14 +61,17 @@ settings.
 
 ## Store configuration
 
-The automated store jobs are safely skipped until their complete credentials
-are present as protected GitHub repository secrets. Secret values must never
-be placed in chat, a `.env` file, source code, artifacts, or release notes.
+The automated store jobs are skipped until their complete credentials are
+present as protected GitHub repository secrets. Chrome also requires the
+repository variable `PDAO_CHROME_STORE_PUBLISH=true`; leave it unset until the
+Chrome submission is the final release step and the Developer Dashboard's
+rejection checklist has been resolved. Secret values must never be placed in
+chat, a `.env` file, source code, artifacts, or release notes.
 
 | Channel | Required repository secrets |
 |---|---|
 | Firefox AMO | `AMO_API_KEY`, `AMO_API_SECRET`, and repository variable `AMO_NETWORK_BLOCK_CLEARED=true` |
-| Chrome Web Store | `CHROME_WEBSTORE_PUBLISHER_ID`, `CHROME_WEBSTORE_EXTENSION_ID`, `CHROME_WEBSTORE_CLIENT_ID`, `CHROME_WEBSTORE_CLIENT_SECRET`, `CHROME_WEBSTORE_REFRESH_TOKEN` |
+| Chrome Web Store | `CHROME_WEBSTORE_PUBLISHER_ID`, `CHROME_WEBSTORE_EXTENSION_ID`, `CHROME_WEBSTORE_CLIENT_ID`, `CHROME_WEBSTORE_CLIENT_SECRET`, `CHROME_WEBSTORE_REFRESH_TOKEN`, plus `PDAO_CHROME_STORE_PUBLISH=true` |
 | Google Play | `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` |
 
 The Google Play service account must be linked to the Wallet app in Play

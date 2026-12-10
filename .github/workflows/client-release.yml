@@ -123,38 +123,14 @@ jobs:
           CHROME_WEBSTORE_CLIENT_ID: ${{ secrets.CHROME_WEBSTORE_CLIENT_ID }}
           CHROME_WEBSTORE_CLIENT_SECRET: ${{ secrets.CHROME_WEBSTORE_CLIENT_SECRET }}
           CHROME_WEBSTORE_REFRESH_TOKEN: ${{ secrets.CHROME_WEBSTORE_REFRESH_TOKEN }}
+          PDAO_CHROME_STORE_PUBLISH: ${{ vars.PDAO_CHROME_STORE_PUBLISH }}
           ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
-          python3 - <<'PY'
-          import os
-          gates = {
-              "amo_ready": ("AMO_API_KEY", "AMO_API_SECRET"),
-              "chrome_ready": (
-                  "CHROME_WEBSTORE_PUBLISHER_ID", "CHROME_WEBSTORE_EXTENSION_ID",
-                  "CHROME_WEBSTORE_CLIENT_ID", "CHROME_WEBSTORE_CLIENT_SECRET",
-                  "CHROME_WEBSTORE_REFRESH_TOKEN",
-              ),
-              "play_ready": (
-                  "ANDROID_UPLOAD_KEYSTORE_BASE64", "ANDROID_UPLOAD_KEYSTORE_PASSWORD",
-                  "ANDROID_UPLOAD_KEY_ALIAS", "ANDROID_UPLOAD_KEY_PASSWORD",
-                  "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
-              ),
-          }
-          missing = []
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              for name, required in gates.items():
-                  ready = all(os.environ.get(key) for key in required)
-                  if name == "amo_ready":
-                      ready = ready and os.environ.get("AMO_NETWORK_BLOCK_CLEARED") == "true"
-                  output.write(f"{name}={str(ready).lower()}\n")
-                  if not ready:
-                      missing.append(name.removesuffix("_ready"))
-              output.write("missing_channels=" + (", ".join(missing) if missing else "none") + "\n")
-          PY
+          python3 scripts/release-store-gates.py "$GITHUB_OUTPUT"
 
       - name: Report platform store credential gates
         env:
@@ -164,6 +140,7 @@ jobs:
             echo '### Automatic store update readiness'
             echo "Store channels missing configuration: \`$MISSING_CHANNELS\`."
             echo 'The production web/PWA release already updates from the same commit. Store jobs publish only after their official credentials and signing material are configured.'
+            echo 'Chrome Store publishing also requires the explicit repository variable `PDAO_CHROME_STORE_PUBLISH=true`; with the default unset/false value, the verified package is retained and submission is skipped.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   web_release:
