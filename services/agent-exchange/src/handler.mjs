@@ -3252,8 +3252,9 @@ function errorResponse(error) {
       error: status === 402 ? "payment_required" : "request_failed",
       message,
       ...(privatePayCode ? { code: error.code } : {}),
-      ...(error.code === "PRIVATEPAY_PRIVATE_BALANCE_REJECTED" && Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
-      ...(error.code === "PRIVATEPAY_PRIVATE_BALANCE_REJECTED" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(error.provider_request_id || "")) ? { provider_request_id: error.provider_request_id } : {}),
       ...(privatePayCode && error.status && typeof error.status === "object" ? { privatepay_status: error.status } : {}),
       ...(error.payment_intent ? { payment_intent: error.payment_intent } : {}),
       ...(error.payment_id ? { payment_id: error.payment_id } : {}),
@@ -7188,6 +7189,7 @@ async function mcp(request, privatePayOnly = false) {
         ...(/^PRIVATEPAY_[A-Z0-9_]+$/.test(String(error.code || "")) ? { code: error.code } : {}),
         ...(Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
         ...(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+        ...(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(error.provider_request_id || "")) ? { provider_request_id: error.provider_request_id } : {}),
         ...(error.upstreamStatus ? { upstreamStatus: error.upstreamStatus } : {}),
       };
       return json({
