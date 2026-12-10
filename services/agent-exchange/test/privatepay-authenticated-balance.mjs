@@ -14,8 +14,13 @@ const cfg = {
   privatePayPrivacyRail: "magicblock-private-ephemeral-rollup",
 };
 const signature = Buffer.alloc(64, 1).toString("base64");
-function reply(status, body) {
-  return { status, ok: status >= 200 && status < 300, async json() { return body; } };
+function reply(status, body, headers = {}) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get(name) { return headers[name.toLowerCase()] || null; } },
+    async json() { return body; },
+  };
 }
 
 test("MagicBlock challenge is wallet-bound, read-only and Mainnet Private only", async () => {
@@ -84,9 +89,22 @@ test("invalid, unsigned and failed wallet logins never produce a private read", 
     error => error.code === "PRIVATEPAY_AUTH_SIGNATURE_INVALID");
   assert.equal(calls, 0);
   await assert.rejects(readAuthenticatedPrivatePayBalance(cfg, { wallet, challenge: "nonce", signature },
-    async () => { calls += 1; return reply(401, { error: "invalid_auth" }); }),
-    error => error.code === "PRIVATEPAY_AUTH_LOGIN_REJECTED");
+    async () => { calls += 1; return reply(401, { error: { code: "invalid_auth", message: "sensitive-provider-body" } }, { "x-request-id": "mb-req_123" }); }),
+    error => error.code === "PRIVATEPAY_AUTH_LOGIN_REJECTED"
+      && error.statusCode === 403
+      && error.provider_status === 401
+      && error.provider_error_code === "invalid_auth"
+      && error.provider_request_id === "mb-req_123"
+      && !JSON.stringify(error).includes("sensitive-provider-body"));
   assert.equal(calls, 1);
+});
+
+test("MagicBlock login diagnostics reject unsafe provider values", async () => {
+  await assert.rejects(
+    readAuthenticatedPrivatePayBalance(cfg, { wallet, challenge: "nonce", signature }, async () =>
+      reply(401, { code: "secret value with spaces" }, { "x-request-id": "bad/request-id" })),
+    error => error.provider_error_code === null && error.provider_request_id === null,
+  );
 });
 
 test("merchant checkout validates treasury payTo before signing and surfaces private balance button", async () => {

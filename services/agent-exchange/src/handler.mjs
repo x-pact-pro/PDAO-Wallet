@@ -1385,6 +1385,7 @@ function serviceExample(service) {
   return { record: { claim: "example" } };
 }
 const ADDRESS_PATTERN = "^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$";
+const VERIFICATION_ADDRESS_PATTERN = "^[1-9A-HJ-NP-Za-km-z]{32,44}$|^0x[0-9a-fA-F]{40}$";
 const NETWORK_SCHEMA = (service) => ({
   type: "string",
   enum: service.supportedNetworks || ["solana-mainnet-beta"],
@@ -1513,8 +1514,8 @@ function serviceInputSchema(service) {
     type: "object",
     properties: {
       network: NETWORK_SCHEMA(service),
-      mint: { type: "string", pattern: ADDRESS_PATTERN },
-      asset: { type: "string", pattern: ADDRESS_PATTERN },
+      mint: { type: "string", pattern: VERIFICATION_ADDRESS_PATTERN },
+      asset: { type: "string", pattern: VERIFICATION_ADDRESS_PATTERN },
       record: { type: "object" },
       expected_digest: { type: "string" },
     },
@@ -1621,6 +1622,27 @@ function validateServiceInput(serviceId, input = {}) {
   const solana = /^[1-9A-HJ-NP-Za-km-z]{32,88}$/;
   const evm = /^0x[0-9a-fA-F]{40}$/;
   const isEvm = ["ethereum-mainnet", "base-mainnet", "arbitrum-mainnet"].includes(network);
+  if (["verify.basic", "verify.deep"].includes(serviceId)) {
+    const allowed = new Set(["network", "mint", "asset", "record", "expected_digest"]);
+    if (Object.keys(input).some((key) => !allowed.has(key)))
+      throw new Error("verify input only accepts network, mint, asset, record, and expected_digest");
+    if (input.network !== undefined && typeof input.network !== "string")
+      throw new Error("network must be a supported network identifier");
+    if (input.expected_digest !== undefined && typeof input.expected_digest !== "string")
+      throw new Error("expected_digest must be a string");
+
+    const addressPattern = isEvm ? evm : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+    const addressLabel = isEvm ? "EVM" : "Solana";
+    for (const field of ["mint", "asset"]) {
+      if (Object.hasOwn(input, field) && (typeof input[field] !== "string" || !addressPattern.test(input[field])))
+        throw new Error(`valid ${addressLabel} ${field} address is required`);
+    }
+    if (Object.hasOwn(input, "record") && (!input.record || typeof input.record !== "object" || Array.isArray(input.record)))
+      throw new Error("record must be a JSON object");
+    if (!Object.hasOwn(input, "mint") && !Object.hasOwn(input, "asset") && !Object.hasOwn(input, "record"))
+      throw new Error("mint or record is required");
+    return;
+  }
   if (isEvm && !isEvmServiceSupported(serviceId) && !["verify.basic", "verify.deep", "decision.context", "receipt.verify", "agent.match", "intelligence.synthesize", "sponsored.discovery", "research.asset", "research.wallet", "wallet.bot.classify", "forensics.trace", "contract.explain", "contract.inspect", "launch.check", "transaction.explain", "anomaly.detect", "agent.research.report", "portfolio.intelligence", "market.snapshot"].includes(serviceId))
     throw new Error(`${serviceId} is not implemented on ${network}`);
   if (serviceId === "swap.quote") {
@@ -3230,8 +3252,9 @@ function errorResponse(error) {
       error: status === 402 ? "payment_required" : "request_failed",
       message,
       ...(privatePayCode ? { code: error.code } : {}),
-      ...(error.code === "PRIVATEPAY_PRIVATE_BALANCE_REJECTED" && Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
-      ...(error.code === "PRIVATEPAY_PRIVATE_BALANCE_REJECTED" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+      ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(error.provider_request_id || "")) ? { provider_request_id: error.provider_request_id } : {}),
       ...(privatePayCode && error.status && typeof error.status === "object" ? { privatepay_status: error.status } : {}),
       ...(error.payment_intent ? { payment_intent: error.payment_intent } : {}),
       ...(error.payment_id ? { payment_id: error.payment_id } : {}),
@@ -3690,7 +3713,7 @@ export async function executeService(id, input) {
       const evidence = await mintEvidence(config, mint);
       if (id === "verify.deep") {
         const sigs = await readRpc(config, "getSignaturesForAddress", [
-          input.mint,
+          mint,
           { limit: 50 },
         ]);
         evidence.recent_activity = sigs.result;
@@ -6562,18 +6585,7 @@ async function mcp(request, privatePayOnly = false) {
     privatepay_prepare: { type: "object", properties: { phase: { type: "string", enum: ["deposit", "transfer", "withdraw"], default: "transfer", description: "Unsigned wallet operation to prepare after the challenge: deposit into the private rail, private transfer, or withdrawal." }, request_id: { type: "string", pattern: "^pp_[a-f0-9]{32}$", description: "PrivatePAY request identifier returned by the challenge or checkout." }, payer: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$", description: "Wallet public key that will inspect and authorize the transaction." }, owner: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$", description: "Optional destination or balance owner public key." }, amount_base_units: { type: "string", pattern: "^[0-9]+$", description: "Token amount in base units." }, split: { type: "integer", minimum: 1, maximum: 15, description: "Optional private transfer split count, from one to fifteen." }, gasless: { type: "boolean", description: "Request the configured sponsored route when supported; the wallet still signs the returned transaction." } }, required: ["request_id", "amount_base_units"], additionalProperties: false, description: "Prepare an unsigned MagicBlock deposit, private transfer, or withdrawal for local wallet inspection and signing. PrivateDAO never receives a private key and this tool never broadcasts." },
     privatepay_verify: { type: "object", properties: { x402Version: { type: "integer", const: 2, description: "Must be x402 protocol version 2." }, paymentPayload: { type: "object", description: "The payer wallet's finalized x402 payment payload, including the accepted scheme and transaction proof." }, paymentRequirements: { type: "object", description: "The exact requirements returned by privatepay_challenge or privatepay_checkout; do not substitute a guessed amount or recipient." } }, required: ["x402Version", "paymentPayload", "paymentRequirements"], additionalProperties: false, description: "Verify an x402 v2 PrivatePAY payload against the exact challenge requirements through the configured facilitator. This is read-only, fail-closed, and returns redacted structured evidence; call it before privatepay_settle." },
     privatepay_settle: { type: "object", properties: { x402Version: { type: "integer", const: 2, description: "Must be x402 protocol version 2." }, paymentPayload: { type: "object", description: "The same finalized payer payload that passed privatepay_verify." }, paymentRequirements: { type: "object", description: "The unchanged requirements from the original PrivatePAY challenge." } }, required: ["x402Version", "paymentPayload", "paymentRequirements"], additionalProperties: false, description: "Settle an already authorized x402 v2 PrivatePAY payload through the configured facilitator and return redacted settlement evidence. Call privatepay_verify first; this is the only payment-moving PrivatePAY tool and may create a facilitator or on-chain settlement." },
-    verify_basic: {
-      type: "object",
-      properties: {
-        network: { type: "string", description: "Optional target network identifier." },
-        mint: { type: "string", description: "Solana mint address to inspect." },
-        asset: { type: "string", description: "Alias for mint." },
-        record: { type: "object", description: "Structured record to hash and verify." },
-        expected_digest: { type: "string", description: "Optional expected canonical digest." },
-      },
-      anyOf: [{ required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }],
-      additionalProperties: false,
-    },
+    verify_basic: serviceInputSchema(serviceById("verify.basic")),
     receipt_verify: {
       type: "object",
       properties: {
@@ -6620,7 +6632,7 @@ async function mcp(request, privatePayOnly = false) {
       description: "Read the current asynchronous request state, exact payment intent, result, or receipt reference. This is free and never retries or charges a payment.",
     },
     cancel_job: { type: "object", properties: { job_id: { type: "string", pattern: "^job_[A-Za-z0-9-]+$", description: "The unpaid pending request to cancel." }, reason: { type: "string", maxLength: 240, description: "Optional operational reason recorded with the cancellation." } }, required: ["job_id"], additionalProperties: false, description: "Cancel an unpaid pending request before execution. This writes only cancellation state and never refunds or reverses a settled payment." },
-    verify_receipt: { type: "object", properties: { mode: { type: "string", enum: ["basic", "receipt"], default: "receipt", description: "Use basic for an asset/record check or receipt for an existing receipt." }, network: { type: "string", description: "Optional network identifier for the asset or receipt evidence." }, mint: { type: "string", description: "Solana mint for basic verification." }, asset: { type: "string", description: "Alias for mint." }, record: { type: "object", description: "Structured record for basic verification." }, receipt_id: { type: "string", pattern: "^rvr_[A-Za-z0-9]+$", description: "Receipt identifier to retrieve and verify." }, receipt: { type: "object", description: "Receipt returned by a completed job." }, expected_digest: { type: "string", description: "Optional digest that must match the canonical verified record." }, expected_hash: { type: "string", description: "Optional result hash that must match the receipt evidence." } }, anyOf: [{ required: ["receipt_id"] }, { required: ["receipt"] }, { required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }], additionalProperties: false, description: "Perform read-only verification or receipt retrieval. Use this instead of separate basic, receipt, and get-receipt tools; it never pays or executes a job." },
+    verify_receipt: { type: "object", properties: { mode: { type: "string", enum: ["basic", "receipt"], default: "receipt", description: "Use basic for an asset/record check or receipt for an existing receipt." }, ...serviceInputSchema(serviceById("verify.basic")).properties, receipt_id: { type: "string", pattern: "^rvr_[A-Za-z0-9]+$", description: "Receipt identifier to retrieve and verify." }, receipt: { type: "object", description: "Receipt returned by a completed job." }, expected_hash: { type: "string", description: "Optional result hash that must match the receipt evidence." } }, anyOf: [{ required: ["receipt_id"] }, { required: ["receipt"] }, { required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }], additionalProperties: false, description: "Perform read-only verification or receipt retrieval. Use this instead of separate basic, receipt, and get-receipt tools; it never pays or executes a job." },
     get_receipt: {
       type: "object",
       properties: { receipt_id: { type: "string", pattern: "^rvr_[A-Za-z0-9]+$", description: "Receipt identifier returned by job_status or a completed request." } },
@@ -7042,7 +7054,11 @@ async function mcp(request, privatePayOnly = false) {
       else if (name === "verify_receipt") {
         if (a.receipt_id) result = publicPrivatePayReceipt(await (await store()).get("Receipts", a.receipt_id));
         else if (a.receipt) result = await executeService("receipt.verify", a);
-        else result = await executeService("verify.basic", a);
+        else {
+          const { mode: _mode, ...basicInput } = a;
+          validateServiceInput("verify.basic", basicInput);
+          result = await executeService("verify.basic", basicInput);
+        }
       }
       else if (name === "cancel_job") result = await cancelJob(a.job_id, a.reason);
       else if (name === "exchange_overview") result = {
@@ -7100,8 +7116,10 @@ async function mcp(request, privatePayOnly = false) {
         receipt: `GET https://${config.domain}/api/receipts/{receiptId}`,
         retry: "Retry 429 and transient 503 responses with backoff; correct 400 input errors; do not repeat a payment signature; HTTP 409 recovery_required is terminal for automatic execution and must not replay the service.",
       };
-      else if (name === "verify_basic")
+      else if (name === "verify_basic") {
+        validateServiceInput("verify.basic", a);
         result = await executeService("verify.basic", a);
+      }
       else if (name === "receipt_verify")
         result = await executeService("receipt.verify", a);
       else if (name === "create_paid_job") {
@@ -7171,6 +7189,7 @@ async function mcp(request, privatePayOnly = false) {
         ...(/^PRIVATEPAY_[A-Z0-9_]+$/.test(String(error.code || "")) ? { code: error.code } : {}),
         ...(Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
         ...(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
+        ...(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(error.provider_request_id || "")) ? { provider_request_id: error.provider_request_id } : {}),
         ...(error.upstreamStatus ? { upstreamStatus: error.upstreamStatus } : {}),
       };
       return json({

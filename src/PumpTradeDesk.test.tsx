@@ -6,13 +6,14 @@ const mint = 'D6Qn4GGYgrZsJ9WBS4w1rNe7eHjg4pdfkWkkscvXpump'
 const payer = '11111111111111111111111111111111'
 const expiresAt = 1_800_000_025_000
 const quote: PumpDeskQuote = {
-  selection: { mint, payer, side: 'buy', amount: '0.000000001' },
+  selection: { mint, payer, side: 'buy', amount: '0.000000001', slippageMode: 'auto' },
   expiresAt,
   route: 'Pump bonding curve',
   input: { units: 1n, decimals: 9, asset: 'SOL' },
   output: { units: 844n, decimals: 6, asset: 'token' },
   minimum: { units: 836n, decimals: 6, asset: 'token' },
   slippageBps: 100,
+  priceImpactBps: 125,
   fees: [{ label: 'Network fee ceiling', amount: { units: 5000n, decimals: 9, asset: 'SOL' } }],
 }
 
@@ -20,7 +21,7 @@ describe('PumpTradeDesk review', () => {
   it('renders the user-selected mint, wallet, exact raw amounts, minimum and fee ceiling', () => {
     const html = renderToStaticMarkup(<PumpTradeQuoteDetails quote={quote} expired={false} />)
     for (const text of [mint, payer, quote.route, '0.000000001 SOL', '0.000844 tokens',
-      '0.000836 tokens', '1%', 'Network fee ceiling', '0.000005 SOL']) {
+      '0.000836 tokens', '1.00%', '1.25%', 'PDAO Auto policy', 'Network fee ceiling', '0.000005 SOL']) {
       expect(html).toContain(text)
     }
     expect(html).not.toContain('This quote expired')
@@ -35,7 +36,7 @@ describe('PumpTradeDesk review', () => {
 
   it('requires the current tolerance to match the selected and prepared quote', () => {
     for (const slippageBps of [0, 50, 100] as const) {
-      const selection = { ...quote.selection, slippageBps }
+      const selection = { ...quote.selection, slippageMode: 'manual' as const, slippageBps }
       const reviewed = { ...quote, selection, slippageBps }
       expect(pumpTradeReviewCurrent(reviewed, selection, expiresAt - 1)).toBe(true)
       const changed = slippageBps === 0 ? 50 : 0
@@ -67,7 +68,7 @@ describe('PumpTradeDesk review', () => {
   it.each([
     { mint: 'different' }, { payer: 'different' }, { side: 'sell' as const }, { amount: '0.000000002' },
   ])('invalidates authority when the selection changes: %o', change => {
-    expect(pumpTradeReviewCurrent(quote, { ...quote.selection, ...change }, expiresAt - 1)).toBe(false)
+    expect(pumpTradeReviewCurrent(quote, { ...quote.selection, slippageMode: 'manual', ...change }, expiresAt - 1)).toBe(false)
   })
 
   it('offers the wallet route without preparing, signing or submitting on the initial render', () => {
@@ -77,9 +78,10 @@ describe('PumpTradeDesk review', () => {
     expect(html).toContain('Restore a PDAO wallet')
     expect(html).toContain('Connect another wallet')
     expect(html).toContain('Amount in SOL')
-    expect(html).toContain('aria-label="Pump price protection"')
-    expect(html).toContain('min="0" max="9990" step="1"')
-    expect(html).toContain('value="50"')
+    expect(html).toContain('Auto · PDAO policy')
+    expect(html).toContain('not a Pump.fun or Jupiter standard')
+    expect(html).not.toContain('max="9990"')
+    expect(html).toContain('checked=""')
     expect(html).not.toMatch(/Approve in wallet|Solscan|Ask PDAO to review/)
     for (const call of Object.values(adapter)) expect(call).not.toHaveBeenCalled()
   })

@@ -628,6 +628,23 @@ function readResponseHeader(response, name) {
   return headers[name] || headers[name.toLowerCase()] || headers[name.toUpperCase()] || "";
 }
 
+function safeProviderRequestId(response) {
+  const candidate = String(
+    readResponseHeader(response, "x-request-id")
+      || readResponseHeader(response, "request-id")
+      || readResponseHeader(response, "x-correlation-id")
+      || "",
+  ).trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(candidate) ? candidate : null;
+}
+
+function safeProviderErrorCode(payload) {
+  const candidate = payload?.error?.code ?? payload?.code ?? payload?.errorCode ?? payload?.error_code;
+  return typeof candidate === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(candidate)
+    ? candidate
+    : null;
+}
+
 function providerStatusCode(status) {
   const value = Number(status);
   return [202, 400, 401, 409, 503].includes(value) ? value : 503;
@@ -753,8 +770,18 @@ export async function readAuthenticatedPrivatePayBalance(config, input = {}, fet
   } catch {
     throw Object.assign(new Error("MagicBlock private authorization is unavailable"), { statusCode: 503, code: "PRIVATEPAY_AUTH_LOGIN_UNAVAILABLE" });
   }
-  if (!loginResponse.ok)
-    throw Object.assign(new Error("MagicBlock rejected wallet authorization"), { statusCode: 403, code: "PRIVATEPAY_AUTH_LOGIN_REJECTED", provider_status: loginResponse.status });
+  if (!loginResponse.ok) {
+    // Retain only an allowlisted machine code and request ID so provider support
+    // can trace a rejection. Never return or log the raw response body.
+    const providerPayload = await loginResponse.json().catch(() => ({}));
+    throw Object.assign(new Error("MagicBlock rejected wallet authorization"), {
+      statusCode: 403,
+      code: "PRIVATEPAY_AUTH_LOGIN_REJECTED",
+      provider_status: loginResponse.status,
+      provider_error_code: safeProviderErrorCode(providerPayload),
+      provider_request_id: safeProviderRequestId(loginResponse),
+    });
+  }
   const login = await loginResponse.json().catch(() => ({}));
   const token = typeof login.token === "string" ? login.token : "";
   if (!token || token.length > 8192 || /[\r\n]/.test(token))
@@ -771,9 +798,7 @@ export async function readAuthenticatedPrivatePayBalance(config, input = {}, fet
     // Preserve only an allowlisted machine-readable error code. Never disclose
     // wallet-private provider responses, bearer tokens, signatures or challenges.
     const providerPayload = await balanceResponse.json().catch(() => ({}));
-    const candidateCode = providerPayload?.error?.code ?? providerPayload?.code ?? providerPayload?.errorCode ?? providerPayload?.error_code;
-    const providerErrorCode = typeof candidateCode === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(candidateCode)
-      ? candidateCode : null;
+    const providerErrorCode = safeProviderErrorCode(providerPayload);
     throw Object.assign(new Error(
       balanceResponse.status === 400
         ? "MagicBlock rejected this wallet's private-balance account query. Reconcile the existing delegated account; do not make another deposit."
@@ -783,6 +808,7 @@ export async function readAuthenticatedPrivatePayBalance(config, input = {}, fet
       code: "PRIVATEPAY_PRIVATE_BALANCE_REJECTED",
       provider_status: balanceResponse.status,
       provider_error_code: providerErrorCode,
+      provider_request_id: safeProviderRequestId(balanceResponse),
     });
   }
   const balance = await balanceResponse.json().catch(() => ({}));

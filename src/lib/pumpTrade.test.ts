@@ -3,7 +3,8 @@ import { PublicKey, TransactionMessage, VersionedTransaction, type AccountInfoWi
 import bs58 from 'bs58'
 import { expect, it, vi } from 'vitest'
 import { bytesToNativeBase64 } from './nativeSend'
-import { PUMP, PUMP_FEES, pumpUnits, quotePumpCurve, type PumpSelection, type PumpSlippageBps } from './pumpCurve'
+import { PUMP, PUMP_FEES, PUMP_AUTO_MAX_SLIPPAGE_BPS, PUMP_MAX_SLIPPAGE_BPS,
+  pumpUnits, quotePumpCurve, recommendPumpSlippageBps, type PumpSelection, type PumpSlippageBps } from './pumpCurve'
 import { createPumpTradeAdapter, describePumpPriceReview } from './pumpTrade'
 import { SOL_MINT } from './jupiterOrder'
 import type { PreparedSolanaTransaction } from './walletVault'
@@ -27,13 +28,16 @@ const tokenAccount = (owner: PublicKey) => {
 const state = { virtualTokens: 1_000_000_000_000_000n, virtualSol: 30_000_000_000n,
   realTokens: 800_000_000_000_000n, realSol: 10_000_000_000n, protocol: 100n, creator: 25n }
 
-async function fixture({ side = 'buy', slippageBps, missingAta = false, simulatedMismatch = false, maliciousOwner = false, complete = false }:
-  { side?: PumpSelection['side']; slippageBps?: PumpSlippageBps; missingAta?: boolean; simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean } = {}) {
+async function fixture({ side = 'buy', slippageMode = 'manual', slippageBps, missingAta = false, simulatedMismatch = false, maliciousOwner = false, complete = false }:
+  { side?: PumpSelection['side']; slippageMode?: 'auto' | 'manual'; slippageBps?: PumpSlippageBps; missingAta?: boolean; simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean } = {}) {
   const payer = new PublicKey(await getPublicKeyAsync(seed))
   const [curve] = await PublicKey.findProgramAddress([new TextEncoder().encode('bonding-curve'), mint.toBytes()], PUMP)
-  const selection = { payer: payer.toBase58(), mint: mint.toBase58(), side, amount: side === 'buy' ? '0.010000000' : '100', slippageBps }
+  const selection = { payer: payer.toBase58(), mint: mint.toBase58(), side, amount: side === 'buy' ? '0.010000000' : '100',
+    slippageMode, ...(slippageMode === 'manual' && slippageBps !== undefined ? { slippageBps } : {}) }
   const amount = pumpUnits(selection.amount, side === 'buy' ? 9 : 6)
-  const economics = quotePumpCurve(amount, side, state, slippageBps)
+  const zeroTolerance = quotePumpCurve(amount, side, state, 0)
+  const effectiveSlippage = slippageMode === 'auto' ? recommendPumpSlippageBps(zeroTolerance.priceImpactBps) : slippageBps
+  const economics = quotePumpCurve(amount, side, state, effectiveSlippage)
   const mintData = new Uint8Array(82); mintData[44] = 6; mintData[45] = 1
   const curveData = new Uint8Array(166)
   curveData.set([23, 183, 248, 55, 96, 216, 172, 96]); curveData[48] = Number(complete); curveData.set(key(58).toBytes(), 49)
@@ -86,7 +90,7 @@ async function fixture({ side = 'buy', slippageBps, missingAta = false, simulate
   return { adapter, rpc, selection, execution, economics, amount, storage, advance: () => { now += 25_000 } }
 }
 
-const choices = [0, 50, 100, 250, 500, 9990, undefined] as const
+const choices = [0, 50, 100, 250, PUMP_MAX_SLIPPAGE_BPS, undefined] as const
 const terms = (['buy', 'sell'] as const).flatMap(side => choices.map(slippageBps => ({ side, slippageBps })))
 it.each(terms)('builds and simulates a $side instruction with the selected $slippageBps bps', async ({ side, slippageBps }) => {
   const fx = await fixture({ side, slippageBps, missingAta: side === 'buy' })
@@ -95,6 +99,7 @@ it.each(terms)('builds and simulates a $side instruction with the selected $slip
   expect(quote.route).toBe('Pump.fun bonding curve')
   expect(quote.input.units).toBe(fx.amount)
   expect(quote.output.units).toBe(fx.economics.out)
+  expect(quote.priceImpactBps).toBe(fx.economics.priceImpactBps)
   expect(quote.slippageBps).toBe(slippageBps ?? 100)
   const numerator = quote.output.units * BigInt(10_000 - (slippageBps ?? 100))
   expect(quote.minimum.units * 10_000n >= numerator).toBe(true)
@@ -136,7 +141,28 @@ it('rejects unowned or completed curves, unusable simulation and amounts above r
   for (const invalid of [-1, 9991, 10000, 1.5, '50', null]) {
     expect(() => quotePumpCurve(10_000_000n, 'buy', state, invalid as PumpSlippageBps)).toThrow(/tolerance/)
   }
+  expect(() => quotePumpCurve(10_000_000n, 'buy', state, PUMP_MAX_SLIPPAGE_BPS + 1)).toThrow(/500 basis points/)
   expect(() => pumpUnits('1.0000000001', 9)).toThrow(/decimal/)
+})
+
+it('applies a bounded deterministic PDAO Auto policy to the current curve quote', async () => {
+  expect(recommendPumpSlippageBps(0)).toBe(50)
+  expect(recommendPumpSlippageBps(100)).toBe(60)
+  expect(recommendPumpSlippageBps(1_000)).toBe(150)
+  expect(recommendPumpSlippageBps(50_000)).toBe(PUMP_AUTO_MAX_SLIPPAGE_BPS)
+  expect(() => recommendPumpSlippageBps(-1)).toThrow(/non-negative/)
+
+  const fx = await fixture({ slippageMode: 'auto', missingAta: true })
+  const quote = await fx.adapter.quote(fx.selection, signal)
+  expect(quote.selection).toMatchObject({ slippageMode: 'auto' })
+  expect(quote.selection.slippageBps).toBeUndefined()
+  expect(quote.slippageBps).toBe(recommendPumpSlippageBps(quote.priceImpactBps))
+  expect(quote.slippageBps).toBeGreaterThanOrEqual(50)
+  expect(quote.slippageBps).toBeLessThanOrEqual(PUMP_AUTO_MAX_SLIPPAGE_BPS)
+  expect(quote.minimum.units).toBe(quote.output.units - quote.output.units * BigInt(quote.slippageBps) / 10_000n)
+  const trade = TransactionMessage.decompile(fx.rpc.simulateTransaction.mock.calls[0][0].message).instructions.at(-1)!
+  expect(new DataView(trade.data.buffer, trade.data.byteOffset).getBigUint64(16, true)).toBe(quote.minimum.units)
+  expect(fx.rpc.sendRawTransaction).not.toHaveBeenCalled()
 })
 
 it.each(['buy', 'sell'] as const)('reopens the original %s price and signed message hash after a lost submission response', async side => {
