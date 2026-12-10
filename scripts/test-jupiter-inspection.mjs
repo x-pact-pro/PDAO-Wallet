@@ -88,8 +88,12 @@ for (const fixture of fixtures) {
   const roundedProviderMinimum = BigInt(params.order.otherAmountThreshold) - 1n
   assert.equal(readJupiterIntent({ ...params.order, otherAmountThreshold: String(roundedProviderMinimum) }, params.selection, 100)
     .minimumOutput, params.intent.minimumOutput)
+  const roundedUpIntent = readJupiterIntent({ ...params.order,
+    otherAmountThreshold: String(params.intent.minimumOutput + 1n) }, params.selection, 100)
+  assert.equal(roundedUpIntent.minimumOutput, params.intent.minimumOutput)
+  await inspectJupiterSwap({ ...params, intent: roundedUpIntent })
   assert.throws(() => readJupiterIntent({ ...params.order,
-    otherAmountThreshold: String(params.intent.minimumOutput + 1n) }, params.selection, 100), /above the signed route minimum/)
+    otherAmountThreshold: String(params.intent.quotedOutput + 1n) }, params.selection, 100), /above its quoted output/)
   assert.throws(() => readJupiterIntent({ ...params.order, swapMode: 'ExactOut' }, params.selection, 100), /ExactIn/)
   assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 101 }, params.selection, 100), /swap fee/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, inputAmount: params.intent.inputAmount - 1n } }), /Jupiter instruction amount|wraps more SOL/)
