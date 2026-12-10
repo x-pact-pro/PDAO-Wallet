@@ -120,6 +120,10 @@ it('allows artwork from wallet and token providers and rejects DEX or arbitrary 
   expect(tokenImageUrl('https://static.jup.ag/token.png')).toBe('https://static.jup.ag/token.png')
   expect(tokenImageUrl('https://static.datapi.jup.ag/token-icons/token.webp'))
     .toBe('https://static.datapi.jup.ag/token-icons/token.webp')
+  const trustWalletLogo = 'https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48/logo.png'
+  expect(tokenImageUrl(trustWalletLogo)).toBe(trustWalletLogo)
+  expect(tokenImageUrl('https://raw.githubusercontent.com/attacker/repo/master/token.png')).toBeUndefined()
+  expect(tokenImageUrl('https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/not-an-address/logo.png')).toBeUndefined()
   expect(tokenImageUrl('https://cdn.helius-rpc.com/cdn-cgi/image//https://assets.example/token.png')).toBeUndefined()
   expect(tokenImageUrl('https://cdn.dexscreener.com/cms/images/token.png')).toBeUndefined()
   expect(tokenImageUrl('https://api.geckoterminal.com/token.png')).toBeUndefined()

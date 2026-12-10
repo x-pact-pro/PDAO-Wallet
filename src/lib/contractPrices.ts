@@ -40,6 +40,8 @@ export function tokenImageUrl(value: unknown): string | undefined {
         /^\/coins\/images\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(url.pathname) && !url.search) return url.href
     if ((url.hostname === 'static.jup.ag' || url.hostname === 'img.jup.ag' ||
         url.hostname === 'static.datapi.jup.ag') && !url.port) return url.href
+    if (url.origin === 'https://raw.githubusercontent.com' && !url.search &&
+        /^\/trustwallet\/assets\/master\/blockchains\/[a-z0-9_-]+\/assets\/0x[0-9a-fA-F]{40}\/logo\.png$/.test(url.pathname)) return url.href
     if (url.origin === 'https://static.alchemyapi.io' &&
         /^\/images\/assets\/[A-Za-z0-9/_-]+(?:\.[A-Za-z0-9]+)?$/.test(url.pathname) && !url.search) return url.href
   } catch { /* Invalid artwork is omitted; token identity remains usable. */ }
