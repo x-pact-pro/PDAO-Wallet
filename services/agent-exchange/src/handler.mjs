@@ -930,7 +930,8 @@ function openapi() {
     "/api/products": { get: { operationId: "products" } },
     "/api/products/{productId}/quote": { post: { operationId: "productQuote" } },
     "/api/pricing": { get: { operationId: "pricing" } },
-    "/api/jobs": { post: { operationId: "createJob", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateJobRequest" } } } } } },
+    "/api/jobs/privatepay/idempotency": { get: { operationId: "privatePayJobIdempotency", responses: { "200": { description: "First-party PrivatePAY keyed checkout capability" } } } },
+    "/api/jobs": { post: { operationId: "createJob", parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe first-party PrivatePAY job creation. Reuse only with the same payer and request terms." } }], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateJobRequest" } } } } } },
     "/api/checkout/batch": { post: { operationId: "createBatchCheckout", description: "Create one quote for up to ten first-party services; payment remains finalized USDC on Solana Mainnet.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["items"], properties: { items: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", required: ["service_id", "input"], properties: { service_id: { type: "string" }, input: { type: "object" } }, additionalProperties: false } } }, additionalProperties: false } } } } } },
     "/api/jobs/{jobId}": { get: { operationId: "jobStatus", parameters: [{ $ref: "#/components/parameters/JobId" }], responses: { "200": { description: "Current job status" }, "409": { description: "Job requires non-replaying recovery" } } } },
     "/api/jobs/{jobId}/payment": { post: { operationId: "submitPayment", parameters: [{ $ref: "#/components/parameters/JobId" }], responses: { "200": { description: "Payment accepted or job completed" }, "202": { description: "Payment verification or processing is still in progress" }, "409": { description: "Payment was accepted but execution requires non-replaying recovery" } }, requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentRequest" } } } } } },
@@ -1738,10 +1739,6 @@ if(holderButton)holderButton.onclick=async()=>{holderButton.disabled=true;try{le
 if(payButton)payButton.onclick=async()=>{payButton.disabled=true;try{if(!jobId)throw new Error("Get a quote first");if(!payerAddress){if(!connectButton)throw new Error("Connect a Solana wallet first");await connectButton.onclick();if(!payerAddress)throw new Error("Wallet connection was not approved");}const payer=payerAddress,builtResponse=await fetch("/api/jobs/"+encodeURIComponent(jobId)+"/payment-transaction",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({payer})}),built=await builtResponse.json();if(!builtResponse.ok||!built.recentBlockhash)throw new Error(built.message||"payment transaction unavailable");const web3=await import("/assets/browser/solana-web3.mjs"),spl=await import("/assets/browser/spl-token.mjs"),payerKey=new web3.PublicKey(payer),mint=new web3.PublicKey(built.mint),source=new web3.PublicKey(built.sourceTokenAccount),destination=new web3.PublicKey(built.treasuryTokenAccount),owner=new web3.PublicKey(built.treasuryOwner),tx=new web3.Transaction();tx.add(spl.createAssociatedTokenAccountIdempotentInstruction(payerKey,destination,owner,mint,spl.TOKEN_PROGRAM_ID,spl.ASSOCIATED_TOKEN_PROGRAM_ID),spl.createTransferCheckedInstruction(source,mint,destination,payerKey,BigInt(built.amountBaseUnits),6,[],spl.TOKEN_PROGRAM_ID),new web3.TransactionInstruction({programId:new web3.PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),keys:[{pubkey:payerKey,isSigner:true,isWritable:false}],data:new TextEncoder().encode(built.paymentReference)}));tx.feePayer=payerKey;tx.recentBlockhash=built.recentBlockhash;const sent=await window.solana.signAndSendTransaction(tx);paymentSignature=sent.signature;show({status:"payment_submitted",signature:paymentSignature,message:"Payment submitted. Waiting for finalized backend verification. Do not submit another payment."});let result;for(let attempt=0;attempt<20;attempt++){const response=await fetch("/api/jobs/"+encodeURIComponent(jobId)+"/payment",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signature:paymentSignature})});result=await response.json();if(response.ok&&result.receipt)break;if(response.status===409){show(result);return}if(!response.ok&&response.status!==202)throw new Error(result.message||result.error||"payment verification failed");await new Promise(resolve=>setTimeout(resolve,3000))}show(result)}catch(error){show("PAYMENT ERROR: "+(error.message||String(error)))}finally{payButton.disabled=false}};
 </script></section>`.replace("Your wallet signs either the access message first or the exact quoted USDC transaction.", "Your wallet signs the access message first or signs the exact quoted transaction (USDC on Solana Mainnet).");
 }
-function privatePayCheckoutPage() {
-  return `<section class="panel checkout" style="margin-top:14px;border-color:#b9dfcf;background:#f5fcf8" aria-labelledby="service-checkout-title"><p class="eyebrow" style="color:#087f5b">PrivatePAY x402 · private settlement</p><h2 id="service-checkout-title">Approve private payment access</h2><p class="muted">Private settlement requires a wallet holding at least $25 of PDAO. The private fee is 1% of the quoted USDC amount, with a $0.05 equivalent minimum, split 50% burned and 50% sent to the treasury. Public USDC services do not require PDAO.</p><label for="privatePayAmount" style="display:block;margin-top:16px;font-weight:750">Quoted service amount (USDC)</label><input id="privatePayAmount" value="0.50" inputmode="decimal" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:1.05rem"><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button id="privatePayChallenge" class="button" type="button">Connect wallet and prepare private fee</button><a class="button" href="/mcp" style="background:#fff;color:#071a32;border:1px solid #dbe5ef">Connect an agent</a></div><pre id="servicePaymentStatus" aria-live="polite" style="margin-top:14px">Your wallet remains local. No private key is requested.</pre><script>const button=document.querySelector('#privatePayChallenge'),amount=document.querySelector('#privatePayAmount'),status=document.querySelector('#servicePaymentStatus');const units=()=>{const value=Number(String(amount.value).trim());if(!Number.isFinite(value)||value<=0)throw Error('Enter a positive USDC amount');return {value,units:String(Math.round(value*1000000))}};const decodeBase64=value=>Uint8Array.from(atob(value),char=>char.charCodeAt(0));button.onclick=async()=>{button.disabled=true;try{const provider=window.solana||window.solflare?.solana;if(!provider)throw Error('Install Phantom, Solflare, or another Solana wallet');const connected=await provider.connect(),payer=connected.publicKey.toString(),v=units();const reqResponse=await fetch('/api/privatepay/x402/requirements',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({payer,resource:location.origin+'/services/privatepay-x402',provider_id:'privatepay.x402',amount_base_units:v.units})}),req=await reqResponse.json();if(!reqResponse.ok)throw Error(req.message||req.error||'PDAO entry requirement was not met');const fee=req.pdao||req.requirements?.accepts?.[0]?.extra||{};const builtResponse=await fetch('/api/privatepay/x402/pdao-fee/transaction',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({payer,resource:location.origin+'/services/privatepay-x402',provider_id:'privatepay.x402',amount_base_units:v.units,request_id:req.request_id,pdao_fee_base_units:fee.fee_base_units})}),built=await builtResponse.json();if(!builtResponse.ok)throw Error(built.message||built.error||'PDAO fee transaction unavailable');const web3=await import('/assets/browser/solana-web3.mjs'),tx=web3.Transaction.from(decodeBase64(built.transaction_base64));tx.feePayer=new web3.PublicKey(payer);tx.recentBlockhash=built.recent_blockhash;const sent=await provider.signAndSendTransaction(tx);const x402Response=await fetch('/api/privatepay/x402',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({payer,resource:location.origin+'/services/privatepay-x402',provider_id:'privatepay.x402',amount_base_units:v.units,pdao_fee_signature:sent.signature})}),x402=await x402Response.json();status.textContent=JSON.stringify({status:'pdao_fee_finalized_or_submitted',pdao_fee_signature:sent.signature,pdao_fee:{fee_base_units:fee.fee_base_units,fee_split:fee.fee_split||'50_burn_50_treasury'},x402_status:x402Response.status,payment_required:x402Response.headers.get('PAYMENT-REQUIRED')||null,next:'Use an x402-compatible agent or client to sign the exact USDC credential and retry with this payer and pdao_fee_signature.',details:x402},null,2)}catch(error){status.textContent='PRIVATE PAYMENT ERROR: '+(error.message||String(error))}finally{button.disabled=false}};</script></section>`;
-}
-
   function privatePayCheckoutPageFixed() {
   return `<section class="panel checkout" style="margin-top:14px;border-color:#b9dfcf;background:#f5fcf8" aria-labelledby="service-checkout-title"><p class="eyebrow" style="color:#087f5b">PrivatePAY x402 · private settlement</p><h2 id="service-checkout-title">Pay privately with your wallet</h2><p class="muted">Choose a browser or mobile wallet, review the exact MagicBlock transaction, sign it locally, and receive the settlement result. PDAO holder access is optional and never blocks payment.</p><label for="privatePayAmount" style="display:block;margin-top:16px;font-weight:750">Service amount (USDC)</label><input id="privatePayAmount" value="0.50" inputmode="decimal" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:1.05rem"><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button id="privatePayPay" class="button" type="button">Choose wallet and pay</button><a class="button" href="/mcp" style="background:#fff;color:#071a32;border:1px solid #dbe5ef">Connect an agent</a></div><div id="privatePayWallets" hidden style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid #dbe5ef;border-radius:12px;background:#fff"><strong style="width:100%">Choose a Solana wallet</strong></div><pre id="servicePaymentStatus" aria-live="polite" style="margin-top:14px">Ready. No wallet connection or payment has been requested.</pre><script type="module">
 const button=document.querySelector('#privatePayPay'),amount=document.querySelector('#privatePayAmount'),status=document.querySelector('#servicePaymentStatus'),walletBox=document.querySelector('#privatePayWallets'),balanceBox=document.querySelector('#privatePayWalletBalance'),privateBalanceBox=document.querySelector('#privatePayPrivateBalance'),readPrivateBalanceButton=document.querySelector('#privatePayReadPrivateBalance');let activePrivatePayWallet=null;
@@ -2013,9 +2010,6 @@ function serviceCheckoutPageV2(service) {
     return `<section class="panel checkout" style="margin-top:14px;border-color:#e2b04a;background:#fffaf0" aria-labelledby="service-checkout-title"><h2 id="service-checkout-title">PrivatePAY execution is activation-gated</h2><p class="muted">The public status and architecture are available for review. Payment execution remains disabled until the funded Mainnet privacy and x402 settlement evidence gates are independently verified.</p><p><a class="button" href="/api/privatepay/status" target="_blank" rel="noreferrer">View live readiness status <span aria-hidden="true">↗</span></a></p><pre id="servicePaymentStatus" aria-live="polite">No wallet connection, signature, or payment is requested while activation is gated.</pre></section>`;
   }
   if (service.id === PRIVATEPAY_SERVICE_ID) return privatePayCheckoutPageMagic();
-  if (service.id === PRIVATEPAY_SERVICE_ID) {
-    return `<section class="panel checkout" style="margin-top:14px;border-color:#b9dfcf;background:#f5fcf8" aria-labelledby="service-checkout-title"><p class="eyebrow" style="color:#087f5b">Live x402 rail</p><h2 id="service-checkout-title">Pay privately in a few steps</h2><p class="muted">Choose the service amount in USDC, review the fee, then request the exact payment instructions. Your wallet signs the payment; PrivateDAO never receives your private key.</p><div class="fee-strip"><b>Commercial terms</b><span>USDC on Solana Mainnet</span><span>PrivateDAO fee: ${config.privatePayFeeBps / 100}%</span><span>Minimum fee: ${config.privatePayMinimumFeeUsd.toFixed(2)} USDC</span><span>Private MagicBlock settlement</span></div><label for="privatePayAmount" style="display:block;margin-top:16px;font-weight:750">Amount for the service (USDC)</label><input id="privatePayAmount" value="0.50" inputmode="decimal" autocomplete="off" aria-describedby="privatePayAmountHelp" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:1.05rem"><p id="privatePayAmountHelp" class="muted" style="margin:6px 0 0">Enter a normal dollar amount. We calculate the blockchain units automatically.</p><p id="privatePayTotal" class="muted" style="margin:10px 0 0;font-weight:750">Service: 0.50 USDC · PrivateDAO fee: 0.05 USDC minimum · Estimated total: 0.55 USDC</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button id="privatePayChallenge" class="button" type="button">Get secure payment details</button><a class="button" href="/mcp" style="background:#fff;color:#071a32;border:1px solid #dbe5ef">Connect an agent</a></div><pre id="servicePaymentStatus" aria-live="polite" style="margin-top:14px">Step 1 of 2: review the amount, then request payment details.</pre><p class="muted">After this step, a compatible wallet or agent signs the exact payment and retries automatically with x402. The provider may observe authenticated payment metadata; network timing correlation remains possible.</p><script>const challengeButton=document.querySelector('#privatePayChallenge'),amountInput=document.querySelector('#privatePayAmount'),totalLine=document.querySelector('#privatePayTotal'),challengeStatus=document.querySelector('#servicePaymentStatus');const feeBps=${config.privatePayFeeBps},minimumFee=${config.privatePayMinimumFeeUsd};const amountToBaseUnits=()=>{const value=Number(String(amountInput.value).trim());if(!Number.isFinite(value)||value<=0)throw new Error('Enter a positive USDC amount');const units=Math.round(value*1000000);if(units<1)throw new Error('Enter a larger USDC amount');const fee=Math.max(value*feeBps/10000,minimumFee);return {value,units,fee,total:value+fee}};const refreshTotal=()=>{try{const v=amountToBaseUnits();totalLine.textContent='Service: '+v.value.toFixed(2)+' USDC · PrivateDAO fee: '+v.fee.toFixed(2)+' USDC · Estimated total: '+v.total.toFixed(2)+' USDC'}catch(error){totalLine.textContent=error.message}};amountInput.addEventListener('input',refreshTotal);refreshTotal();challengeButton.onclick=async()=>{challengeButton.disabled=true;challengeStatus.textContent='Step 2 of 2: requesting secure payment details…';try{const v=amountToBaseUnits();const response=await fetch('/api/privatepay/x402',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({resource:location.origin+'/services/privatepay-x402',provider_id:'privatepay.x402',amount_base_units:String(v.units)})});const payload=await response.json();challengeStatus.textContent=JSON.stringify({status:response.status,payment_required:response.headers.get('PAYMENT-REQUIRED')?'ready':'not returned',next:response.status===402?'Approve the exact amount in your wallet or connected agent, then retry the request.':'Review the returned status before continuing.',details:payload},null,2)}catch(error){challengeStatus.textContent='PAYMENT DETAILS ERROR: '+(error.message||String(error))}finally{challengeButton.disabled=false}};</script></section>`;
-  }
   const paid = Boolean(service.price), serviceId = JSON.stringify(service.id);
   const example = escapeHtml(JSON.stringify(serviceExample(service), null, 2));
   const subjectMode = ["wallet.intelligence", "wallet.bot.classify", "research.wallet", "forensics.trace"].includes(service.id) ? "wallet" : ["token.intelligence", "risk.score", "market.snapshot", "research.asset", "contract.explain", "contract.inspect", "launch.check"].includes(service.id) ? "asset" : null;
@@ -3247,11 +3241,12 @@ function errorResponse(error) {
   const status = Number.isFinite(rawStatus) && rawStatus > 0 ? rawStatus : upstreamFailure ? 502 : 400;
   const message = publicErrorMessage(error);
   const privatePayCode = /^PRIVATEPAY_[A-Z0-9_]+$/.test(String(error?.code || ""));
+  const publicCode = privatePayCode || error?.code === "JOB_CREATE_CONFLICT";
   return json(
     {
       error: status === 402 ? "payment_required" : "request_failed",
       message,
-      ...(privatePayCode ? { code: error.code } : {}),
+      ...(publicCode ? { code: error.code } : {}),
       ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && Number.isInteger(error.provider_status) ? { provider_status: error.provider_status } : {}),
       ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(String(error.provider_error_code || "")) ? { provider_error_code: error.provider_error_code } : {}),
       ...( ["PRIVATEPAY_AUTH_LOGIN_REJECTED", "PRIVATEPAY_PRIVATE_BALANCE_REJECTED"].includes(error.code) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(error.provider_request_id || "")) ? { provider_request_id: error.provider_request_id } : {}),
@@ -3334,6 +3329,126 @@ function privatePayCommercialFee(amount, discountBps = 0) {
   const bps = Math.min(10000, Math.max(0, Number(discountBps) || 0));
   const baseFee = Math.max(config.privatePayMinimumFeeUsd, subtotal * config.privatePayFeeBps / 10000);
   return Number((baseFee * (1 - bps / 10000)).toFixed(6));
+}
+
+function privatePayBuyerPricing(job, quote, privatePayment, { seller = false, payer = "" } = {}) {
+  const accepted = privatePayment?.requirements?.accepts?.[0];
+  const toBaseUnits = (value) => String(Math.round(Number(value || 0) * 1e6));
+  const serviceSubtotal = toBaseUnits(quote.gross_amount);
+  const platformFee = toBaseUnits(quote.platform_fee_amount);
+  const processingFee = toBaseUnits(quote.processing_fee_amount);
+  const privatePayFee = toBaseUnits(quote.privatepay_fee_amount);
+  const total = String(quote.amountAtomic);
+  const summed = BigInt(serviceSubtotal) + BigInt(platformFee) + BigInt(processingFee) + BigInt(privatePayFee);
+  if (!accepted || summed !== BigInt(total) || !privatePayment.request_id || !privatePayment.checkout_id)
+    throw Object.assign(new Error("PrivatePAY buyer pricing does not match the service quote"), { statusCode: 503, code: "PRIVATEPAY_PRICING_MISMATCH" });
+
+  const terms = {
+    version: 1,
+    job_id: job.id,
+    request_id: privatePayment.request_id,
+    quote_id: quote.quote_id,
+    payment_id: String(accepted.extra?.paymentId || privatePayment.checkout_id),
+    service_id: job.service_id,
+    input_hash: job.input_hash,
+    payer: String(accepted.extra?.payer || payer).trim(),
+    pay_to: String(accepted.payTo || ""),
+    currency: "USDC",
+    network: "solana-mainnet-beta",
+    mint: String(accepted.asset || ""),
+    service_subtotal_base_units: serviceSubtotal,
+    platform_fee_base_units: platformFee,
+    processing_fee_base_units: processingFee,
+    privatepay_fee_base_units: privatePayFee,
+    total_base_units: total,
+    treasury_base_units: seller ? (BigInt(platformFee) + BigInt(privatePayFee)).toString() : total,
+    challenge_hash: digest(privatePayment.requirements),
+  };
+  return { ...terms, pricing_digest: digest(terms) };
+}
+
+const privatePayIdempotencyKeyPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function privatePayJobIdempotencyFingerprint({ serviceId, input, payer, access }) {
+  return digest({
+    version: 1,
+    service_id: serviceId,
+    input_hash: digest(input),
+    payer: String(payer || "").trim(),
+    access_hash: access ? digest(access) : null,
+  });
+}
+
+function privatePayRequiredError(job) {
+  const error = new Error("PrivatePAY payment required");
+  error.statusCode = 402;
+  error.job_id = job.id;
+  error.request_id = job.privatepay_request_id;
+  error.payment_id = job.privatepay_checkout_id;
+  error.payment_required = job.privatepay_requirements;
+  error.payment_required_header = job.privatepay_payment_required_header;
+  error.quote = { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) };
+  return error;
+}
+
+function privatePayCheckoutPendingError(job, retryAfterSeconds = 2) {
+  const error = new Error("PrivatePAY checkout is still pending");
+  error.statusCode = 202;
+  error.code = "PRIVATEPAY_CHECKOUT_PENDING";
+  error.job_id = job.id;
+  error.payment_id = job.privatepay_checkout_id || undefined;
+  error.request_id = job.privatepay_request_id || undefined;
+  error.quote = { ...(job.quote_id ? { quote_id: job.quote_id } : {}), ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) };
+  error.retryAfterSeconds = retryAfterSeconds;
+  return error;
+}
+
+async function replayKeyedPrivatePayJob(job, fingerprint) {
+  if (job.privatepay_idempotency_version !== 1 || job.privatepay_idempotency_fingerprint !== fingerprint || job.payment_mode !== "privatepay") {
+    throw Object.assign(new Error("This creation key is already bound to different PrivatePAY terms"), { statusCode: 409, code: "JOB_CREATE_CONFLICT" });
+  }
+  if (["completed", "running", "failed", "recovery_required"].includes(job.status)) {
+    return { id: job.id, job_id: job.id, payment_mode: "privatepay", status: job.status, ...(job.receipt_id ? { receipt_id: job.receipt_id } : {}) };
+  }
+  if (job.privatepay_requirements && job.privatepay_payment_required_header) throw privatePayRequiredError(job);
+  const storage = await store();
+  if (job.privatepay_checkout_id && job.privatepay_local_requirements && job.privatepay_request_id && job.quote_id) {
+    const challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: job.privatepay_checkout_id });
+    if (challenge.status === "pending") throw privatePayCheckoutPendingError(job, challenge.retry_after_seconds || 2);
+    const requirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
+    const mismatch = privatePayCheckoutMismatchFields(requirements, job.privatepay_local_requirements, job.privatepay_checkout_id, job.privatepay_payer);
+    if (mismatch.length) {
+      throw Object.assign(new Error("MagicBlock returned a different challenge for the original keyed checkout"), {
+        statusCode: 503,
+        code: "PRIVATEPAY_PROVIDER_QUOTE_MISMATCH",
+        diagnostic_fields: mismatch,
+      });
+    }
+    const quote = await storage.get("Quotes", job.quote_id);
+    if (!quote) throw Object.assign(new Error("PrivatePAY quote is unavailable for the original checkout"), { statusCode: 503, code: "PRIVATEPAY_REQUIREMENTS_MISSING" });
+    const updated = {
+      ...job,
+      privatepay_status: "payment_required",
+      privatepay_requirements: requirements,
+      privatepay_payment_required_header: challenge.payment_required_header,
+    };
+    updated.privatepay_buyer_pricing = privatePayBuyerPricing(updated, quote, {
+      requirements,
+      request_id: job.privatepay_request_id,
+      checkout_id: job.privatepay_checkout_id,
+    }, { payer: job.privatepay_payer });
+    await storage.put("Jobs", job.id, updated);
+    throw privatePayRequiredError(updated);
+  }
+  const startedAt = Date.parse(job.privatepay_create_started_at || job.created_at || "");
+  if (Number.isFinite(startedAt) && Date.now() - startedAt > 60_000) {
+    throw Object.assign(new Error("The original PrivatePAY checkout creation is uncertain. Do not start another payment; contact support with the saved job reference."), {
+      statusCode: 409,
+      code: "PRIVATEPAY_CHECKOUT_RECOVERY_REQUIRED",
+      job_id: job.id,
+    });
+  }
+  throw privatePayCheckoutPendingError(job);
 }
 
 async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", targetNetwork = null, paymentMode = "direct") {
@@ -3471,17 +3586,23 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
       pending.statusCode = 202;
       pending.code = "PRIVATEPAY_CHECKOUT_PENDING";
       pending.job_id = job.id;
-      pending.payment_id = privatePayment.payment_id;
+      pending.payment_id = privatePayment.payment_id || privatePayment.checkout_id;
       pending.request_id = privatePayment.request_id;
+      pending.quote = { quote_id: quote.quote_id };
       pending.retryAfterSeconds = privatePayment.retry_after_seconds || 2;
       throw pending;
     }
+    const buyerPricing = privatePayBuyerPricing(job, quote, privatePayment, { seller: true, payer: String(payer || "").trim() });
+    job.privatepay_buyer_pricing = buyerPricing;
     await storage.put("Jobs", job.id, job);
     const privateError = new Error("PrivatePAY payment required");
     privateError.statusCode = 402;
+    privateError.job_id = job.id;
     privateError.request_id = privatePayment.request_id;
+    privateError.payment_id = privatePayment.payment_id || privatePayment.checkout_id;
     privateError.payment_required = privatePayment.requirements;
     privateError.payment_required_header = privatePayment.header;
+    privateError.quote = { quote_id: quote.quote_id, buyer_pricing: buyerPricing };
     throw privateError;
   }
   return { job_id: id, status: "awaiting_payment", seller: { agent_id: service.seller_agent_id, name: service.provider }, payment_intent: { jobId: id, quoteId: quote.quote_id, amount: quote.amount.toFixed(6), amountBaseUnits: String(quote.amountAtomic), mint: quote.mint, network: quote.network, target_network: quote.target_network, settlement_route: quote.settlement_route, commerce_pricing: quote.commerce_pricing, treasuryOwner: quote.treasuryOwner, treasuryTokenAccount: quote.treasuryTokenAccount, paymentReference: quote.paymentReference, expiresAtUtc: quote.expires_at } };
@@ -3964,7 +4085,7 @@ async function executeMeasuredService(id, input) {
   };
 }
 
-async function createJob(serviceId, input, admin = false, currency = "USDC", metadata = {}, access = null, paymentMode = "direct", payer = "") {
+async function createJob(serviceId, input, admin = false, currency = "USDC", metadata = {}, access = null, paymentMode = "direct", payer = "", idempotencyKey = "") {
   const service = serviceById(serviceId);
   if (!service) throw new Error("unknown service");
   const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
@@ -3974,6 +4095,21 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     throw Object.assign(new Error("privatepay is available only for paid services"), { statusCode: 400 });
   validateServiceInput(serviceId, input);
   const storage = await store();
+  const requestedKey = String(idempotencyKey || "").trim();
+  const key = normalizedPaymentMode === "privatepay" ? requestedKey : "";
+  if (key && !privatePayIdempotencyKeyPattern.test(key)) {
+    throw Object.assign(new Error("PrivatePAY Idempotency-Key must be a UUIDv4 and is supported only for first-party PrivatePAY jobs"), {
+      statusCode: 400,
+      code: "PRIVATEPAY_INVALID_IDEMPOTENCY_KEY",
+    });
+  }
+  const payingWallet = String(payer || "").trim();
+  const idempotencyFingerprint = key ? privatePayJobIdempotencyFingerprint({ serviceId, input, payer: payingWallet, access }) : "";
+  const jobId = key ? `job_${digest({ scope: "first-party-privatepay-v1", payer: payingWallet, key }).slice(0, 32)}` : `job_${randomUUID()}`;
+  if (key) {
+    const existing = await storage.get("Jobs", jobId);
+    if (existing) return replayKeyedPrivatePayJob(existing, idempotencyFingerprint);
+  }
   let pdaoEntitlement = null;
   if (service.price && access) {
     try {
@@ -3994,7 +4130,6 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     });
   }
   const persistForPaymentRetry = Boolean(service.price);
-  const jobId = `job_${randomUUID()}`;
   const job = {
     id: jobId,
     service_id: serviceId,
@@ -4005,10 +4140,24 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     queue_priority: holderBenefit?.priority_weight || 0,
     created_at: now(),
     expires_at: new Date(Date.now() + 1800000).toISOString(),
+    ...(key ? {
+      privatepay_idempotency_version: 1,
+      privatepay_idempotency_fingerprint: idempotencyFingerprint,
+      privatepay_payer: payingWallet,
+      privatepay_create_started_at: now(),
+      privatepay_status: "preparing",
+    } : {}),
     ...(persistForPaymentRetry ? { execution_input: input } : {}),
     ...(pdaoEntitlement ? { access_method: "pdao_holder_rewards", pdao_entitlement: { ...pdaoEntitlement, benefit_claim_id: jobId }, pdao_benefit: holderBenefit } : {}),
   };
-  await storage.put("Jobs", job.id, job, true);
+  try {
+    await storage.put("Jobs", job.id, job, true);
+  } catch (error) {
+    if (!key) throw error;
+    const existing = await storage.get("Jobs", job.id);
+    if (!existing) throw error;
+    return replayKeyedPrivatePayJob(existing, idempotencyFingerprint);
+  }
   trackFunnel("job_created", { service: serviceId, ...metadata });
   if (service.price && !holderAccess) {
     const quote = await makeQuote(serviceId, job.id, admin, currency, input?.network || null, normalizedPaymentMode);
@@ -4035,13 +4184,34 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     }
     job.quote_id = quote.quote_id;
     if (normalizedPaymentMode === "privatepay") {
-      const privatePayment = await createPrivatePayJobChallenge({
-        jobId: job.id,
-        serviceId,
-        payer: String(payer || "").trim(),
-        amount_base_units: String(quote.amountAtomic),
-        pdao_benefits: input.pdao_benefits === true || input.pdaoBenefits === true,
-      });
+      if (key) {
+        job.privatepay_status = "creating_checkout";
+        await storage.put("Jobs", job.id, job);
+      }
+      let privatePayment;
+      try {
+        privatePayment = await createPrivatePayJobChallenge({
+          jobId: job.id,
+          serviceId,
+          payer: payingWallet,
+          amount_base_units: String(quote.amountAtomic),
+          pdao_benefits: input.pdao_benefits === true || input.pdaoBenefits === true,
+          onCheckout: key ? async ({ localRequirements, checkout }) => {
+            job.privatepay_request_id = localRequirements.request_id;
+            job.privatepay_local_requirements = localRequirements.requirements;
+            job.privatepay_pdao = localRequirements.pdao;
+            if (checkout?.payment_id) job.privatepay_checkout_id = checkout.payment_id;
+            job.privatepay_status = !checkout ? "creating_checkout" : checkout.status === "pending" ? "pending" : "creating_challenge";
+            await storage.put("Jobs", job.id, job);
+          } : undefined,
+        });
+      } catch (error) {
+        const providerStatus = Number(error?.provider_status);
+        const uncertainCreate = error?.code === "PRIVATEPAY_PROVIDER_UNAVAILABLE" || error?.code === "PRIVATEPAY_INVALID_CHECKOUT_RESPONSE" ||
+          (error?.code === "PRIVATEPAY_CHECKOUT_REJECTED" && providerStatus >= 500);
+        if (key && uncertainCreate) throw privatePayCheckoutPendingError(job, error.retryAfterSeconds || 2);
+        throw error;
+      }
       job.privatepay_request_id = privatePayment.request_id;
       job.privatepay_requirements = privatePayment.requirements;
       job.privatepay_pdao = privatePayment.pdao;
@@ -4050,22 +4220,13 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
       if (privatePayment.status === "pending") {
         job.privatepay_status = "pending";
         await storage.put("Jobs", job.id, job);
-        const pending = new Error("PrivatePAY checkout is still pending");
-        pending.statusCode = 202;
-        pending.code = "PRIVATEPAY_CHECKOUT_PENDING";
-        pending.job_id = job.id;
-        pending.payment_id = privatePayment.payment_id;
-        pending.request_id = privatePayment.request_id;
-        pending.retryAfterSeconds = privatePayment.retry_after_seconds || 2;
-        throw pending;
+        throw privatePayCheckoutPendingError(job, privatePayment.retry_after_seconds || 2);
       }
+      const buyerPricing = privatePayBuyerPricing(job, quote, privatePayment, { payer: String(payer || "").trim() });
+      job.privatepay_buyer_pricing = buyerPricing;
+      job.privatepay_status = "payment_required";
       await storage.put("Jobs", job.id, job);
-      const privateError = new Error("PrivatePAY payment required");
-      privateError.statusCode = 402;
-      privateError.request_id = privatePayment.request_id;
-      privateError.payment_required = privatePayment.requirements;
-      privateError.payment_required_header = privatePayment.header;
-      throw privateError;
+      throw privatePayRequiredError(job);
     }
     await storage.put("Jobs", job.id, job);
     const intent = {
@@ -4142,7 +4303,7 @@ function privatePayCheckoutMismatchFields(providerRequirements, localRequirement
   return checks.filter(([, providerValue, localValue]) => providerValue !== localValue).map(([field]) => field);
 }
 
-async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_base_units, pdao_benefits = false }) {
+async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_base_units, pdao_benefits = false, onCheckout }) {
   const resource = `https://${config.domain}/api/jobs/${jobId}/privatepay`;
   const liveStatus = await privatePayReadiness();
   const localPayment = await createPrivatePayRequirements(config, {
@@ -4156,6 +4317,7 @@ async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_ba
     pdao_optional: true,
     pdao_benefits,
   }, liveStatus);
+  if (typeof onCheckout === "function") await onCheckout({ localRequirements: localPayment, checkout: null });
   const checkout = await createPrivatePayCheckout(config, {
     payer,
     resource,
@@ -4163,6 +4325,7 @@ async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_ba
     description: `PrivateDAO Agent Exchange service ${serviceId}`,
     external_reference: `privatepay-job-${jobId}`,
   });
+  if (typeof onCheckout === "function") await onCheckout({ localRequirements: localPayment, checkout });
   if (checkout.status === "pending") {
     return {
       request_id: localPayment.request_id,
@@ -4188,6 +4351,14 @@ async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_ba
     localPayment.requirements,
     decodePrivatePayRequiredHeader(challenge.payment_required_header),
   );
+  const mismatchFields = privatePayCheckoutMismatchFields(providerRequirements, localPayment.requirements, checkout.payment_id, payer);
+  if (mismatchFields.length) {
+    throw Object.assign(new Error("MagicBlock PrivatePAY challenge does not match the job, payer, checkout, or recipient"), {
+      statusCode: 503,
+      code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+      diagnostic_fields: mismatchFields,
+    });
+  }
   return {
     request_id: localPayment.request_id,
     requirements: providerRequirements,
@@ -4244,7 +4415,7 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
       throw Object.assign(new Error("private payment requirements are unavailable"), { statusCode: 503, code: "PRIVATEPAY_REQUIREMENTS_MISSING" });
     const challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: job.privatepay_checkout_id });
     if (challenge.status === "pending")
-      return { job_id: jobId, status: "pending", payment_id: job.privatepay_checkout_id, retryAfterSeconds: challenge.retry_after_seconds || 2 };
+      return { job_id: jobId, status: "pending", payment_id: job.privatepay_checkout_id, request_id: job.privatepay_request_id, quote: { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) }, retryAfterSeconds: challenge.retry_after_seconds || 2 };
     const providerRequirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
     job = {
       ...job,
@@ -4259,9 +4430,12 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
   if (!signatureHeader) {
     const required = new Error("PrivatePAY payment required");
     required.statusCode = 402;
+    required.job_id = job.id;
     required.request_id = job.privatepay_request_id;
+    required.payment_id = job.privatepay_checkout_id;
     required.payment_required = job.privatepay_requirements;
     required.payment_required_header = job.privatepay_payment_required_header;
+    required.quote = { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) };
     throw required;
   }
   const payer = String(body.payer || body.wallet || "").trim();
@@ -5881,13 +6055,17 @@ async function handle(e) {
     const item = await (await store()).get("Jobs", paymentIntent[1]);
     if (item?.payment_mode === "privatepay") {
       if (!item.privatepay_requirements || !item.privatepay_payment_required_header)
-        return json({ jobId: item.id, status: item.privatepay_status || "pending", paymentMode: "privatepay", paymentId: item.privatepay_checkout_id || null, retryAfterSeconds: 2 }, 202);
+        return json({ job_id: item.id, jobId: item.id, request_id: item.privatepay_request_id || null, status: item.privatepay_status || "pending", paymentMode: "privatepay", payment_id: item.privatepay_checkout_id || null, paymentId: item.privatepay_checkout_id || null, quote: { quote_id: item.quote_id || null, ...(item.privatepay_buyer_pricing ? { buyer_pricing: item.privatepay_buyer_pricing } : {}) }, retryAfterSeconds: 2 }, 202);
       return json({
+        job_id: item.id,
         jobId: item.id,
+        request_id: item.privatepay_request_id,
         status: item.status,
         paymentMode: "privatepay",
+        payment_id: item.privatepay_checkout_id,
         paymentRequired: item.privatepay_requirements,
         paymentRequiredHeader: item.privatepay_payment_required_header,
+        quote: { quote_id: item.quote_id, ...(item.privatepay_buyer_pricing ? { buyer_pricing: item.privatepay_buyer_pricing } : {}) },
         submitPaymentUrl: `https://${config.domain}/api/jobs/${item.id}/privatepay`,
       });
     }
@@ -6292,6 +6470,8 @@ async function handle(e) {
     });
   if (method === "GET" && path === "/api/marketplace/policy")
     return json(await marketplacePolicy());
+  if (method === "GET" && path === "/api/jobs/privatepay/idempotency")
+    return json({ version: 1, scope: "privatepay", idempotency_key_format: "uuidv4", payer_scoped: true, replay: "original_quote_or_status" });
   if (method === "GET" && path === "/api/admin/marketplace/policy") {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
     return json(await marketplacePolicy());
@@ -6393,7 +6573,7 @@ async function handle(e) {
     return json(await issuePdaoChallenge({ config, storage: await store(), wallet: body.wallet, serviceId: body.service_id, input: body.input || {} }));
   }
   if (method === "POST" && path === "/api/jobs")
-    return json(await createJob(body.service_id, body.input || {}, false, "USDC", requestMetadata(e), body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || ""));
+    return json(await createJob(body.service_id, body.input || {}, false, "USDC", requestMetadata(e), body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key")));
   if (method === "POST" && path === "/api/checkout/batch")
     return json(await createBatchJob(body.items));
   if (method === "POST" && path === "/api/external/jobs")

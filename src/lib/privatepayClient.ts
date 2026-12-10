@@ -165,7 +165,10 @@ export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusRe
   return {
     async railReady(signal: AbortSignal) {
       const { response, body } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, { method: 'GET' }, signal, timeoutMs)
-      return response.ok && body.enabled === true && body.operational === true
+      return response.ok && body.status === 'enabled' && body.protocol === 'x402-v2'
+        && body.enabled === true && body.operational === true
+        && body.privacy_rail === 'magicblock-private-ephemeral-rollup'
+        && Array.isArray(body.supported_payment_networks) && body.supported_payment_networks.includes(PRIVATEPAY_NETWORK)
     },
     async route(signal: AbortSignal): Promise<string> {
       const { response, body: value } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/route-audit`, {

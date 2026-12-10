@@ -73,6 +73,19 @@ test("PrivatePAY product page separates free demo, live pricing, privacy scope, 
   assert.doesNotMatch(response.body, /claim.*example/i);
 });
 
+test("first-party PrivatePAY publishes its keyed v1 checkout capability", async () => {
+  resetForTests();
+  const response = await request("/api/jobs/privatepay/idempotency");
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(JSON.parse(response.body), {
+    version: 1,
+    scope: "privatepay",
+    idempotency_key_format: "uuidv4",
+    payer_scoped: true,
+    replay: "original_quote_or_status",
+  });
+});
+
 test("PrivatePAY wallet balance lookup is read-only and rejects invalid wallets", async () => {
   resetForTests();
   const response = await handler({
@@ -124,11 +137,13 @@ test("PrivatePAY preflight directs an undelegated payer to Shield before provide
 test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts public payment data", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
+  let checkoutCreates = 0;
   let settleAttempts = 0;
   let checkoutRequest;
   globalThis.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.endsWith("/v1/payments")) {
+      checkoutCreates += 1;
       checkoutRequest = JSON.parse(init.body || "{}");
       return new Response(JSON.stringify({ id: "b".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -140,7 +155,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
         amount: checkoutRequest.amount,
         payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
         maxTimeoutSeconds: 60,
-        extra: { paymentId: "b".repeat(64), cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+        extra: { paymentId: "b".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
       };
       return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource, description: "fixture" }, accepts: [accepted] }) } });
     }
@@ -162,12 +177,15 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
   };
   try {
     resetForTests();
-    const created = await request("/api/jobs", "POST", {
+    const idempotencyKey = "550e8400-e29b-41d4-a716-446655440000";
+    const createBody = {
       service_id: "verify.deep",
       payment_mode: "privatepay",
       input: { record: { lifecycle: "privatepay-fixture" } },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
-    });
+    };
+    const createHeaders = { "Idempotency-Key": idempotencyKey };
+    const created = await request("/api/jobs", "POST", createBody, createHeaders);
     assert.equal(created.statusCode, 402);
     assert.match(created.headers["PAYMENT-REQUIRED"], /^[A-Za-z0-9+/=_-]+$/);
     const challenge = JSON.parse(created.body);
@@ -175,6 +193,35 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     assert.equal(challenge.payment_required.accepts[0].scheme, "exact-magicblock");
     assert.equal(challenge.payment_required.accepts[0].amount, "550000");
     assert.equal(challenge.payment_required.accepts[0].extra.transaction, "AQID");
+    assert.match(challenge.job_id, /^job_[A-Za-z0-9-]+$/);
+    assert.match(challenge.request_id, /^pp_[a-f0-9]{32}$/);
+    assert.equal(challenge.payment_id, "b".repeat(64));
+    assert.equal(challenge.quote.quote_id, challenge.quote.buyer_pricing.quote_id);
+    assert.equal(challenge.quote.buyer_pricing.job_id, challenge.job_id);
+    assert.equal(challenge.quote.buyer_pricing.request_id, challenge.request_id);
+    assert.equal(challenge.quote.buyer_pricing.payment_id, challenge.payment_id);
+    assert.match(challenge.quote.buyer_pricing.challenge_hash, /^[a-f0-9]{64}$/);
+    assert.match(challenge.quote.buyer_pricing.pricing_digest, /^[a-f0-9]{64}$/);
+    assert.equal(
+      BigInt(challenge.quote.buyer_pricing.service_subtotal_base_units)
+        + BigInt(challenge.quote.buyer_pricing.platform_fee_base_units)
+        + BigInt(challenge.quote.buyer_pricing.processing_fee_base_units)
+        + BigInt(challenge.quote.buyer_pricing.privatepay_fee_base_units),
+      BigInt(challenge.quote.buyer_pricing.total_base_units),
+    );
+    const replayCreate = await request("/api/jobs", "POST", createBody, createHeaders);
+    assert.equal(replayCreate.statusCode, 402);
+    const replayBody = JSON.parse(replayCreate.body);
+    assert.equal(replayBody.job_id, challenge.job_id);
+    assert.equal(replayBody.request_id, challenge.request_id);
+    assert.equal(replayBody.payment_id, challenge.payment_id);
+    assert.equal(replayBody.quote.quote_id, challenge.quote.quote_id);
+    assert.equal(replayBody.quote.buyer_pricing.pricing_digest, challenge.quote.buyer_pricing.pricing_digest);
+    assert.equal(checkoutCreates, 1);
+    const conflict = await request("/api/jobs", "POST", { ...createBody, input: { record: { lifecycle: "changed" } } }, createHeaders);
+    assert.equal(conflict.statusCode, 409);
+    assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
+    assert.equal(checkoutCreates, 1);
     assert.equal(checkoutRequest.payer, "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6");
     assert.equal(Object.hasOwn(challenge.payment_required.accepts[0].extra, "pdao_fee_base_units"), false);
     assert.equal(Object.hasOwn(challenge, "payment_intent"), false);
@@ -288,7 +335,7 @@ test("PrivatePAY jobs persist a pending checkout and fetch its challenge on retr
         amount: "550000",
         payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
         maxTimeoutSeconds: 60,
-        extra: { paymentId: checkoutPayment, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+        extra: { paymentId: checkoutPayment, payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
       };
       return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource }, accepts: [accepted] }) } });
     }
@@ -317,6 +364,49 @@ test("PrivatePAY jobs persist a pending checkout and fetch its challenge on retr
     assert.equal(challengeRequests, 1);
     const retryIntent = await request(`/api/jobs/${jobId}/payment-intent`);
     assert.equal(retryIntent.statusCode, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("PrivatePAY keyed checkout does not create a second provider payment after an uncertain create response", async () => {
+  const originalFetch = globalThis.fetch;
+  let checkoutCreates = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    const payload = JSON.parse(init.body || "{}");
+    if (payload.method === "getAccountInfo")
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: null } }), { status: 200, headers: { "content-type": "application/json" } });
+    if (target.endsWith("/v1/payments")) {
+      checkoutCreates += 1;
+      throw new Error("connection reset after provider accepted the request");
+    }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests();
+    const key = "550e8400-e29b-41d4-a716-446655440001";
+    const body = {
+      service_id: "verify.deep",
+      payment_mode: "privatepay",
+      input: { record: { lifecycle: "uncertain-checkout" } },
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+    };
+    const headers = { "Idempotency-Key": key };
+    const first = await request("/api/jobs", "POST", body, headers);
+    assert.equal(first.statusCode, 202);
+    const pending = JSON.parse(first.body);
+    assert.equal(pending.code, "PRIVATEPAY_CHECKOUT_PENDING");
+    assert.match(pending.job_id, /^job_[a-f0-9]{32}$/);
+    assert.match(pending.request_id, /^pp_[a-f0-9]{32}$/);
+    assert.equal(pending.payment_id, undefined);
+    const replay = await request("/api/jobs", "POST", body, headers);
+    assert.equal(replay.statusCode, 202);
+    const replayed = JSON.parse(replay.body);
+    assert.equal(replayed.job_id, pending.job_id);
+    assert.equal(replayed.request_id, pending.request_id);
+    assert.equal(replayed.payment_id, undefined);
+    assert.equal(checkoutCreates, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }

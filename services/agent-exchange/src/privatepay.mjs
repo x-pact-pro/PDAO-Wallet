@@ -894,27 +894,18 @@ export async function createPrivatePayCheckout(config, input = {}, fetchImpl = f
     externalReference,
   };
   let response;
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      response = await fetchImpl(privatePayProviderUrl(config, "/v1/payments"), {
-        method: "POST",
-        headers: merchantHeaders(config),
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(8000),
-      });
-      if (response.ok || attempt === 2) break;
-    } catch (err) {
-      lastError = err;
-      if (attempt === 2) break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
-  }
-  if (!response) {
-    throw Object.assign(new Error("MagicBlock checkout provider is unavailable after retries"), {
+  try {
+    response = await fetchImpl(privatePayProviderUrl(config, "/v1/payments"), {
+      method: "POST",
+      headers: merchantHeaders(config),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    throw Object.assign(new Error("MagicBlock checkout response was not confirmed; check the original request before retrying"), {
       statusCode: 503,
       code: "PRIVATEPAY_PROVIDER_UNAVAILABLE",
-      cause: lastError,
+      cause: err,
     });
   }
   const payload = await response.json().catch(() => ({}));

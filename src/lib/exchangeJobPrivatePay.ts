@@ -159,6 +159,7 @@ function responseError(result: JobResponse): never {
     PRIVATEPAY_INSUFFICIENT_BALANCE: 'The payer has insufficient shielded USDC for this job.',
     PRIVATEPAY_PAYMENT_INVALID: 'Exchange rejected this payment proof. Check the original job.',
     PRIVATEPAY_SETTLEMENT_UNCONFIRMED: 'Exchange could not confirm settlement. Check the original job.',
+    PRIVATEPAY_CHECKOUT_RECOVERY_REQUIRED: 'The original PrivatePAY checkout is uncertain. Do not create another payment; contact support with the saved job reference.',
   }
   throw new Error(explanations[code] ?? `Exchange PrivatePAY request failed (HTTP ${result.status}${code ? `, ${code}` : ''}). Keep the original request for recovery.`)
 }
@@ -244,12 +245,12 @@ export async function inspectJobChallenge(job: JobPurchase, merchant: string, re
 
 export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
   const privatePay = createPrivatePayClient(fetcher)
-  async function request(path: string, signal: AbortSignal, post?: { body?: object; key?: string; proof?: PaymentProof; readAuthorization?: string }): Promise<JobResponse> {
+  async function request(path: string, signal: AbortSignal, post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }): Promise<JobResponse> {
     const headers = new Headers({ accept: 'application/json' })
     if (post?.readAuthorization) headers.set('Authorization', post.readAuthorization)
     if (post?.body) headers.set('content-type', 'application/json')
-    if (post?.key) headers.set('Idempotency-Key', field(post.key, uuid))
     if (post?.proof) headers.set('PAYMENT-SIGNATURE', encodeProof(post.proof))
+    if (post?.idempotencyKey) headers.set('Idempotency-Key', post.idempotencyKey)
     const response = await fetcher(`${PRIVATEPAY_ORIGIN}/api/${path}`, { method: post ? 'POST' : 'GET', headers,
       body: post?.body && canonical(post.body), credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
@@ -258,19 +259,23 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     return { status: response.status, data: object(data), required: response.headers.get('PAYMENT-REQUIRED') }
   }
   async function capability(service: JobService, signal: AbortSignal) {
-    const result = await request(`${createPath(service)}/privatepay/idempotency`, signal)
-    const expected = service.seller ? 'external_privatepay' : 'privatepay'
-    if (result.status !== 200 || result.data.version !== 1 || result.data.scope !== expected) {
-      throw new Error(`Hosted ${service.seller ? 'seller' : 'first-party'} checkout has not confirmed keyed PrivatePAY v1 (HTTP ${result.status}).`)
-    }
+    const path = createPath(service)
     if (!await privatePay.railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
+    if (path !== 'jobs') throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
+    const capability = await request('jobs/privatepay/idempotency', signal)
+    if (capability.status !== 200 || capability.data.version !== 1 || capability.data.scope !== 'privatepay' ||
+      capability.data.idempotency_key_format !== 'uuidv4' || capability.data.payer_scoped !== true) {
+      throw new Error(`Hosted first-party checkout has not confirmed keyed PrivatePAY v1 (HTTP ${capability.status}).`)
+    }
   }
   return { capability, merchant: privatePay.route,
     async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal) {
       const input = exchangeInput(inputText)
       if (digest(input) !== job.inputHash || job.serviceId !== service.id || job.seller !== !!service.seller || job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Restore the original service input to recover this purchase.')
-      const result = await request(createPath(service), signal, { key: job.token, body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay' } })
-      // A keyed validation rejection has no job or checkout. Provider and ambiguous errors keep the reservation.
+      const path = createPath(service)
+      const result = await request(path, signal, { body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay' },
+        ...(path === 'jobs' ? { idempotencyKey: field(job.token, uuid) } : {}) })
+      // A validation rejection before checkout has no persisted request or payment challenge. Keep the reservation for ambiguous provider errors.
       if (!job.jobId && result.status === 400 && result.data.error === 'request_failed' && typeof result.data.message === 'string' &&
         !result.data.job_id && !result.data.request_id && !result.data.payment_id && !result.data.payment_required && !result.required &&
         result.data.provider_status == null && (result.data.code === undefined || result.data.code === 'PRIVATEPAY_INVALID_PAYMENT_ACCOUNTS')) {
@@ -283,6 +288,9 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
         const jobId = field(result.data.job_id, jobPattern)
         if (job.jobId && job.jobId !== jobId) throw new Error(sameJobError)
         return { ...job, jobId, observeOnly: true as const }
+      }
+      if (result.status === 202 && result.data.code === 'PRIVATEPAY_CHECKOUT_PENDING' && !result.data.request_id && !job.requestId) {
+        return { ...job, jobId: field(result.data.job_id, jobPattern) }
       }
       if (result.status !== 402 && !(result.status === 202 && result.data.code === 'PRIVATEPAY_CHECKOUT_PENDING')) responseError(result)
       // Preserve the original input hash used by earlier Wallets for local replay.
