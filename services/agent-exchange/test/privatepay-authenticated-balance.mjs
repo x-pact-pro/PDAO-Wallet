@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PublicKey } from "@solana/web3.js";
+import bs58 from "bs58";
 import { requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance } from "../src/privatepay.mjs";
 
 const wallet = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
@@ -28,10 +29,10 @@ test("MagicBlock challenge is wallet-bound, read-only and Mainnet Private only",
     assert.equal(url.pathname, "/v1/spl/challenge");
     assert.equal(url.searchParams.get("pubkey"), wallet);
     assert.equal(url.searchParams.get("cluster"), "mainnet-private");
-    return reply(200, { challenge: "nonce-123", message: "Sign challenge nonce-123", expiresAt: "2026-11-11T03:00:00Z" });
+    return reply(200, { challenge: "nonce-123", message: "undocumented message must not override challenge", expiresAt: "2026-11-11T03:00:00Z" });
   });
   assert.deepEqual({ wallet: challenge.wallet, cluster: challenge.cluster, challenge: challenge.challenge, message: challenge.message, authorization_purpose: challenge.authorization_purpose }, {
-    wallet, cluster: "mainnet-private", challenge: "nonce-123", message: "Sign challenge nonce-123", authorization_purpose: "read_shielded_balance",
+    wallet, cluster: "mainnet-private", challenge: "nonce-123", message: "nonce-123", authorization_purpose: "read_shielded_balance",
   });
   assert.equal(challenge.payment_requires_separate_transaction_signature, true);
   assert.equal("read_only" in challenge, false);
@@ -43,7 +44,7 @@ test("wallet signing authorizes exact shielded USDC read and hides bearer token"
     calls.push({ url: String(url), init });
     if (String(url).endsWith("/v1/spl/login")) {
       const body = JSON.parse(init.body);
-      assert.deepEqual(body, { pubkey: wallet, challenge: "nonce-123", signature, cluster: "mainnet-private" });
+      assert.deepEqual(body, { pubkey: wallet, challenge: "nonce-123", signature: bs58.encode(Buffer.from(signature, "base64")), cluster: "mainnet-private" });
       return reply(200, { token: "private-bearer-fixture", expiresAt: "2026-11-11T03:00:00Z" });
     }
     const parsed = new URL(url);
