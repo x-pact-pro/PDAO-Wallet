@@ -110,6 +110,20 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         self.assertTrue(DEPLOY.allowed_change_set([
             lambda_code_change, integration_uri_change,
         ], allow_evm_rpc_route=True))
+        market_route_add = {"Type": "Resource", "ResourceChange": {
+            "Action": "Add", "LogicalResourceId": "PostMarketTopPricesRoute",
+            "ResourceType": "AWS::ApiGatewayV2::Route", "Replacement": False,
+        }}
+        self.assertTrue(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change, market_route_add,
+        ], allow_market_top_prices_route=True))
+        self.assertFalse(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change, market_route_add,
+        ]))
+        self.assertFalse(DEPLOY.allowed_change_set([
+            lambda_code_change, integration_uri_change,
+            {**market_route_add, "ResourceChange": {**market_route_add["ResourceChange"], "Action": "Modify"}},
+        ], allow_market_top_prices_route=True))
         self.assertFalse(DEPLOY.allowed_change_set([
             lambda_code_change, integration_uri_change,
             {**route_add, "ResourceChange": {**route_add["ResourceChange"], "Action": "Modify"}},
@@ -220,6 +234,23 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         self.assertTrue(DEPLOY.has_expected_evm_rpc_route(template))
         route["Properties"]["AuthorizationType"] = "NONE"
         self.assertFalse(DEPLOY.has_expected_evm_rpc_route(template))
+
+    def test_alchemy_top_prices_route_is_exact_and_jwt_protected(self):
+        template = {"Resources": {"PostMarketTopPricesRoute": {
+            "Type": "AWS::ApiGatewayV2::Route",
+            "Properties": {
+                "ApiId": {"Ref": "WalletHttpApi"},
+                "RouteKey": "POST /v1/market/top-prices",
+                "Target": {"Fn::Join": ["", ["integrations/", {"Ref": "WalletIntegration"}]]},
+                "AuthorizationType": "JWT",
+                "AuthorizerId": {"Ref": "WalletJwtAuthorizerId"},
+                "AuthorizationScopes": [],
+            },
+        }}}
+        self.assertTrue(DEPLOY.has_expected_market_top_prices_route(template))
+        route = template["Resources"]["PostMarketTopPricesRoute"]["Properties"]
+        route["AuthorizationType"] = "NONE"
+        self.assertFalse(DEPLOY.has_expected_market_top_prices_route(template))
 
     def test_change_summary_reports_only_property_names_not_values(self):
         changes = [{
