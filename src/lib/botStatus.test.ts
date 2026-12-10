@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
+  privatePaySetupLabel, projectBotRoutes, projectBotTradingStatus, readExchangeCatalog, readPrivatePayAutopilot,
 } from './botStatus'
 
 const enabledAutopilot = {
@@ -16,6 +16,17 @@ const solana = 'solana-mainnet-beta'
 const base = 'base-mainnet'
 
 describe('PrivatePAY Autopilot status', () => {
+  it('labels setup readiness without claiming a payment was executed', () => {
+    expect(privatePaySetupLabel({ state: 'loading' })).toBe('Checking PrivatePAY setup…')
+    expect(privatePaySetupLabel({
+      state: 'ready', value: { enabled: true, configured: true, storage: 'mongodb', blockers: [] },
+    })).toBe('Configuration ready')
+    expect(privatePaySetupLabel({
+      state: 'ready', value: { enabled: false, configured: false, storage: 'mongodb', blockers: ['disabled'] },
+    })).toBe('Configuration incomplete')
+    expect(privatePaySetupLabel({ state: 'unavailable', reason: 'http', status: 503 })).toBe('Agent Exchange returned HTTP 503')
+  })
+
   it('reads the public GET without credentials and does not infer trading or operational status', async () => {
     const fetcher = vi.fn(async () => Response.json(enabledAutopilot))
     expect(await readPrivatePayAutopilot({ fetcher })).toEqual({

@@ -109,6 +109,12 @@ export function readPrivatePayAutopilot(options: ReadOptions = {}) {
   return readExchange('/api/privatepay/autopilot/status', parseAutopilot, options)
 }
 
+export function privatePaySetupLabel(status: BotStatusRead<PrivatePayAutopilotStatus>): string {
+  if (status.state === 'loading') return 'Checking PrivatePAY setup…'
+  if (status.state === 'unavailable') return botStatusFailureLabel(status)
+  return status.value.enabled ? 'Configuration ready' : 'Configuration incomplete'
+}
+
 export function readExchangeCatalog(options: ReadOptions = {}) {
   return readExchange('/api/services', parseCatalog, options)
 }
