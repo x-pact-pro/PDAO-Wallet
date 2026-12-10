@@ -411,6 +411,64 @@ test("a free job resolves to a public human receipt and verification page", asyn
   }
 });
 
+test("verification input validation matches the service, UI, MCP, API, and A2A contracts", async () => {
+  resetForTests();
+  const catalog = JSON.parse((await request("/api/services")).body);
+  const manifest = catalog.services.find((service) => service.id === "verify.basic");
+  assert.ok(manifest);
+  assert.equal(manifest.input_schema.properties.mint.pattern, "^[1-9A-HJ-NP-Za-km-z]{32,44}$|^0x[0-9a-fA-F]{40}$");
+  assert.equal(manifest.input_schema.properties.asset.pattern, manifest.input_schema.properties.mint.pattern);
+  assert.deepEqual(manifest.input_schema.anyOf, [{ required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }]);
+
+  const page = await request("/services/verify-basic");
+  assert.equal(page.statusCode, 200);
+  assert.match(page.body, /Service input JSON/);
+  assert.match(page.body, /&quot;record&quot;: \{/);
+  assert.match(page.body, /fetch\("\/api\/jobs"/);
+
+  const mcpTools = JSON.parse((await request("/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/list" })).body).result.tools;
+  const verifyReceiptTool = mcpTools.find((tool) => tool.name === "verify_receipt");
+  assert.ok(verifyReceiptTool);
+  assert.equal(verifyReceiptTool.inputSchema.properties.mint.pattern, manifest.input_schema.properties.mint.pattern);
+  assert.equal(verifyReceiptTool.inputSchema.properties.asset.pattern, manifest.input_schema.properties.asset.pattern);
+  assert.ok(verifyReceiptTool.inputSchema.anyOf.some((branch) => branch.required.includes("record")));
+
+  const invalidInputs = [
+    {},
+    { mint: "" },
+    { mint: "   " },
+    { asset: "not-an-address" },
+    { record: [] },
+    { record: null },
+    { network: 42, record: { claim: "invalid-network-type" } },
+    { record: { claim: "unknown-property" }, unexpected: true },
+  ];
+  for (const service_id of ["verify.basic", "verify.deep"]) {
+    for (const input of invalidInputs) {
+      const response = await request("/api/jobs", "POST", { service_id, input });
+      assert.equal(response.statusCode, 400, `${service_id} should reject ${JSON.stringify(input)}`);
+      assert.doesNotMatch(response.body, /payment_intent/, `${service_id} validation must run before payment`);
+    }
+  }
+
+  for (const input of [{ mint: "" }, { asset: "not-an-address" }, { record: [] }]) {
+    const response = JSON.parse((await request("/mcp", "POST", {
+      jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "verify_receipt", arguments: { ...input, mode: "basic" } },
+    })).body);
+    assert.equal(response.result.isError, true, `MCP should reject ${JSON.stringify(input)}`);
+    assert.equal(response.result.structuredContent.statusCode, 400);
+  }
+
+  for (const input of [{ mint: "" }, { asset: "not-an-address" }, { record: [] }]) {
+    const response = await request("/a2a", "POST", {
+      jsonrpc: "2.0", id: 3, method: "message/send",
+      params: { message: { metadata: { service_id: "verify.basic", input } } },
+    });
+    assert.equal(response.statusCode, 400, `A2A should reject ${JSON.stringify(input)}`);
+    assert.doesNotMatch(response.body, /payment_intent/);
+  }
+});
+
 test("paid jobs validate before quoting and separate payment from target network", async () => {
   resetForTests();
   const quote = await withSolanaRpcFixture(() => request("/api/jobs", "POST", {
