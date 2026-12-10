@@ -13,7 +13,7 @@ import { SwapReceiptDetails } from './SwapReceiptDetails'
 import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
 import { pumpReceiptKey } from './lib/swapReceiptHistory'
 import { parseLaunchTokenInput } from './lib/launchTokenInput'
-import { PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
+import { PUMP_MAX_SLIPPAGE_BPS, PUMP_SLIPPAGE_BPS, type PumpAmount, type PumpQuote, type PumpSelection, type PumpSlippageBps } from './lib/pumpCurve'
 import { createJupiterTradeRpc, type JupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { createPumpTradeAdapter, describePumpPriceReview, withPumpTradeLock } from './lib/pumpTrade'
 import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
@@ -77,10 +77,15 @@ const isTerminal = (status: JupiterChainState) => ['finalized', 'failed', 'expir
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message : fallback
 
 export function pumpTradeReviewCurrent(quote: PumpDeskQuote, selection: PumpTradeSelection, now: number) {
+  const quoteMode = quote.selection.slippageMode ?? 'manual'
+  const selectionMode = selection.slippageMode ?? 'manual'
+  const toleranceMatches = quoteMode === selectionMode && (quoteMode === 'auto'
+    ? quote.selection.slippageBps === undefined && selection.slippageBps === undefined
+    : quote.slippageBps === (quote.selection.slippageBps ?? PUMP_SLIPPAGE_BPS)
+      && quote.slippageBps === (selection.slippageBps ?? PUMP_SLIPPAGE_BPS))
   return now < quote.expiresAt && quote.selection.mint === selection.mint && quote.selection.payer === selection.payer
     && quote.selection.side === selection.side && quote.selection.amount === selection.amount
-    && quote.slippageBps === (quote.selection.slippageBps ?? PUMP_SLIPPAGE_BPS)
-    && quote.slippageBps === (selection.slippageBps ?? PUMP_SLIPPAGE_BPS)
+    && toleranceMatches
 }
 
 export function PumpTradeQuoteDetails({ quote, expired }: { quote: PumpDeskQuote; expired: boolean }) {
@@ -95,9 +100,12 @@ export function PumpTradeQuoteDetails({ quote, expired }: { quote: PumpDeskQuote
       <dt>{quote.selection.side === 'buy' ? 'SOL spend budget' : 'Tokens to sell'}</dt><dd>{formatAmount(quote.input)}</dd>
       <dt>Expected output</dt><dd>{formatAmount(quote.output)}</dd>
       <dt>Minimum received</dt><dd>{formatAmount(quote.minimum)}</dd>
+      <dt>Estimated curve price impact</dt><dd>{(quote.priceImpactBps / 100).toFixed(2)}%</dd>
       <dt>Expected execution rate</dt><dd><bdi dir="ltr">{price.quoted} {price.direction}</bdi></dd>
       <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{price.minimum} {price.direction}</bdi></dd>
-      <dt>Slippage limit</dt><dd>{quote.slippageBps / 100}%</dd>
+      <dt>Slippage limit</dt><dd>{quote.selection.slippageMode === 'auto'
+        ? `${(quote.slippageBps / 100).toFixed(2)}% · PDAO Auto policy`
+        : `${(quote.slippageBps / 100).toFixed(2)}% · Custom`}</dd>
       {quote.fees.map(fee => <Fee key={fee.label} fee={fee} />)}
       <dt>Quote expires</dt><dd><time dateTime={new Date(quote.expiresAt).toISOString()}>{new Date(quote.expiresAt).toLocaleTimeString()}</time></dd>
     </dl>
@@ -133,6 +141,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
   const [pickedToken, setPickedToken] = useState<TradeToken>()
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [amount, setAmount] = useState('')
+  const [slippageMode, setSlippageMode] = useState<'auto' | 'manual'>('auto')
   const [slippageBps, setSlippageBps] = useState<PumpSlippageBps>(DEFAULT_SWAP_SLIPPAGE_BPS)
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
@@ -323,7 +332,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       return
     }
     const startRevision = revision.current
-    const selection = { mint: identity.mint, side, amount: exactAmount, payer: wallet.address, slippageBps }
+    const selection = { mint: identity.mint, side, amount: exactAmount, payer: wallet.address, slippageMode,
+      ...(slippageMode === 'manual' ? { slippageBps } : {}) }
     void run('quote', async signal => {
       const quote = await adapter.quote(selection, signal)
       signal.throwIfAborted()
@@ -343,7 +353,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         signal.throwIfAborted()
         if (revision.current !== reviewRevision || !sameWallet(wallet, activeWallet.current) ||
             (wallet.external && !canSignMainnetSwap(wallet.external)) ||
-            !pumpTradeReviewCurrent(quote, { mint: parseLaunchTokenInput(tokenInput)?.mint ?? '', side, amount: amount.trim(), payer: wallet.address, slippageBps }, Date.now())) {
+            !pumpTradeReviewCurrent(quote, { mint: parseLaunchTokenInput(tokenInput)?.mint ?? '', side, amount: amount.trim(), payer: wallet.address,
+              slippageMode, ...(slippageMode === 'manual' ? { slippageBps } : {}) }, Date.now())) {
           throw new Error('This quote expired or the signing wallet changed. Request a fresh quote.')
         }
       }
@@ -453,18 +464,28 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         </div></div>
       </div>
       {pickedToken && <p className="swap-mint">Selected mint <bdi>{pickedToken.address}</bdi></p>}
-      <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span><small>{(slippageBps / 100).toFixed(2)}% protection</small><ChevronDown size={16}/></summary>
-        <label className="pump-trade-wide pump-slippage-control">Price protection · {(slippageBps / 100).toFixed(2)}%
-          <input type="range" min="0" max="9990" step="1" aria-label="Pump price protection"
-            aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={inputsLocked}
-            onChange={event => {
-              const value = Number(event.target.value)
-              if (!Number.isInteger(value) || value < 0 || value > 9990) return
-              edit()
-              setSlippageBps(value)
-            }} />
-          <small>Set this limit for the current Pump curve quote. Review the minimum output before approval.</small>
-        </label>
+      <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span>
+        <small>{slippageMode === 'auto' ? 'Auto · PDAO policy' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
+        <fieldset className="pump-trade-wide pump-slippage-control" disabled={inputsLocked}>
+          <legend>Price protection mode</legend>
+          <label><input type="radio" name="pump-slippage-mode" value="auto" checked={slippageMode === 'auto'}
+            onChange={() => { edit(); setSlippageMode('auto') }} /> Auto · PDAO policy</label>
+          <label><input type="radio" name="pump-slippage-mode" value="manual" checked={slippageMode === 'manual'}
+            onChange={() => { edit(); setSlippageMode('manual') }} /> Custom</label>
+          {slippageMode === 'auto'
+            ? <small>Auto uses the quoted Pump curve impact to recommend 0.50%–2.00%. This is PDAO policy, not a Pump.fun or Jupiter standard. It never widens after a failed quote. Review the exact minimum received before approval.</small>
+            : <label className="pump-trade-wide">Custom price protection · {(slippageBps / 100).toFixed(2)}%
+              <input type="range" min="0" max={PUMP_MAX_SLIPPAGE_BPS} step="1" aria-label="Pump price protection"
+                aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps}
+                onChange={event => {
+                  const value = Number(event.target.value)
+                  if (!Number.isInteger(value) || value < 0 || value > PUMP_MAX_SLIPPAGE_BPS) return
+                  edit()
+                  setSlippageBps(value)
+                }} />
+              <small>Custom tolerance is capped at {(PUMP_MAX_SLIPPAGE_BPS / 100).toFixed(2)}%. Review the exact minimum output before approval.</small>
+            </label>}
+        </fieldset>
       </details>
         {wallets.length > 0 && <label className="pump-trade-wide">Pay from
           <select value={walletId} disabled={inputsLocked} onChange={event => { edit(); setWalletId(event.target.value) }}>
@@ -483,7 +504,9 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         }} />}
         {busy === 'quote' && <button type="button" className="button-secondary" onClick={edit}>Cancel quote</button>}
         {routedMint && onOpenRoutedSwap && <button type="button" className="button-secondary" disabled={inputsLocked}
-          onClick={() => { edit(); onOpenRoutedSwap(routedMint, side, { amount, slippageBps }) }}>Open in Swap</button>}
+          onClick={() => { edit(); onOpenRoutedSwap(routedMint, side, {
+            amount, slippageBps: slippageMode === 'manual' ? slippageBps : DEFAULT_SWAP_SLIPPAGE_BPS,
+          }) }}>Open in Swap</button>}
       </div>
     </form>
     {busy && <p role="status">{busy === 'quote' ? 'Fetching and inspecting quote…' : 'Checking the quote and waiting for wallet approval…'}</p>}

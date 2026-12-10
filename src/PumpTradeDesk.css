@@ -76,6 +76,30 @@
   accent-color: var(--gold);
 }
 
+.pump-trade-desk fieldset.pump-slippage-control {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line-bright);
+  border-radius: 10px;
+}
+
+.pump-trade-desk fieldset.pump-slippage-control legend {
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pump-trade-desk fieldset.pump-slippage-control label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pump-trade-desk input[type='radio'] { accent-color: var(--brand, #e72f48); }
+
 .pump-trade-desk :focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
