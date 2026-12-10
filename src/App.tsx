@@ -1433,7 +1433,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const { user, isAuthenticated, getAccessTokenSilently } = useAuth0()
   const tradeRpc = useMemo(
     () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined,
-      window.PDAO_CONFIG.walletApi, true),
+      globalThis.window?.PDAO_CONFIG?.walletApi, true),
     [isAuthenticated, getAccessTokenSilently],
   )
   const tradeApi = useMemo(

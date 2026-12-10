@@ -55,7 +55,7 @@ function rent(method: string, params: unknown[]) {
   return String(rents.get(Number(params[0])))
 }
 
-function tokenSnapshot({ sol = 5_000_000, missing = false, frozen = false, wrongOwner = false, wrongMint = false,
+function tokenSnapshot({ sol = 6_000_000, missing = false, frozen = false, wrongOwner = false, wrongMint = false,
   program = CLASSIC_TOKEN_PROGRAM, mintAddress = USDC_MINT, extended = false } = {}) {
   const mint = new PublicKey(mintAddress)
   const mintData = new Uint8Array(82)
@@ -128,7 +128,7 @@ it('reserves two possible transit ATAs, wrapping, token ATA and volume rent befo
   expect(observe.reserve).toBeNull()
   await act(() => finishRent(String(rents.get(137))))
   await waitForLoadedBalance()
-  expect(observe.reserve).toBe('0.0101418')
+  expect(observe.reserve).toBe('0.0110418')
   await renderLoaded(payer, SOL_MINT, { payer, mint: SOL_MINT, maxNetworkFee: 6_165n, maxAccountRent: 2_860_040n }, 0, pdao)
   expect(observe.reserve).toBe('0.002866205')
 })
@@ -151,7 +151,7 @@ it.each([
     return tokenSnapshot(fixture)
   }
   await renderLoaded(payer, USDC_MINT)
-  expect(observe).toEqual({ balance, max, loading: false, reserve: '0.004787' })
+  expect(observe).toEqual({ balance, max, loading: false, reserve: '0.00508356' })
 })
 
 it('clears immediately on input changes and aborts superseded RPCs without publishing late responses', async () => {
