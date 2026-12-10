@@ -210,8 +210,8 @@ describe('protected Wallet LI.FI routes', () => {
     const fetchImpl = vi.fn()
     const options = { getToken: async () => 'wallet-access-token', fetchImpl }
 
-    await expect(requestAlchemyEvmRpc(999, 'eth_chainId', [], options)).rejects.toThrow('Invalid Alchemy')
-    await expect(requestAlchemyEvmRpc(1, 'eth_accounts', [], options)).rejects.toThrow('Invalid Alchemy')
+    await expect(requestAlchemyEvmRpc(999, 'eth_chainId', [], options)).rejects.toThrow('Could not prepare the network request')
+    await expect(requestAlchemyEvmRpc(1, 'eth_accounts', [], options)).rejects.toThrow('Could not prepare the network request')
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
@@ -221,7 +221,7 @@ describe('protected Wallet LI.FI routes', () => {
 
     await expect(requestAlchemyEvmRpc(1, 'eth_chainId', [], {
       getToken: async () => 'wallet-access-token', fetchImpl,
-    })).rejects.toThrow('not configured')
+    })).rejects.toThrow('temporarily unavailable in this release')
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })

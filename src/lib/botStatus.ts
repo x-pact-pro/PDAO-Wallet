@@ -165,11 +165,11 @@ export function projectBotTradingStatus(
 
 export function botStatusFailureLabel(failure: BotStatusUnavailable): string {
   switch (failure.reason) {
-    case 'network': return 'Could not reach Agent Exchange'
-    case 'permission': return `Access denied (HTTP ${failure.status})`
-    case 'http': return `Agent Exchange returned HTTP ${failure.status}`
-    case 'schema': return 'Unexpected status data'
-    case 'unsupported': return 'Unavailable'
-    case 'network-mismatch': return 'Unavailable for this network'
+    case 'network': return 'Services are temporarily unavailable.'
+    case 'permission': return 'This feature is not available for this wallet.'
+    case 'http': return 'Could not complete the request. Try again.'
+    case 'schema': return 'Could not verify the current status.'
+    case 'unsupported': return 'Not available yet.'
+    case 'network-mismatch': return 'Not available on this network.'
   }
 }

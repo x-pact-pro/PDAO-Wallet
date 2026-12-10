@@ -174,11 +174,11 @@ async function walletApiRequest(
   { getToken, signal, fetchImpl = fetch, headers: extraHeaders = {} }: WalletApiOptions,
 ) {
   if (!['/v1/trade/lifi/quote', '/v1/trade/lifi/status', '/v1/trade/evm-rpc'].includes(path))
-    throw new Error('Unknown Wallet Trade API route.')
+    throw new Error('This trading action is not available.')
   if (globalThis.window?.PDAO_CONFIG?.walletApi?.origin !== BILLING_API_ORIGIN)
-    throw new Error('The protected Wallet Trade API is not configured for this release.')
+    throw new Error('Trading is temporarily unavailable in this release.')
   if (path === '/v1/trade/evm-rpc' && globalThis.window?.PDAO_CONFIG?.walletApi?.alchemyEvmTradeRpc !== true)
-    throw new Error('The protected Alchemy EVM Trade RPC is not configured for this release.')
+    throw new Error('EVM trading is temporarily unavailable in this release.')
   const timeout = AbortSignal.timeout(15_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let token: string | undefined
@@ -188,11 +188,11 @@ async function walletApiRequest(
     requestSignal.throwIfAborted()
     const code = error && typeof error === 'object' && 'error' in error ? String(error.error) : ''
     if (['login_required', 'consent_required', 'interaction_required', 'missing_refresh_token'].includes(code))
-      throw new Error('Sign in again to authorize protected Wallet Trade requests.')
-    throw new Error('Wallet Trade API authorization is unavailable.')
+      throw new Error('Sign in again to continue with this trade.')
+    throw new Error('Sign in again to continue with this trade.')
   }
   if (typeof token !== 'string' || !token || /\s/.test(token))
-    throw new Error('Wallet Trade API authorization is unavailable.')
+    throw new Error('Sign in again to continue with this trade.')
 
   const response = await fetchImpl(`${BILLING_API_ORIGIN}${path}`, {
     method: 'POST',
@@ -208,21 +208,21 @@ async function walletApiRequest(
     referrerPolicy: 'no-referrer',
   })
   if (response.status === 401 || response.status === 403)
-    throw new Error('Sign in again to authorize protected Wallet Trade requests.')
+    throw new Error('Sign in again to continue with this trade.')
   const length = Number(response.headers.get('content-length') ?? 0)
   if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
       (Number.isFinite(length) && length > 512_000))
-    throw new Error('The protected Wallet Trade request is unavailable.')
+    throw new Error('Could not complete the trade request. Refresh the quote and try again.')
   let result: unknown
   try {
     const text = await response.text()
     if (new TextEncoder().encode(text).byteLength > 512_000) throw new Error()
     result = JSON.parse(text)
   } catch {
-    throw new Error('The protected Wallet Trade API returned an invalid response.')
+    throw new Error('Could not verify the response for this trade.')
   }
   if (!result || typeof result !== 'object' || Array.isArray(result))
-    throw new Error('The protected Wallet Trade API returned an invalid response.')
+    throw new Error('Could not verify the response for this trade.')
   return result as Record<string, unknown>
 }
 
@@ -241,7 +241,7 @@ export async function requestAlchemyEvmRpc(
 ): Promise<unknown> {
   if (!ALCHEMY_EVM_TRADE_CHAINS.has(chainId) || !ALCHEMY_EVM_TRADE_METHODS.has(method) ||
       !Array.isArray(params) || params.length > 8) {
-    throw new Error('Invalid Alchemy EVM Trade RPC request.')
+    throw new Error('Could not prepare the network request for this trade.')
   }
   const result = await walletApiRequest('/v1/trade/evm-rpc', {
     jsonrpc: '2.0',
@@ -251,9 +251,9 @@ export async function requestAlchemyEvmRpc(
   }, { ...options, headers: { ...options.headers, 'x-pdao-chain-id': String(chainId) } })
   if (result.jsonrpc !== '2.0' || result.id !== 1 ||
       Object.hasOwn(result, 'result') === Object.hasOwn(result, 'error')) {
-    throw new Error('The protected Alchemy EVM Trade RPC returned an invalid response.')
+    throw new Error('Could not verify the network response for this trade.')
   }
-  if (Object.hasOwn(result, 'error')) throw new Error(`Alchemy could not complete ${method} on the selected network.`)
+  if (Object.hasOwn(result, 'error')) throw new Error('The selected network could not complete this trade request.')
   return result.result
 }
 
