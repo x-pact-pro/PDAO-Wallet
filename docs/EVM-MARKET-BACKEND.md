@@ -14,7 +14,8 @@ All routes require the existing Auth0 user JWT:
 |---|---|
 | `GET /v1/market/networks` | Report the five configured networks and current LI.FI route availability. |
 | `POST /v1/market/assets` | Read native and ERC-20 balances and token metadata from Alchemy. |
-| `POST /v1/market/prices` | Read up to 20 token prices from LI.FI's token API. |
+| `POST /v1/market/prices` | Read up to 20 network-and-contract token prices, preferring Alchemy Prices API and using LI.FI as a bounded EVM display fallback. |
+| `POST /v1/market/top-prices` | Read the fixed BTC, ETH, USDT, XRP, SOL, USDC and DOGE USD observations from Alchemy Prices API. Requires the existing wallet JWT; no wallet address is sent to Alchemy. |
 | `POST /v1/market/transfers` | Read paged incoming/outgoing activity from Alchemy's indexed transfer API. |
 | `POST /v1/trade/lifi/quote` | Return a validated LI.FI route and unsigned source transaction for wallet review. |
 | `POST /v1/trade/lifi/status` | Verify LI.FI status against the submitted source transaction hash and selected chains. |

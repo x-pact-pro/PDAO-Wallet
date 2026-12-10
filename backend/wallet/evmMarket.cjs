@@ -39,6 +39,7 @@ const SOLANA_ASSET_MAX_PAGE = 100
 const TRANSFER_PAGE_SIZE = 100
 const TRANSFER_BLOCK_WINDOW = 500_000
 const PRICE_TOKEN_LIMIT = 20
+const TOP_MARKET_SYMBOLS = new Set(['BTC', 'ETH', 'USDT', 'XRP', 'SOL', 'USDC', 'DOGE'])
 const ALLOWED_TRANSFER_CATEGORIES = new Set(['external', 'erc20', 'internal'])
 const LIFI_INTEGRATOR = 'pdao-wallet'
 const LIFI_INTEGRATOR_FEE = '0.0025'
@@ -50,6 +51,7 @@ let lifiSecretLoad
 let lifiChainCache
 let lifiChainLoad
 let priceCache = new Map()
+let topPriceCache = new Map()
 let tokenMetadataCache = new Map()
 const solanaMetadataCache = new Map()
 const DECIMAL_PRICE = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
@@ -607,7 +609,8 @@ async function networks(reply) {
         alchemyIndexedBalances: true,
         alchemyIndexedTransfers: true,
         lifiRoutes: supported.has(chain.id),
-        marketData: 'lifi',
+        marketData: 'alchemy',
+        marketDataFallback: 'lifi',
       })),
       capturedAt: new Date().toISOString(),
     })
@@ -1026,6 +1029,70 @@ async function prices(event, reply) {
     return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_prices_unavailable' })
   }
 }
+function validTopMarketRequest(body) {
+  return exactFields(body, ['symbols']) && Array.isArray(body.symbols) &&
+    body.symbols.length >= 1 && body.symbols.length <= TOP_MARKET_SYMBOLS.size &&
+    body.symbols.every(symbol => typeof symbol === 'string' && TOP_MARKET_SYMBOLS.has(symbol)) &&
+    new Set(body.symbols).size === body.symbols.length
+}
+async function topMarketPrices(event, reply) {
+  const body = bodyOf(event)
+  if (!validTopMarketRequest(body)) return reply(400, { error: 'market_prices_invalid_request' })
+  const symbols = body.symbols
+  const now = Date.now()
+  const rows = new Map()
+  const uncached = []
+  for (const symbol of symbols) {
+    const cached = topPriceCache.get(symbol)
+    if (cached?.until > now) rows.set(symbol, cached.value)
+    else uncached.push(symbol)
+  }
+  if (uncached.length) {
+    try {
+      const key = await getAlchemyApiKey()
+      const url = new URL(`https://api.g.alchemy.com/prices/v1/${key}/tokens/by-symbol`)
+      url.searchParams.set('symbols', uncached.join(','))
+      url.searchParams.set('currency', 'USD')
+      const { value, raw } = await fetchJson(url.toString(), { limit: 128 * 1024, timeout: 7000 })
+      if (raw.includes(key) || !Array.isArray(value.data) || value.data.length > uncached.length) throw Error()
+      const requested = new Set(uncached)
+      const returned = new Set()
+      for (const row of value.data) {
+        const symbol = row?.symbol
+        if (!isObject(row) || typeof symbol !== 'string' || !requested.has(symbol) || returned.has(symbol) ||
+            !Array.isArray(row.prices) || row.prices.length > 10) continue
+        returned.add(symbol)
+        const usd = row.prices.find(price => isObject(price) &&
+          typeof price.currency === 'string' && price.currency.toUpperCase() === 'USD')
+        const observedAt = typeof usd?.lastUpdatedAt === 'string' ? Date.parse(usd.lastUpdatedAt) : NaN
+        const ageMs = Date.now() - observedAt
+        const priceUsd = typeof usd?.value === 'string' && DECIMAL_PRICE.test(usd.value) &&
+          Number.isFinite(Number(usd.value)) && Number(usd.value) > 0 && Number(usd.value) <= 1e12 &&
+          Number.isFinite(observedAt) && ageMs >= -60_000 && ageMs <= MAX_PRICE_AGE_MS
+          ? usd.value : null
+        const result = priceUsd === null ? null : {
+          symbol, priceUsd, provider: 'alchemy', observedAt: new Date(observedAt).toISOString(),
+        }
+        maxAgeCache(topPriceCache, TOP_MARKET_SYMBOLS.size, 30_000)
+        topPriceCache.set(symbol, { value: result, until: Date.now() + 30_000 })
+        if (result) rows.set(symbol, result)
+      }
+      for (const symbol of uncached) {
+        if (!returned.has(symbol)) {
+          maxAgeCache(topPriceCache, TOP_MARKET_SYMBOLS.size, 30_000)
+          topPriceCache.set(symbol, { value: null, until: Date.now() + 15_000 })
+        }
+      }
+    } catch (error) {
+      return reply(error?.providerStatus === 429 ? 429 : 502, { error: 'market_prices_unavailable' })
+    }
+  }
+  const prices = symbols.map(symbol => rows.get(symbol)).filter(Boolean)
+  const priced = new Set(prices.map(row => row.symbol))
+  return reply(200, { provider: 'alchemy', prices,
+    missingSymbols: symbols.filter(symbol => !priced.has(symbol)),
+    capturedAt: new Date().toISOString(), cacheSeconds: 30 })
+}
 function validTransferCursor(value) {
   return value === undefined || (exactFields(value, ['outgoing', 'incoming']) &&
     ['outgoing', 'incoming'].every(key =>
@@ -1151,6 +1218,7 @@ async function evmMarket(event, { issuer, identityIssuer, audience, reply }) {
   if (method === 'GET' && path === '/v1/market/networks') return networks(reply)
   if (method === 'POST' && path === '/v1/market/assets') return assets(event, reply)
   if (method === 'POST' && path === '/v1/market/prices') return prices(event, reply)
+  if (method === 'POST' && path === '/v1/market/top-prices') return topMarketPrices(event, reply)
   if (method === 'POST' && path === '/v1/market/transfers') return transfers(event, reply)
   if (method === 'POST' && path === '/v1/trade/lifi/quote') return quote(event, reply)
   if (method === 'POST' && path === '/v1/trade/lifi/status') return lifiStatus(event, reply)

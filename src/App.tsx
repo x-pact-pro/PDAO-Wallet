@@ -177,7 +177,7 @@ function Sparkline({ data, positive = true, large = false }: { data?: number[]; 
 }
 
 function App() {
-  const { loginWithRedirect, handleRedirectCallback, logout, isAuthenticated, user, isLoading: authLoading } = useAuth0()
+  const { loginWithRedirect, handleRedirectCallback, logout, isAuthenticated, user, isLoading: authLoading, getAccessTokenSilently } = useAuth0()
   const nativeAuth = Capacitor.isNativePlatform()
   const authConfig = window.PDAO_CONFIG.auth0
   const authEnvironmentMismatch = authConfig.environment === 'development' && (nativeAuth || window.location.hostname === authConfig.productionHostname || isExtensionRuntime())
@@ -232,7 +232,7 @@ function App() {
   const authRequestInFlight = useRef(false)
   useEffect(() => {
     if (isAuthenticated) authRequestInFlight.current = false
-  }, [isAuthenticated])
+  }, [isAuthenticated, getAccessTokenSilently])
   useEffect(() => {
     if (!isAuthenticated) return
     sessionStorage.setItem('pdao-entered', '1')
@@ -445,7 +445,10 @@ function App() {
     marketRequest.current = controller
     setPriceState('loading')
     try {
-      const rows = await readMarketPrices(previousMarkets.current, controller.signal)
+      const getMarketToken = isAuthenticated
+        ? (options: { authorizationParams: { audience: string } }) => getAccessTokenSilently(options)
+        : undefined
+      const rows = await readMarketPrices(previousMarkets.current, controller.signal, getMarketToken)
       if (controller.signal.aborted) return
       previousMarkets.current = rows
       setMarketRows(rows)
@@ -480,7 +483,7 @@ function App() {
       window.clearInterval(marketRefresh); window.clearInterval(serviceRefresh); window.clearInterval(marketAge)
       window.removeEventListener('focus', ageMarketPrices)
     }
-  }, [])
+  }, [isAuthenticated])
   useLayoutEffect(() => {
     const followLocation = () => {
       const hash = window.location.hash

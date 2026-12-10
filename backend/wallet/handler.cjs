@@ -79,7 +79,7 @@ exports.handler = async event => {
     }
     if ((method === 'GET' && path === '/v1/market/networks') ||
         (method === 'POST' && [
-          '/v1/market/assets', '/v1/market/prices', '/v1/market/transfers',
+          '/v1/market/assets', '/v1/market/prices', '/v1/market/top-prices', '/v1/market/transfers',
           '/v1/trade/lifi/quote', '/v1/trade/lifi/status',
         ].includes(path))) {
       const { evmMarket } = require('./evmMarket.cjs')
