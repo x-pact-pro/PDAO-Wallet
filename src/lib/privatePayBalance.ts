@@ -90,6 +90,9 @@ export function createPrivatePayBalanceClient(fetchImpl: typeof fetch = fetch, t
       if (response.status !== 200) {
         const failure = object(await response.json().catch(() => ({})))
         if (failure.code === 'PRIVATEPAY_AUTH_LOGIN_REJECTED') {
+          if (failure.provider_error_code === 'RPC_ERROR') {
+            throw new Error('The private balance service could not verify this read. No transaction or payment was sent. Try again later; do not deposit again to troubleshoot.')
+          }
           throw new Error('MagicBlock rejected the signed read-only login. The wallet did not submit a transaction; check the selected account and try the balance read again.')
         }
         if (failure.code === 'PRIVATEPAY_PRIVATE_BALANCE_REJECTED') {
