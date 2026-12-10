@@ -26,6 +26,7 @@ jobs:
       release_version: ${{ steps.validate.outputs.release_version }}
       ci_run_id: ${{ steps.source_ci.outputs.run_id }}
       ci_run_number: ${{ steps.source_ci.outputs.run_number }}
+      appgallery_candidate_ready: ${{ steps.channel_gates.outputs.appgallery_candidate_ready }}
       amo_ready: ${{ steps.channel_gates.outputs.amo_ready }}
       chrome_ready: ${{ steps.channel_gates.outputs.chrome_ready }}
       play_ready: ${{ steps.channel_gates.outputs.play_ready }}
@@ -135,12 +136,130 @@ jobs:
       - name: Report platform store credential gates
         env:
           MISSING_CHANNELS: ${{ steps.channel_gates.outputs.missing_channels }}
+          APPGALLERY_CANDIDATE_READY: ${{ steps.channel_gates.outputs.appgallery_candidate_ready }}
         run: |
           {
             echo '### Automatic store update readiness'
             echo "Store channels missing configuration: \`$MISSING_CHANNELS\`."
+            echo "Signed AppGallery candidate build configured: \`$APPGALLERY_CANDIDATE_READY\`. This build does not submit to Huawei."
             echo 'The production web/PWA release already updates from the same commit. Store jobs publish only after their official credentials and signing material are configured.'
             echo 'Chrome Store publishing also requires the explicit repository variable `PDAO_CHROME_STORE_PUBLISH=true`; with the default unset/false value, the verified package is retained and submission is skipped.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build_appgallery_candidate:
+    needs: prepare
+    if: needs.prepare.outputs.appgallery_candidate_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact production commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android APK signing tools
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$SDKMANAGER" --sdk-root "$ANDROID_HOME"
+          test -s "$ANDROID_HOME/licenses/android-sdk-license"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'build-tools;35.0.0'
+      - name: Download the verified source-matched client bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-client-release
+      - name: Sign exact CI Android candidates and verify publisher certificate
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/pdao-client-release"
+          output="$RUNNER_TEMP/pdao-appgallery-signed"
+          mkdir -p "$output"
+          key_path="$RUNNER_TEMP/pdao-android-upload-key.jks"
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$key_path"
+          chmod 600 "$key_path"
+          test -s "$key_path"
+
+          source_manifest="$candidate/release-manifest.json"
+          test -s "$source_manifest"
+          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$source_manifest")" = "$RELEASE_SHA"
+          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseVersion"])' "$source_manifest")" = "$RELEASE_VERSION"
+
+          apk_name="PDAO-Wallet-Android-$RELEASE_VERSION-AppGallery.apk"
+          aab_name="PDAO-Wallet-Android-$RELEASE_VERSION-AppGallery.aab"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$apksigner" sign --ks "$key_path" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$output/$apk_name" "$candidate/android-release-unsigned.apk"
+          cp "$candidate/android-release-unsigned.aab" "$output/$aab_name"
+          jarsigner -keystore "$key_path" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD "$output/$aab_name" "$ANDROID_KEY_ALIAS"
+          "$apksigner" verify --verbose "$output/$apk_name"
+          jarsigner -verify "$output/$aab_name" 2>&1 | grep -Eiq '^jar verified\.$'
+
+          expected_cert="6B54FE00D26E79B41384D650F98E52C2ABBAEB65F2212EC9A801F998AD41366A"
+          apk_cert="$("$apksigner" verify --print-certs "$output/$apk_name" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print toupper($2) }' | tr -d ':')"
+          aab_cert="$(keytool -printcert -jarfile "$output/$aab_name" | awk '/SHA256:/ { print toupper($2) }' | tr -d ':')"
+          test "$apk_cert" = "$expected_cert"
+          test "$aab_cert" = "$expected_cert"
+
+          cp "$source_manifest" "$output/source-release-manifest.json"
+          apk_hash="$(sha256sum "$output/$apk_name" | awk '{print $1}')"
+          aab_hash="$(sha256sum "$output/$aab_name" | awk '{print $1}')"
+          python3 - "$source_manifest" "$RELEASE_SHA" "$RELEASE_VERSION" "$apk_name" "$apk_hash" "$aab_name" "$aab_hash" "$expected_cert" "$output/release-manifest.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          source_path, commit, version, apk_name, apk_hash, aab_name, aab_hash, cert, output = sys.argv[1:]
+          source = json.loads(Path(source_path).read_text())
+          source_hashes = {item["file"]: item["sha256"] for item in source["artifacts"]}
+          manifest = {
+              "sourceCommit": commit,
+              "releaseVersion": version,
+              "androidVersionCode": source["androidVersionCode"],
+              "packageName": "com.pdaowallet",
+              "sourceCandidateSha256": {
+                  "android-release-unsigned.apk": source_hashes["android-release-unsigned.apk"],
+                  "android-release-unsigned.aab": source_hashes["android-release-unsigned.aab"],
+              },
+              "signedArtifactsSha256": {apk_name: apk_hash, aab_name: aab_hash},
+              "signingCertificateSha256": ":".join(cert[i:i+2] for i in range(0, len(cert), 2)),
+              "builtFromVerifiedCiArtifact": True,
+              "storeSubmission": "not submitted",
+          }
+          Path(output).write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          (cd "$output" && sha256sum "$apk_name" "$aab_name" source-release-manifest.json release-manifest.json > SHA256SUMS)
+          cat "$output/release-manifest.json"
+      - name: Retain the signed AppGallery candidate for manual submission
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-appgallery-signed-${{ needs.prepare.outputs.release_version }}-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pdao-appgallery-signed/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Record AppGallery package handoff
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          {
+            echo '### AppGallery signed package candidate'
+            echo "Version: \`$RELEASE_VERSION\`"
+            echo "Source: \`$RELEASE_SHA\`"
+            echo 'The APK and AAB were signed with the verified AppGallery publisher certificate and retained as a 30-day artifact. No Huawei upload or store submission was made.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   web_release:
