@@ -3,7 +3,7 @@ import { PublicKey, TransactionInstruction, TransactionMessage, VersionedTransac
 import { SOL_MINT } from './jupiterOrder'
 
 // Fixed Pump v2 account order and discriminators from the publisher's IDL.
-// https://github.com/pump-fun/pump-public-docs/blob/bc35796152027d2744ca02066d305438e34b67e7/idl/pump.json
+// https://github.com/pump-fun/pump-public-docs/blob/e244b35ba70864c029411e81ed1bbd4dee4d2926/idl/pump.json
 // v2 refuses a buy across the curve boundary with partial_fill=false.
 // https://github.com/pump-fun/pump-public-docs/blob/bc35796152027d2744ca02066d305438e34b67e7/docs/SYNTHETIC_MIGRATION.md
 export const PUMP = new PublicKey('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P')
@@ -25,6 +25,11 @@ export const PUMP_MAX_SLIPPAGE_BPS = 500
 export const PUMP_AUTO_MIN_SLIPPAGE_BPS = 50
 export const PUMP_AUTO_MAX_SLIPPAGE_BPS = 200
 export const PUMP_REVIEW_MS = 25_000
+const PUMP_GLOBAL_MIN_SIZE = 1_104
+const PUMP_BLOCK0_TAX_OFFSET = 1_096
+const PUMP_CURVE_CREATED_AT_SLOT_OFFSET = 166
+const PUMP_CURVE_TAX_EXEMPT_CREATOR_OFFSET = 174
+const PUMP_CURVE_CURRENT_SIZE = 206
 const bytes = (text: string) => new TextEncoder().encode(text)
 const pda = async (program: PublicKey, name: string, ...keys: PublicKey[]) =>
   (await PublicKey.findProgramAddress([bytes(name), ...keys.map(key => key.toBytes())], program))[0]
@@ -101,20 +106,26 @@ function feeRates(data: Uint8Array, marketCap: bigint) {
 }
 
 export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state: {
-  virtualSol: bigint; virtualTokens: bigint; realSol: bigint; realTokens: bigint; protocol: bigint; creator: bigint
+  virtualSol: bigint; virtualTokens: bigint; realSol: bigint; realTokens: bigint; protocol: bigint; creator: bigint; block0TaxBps?: bigint
 }, slippageBps: PumpSlippageBps = PUMP_SLIPPAGE_BPS) {
   if (!Number.isSafeInteger(slippageBps) || slippageBps < 0 || slippageBps > PUMP_MAX_SLIPPAGE_BPS)
     throw new Error(`Choose a whole-number Pump price tolerance from 0 to ${PUMP_MAX_SLIPPAGE_BPS} basis points.`)
-  const { virtualSol, virtualTokens, realSol, realTokens, protocol, creator } = state
+  const { virtualSol, virtualTokens, realSol, realTokens, protocol, creator, block0TaxBps = 0n } = state
+  const protocolWithBlock0 = protocol + block0TaxBps
   if (input <= 0n || input > U64_MAX || virtualSol <= 0n || virtualTokens <= 0n || realTokens <= 0n ||
-      protocol < 0n || creator < 0n || protocol + creator >= BS) throw new Error('The active Pump curve cannot quote this amount.')
-  let net = side === 'buy' ? input * BS / (BS + protocol + creator) : input * virtualSol / (virtualTokens + input)
+      protocol < 0n || creator < 0n || block0TaxBps < 0n || protocolWithBlock0 + creator >= BS) {
+    throw new Error('The active Pump curve cannot quote this amount.')
+  }
+  let net = side === 'buy' ? input * BS / (BS + protocolWithBlock0 + creator) : input * virtualSol / (virtualTokens + input)
   if (side === 'buy') {
-    const cost = net + ceilFee(net, protocol) + ceilFee(net, creator)
+    const cost = net + ceilFee(net, protocolWithBlock0) + ceilFee(net, creator)
     if (cost > input) net -= cost - input
   }
   if (net <= 0n) throw new Error('The trade amount is too small.')
-  const protocolFee = ceilFee(net, protocol)
+  const protocolFee = ceilFee(net, protocolWithBlock0)
+  // Pump combines Block 0 tax with the protocol fee rate before rounding.
+  // This is its incremental portion for an accurate, non-duplicated fee display.
+  const block0TaxFee = protocolFee - ceilFee(net, protocol)
   const creatorFee = ceilFee(net, creator)
   const out = side === 'buy' ? (net - 1n) * virtualTokens / (virtualSol + net - 1n) : net - protocolFee - creatorFee
   if (side === 'buy' ? out >= realTokens : net > realSol) throw new Error('This trade exceeds the remaining Pump curve liquidity.')
@@ -126,7 +137,7 @@ export function quotePumpCurve(input: bigint, side: PumpSelection['side'], state
   // Round the allowed loss down to whole base units so the signed floor always meets the selected tolerance.
   const minimum = out - out * BigInt(slippageBps) / BS
   if (minimum <= 0n || out > U64_MAX) throw new Error('The trade does not have a usable minimum output.')
-  return { out, minimum, protocolFee, creatorFee, priceImpactBps }
+  return { out, minimum, protocolFee, block0TaxFee, creatorFee, priceImpactBps }
 }
 
 /** PDAO Auto policy: 0.50% base plus 0.01% per 0.1% quoted curve impact, capped at 2%. */
@@ -163,13 +174,18 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   const decimals = mintData[44]
   const curveData = owned(curveInfo, PUMP, 81, [23, 183, 248, 55, 96, 216, 172, 96])
   if (curveData[48] !== 0) throw new Error('This Pump curve is complete. Choose Open in Swap to look for a pool quote.')
-  if (curveData[81] || curveData[82] || curveData[124] || (curveData.length > 83 && curveData.length < 115)) {
+  if (curveData[81] || curveData[82] || curveData[124] || (curveData.length > 83 && curveData.length < 115) ||
+      (curveData.length > 166 && curveData.length < PUMP_CURVE_CURRENT_SIZE)) {
     throw new Error('This Pump curve variant is unsupported.')
   }
   if (curveData.length >= 115 && ![SYSTEM, SOL].some(key => key.equals(keyAt(curveData, 83)))) {
     throw new Error('This Pump curve is not SOL-paired.')
   }
-  const globalData = owned(globalInfo, PUMP, 1005, [167, 232, 232, 177, 200, 108, 114, 127])
+  // Pump's Global account publishes block0_tax_bps at bytes 1096..1104.
+  // Read its live value instead of copying the docs' current configured value.
+  const globalData = owned(globalInfo, PUMP, PUMP_GLOBAL_MIN_SIZE, [167, 232, 232, 177, 200, 108, 114, 127])
+  const configuredBlock0TaxBps = u64(globalData, PUMP_BLOCK0_TAX_OFFSET)
+  if (configuredBlock0TaxBps >= BS) throw new Error('Pump returned an invalid Block 0 fee rate.')
   // Publisher's rotation permits the new recipient before and after the cutoff.
   // https://github.com/pump-fun/pump-public-docs/blob/main/docs/FEE_RECIPIENT_ROTATION.md
   const feeRecipient = updatedFeeRecipient
@@ -182,10 +198,19 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   const rate = feeRates(owned(feeInfo, PUMP_FEES, 109, [143, 52, 146, 187, 219, 123, 76, 155]),
     virtualSol * 1_000_000_000_000_000n / virtualTokens)
   const customCreatorBps = (globalData[1045] && curveData.length >= 123) ? u64(curveData, 115) : 0n
+  // Older curves omit both trailing fields; Pump treats their missing values
+  // as zero. Their next trade grows the account to the current 206-byte size.
+  const createdAtSlot = curveData.length >= PUMP_CURVE_CREATED_AT_SLOT_OFFSET + 8
+    ? u64(curveData, PUMP_CURVE_CREATED_AT_SLOT_OFFSET) : 0n
+  const taxExemptCreator = curveData.length >= PUMP_CURVE_CURRENT_SIZE
+    ? keyAt(curveData, PUMP_CURVE_TAX_EXEMPT_CREATOR_OFFSET) : SYSTEM
+  const block0TaxBps = snapshot.context.slot <= createdAtSlot && !user.equals(taxExemptCreator)
+    ? configuredBlock0TaxBps : 0n
   const amount = pumpUnits(selection.amount, side === 'buy' ? 9 : decimals)
   const curveState = {
     virtualSol, virtualTokens, realSol, realTokens, protocol: rate.protocol,
     creator: creator.equals(SYSTEM) ? 0n : customCreatorBps || rate.creator,
+    block0TaxBps,
   }
   const zeroImpactQuote = quotePumpCurve(amount, side, curveState, 0)
   const slippageBps = slippageMode === 'auto'
@@ -241,7 +266,7 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
     rpc.getFeeForMessage(message, { commitment: 'confirmed', minContextSlot: latest.context.slot }),
     userAccount ? 0n : rpc.getMinimumBalanceForRentExemption(tokenProgram.equals(SPL) ? 165 : 170, 'confirmed'),
     rpc.getMinimumBalanceForRentExemption(137, 'confirmed'),
-    curveData.length >= 166 ? 0n : rpc.getMinimumBalanceForRentExemption(166, 'confirmed'),
+    curveData.length >= PUMP_CURVE_CURRENT_SIZE ? 0n : rpc.getMinimumBalanceForRentExemption(PUMP_CURVE_CURRENT_SIZE, 'confirmed'),
     rpc.getMinimumBalanceForRentExemption(0, 'confirmed'),
   ])
   if (fee.value !== 5000n) throw new Error('Solana did not return the expected single-signature fee.')
@@ -251,7 +276,8 @@ export async function preparePumpCurve(rpc: PumpQuoteRpc, selection: PumpSelecti
   const quote: PumpQuote = Object.freeze({ selection: Object.freeze({ ...selection }), expiresAt, route: 'Pump.fun bonding curve',
     slippageBps, input: amountIn, output: amountOut, minimum: Object.freeze({ ...amountOut, units: economics.minimum }),
     priceImpactBps: economics.priceImpactBps,
-    fees: Object.freeze([feeLine('Estimated Pump protocol fee (included)', economics.protocolFee),
+    fees: Object.freeze([feeLine('Estimated Pump protocol fee (included)', economics.protocolFee - economics.block0TaxFee),
+      ...(economics.block0TaxFee ? [feeLine('Estimated Pump Block 0 fee (included)', economics.block0TaxFee)] : []),
       feeLine('Estimated creator fee (included)', economics.creatorFee), feeLine('Solana network fee', fee.value),
       ...(maxRent ? [feeLine('Maximum account rent', maxRent)] : [])]),
   })

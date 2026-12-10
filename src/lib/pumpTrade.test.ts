@@ -28,28 +28,38 @@ const tokenAccount = (owner: PublicKey) => {
 const state = { virtualTokens: 1_000_000_000_000_000n, virtualSol: 30_000_000_000n,
   realTokens: 800_000_000_000_000n, realSol: 10_000_000_000n, protocol: 100n, creator: 25n }
 
-async function fixture({ side = 'buy', slippageMode = 'manual', slippageBps, missingAta = false, simulatedMismatch = false, maliciousOwner = false, complete = false }:
-  { side?: PumpSelection['side']; slippageMode?: 'auto' | 'manual'; slippageBps?: PumpSlippageBps; missingAta?: boolean; simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean } = {}) {
+async function fixture({ side = 'buy', slippageMode = 'manual', slippageBps, missingAta = false, simulatedMismatch = false,
+  maliciousOwner = false, complete = false, block0TaxBps = 0n, createdAtSlot = 0n, taxExemptCreator = false, legacyCurve = false }:
+  { side?: PumpSelection['side']; slippageMode?: 'auto' | 'manual'; slippageBps?: PumpSlippageBps; missingAta?: boolean;
+    simulatedMismatch?: boolean; maliciousOwner?: boolean; complete?: boolean; block0TaxBps?: bigint;
+    createdAtSlot?: bigint; taxExemptCreator?: boolean; legacyCurve?: boolean } = {}) {
   const payer = new PublicKey(await getPublicKeyAsync(seed))
   const [curve] = await PublicKey.findProgramAddress([new TextEncoder().encode('bonding-curve'), mint.toBytes()], PUMP)
   const selection = { payer: payer.toBase58(), mint: mint.toBase58(), side, amount: side === 'buy' ? '0.010000000' : '100',
     slippageMode, ...(slippageMode === 'manual' && slippageBps !== undefined ? { slippageBps } : {}) }
   const amount = pumpUnits(selection.amount, side === 'buy' ? 9 : 6)
-  const zeroTolerance = quotePumpCurve(amount, side, state, 0)
+  const context = { slot: 50n }
+  const appliesBlock0 = !legacyCurve && block0TaxBps > 0n && context.slot <= createdAtSlot && !taxExemptCreator
+  const curveState = { ...state, block0TaxBps: appliesBlock0 ? block0TaxBps : 0n }
+  const zeroTolerance = quotePumpCurve(amount, side, curveState, 0)
   const effectiveSlippage = slippageMode === 'auto' ? recommendPumpSlippageBps(zeroTolerance.priceImpactBps) : slippageBps
-  const economics = quotePumpCurve(amount, side, state, effectiveSlippage)
+  const economics = quotePumpCurve(amount, side, curveState, effectiveSlippage)
   const mintData = new Uint8Array(82); mintData[44] = 6; mintData[45] = 1
-  const curveData = new Uint8Array(166)
+  const curveData = new Uint8Array(legacyCurve ? 166 : 206)
   curveData.set([23, 183, 248, 55, 96, 216, 172, 96]); curveData[48] = Number(complete); curveData.set(key(58).toBytes(), 49)
   setU64(curveData, 8, state.virtualTokens); setU64(curveData, 16, state.virtualSol)
   setU64(curveData, 24, state.realTokens); setU64(curveData, 32, state.realSol)
-  const global = new Uint8Array(1088)
+  if (!legacyCurve) {
+    setU64(curveData, 166, createdAtSlot)
+    curveData.set((taxExemptCreator ? payer : key(59)).toBytes(), 174)
+  }
+  const global = new Uint8Array(1104)
   global.set([167, 232, 232, 177, 200, 108, 114, 127]); global.set(key(44).toBytes(), 741)
+  setU64(global, 1096, block0TaxBps)
   const fees = new Uint8Array(109)
   fees.set([143, 52, 146, 187, 219, 123, 76, 155]); fees[65] = 1
   setU64(fees, 93, 100n); setU64(fees, 101, 25n)
   const [userToken] = await PublicKey.findProgramAddress([payer.toBytes(), token.toBytes(), mint.toBytes()], new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'))
-  const context = { slot: 50n }
   const rpc = {
     getTransaction: vi.fn().mockResolvedValue(null),
     getGenesisHash: vi.fn(async () => new PublicKey('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d').toBase58()),
@@ -163,6 +173,29 @@ it('applies a bounded deterministic PDAO Auto policy to the current curve quote'
   const trade = TransactionMessage.decompile(fx.rpc.simulateTransaction.mock.calls[0][0].message).instructions.at(-1)!
   expect(new DataView(trade.data.buffer, trade.data.byteOffset).getBigUint64(16, true)).toBe(quote.minimum.units)
   expect(fx.rpc.sendRawTransaction).not.toHaveBeenCalled()
+})
+
+it('reads the live Pump Block 0 rate, applies it only in the creation slot, and honors the exempt creator', async () => {
+  const taxed = await fixture({ block0TaxBps: 100n, createdAtSlot: 50n })
+  const quote = await taxed.adapter.quote(taxed.selection, signal)
+  expect(quote.output.units).toBe(taxed.economics.out)
+  expect(quote.fees.find(fee => fee.label === 'Estimated Pump Block 0 fee (included)')?.amount.units)
+    .toBe(taxed.economics.block0TaxFee)
+  expect(taxed.economics.block0TaxFee).toBeGreaterThan(0n)
+
+  const laterSlot = await fixture({ block0TaxBps: 100n, createdAtSlot: 49n })
+  const laterQuote = await laterSlot.adapter.quote(laterSlot.selection, signal)
+  expect(laterQuote.fees.some(fee => fee.label === 'Estimated Pump Block 0 fee (included)')).toBe(false)
+
+  const exempt = await fixture({ block0TaxBps: 100n, createdAtSlot: 50n, taxExemptCreator: true })
+  const exemptQuote = await exempt.adapter.quote(exempt.selection, signal)
+  expect(exemptQuote.fees.some(fee => fee.label === 'Estimated Pump Block 0 fee (included)')).toBe(false)
+
+  const legacy = await fixture({ block0TaxBps: 100n, createdAtSlot: 50n, legacyCurve: true })
+  const legacyQuote = await legacy.adapter.quote(legacy.selection, signal)
+  expect(legacyQuote.fees.some(fee => fee.label === 'Estimated Pump Block 0 fee (included)')).toBe(false)
+  expect(legacyQuote.output.units).toBe(quotePumpCurve(legacy.amount, 'buy', state, 100).out)
+  expect(legacy.rpc.getMinimumBalanceForRentExemption).toHaveBeenCalledWith(206, 'confirmed')
 })
 
 it.each(['buy', 'sell'] as const)('reopens the original %s price and signed message hash after a lost submission response', async side => {
