@@ -21,8 +21,8 @@ if (/loginWithRedirect\([^)]*(?:phrase|passphrase|privateKey|secretKey)/i.test(a
 if (!config.includes('enabled: false') || !config.includes('resourceId:')) {
   throw new Error('Descope agent access must remain explicitly disabled until scoped-token verification')
 }
-if (!app.includes('Human wallet sign-in stays with Auth0')) {
-  throw new Error('The UI must keep human Auth0 and agent Descope responsibilities distinct')
+if (!app.includes('Automated trading is unavailable') || !app.includes('NOT ACTIVE')) {
+  throw new Error('The UI must not imply that delegated automated trading is active')
 }
 
 console.log('security boundary checks passed')
