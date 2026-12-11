@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ExchangeCatalogService } from './lib/exchangeCatalog'
+import { simpleEvidenceRecord } from './verificationEvidence'
 
 type InputObject = Record<string, unknown>
 type InputMode = 'asset' | 'record'
@@ -111,8 +112,8 @@ export default function VerificationInputEditor({ service, value, onChange }: {
     delete input.network
     delete input.mint
     delete input.asset
-    const key = label.trim() || 'evidence'
-    const record = details.trim() ? { [key]: details.trim() } : {}
+    // Preserve the user's in-progress label and trailing spaces/newlines.
+    const record = simpleEvidenceRecord(label, details)
     input.record = record
     setRecordText(JSON.stringify(record, null, 2))
     onChange(JSON.stringify(input, null, 2))

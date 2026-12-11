@@ -97,6 +97,17 @@ it('does not register a web MWA provider in unsupported Android browsers', async
   expect(registerMwa).not.toHaveBeenCalled()
 })
 
+it('rejects Brave Android even when it shares Chrome’s user agent', async () => {
+  const { initializeMobileWalletAdapter } = await import('./walletConnectionModes')
+  vi.stubGlobal('window', { isSecureContext: true })
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+    brave: { isBrave: async () => true },
+  })
+  await expect(initializeMobileWalletAdapter()).resolves.toBe('unsupported-browser')
+  expect(registerMwa).not.toHaveBeenCalled()
+})
+
 it('keeps each installed native wallet stable and removes a wallet no longer visible in this profile', async () => {
   const { initializeMobileWalletAdapter, isRegisteredNativeMobileWallet } = await import('./walletConnectionModes')
   vi.stubGlobal('window', { isSecureContext: true })

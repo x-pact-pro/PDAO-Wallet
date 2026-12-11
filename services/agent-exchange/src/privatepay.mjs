@@ -1040,9 +1040,17 @@ export async function privatePayMagicBlockFacilitatorRequest(config, operation, 
     throw providerRejectedError(`MagicBlock facilitator rejected ${operation}`, "PRIVATEPAY_FACILITATOR_REJECTED", response, result);
   if (!result || typeof result !== "object" || Array.isArray(result))
     throw Object.assign(new Error(`MagicBlock facilitator returned an invalid ${operation} response`), { statusCode: 503, code: "PRIVATEPAY_INVALID_FACILITATOR_RESPONSE" });
+  const expectedPaymentId = paymentRequirements.extra.paymentId;
+  const reportedPaymentId = String(result.payment_id || result.paymentId || "").trim();
+  if (reportedPaymentId && reportedPaymentId !== expectedPaymentId)
+    throw Object.assign(new Error("MagicBlock returned a result for a different checkout"), {
+      statusCode: 502,
+      code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+      diagnostic_fields: ["payment_id"],
+    });
   if (response.status === 202)
-    return { operation, ...result, status: "pending", provider_status: 202, retry_after_seconds: 2, payment_id: paymentRequirements.extra.paymentId };
-  return { operation, ...result, payment_id: paymentRequirements.extra.paymentId };
+    return { operation, ...result, status: "pending", provider_status: 202, retry_after_seconds: 2, payment_id: expectedPaymentId };
+  return { operation, ...result, payment_id: expectedPaymentId };
 }
 
 export function decodePrivatePaySignature(header) {

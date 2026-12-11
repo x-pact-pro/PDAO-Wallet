@@ -19,6 +19,23 @@ export class MemoryStore {
     return next;
   }
   async update(collection, key, fn) { const current = await this.get(collection, key); const next = await fn(current); return this.put(collection, key, next); }
+  async updatePrivatePayCheckout({ paymentId, requestId, payer, requestKey, changes, onlyIfUnpaid = false }) {
+    const map = this.map("Payments");
+    const paymentKey = `privatepay_checkout_${paymentId}`;
+    const payment = map.get(paymentKey);
+    const matches = (item) => item?.payment_id === paymentId && item?.request_id === requestId && item?.payer === payer;
+    const terminal = (item) => ["paid", "settled"].includes(item?.state);
+    const request = map.get(requestKey);
+    const requestMatches = matches(request);
+    if (!matches(payment) || (onlyIfUnpaid && (terminal(payment) || (requestMatches && terminal(request)))))
+      return { updated: false, request_updated: false };
+
+    const nextPayment = { ...payment, ...structuredClone(changes) };
+    map.set(paymentKey, nextPayment);
+    const requestUpdated = requestMatches && (!onlyIfUnpaid || !terminal(request));
+    if (requestUpdated) map.set(requestKey, { ...request, ...structuredClone(changes) });
+    return { updated: true, request_updated: requestUpdated };
+  }
   async consumePdaoCredit({ entitlementId, claimId, creditAppliedUsd, requestLimit, serviceId, servicePrice }) {
     const map = this.map("Registry");
     const current = map.get(entitlementId);
@@ -99,6 +116,60 @@ export async function createStore(config) {
         const current = await this.get(collection, key); const next = await fn(current);
         await this.put(collection, key, next);
         return next;
+      },
+      async updatePrivatePayCheckout({ paymentId, requestId, payer, requestKey, changes, onlyIfUnpaid = false }) {
+        const paymentKey = `privatepay_checkout_${paymentId}`;
+        const keys = [...new Set([paymentKey, requestKey])];
+        const makeUpdate = (key) => {
+          const names = { "#id": "id", "#paymentId": "payment_id", "#requestId": "request_id", "#payer": "payer", "#state": "state" };
+          const values = { ":paymentId": paymentId, ":requestId": requestId, ":payer": payer };
+          const sets = Object.entries(changes).filter(([, value]) => value !== undefined).map(([field, value], index) => {
+            names[`#field${index}`] = field;
+            values[`:field${index}`] = value;
+            return `#field${index} = :field${index}`;
+          });
+          if (!sets.length) throw new Error("PrivatePAY checkout update must contain at least one field.");
+          const unpaid = onlyIfUnpaid
+            ? " AND (attribute_not_exists(#state) OR (#state <> :paid AND #state <> :settled))"
+            : "";
+          if (onlyIfUnpaid) {
+            values[":paid"] = "paid";
+            values[":settled"] = "settled";
+          }
+          return {
+            Update: {
+              TableName: table("Payments"),
+              Key: { id: key },
+              UpdateExpression: `SET ${sets.join(", ")}`,
+              ConditionExpression: `attribute_exists(#id) AND #paymentId = :paymentId AND #requestId = :requestId AND #payer = :payer${unpaid}`,
+              ExpressionAttributeNames: names,
+              ExpressionAttributeValues: values,
+            },
+          };
+        };
+        try {
+          await client.send(new TransactWriteCommand({ TransactItems: keys.map(makeUpdate) }));
+          return { updated: true, request_updated: keys.includes(requestKey) };
+        } catch (error) {
+          if (error?.name !== "TransactionCanceledException") throw error;
+
+          // A newer request may now occupy the reusable request key. Never overwrite it;
+          // update the immutable payment-id record only, and only if its binding still matches.
+          const requestRecord = await this.get("Payments", requestKey);
+          if (onlyIfUnpaid && requestRecord?.payment_id === paymentId && requestRecord.request_id === requestId &&
+              requestRecord.payer === payer && ["paid", "settled"].includes(requestRecord.state)) {
+            return { updated: false, request_updated: false };
+          }
+          try {
+            await client.send(new UpdateCommand(makeUpdate(paymentKey).Update));
+            return { updated: true, request_updated: false };
+          } catch (fallbackError) {
+            if (fallbackError?.name === "ConditionalCheckFailedException") {
+              return { updated: false, request_updated: false };
+            }
+            throw fallbackError;
+          }
+        }
       },
       async consumePdaoCredit({ entitlementId, claimId, creditAppliedUsd, requestLimit, serviceId, servicePrice }) {
         const credit = Number(creditAppliedUsd);

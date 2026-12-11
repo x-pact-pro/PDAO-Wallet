@@ -892,11 +892,10 @@ test('fee disclosure preserves exact transfer authority and rejects additional d
   expectTerm(job, 'Treasury recipient', '<code>{pricing.pay_to}</code>')
 
   expectTerm(merchantLink, 'Merchant recipient', '<code>{merchant.merchant}</code>')
-  expectTerm(merchantLink, 'Buyer total · merchant receives', '{formatUsdc(merchant.amount)} USDC')
-  expectTerm(merchantLink, 'PDAO commission', 'None on this direct link')
-  expectTerm(merchantLink, 'Provider fee', "{payment?.review ? '0 USDC verified' : '0 USDC required at preparation'}")
-  expectTerm(merchantLink, 'Rollup transaction fee', "{payment?.review ? '0 lamports verified' : '0 lamports required at preparation'}")
-  assert.match(merchantLink, /A shield deposit has its own fees\./)
+  expectTerm(merchantLink, 'You pay · merchant receives', '{formatUsdc(merchant.amount)} USDC')
+  expectTerm(merchantLink, 'Platform fee', 'None is included in this external payment link')
+  expectTerm(merchantLink, 'Transaction fee', "{payment?.review ? '0 USDC and 0 network fee verified' : 'No additional fee is required to prepare this payment'}")
+  assert.match(merchantLink, /Adding funds may have a separate transaction fee\./)
 
   const extraTransfer = (await transaction({ recipient: stranger, amount: '1' })).instructions[0]
   const approveData = Buffer.alloc(9)

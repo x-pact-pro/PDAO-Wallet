@@ -415,7 +415,7 @@ export function offlinePrivatePayGuestGate(root = document, diagnostics = false)
     && root.defaultView.getComputedStyle(control).visibility === 'visible'
     && !control.closest('[hidden], [inert], [aria-hidden="true"]')
     && (!closedDetails(control) || (control.matches('summary') && control.parentElement === closedDetails(control)))
-  const available = control => visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
+  const available = control => Boolean(control) && visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
 
   const service = field(paymentForm, 'select', 'Choose what to pay for')
   const walletTools = paymentForm.querySelector('details.payment-wallet-tools')
@@ -671,7 +671,7 @@ async function runSmoke() {
     if (page) {
       try {
         await connectInspector(inspectorUrl(port, page), 2500)
-        console.error('Android PrivatePAY gate checks', JSON.stringify(await evaluate(offlinePrivatePayGuestGate, true)))
+        console.error('Android PrivatePAY gate checks', JSON.stringify(await evaluateWithin(offlinePrivatePayGuestGate, [true], 2500)))
       }
       catch { console.error('Android guest startup inspection could not connect') }
     }

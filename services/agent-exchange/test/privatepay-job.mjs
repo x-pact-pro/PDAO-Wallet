@@ -30,6 +30,7 @@ process.env.PRIVATEPAY_PROVIDER_HANDLE_VERIFIED = "true";
 process.env.PRIVATEPAY_PAYMENT_INGRESS = "So11111111111111111111111111111111111111112";
 
 const { handler, resetForTests } = await import("../src/handler.mjs");
+const { MemoryStore } = await import("../src/storage.mjs");
 
 function request(path, method = "GET", body, headers = {}) {
   return handler({
@@ -605,6 +606,16 @@ test("generic PrivatePAY x402 endpoint performs verify and settle with a redacte
     assert.match(checkoutRequest.externalReference, /^privatepay-x402-[a-f0-9]{32}$/);
     const challenge = JSON.parse(unpaid.body);
     const paymentRequired = JSON.parse(Buffer.from(unpaid.headers["PAYMENT-REQUIRED"], "base64url").toString("utf8"));
+    const unboundSignature = encodePaymentSignatureHeader({
+      x402Version: 2,
+      resource: paymentRequired.resource,
+      accepted: { ...paymentRequired.accepts[0], extra: { ...paymentRequired.accepts[0].extra, paymentId: "b".repeat(64) } },
+      payload: { transaction: "AQID" },
+    });
+    const unbound = await request("/api/privatepay/x402", "POST", input, { "PAYMENT-SIGNATURE": unboundSignature });
+    assert.equal(unbound.statusCode, 409);
+    assert.equal(JSON.parse(unbound.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
+    assert.deepEqual(calls, []);
     const signature = encodePaymentSignatureHeader({
       x402Version: 2,
       resource: paymentRequired.resource,
@@ -630,6 +641,47 @@ test("generic PrivatePAY x402 endpoint performs verify and settle with a redacte
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("generic PrivatePAY refuses a pending facilitator result bound to a different payment", async () => {
+  const originalFetch = globalThis.fetch;
+  let checkoutRequest;
+  let settleCalls = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.endsWith("/v1/payments")) {
+      checkoutRequest = JSON.parse(init.body || "{}");
+      return new Response(JSON.stringify({ id: "a".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.includes("/v1/x402/payments/") && target.endsWith("/pay")) {
+      const accepted = {
+        scheme: "exact-magicblock",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        amount: "1000",
+        payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+        maxTimeoutSeconds: 60,
+        extra: { paymentId: "a".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+      };
+      return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource }, accepts: [accepted] }) } });
+    }
+    if (target.endsWith("/verify"))
+      return new Response(JSON.stringify({ status: "pending", payment_id: "b".repeat(64), retry_after_seconds: 2 }), { status: 202, headers: { "content-type": "application/json" } });
+    if (target.endsWith("/settle")) { settleCalls += 1; return new Response(JSON.stringify({ success: true }), { status: 200 }); }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests();
+    const input = { payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6", resource: "https://agents.example/api/pending-mismatch", provider_id: "provider-1", amount_base_units: "1000" };
+    const unpaid = await request("/api/privatepay/x402", "POST", input);
+    assert.equal(unpaid.statusCode, 402);
+    const required = JSON.parse(Buffer.from(unpaid.headers["PAYMENT-REQUIRED"], "base64url").toString("utf8"));
+    const signature = encodePaymentSignatureHeader({ x402Version: 2, resource: required.resource, accepted: required.accepts[0], payload: { transaction: "AQID" } });
+    const result = await request("/api/privatepay/x402", "POST", input, { "PAYMENT-SIGNATURE": signature });
+    assert.equal(result.statusCode, 502, result.body);
+    assert.equal(JSON.parse(result.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
+    assert.equal(settleCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("generic PrivatePAY x402 recovers a MagicBlock checkout 409 with a fresh challenge", async () => {
@@ -732,11 +784,66 @@ test("generic PrivatePAY x402 recovers when the retry includes the failed paymen
   }
 });
 
+test("generic PrivatePAY returns a receipt if payment settles while its challenge is being created", async () => {
+  const originalFetch = globalThis.fetch;
+  let checkoutCreates = 0;
+  let checkoutRequest;
+  const storage = new MemoryStore();
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.endsWith("/v1/payments")) {
+      checkoutCreates += 1;
+      checkoutRequest = JSON.parse(init.body || "{}");
+      return new Response(JSON.stringify({ id: "d".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.endsWith(`/v1/x402/payments/${"d".repeat(64)}/pay`)) {
+      const paymentResponse = {
+        success: true,
+        transaction: `privatepay:${"e".repeat(32)}`,
+        extensions: { pdao_fee: { required: false, status: "not_required" } },
+      };
+      for (const [key, record] of storage.map("Payments")) {
+        if (record.payment_id === "d".repeat(64)) await storage.put("Payments", key, { ...record, state: "paid", payment_response: paymentResponse });
+      }
+      const accepted = {
+        scheme: "exact-magicblock",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        amount: "1000",
+        payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+        maxTimeoutSeconds: 60,
+        extra: { paymentId: "d".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+      };
+      return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource }, accepts: [accepted] }) } });
+    }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests({ storage });
+    const response = await request("/api/privatepay/x402", "POST", {
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      resource: "https://agents.example/api/paid-during-challenge",
+      provider_id: "provider-1",
+      amount_base_units: "1000",
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = JSON.parse(response.body);
+    assert.equal(body.status, "paid");
+    assert.equal(body.payment_response.transaction, `privatepay:${"e".repeat(32)}`);
+    assert.deepEqual(body.pdao_fee, { required: false, status: "not_required" });
+    assert.equal(checkoutCreates, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("generic PrivatePAY x402 resumes a pending checkout by payment id", async () => {
   const originalFetch = globalThis.fetch;
   let checkoutCreates = 0;
+  let challengeRequests = 0;
   let checkoutPayment;
   let checkoutRequest;
+  const storage = new MemoryStore();
   globalThis.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.endsWith("/v1/payments")) {
@@ -746,6 +853,7 @@ test("generic PrivatePAY x402 resumes a pending checkout by payment id", async (
       return new Response(JSON.stringify({ id: checkoutPayment, status: "pending" }), { status: 202, headers: { "content-type": "application/json", "retry-after": "1" } });
     }
     if (target.endsWith(`/v1/x402/payments/${checkoutPayment}/pay`)) {
+      challengeRequests += 1;
       const accepted = {
         scheme: "exact-magicblock",
         network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
@@ -760,12 +868,32 @@ test("generic PrivatePAY x402 resumes a pending checkout by payment id", async (
     throw new Error(`unexpected fixture request: ${target}`);
   };
   try {
-    resetForTests();
+    resetForTests({ storage });
     const input = { payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6", resource: "https://agents.example/api/resume", provider_id: "provider-1", amount_base_units: "1000" };
     const first = await request("/api/privatepay/x402", "POST", input);
     assert.equal(first.statusCode, 202);
     const firstBody = JSON.parse(first.body);
     assert.equal(firstBody.payment_id, checkoutPayment);
+
+    const originalKeys = [...storage.map("Payments").entries()]
+      .filter(([, record]) => record.payment_id === checkoutPayment)
+      .map(([key]) => key);
+    assert.equal(originalKeys.length, 2);
+    for (const key of originalKeys) {
+      const record = await storage.get("Payments", key);
+      await storage.put("Payments", key, { ...record, state: "settlement_pending", retry_after_seconds: 3, checkout_expires_at: new Date(Date.now() - 1000).toISOString() });
+    }
+    const retryAfterExpiry = await request("/api/privatepay/x402", "POST", input);
+    assert.equal(retryAfterExpiry.statusCode, 202);
+    assert.equal(JSON.parse(retryAfterExpiry.body).payment_id, checkoutPayment);
+    assert.equal(JSON.parse(retryAfterExpiry.body).status, "pending");
+    assert.equal(checkoutCreates, 1);
+    assert.equal(challengeRequests, 0);
+
+    for (const key of originalKeys) {
+      const record = await storage.get("Payments", key);
+      await storage.put("Payments", key, { ...record, state: "payment_required", checkout_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    }
     const resumed = await request("/api/privatepay/x402", "POST", { ...input, payment_id: checkoutPayment });
     assert.equal(resumed.statusCode, 402);
     assert.equal(JSON.parse(resumed.body).payment_id, checkoutPayment);

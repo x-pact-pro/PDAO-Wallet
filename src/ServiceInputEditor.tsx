@@ -1,10 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { ExchangeCatalogService } from './lib/exchangeCatalog'
 import './ServiceInputEditor.css'
 
 type InputRecord = Record<string, unknown>
 type SchemaField = { title?: unknown; description?: unknown; type?: unknown; enum?: unknown; default?: unknown; format?: unknown }
+
+export function numericInputValue(type: string, raw: string): number | string {
+  if (type === 'integer') return /^-?\d+$/.test(raw) && raw !== '-0' ? Number(raw) : raw
+  if (type !== 'number' || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw) || raw === '-0') return raw
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? parsed : raw
+}
+
+export function numericInputText(draft: string | undefined, current: unknown): string {
+  if (draft !== undefined) return draft
+  return typeof current === 'string' || typeof current === 'number' ? String(current) : ''
+}
+
+export function shouldResetNumericDrafts(value: string, lastLocalValue: string | null): boolean {
+  return lastLocalValue !== value
+}
 
 function readObject(value: string): InputRecord {
   try {
@@ -38,6 +54,16 @@ export default function ServiceInputEditor({ service, value, onChange }: {
   }, [schema])
   const required = new Set(Array.isArray(schema?.required) ? schema.required.filter((item): item is string => typeof item === 'string') : [])
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({})
+  const lastLocalValue = useRef<string | null>(value)
+  useEffect(() => {
+    if (shouldResetNumericDrafts(value, lastLocalValue.current)) setNumericDrafts({})
+    lastLocalValue.current = value
+  }, [value])
+  useEffect(() => {
+    setNumericDrafts({})
+    lastLocalValue.current = value
+  }, [service.id])
   const formValue = readObject(value)
   const hasAdvancedFields = fields.length === 0 || fields.length !== Object.keys(
     schema?.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
@@ -48,10 +74,14 @@ export default function ServiceInputEditor({ service, value, onChange }: {
     const next = readObject(value)
     if (nextValue === undefined) delete next[name]
     else next[name] = nextValue
-    onChange(JSON.stringify(next, null, 2))
+    const serialized = JSON.stringify(next, null, 2)
+    lastLocalValue.current = serialized
+    onChange(serialized)
   }
 
   function updateText(event: ChangeEvent<HTMLTextAreaElement>) {
+    lastLocalValue.current = null
+    setNumericDrafts({})
     onChange(event.target.value)
   }
 
@@ -73,19 +103,26 @@ export default function ServiceInputEditor({ service, value, onChange }: {
             {options.map(option => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
           </select> : type === 'boolean' ? <input type="checkbox" checked={current === true} onChange={event => update(name, event.target.checked)} />
             : <input type={field.format === 'url' ? 'url' : 'text'} inputMode={type === 'number' || type === 'integer' ? 'decimal' : 'text'}
-              value={typeof current === 'string' || typeof current === 'number' ? String(current) : ''}
+              value={type === 'number' || type === 'integer' ? numericInputText(numericDrafts[name], current)
+                : typeof current === 'string' || typeof current === 'number' ? String(current) : ''}
               placeholder={typeof field.default === 'string' || typeof field.default === 'number' ? String(field.default) : `Enter ${label.toLowerCase()}`}
               onChange={event => {
                 const raw = event.target.value
+                if (type === 'number' || type === 'integer') setNumericDrafts(previous => ({ ...previous, [name]: raw }))
                 if (!raw) { update(name, required.has(name) ? '' : undefined); return }
-                if (type === 'integer') {
-                  if (/^-?\d+$/.test(raw)) update(name, Number(raw))
-                  else update(name, raw)
-                } else if (type === 'number') {
-                  const parsed = Number(raw)
-                  update(name, Number.isFinite(parsed) ? parsed : raw)
-                } else update(name, raw)
-              }} />}
+                // Preserve intermediate decimal/sign forms in this controlled field.
+                update(name, type === 'number' || type === 'integer' ? numericInputValue(type, raw) : raw)
+              }}
+              onBlur={type === 'number' || type === 'integer' ? event => {
+                const parsed = numericInputValue(type, event.currentTarget.value)
+                if (typeof parsed !== 'number') return
+                update(name, parsed)
+                setNumericDrafts(previous => {
+                  const next = { ...previous }
+                  delete next[name]
+                  return next
+                })
+              } : undefined} />}
           {description && <small>{description}</small>}
         </label>
       })}

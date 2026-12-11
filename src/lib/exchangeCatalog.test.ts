@@ -38,6 +38,15 @@ describe('Exchange catalog presentation', () => {
     expect(catalogNetworks({ supported_target_networks: [null] })).toEqual({ targets: 'Unavailable', payment: 'Unavailable' })
   })
 
+  it('rejects blank basic-verification evidence while preserving the editable record', () => {
+    const schema = { properties: { record: { type: 'object', minProperties: 1 } } }
+    expect(validateServiceInput(schema, JSON.stringify({ record: { evidence: '' } }), 'verify.basic'))
+      .toBe('Add an evidence label and details to continue.')
+    expect(validateServiceInput(schema, JSON.stringify({ record: { evidence: '  ' } }), 'verify.basic'))
+      .toBe('Add an evidence label and details to continue.')
+    expect(validateServiceInput(schema, JSON.stringify({ record: { evidence: 'transaction link' } }), 'verify.basic')).toBeUndefined()
+  })
+
   it('offers quoted first-party Solana USDC jobs and free services separately from external merchants', () => {
     const paid = { id: 'verify.deep', price: 0.5, currency: 'USDC', payment_network: 'solana-mainnet-beta', privatepay_x402_available: true }
     expect(firstPartyPaymentService(paid)).toBe(true)

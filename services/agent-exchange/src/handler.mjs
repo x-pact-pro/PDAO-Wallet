@@ -48,7 +48,7 @@ import { handleAlibabaSpi } from "./alibaba-marketplace.mjs";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import { configuredQuestIds, createQuestlineClient, participationMessage, readQuestlinePullStatus, validateAndPushQuest, assertSolanaWallet, verifyWalletSignature } from "./questline.mjs";
 import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
-import { readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
+import { persistPrivatePayCheckoutPaid, persistPrivatePayCheckoutPending, persistPrivatePayCheckoutState, readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -6225,7 +6225,10 @@ async function handle(e) {
       && record.amount_base_units === checkoutBinding.amount_base_units
       && record.request_id === checkoutBinding.request_id
       && record.pdao_selected === checkoutBinding.pdao_selected
-      && record.pdao_fee_base_units === checkoutBinding.pdao_fee_base_units;
+      && record.pdao_fee_base_units === checkoutBinding.pdao_fee_base_units
+      && record.asset === checkoutBinding.asset
+      && record.network === checkoutBinding.network
+      && record.pay_to === checkoutBinding.pay_to;
     const checkoutIdentity = {
       payer: checkoutBinding.payer,
       request_id: checkoutBinding.request_id,
@@ -6233,6 +6236,17 @@ async function handle(e) {
       pdao_fee_base_units: checkoutBinding.pdao_fee_base_units,
     };
     const requestKey = `privatepay_checkout_request_${digest(checkoutIdentity).slice(0, 32)}`;
+    const persistCheckoutPending = (record, state, retryAfterSeconds = 2) => persistPrivatePayCheckoutPending({
+      storage: checkoutStore, requestKey, record, state, retryAfterSeconds, now,
+    });
+    const assertPendingPaymentId = (result, expectedPaymentId) => {
+      const reportedPaymentId = String(result?.payment_id || result?.paymentId || "").trim();
+      if (reportedPaymentId && reportedPaymentId !== expectedPaymentId)
+        throw Object.assign(new Error("MagicBlock returned a pending state for a different checkout"), {
+          statusCode: 502, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH", diagnostic_fields: ["payment_id"],
+        });
+      return expectedPaymentId;
+    };
     const checkoutExpired = (record) => {
       const expiry = record?.checkout_expires_at || record?.expires_at;
       return Boolean(expiry && Date.parse(expiry) <= Date.now());
@@ -6246,15 +6260,21 @@ async function handle(e) {
       const requestRecord = await checkoutStore.get("Payments", requestKey);
       if (suppliedPaymentId && !bindingMatches(suppliedRecord))
         throw Object.assign(new Error("payment_id is not bound to this payer, resource, provider, and amount"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH" });
-      if (suppliedPaymentId && suppliedRecord?.state === "paid")
+      if (requestRecord && !bindingMatches(requestRecord))
+        throw Object.assign(new Error("existing PrivatePAY checkout binding does not match this request"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH" });
+      const requestPaymentRecord = requestRecord?.payment_id
+        ? await checkoutStore.get("Payments", `privatepay_checkout_${requestRecord.payment_id}`)
+        : null;
+      const currentRequestPayment = bindingMatches(requestPaymentRecord) ? requestPaymentRecord : requestRecord;
+      if (suppliedRecord?.state === "paid" || requestRecord?.state === "paid" || currentRequestPayment?.state === "paid")
         throw Object.assign(new Error("this PrivatePAY checkout was already paid"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_ALREADY_PAID" });
+      const unresolvedSettlement = [suppliedRecord, currentRequestPayment].find(record =>
+        bindingMatches(record) && ["settling", "settlement_pending"].includes(record.state));
+      if (unresolvedSettlement)
+        return json({ error: "payment_pending", payment_id: unresolvedSettlement.payment_id, status: "pending", retry_after_seconds: Math.max(1, Math.min(60, Number(unresolvedSettlement.retry_after_seconds) || 2)) }, 202, { "retry-after": String(Math.max(1, Math.min(60, Number(unresolvedSettlement.retry_after_seconds) || 2))) });
       const challengeFailed = requestRecord?.state === "challenge_failed" || suppliedRecord?.state === "challenge_failed";
       if (suppliedPaymentId && suppliedRecord && !reusableCheckout(suppliedRecord) && suppliedRecord.state !== "challenge_failed")
         throw Object.assign(new Error("this PrivatePAY checkout has expired; generate a fresh checkout"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_EXPIRED" });
-      if (requestRecord && !bindingMatches(requestRecord))
-        throw Object.assign(new Error("existing PrivatePAY checkout binding does not match this request"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH" });
-      if (requestRecord?.state === "paid")
-        throw Object.assign(new Error("this PrivatePAY checkout was already paid"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_ALREADY_PAID" });
       // A pending response carries the provider payment id. Reusing it must
       // resume the same checkout instead of creating a second charge.
       // A delayed replay of the superseded failed ID must follow a usable
@@ -6304,18 +6324,23 @@ async function handle(e) {
       }
       const localExpiry = checkout.expires_at || new Date(Date.now() + Math.min(86400, Math.max(60, Number(x402Input.expires_in_seconds || 3600))) * 1000).toISOString();
       let nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: localExpiry, state: "checkout_created", updated_at: now() };
-      await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
-      await checkoutStore.put("Payments", requestKey, nextBinding);
-      if (checkout.status === "pending")
+      if (existingPaymentId) {
+        await persistPrivatePayCheckoutState({ storage: checkoutStore, requestKey, record: nextBinding, state: "checkout_created", now });
+      } else {
+        await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
+        await checkoutStore.put("Payments", requestKey, nextBinding);
+      }
+      if (checkout.status === "pending") {
+        await persistCheckoutPending(nextBinding, "creating");
         return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: 2 }, 202, { "retry-after": "2" });
+      }
       let challenge;
       try {
         challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: checkout.payment_id });
       } catch (error) {
         if (error?.code === "PRIVATEPAY_CHALLENGE_REJECTED" && error?.statusCode === 409) {
           const failedBinding = { ...nextBinding, state: "challenge_failed", challenge_failed_at: now(), updated_at: now() };
-          await checkoutStore.put("Payments", requestKey, failedBinding);
-          await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, failedBinding);
+          await persistPrivatePayCheckoutState({ storage: checkoutStore, requestKey, record: failedBinding, state: "challenge_failed", now });
           // MagicBlock can reject the first challenge after creating the
           // checkout. Recover once in the same request so the customer sees a
           // normal x402 challenge instead of an avoidable 409.
@@ -6332,15 +6357,16 @@ async function handle(e) {
           nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: retryExpiry, state: "checkout_created", updated_at: now() };
           await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
           await checkoutStore.put("Payments", requestKey, nextBinding);
-          if (checkout.status === "pending")
+          if (checkout.status === "pending") {
+            await persistCheckoutPending(nextBinding, "creating");
             return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: 2 }, 202, { "retry-after": "2" });
+          }
           try {
             challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: checkout.payment_id });
           } catch (retryError) {
             if (retryError?.code === "PRIVATEPAY_CHALLENGE_REJECTED" && retryError?.statusCode === 409) {
               const retryFailedBinding = { ...nextBinding, state: "challenge_failed", challenge_failed_at: now(), updated_at: now() };
-              await checkoutStore.put("Payments", requestKey, retryFailedBinding);
-              await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, retryFailedBinding);
+              await persistPrivatePayCheckoutState({ storage: checkoutStore, requestKey, record: retryFailedBinding, state: "challenge_failed", now });
               throw Object.assign(new Error("MagicBlock checkout conflict; retry to create a fresh payment challenge"), {
                 statusCode: 409,
                 code: "PRIVATEPAY_CHECKOUT_RETRYABLE_CONFLICT",
@@ -6358,8 +6384,11 @@ async function handle(e) {
           throw error;
         }
       }
-      if (challenge.status === "pending")
+      if (challenge.status === "pending") {
+        const retryAfterSeconds = challenge.retry_after_seconds || 2;
+        await persistCheckoutPending(nextBinding, "creating", retryAfterSeconds);
         return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: challenge.retry_after_seconds || 2 }, 202, { "retry-after": String(challenge.retry_after_seconds || 2) });
+      }
       const providerRequirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
       const mismatchFields = privatePayCheckoutMismatchFields(providerRequirements, requirements.requirements, checkout.payment_id, checkoutBinding.payer);
       if (mismatchFields.length)
@@ -6368,8 +6397,16 @@ async function handle(e) {
           code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
           diagnostic_fields: mismatchFields,
         });
-      await checkoutStore.put("Payments", requestKey, { ...nextBinding, state: "payment_required", updated_at: now() });
-      await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, { ...nextBinding, state: "payment_required", updated_at: now() });
+      await persistPrivatePayCheckoutState({ storage: checkoutStore, requestKey, record: nextBinding, state: "payment_required", now });
+      const currentCheckout = await checkoutStore.get("Payments", `privatepay_checkout_${checkout.payment_id}`);
+      if (currentCheckout?.state === "paid" && currentCheckout.payment_response)
+        return json({
+          status: "paid",
+          request_id: requirements.request_id,
+          payment_response: currentCheckout.payment_response,
+          ...(currentCheckout.payment_response.extensions?.pdao_fee ? { pdao_fee: currentCheckout.payment_response.extensions.pdao_fee } : {}),
+          provider_visibility: "authenticated_provider_only",
+        }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(currentCheckout.payment_response) });
       return json({
         error: "payment_required",
         x402: providerRequirements,
@@ -6386,13 +6423,27 @@ async function handle(e) {
     const paymentPayload = decodePrivatePaySignature(paymentSignature);
     const signedPaymentId = String(paymentPayload.accepted?.extra?.paymentId || "").trim();
     const signedPaymentRecord = signedPaymentId ? await checkoutStore.get("Payments", `privatepay_checkout_${signedPaymentId}`) : null;
-    if (signedPaymentRecord && !bindingMatches(signedPaymentRecord))
-      throw Object.assign(new Error("payment signature is not bound to this payer, resource, provider, and amount"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH" });
+    const signedRequirements = {
+      resource: paymentPayload.resource,
+      accepts: [paymentPayload.accepted],
+    };
+    const signedMismatchFields = privatePayCheckoutMismatchFields(
+      signedRequirements, requirements.requirements, signedPaymentId, checkoutBinding.payer,
+    );
+    if (!signedPaymentRecord || !bindingMatches(signedPaymentRecord) || signedMismatchFields.length)
+      throw Object.assign(new Error("payment signature is not bound to an active checkout with the same payer and terms"), {
+        statusCode: 409,
+        code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+        diagnostic_fields: signedMismatchFields.length ? signedMismatchFields : ["stored_checkout"],
+      });
     if (signedPaymentRecord?.state === "paid")
       return json({ status: "paid", request_id: requirements.request_id, payment_response: signedPaymentRecord.payment_response, pdao_fee: pdaoFee, provider_visibility: "authenticated_provider_only" }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(signedPaymentRecord.payment_response) });
     const verification = await privatePayMagicBlockFacilitatorRequest(config, "verify", paymentPayload);
-    if (verification.status === "pending")
-      return json({ error: "privatepay_verification_pending", request_id: requirements.request_id, payment_id: verification.payment_id, status: "pending", retry_after_seconds: verification.retry_after_seconds || 2 }, 202, { "retry-after": String(verification.retry_after_seconds || 2) });
+    if (verification.status === "pending") {
+      const pendingPaymentId = assertPendingPaymentId(verification, signedPaymentId);
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending", verification.retry_after_seconds);
+      return json({ error: "privatepay_verification_pending", request_id: requirements.request_id, payment_id: pendingPaymentId, status: "pending", retry_after_seconds: verification.retry_after_seconds || 2 }, 202, { "retry-after": String(verification.retry_after_seconds || 2) });
+    }
     if (verification.isValid !== true) {
       const reason = verification.invalidReason || verification.reason || verification.error?.code || verification.code;
       console.error(JSON.stringify({ event: "privatepay_verification_rejected", requestId: requirements.request_id,
@@ -6400,10 +6451,15 @@ async function handle(e) {
       return json({ error: "privatepay_payment_invalid", request_id: requirements.request_id, status: "rejected" }, 402);
     }
     const settlement = await privatePayMagicBlockFacilitatorRequest(config, "settle", paymentPayload);
-    if (settlement.status === "pending")
-      return json({ error: "privatepay_settlement_pending", request_id: requirements.request_id, payment_id: settlement.payment_id, status: "pending", retry_after_seconds: settlement.retry_after_seconds || 2 }, 202, { "retry-after": String(settlement.retry_after_seconds || 2) });
-    if (settlement.success !== true)
+    if (settlement.status === "pending") {
+      const pendingPaymentId = assertPendingPaymentId(settlement, signedPaymentId);
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending", settlement.retry_after_seconds);
+      return json({ error: "privatepay_settlement_pending", request_id: requirements.request_id, payment_id: pendingPaymentId, status: "pending", retry_after_seconds: settlement.retry_after_seconds || 2 }, 202, { "retry-after": String(settlement.retry_after_seconds || 2) });
+    }
+    if (settlement.success !== true) {
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending");
       return json({ error: "privatepay_settlement_unconfirmed", request_id: requirements.request_id, status: "pending" }, 503);
+    }
     const onchainVerification = await verifyPrivatePayMainnetSettlement(config, {
       requestId: requirements.request_id,
       amountBaseUnits: requirements.requirements.accepts[0].amount,
@@ -6411,8 +6467,10 @@ async function handle(e) {
     });
     if (autopilot) {
       const completion = await completePrivatePayAutopilotOperation(config, x402Input.autopilot_policy_id, x402Input.autopilot_operation_id);
-      if (!completion.completed)
+      if (!completion.completed) {
+        await persistCheckoutPending(signedPaymentRecord, "settlement_pending");
         return json({ error: "privatepay_autopilot_accounting_pending", request_id: requirements.request_id, operation_id: x402Input.autopilot_operation_id, status: "pending" }, 503);
+      }
     }
     const paymentResponse = {
       success: true,
@@ -6420,10 +6478,20 @@ async function handle(e) {
       network: requirements.requirements.accepts[0].network,
       extensions: { privacy_boundary: "provider_audit_only", request_id: requirements.request_id, onchain_verification: onchainVerification.status, pdao_fee: pdaoFee, ...(autopilot ? { autopilot_operation_id: x402Input.autopilot_operation_id } : {}) },
     };
-    const paidBinding = { ...checkoutBinding, payment_id: signedPaymentId || null, state: "paid", paid_at: now(), payment_response: paymentResponse, settlement_transaction: settlement.transaction || null, updated_at: now() };
-    await checkoutStore.put("Payments", requestKey, paidBinding);
-    if (signedPaymentId) await checkoutStore.put("Payments", `privatepay_checkout_${signedPaymentId}`, paidBinding);
-    return json({ status: "paid", request_id: requirements.request_id, payment_response: paymentResponse, pdao_fee: pdaoFee, provider_visibility: "authenticated_provider_only" }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(paymentResponse) });
+    await persistPrivatePayCheckoutPaid({
+      storage: checkoutStore,
+      requestKey,
+      record: signedPaymentRecord,
+      paymentResponse,
+      settlementTransaction: settlement.transaction || null,
+      paidAt: now(),
+      now,
+    });
+    const savedPaidCheckout = await checkoutStore.get("Payments", `privatepay_checkout_${signedPaymentId}`);
+    if (savedPaidCheckout?.state !== "paid" || !savedPaidCheckout.payment_response)
+      return json({ error: "privatepay_settlement_unconfirmed", request_id: requirements.request_id, status: "pending" }, 503);
+    const savedPaymentResponse = savedPaidCheckout.payment_response;
+    return json({ status: "paid", request_id: requirements.request_id, payment_response: savedPaymentResponse, pdao_fee: pdaoFee, provider_visibility: "authenticated_provider_only" }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(savedPaymentResponse) });
   }
   if (method === "POST" && path === "/api/privatepay/x402/requirements")
     return json(await createPrivatePayRequirements(config, { ...body, pdao_optional: true }, await privatePayReadiness()));

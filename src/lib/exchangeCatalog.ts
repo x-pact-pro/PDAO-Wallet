@@ -92,7 +92,7 @@ export function serviceInputTemplate(service: ExchangeCatalogService): string {
   return JSON.stringify(input, null, 2)
 }
 
-export function validateServiceInput(inputSchema: Record<string, unknown> | undefined, text: string): string | undefined {
+export function validateServiceInput(inputSchema: Record<string, unknown> | undefined, text: string, serviceId?: string): string | undefined {
   let value: unknown
   try { value = JSON.parse(text) }
   catch { return 'Enter valid JSON before running this service.' }
@@ -100,6 +100,12 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
   if (!inputSchema) return
 
   const root = value as Record<string, unknown>
+  if (serviceId === 'verify.basic' && isRecordValue(root.record)) {
+    const entries = Object.entries(root.record)
+    if (entries.length === 1 && typeof entries[0]![1] === 'string' &&
+        (!entries[0]![0].trim() || !entries[0]![1].trim()))
+      return 'Add an evidence label and details to continue.'
+  }
   const matchesType = (candidate: unknown, expected: unknown): boolean => {
     const types = Array.isArray(expected) ? expected : [expected]
     return types.some(type => {
@@ -181,7 +187,8 @@ export function serviceInputMessage(serviceId: string | undefined, text: string,
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>
     } catch { /* Keep incomplete evidence private; the input control guides the user. */ }
     const address = [input.mint, input.asset].some(value => typeof value === 'string' && value.trim())
-    const record = input.record && typeof input.record === 'object' && !Array.isArray(input.record) && Object.keys(input.record).length > 0
+    const record = input.record && typeof input.record === 'object' && !Array.isArray(input.record) &&
+      Object.entries(input.record).some(([label, details]) => label.trim() && (typeof details !== 'string' || details.trim()))
     if (!address && !record) return serviceId === 'verify.deep'
       ? 'Enter a token or contract address to continue.'
       : 'Enter a token or contract address, or add evidence details.'

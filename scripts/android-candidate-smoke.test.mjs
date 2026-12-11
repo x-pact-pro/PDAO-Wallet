@@ -301,6 +301,7 @@ test('offline guests can choose a service or review a merchant link without expo
     v => { v.walletTools.open = true },
     v => { v.elements['section.payment-form'] = undefined },
     v => { v.elements['details.payment-other-options'] = undefined },
+    v => { v.paymentForm.querySelectorAll = () => [] },
   ]) {
     const changed = privatePayGuestFixture()
     mutate(changed)

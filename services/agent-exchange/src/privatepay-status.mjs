@@ -10,8 +10,6 @@ export const PRIVATEPAY_STATUS_ORIGINS = Object.freeze([
 const PAYMENT_ID = /^[a-f0-9]{64}$/;
 const REQUEST_ID = /^pp_[a-f0-9]{32}$/;
 const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 function notFound() {
   return Object.assign(new Error("PrivatePAY checkout was not found."), { statusCode: 404, code: "PRIVATEPAY_CHECKOUT_NOT_FOUND" });
@@ -46,16 +44,54 @@ function authorizedOrigin(signature, payer, requestId, paymentId, issuedAt) {
 
 function paymentStatus(record, now) {
   if (["paid", "settled"].includes(record.state)) return "paid";
+  if (["settling", "settlement_pending"].includes(record.state)) return "pending";
   const expiry = record.checkout_expires_at || record.expires_at;
   if (expiry && Number.isFinite(Date.parse(expiry)) && Date.parse(expiry) <= now) return "expired";
   if (["failed", "settlement_failed", "challenge_failed"].includes(record.state)) return "failed";
-  if (["creating", "settling", "settlement_pending"].includes(record.state)) return "pending";
+  if (record.state === "creating") return "pending";
   if (["checkout_created", "payment_required"].includes(record.state)) return "created";
   return null;
 }
 
+export async function persistPrivatePayCheckoutState({ storage, requestKey, record, state, retryAfterSeconds, now = Date.now }) {
+  if (!record?.payment_id) return;
+  const changes = { state, updated_at: new Date(now()).toISOString() };
+  if (retryAfterSeconds !== undefined)
+    changes.retry_after_seconds = Math.max(1, Math.min(60, Number(retryAfterSeconds) || 2));
+  return storage.updatePrivatePayCheckout({
+    paymentId: record.payment_id,
+    requestId: record.request_id,
+    payer: record.payer,
+    requestKey,
+    onlyIfUnpaid: true,
+    changes,
+  });
+}
+
+export async function persistPrivatePayCheckoutPending({ storage, requestKey, record, state, retryAfterSeconds = 2, now = Date.now }) {
+  return persistPrivatePayCheckoutState({ storage, requestKey, record, state, retryAfterSeconds, now });
+}
+
+export async function persistPrivatePayCheckoutPaid({ storage, requestKey, record, paymentResponse, settlementTransaction, paidAt, now = Date.now }) {
+  if (!record?.payment_id) return;
+  return storage.updatePrivatePayCheckout({
+    paymentId: record.payment_id,
+    requestId: record.request_id,
+    payer: record.payer,
+    requestKey,
+    onlyIfUnpaid: true,
+    changes: {
+      state: "paid",
+      paid_at: paidAt,
+      payment_response: paymentResponse,
+      settlement_transaction: settlementTransaction ?? null,
+      updated_at: new Date(now()).toISOString(),
+    },
+  });
+}
+
 /** Reads the Exchange-owned checkout record after verifying a short-lived payer message signature. */
-export async function readPrivatePayCheckoutStatus({ storage, query = {}, authorization = "", config = {}, now = Date.now() }) {
+export async function readPrivatePayCheckoutStatus({ storage, query = {}, authorization = "", now = Date.now() }) {
   const requestId = String(query.request_id || "").trim();
   const paymentId = String(query.payment_id || "").trim();
   if (!REQUEST_ID.test(requestId) || !PAYMENT_ID.test(paymentId)) throw notFound();
@@ -90,14 +126,15 @@ export async function readPrivatePayCheckoutStatus({ storage, query = {}, author
     resource: record.resource,
     provider_id: record.provider_id,
     amount_base_units: record.amount_base_units,
-    asset: record.asset || config.privatePayConfidentialMint || USDC,
-    network: record.network || CAIP2,
-    payTo: record.pay_to || config.privatePayX402PayTo || config.privatePayTreasury || config.privatePayPaymentIngress || "",
+    asset: record.asset,
+    network: record.network,
+    payTo: record.pay_to,
     status,
     ...(status === "paid" ? { reference } : {}),
     ...(status === "pending" ? { retry_after_seconds: Number(record.retry_after_seconds) || 2 } : {}),
   };
-  if (![body.resource, body.provider_id, body.amount_base_units, body.payTo].every(value => typeof value === "string" && value.length > 0))
+  if (![body.resource, body.provider_id, body.amount_base_units, body.asset, body.network, body.payTo]
+    .every(value => typeof value === "string" && value.length > 0))
     throw Object.assign(new Error("PrivatePAY checkout terms are incomplete."), { statusCode: 503, code: "PRIVATEPAY_STATUS_TERMS_UNAVAILABLE" });
   return { statusCode: status === "pending" ? 202 : 200, body };
 }

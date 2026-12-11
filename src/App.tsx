@@ -547,7 +547,7 @@ function App() {
       visibleCloseButton.disconnect()
     })
     visibleCloseButton.observe(closeButton)
-    const drawerLayout = window.matchMedia('(max-width: 850px)')
+    const drawerLayout = window.matchMedia('(max-width: 1020px)')
     const closeOnWideLayout = () => { if (!drawerLayout.matches) setMobileNav(false) }
     drawerLayout.addEventListener('change', closeOnWideLayout)
     return () => {
@@ -2372,7 +2372,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
     {!nativeAndroid && /android/i.test(navigator.userAgent) && mobileWalletSetup === 'unsupported-browser' &&
       <p className="wallet-provider-context" role="status">Open PDAO Wallet in Chrome for Android to connect a Solana wallet from this browser.</p>}
     {!nativeAndroid && /android/i.test(navigator.userAgent) && mobileWalletSetup === 'unavailable' &&
-      <p className="wallet-provider-context" role="status">No compatible Solana wallet was detected. Install a supported wallet and open PDAO Wallet in Chrome for Android.</p>}
+      <p className="wallet-provider-context" role="status">No compatible Solana wallet was detected. Install a supported wallet in this browser profile, then scan again.</p>}
     {!nativeAndroid && mobileWalletSetupError && <p className="wallet-provider-error" role="alert" dir="auto">{mobileWalletSetupError}</p>}
     {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject) &&
       <Suspense fallback={<p role="status">Loading WalletConnect…</p>}>
