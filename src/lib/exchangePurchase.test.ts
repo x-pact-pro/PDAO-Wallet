@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { Keypair, PublicKey, Transaction } from '@solana/web3.js'
+import { ComputeBudgetProgram, Keypair, PublicKey, Transaction } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { describe, expect, it, vi } from 'vitest'
 import { decodeBase64, encodeBase64, PRIVATEPAY_USDC } from './privatepay'
@@ -152,6 +152,24 @@ describe('customer Exchange checkout', () => {
     await rpc.isCurrent(review, signal)
     savedSignature = checkExchangeSignature(review, signed)
     expect(() => checkExchangeSignature({ ...review, message: new Uint8Array(3) }, signed)).toThrow('changed')
+
+    const walletAdjusted = Transaction.from(decodeBase64(review.prepared.transactionBase64))
+    walletAdjusted.instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000 }))
+    await walletAdjusted.partialSign(payer)
+    const walletSigned = encodeBase64(await walletAdjusted.serialize())
+    const adjustedReview = await rpc.reviewWalletAdjustment(review, walletSigned, signal)
+    expect(adjustedReview).toMatchObject({ walletAdjusted: true, feeLamports: 5000, blockhash: review.blockhash })
+    const updated = Transaction.from(decodeBase64(adjustedReview.prepared.transactionBase64))
+    expect(updated.instructions[0].programId).toEqual(ComputeBudgetProgram.programId)
+    expect(updated.signatures[0].signature).toBeNull()
+    await updated.partialSign(payer)
+    expect(checkExchangeSignature(adjustedReview, encodeBase64(await updated.serialize()))).toBeTruthy()
+
+    const changedPayment = Transaction.from(decodeBase64(review.prepared.transactionBase64))
+    changedPayment.instructions[1].data = Uint8Array.of(12, 1, 0, 0, 0, 0, 0, 0, 0, 6)
+    await changedPayment.partialSign(payer)
+    await expect(rpc.reviewWalletAdjustment(review, encodeBase64(await changedPayment.serialize()), signal))
+      .rejects.toThrow('changed the payment instructions')
     saveExchangePurchase(store, 'guest', { ...purchase, payment: { payer: build.payer, signature: savedSignature, stage: 'submitted' } })
     await expect(rpc.submit(signed, savedSignature, signal)).rejects.toThrow('lost acknowledgement')
     expect(await rpc.status(savedSignature, signal)).toBe('finalized')

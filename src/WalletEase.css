@@ -28,7 +28,7 @@
 .payment-rail .rail-status { min-width: 62px; justify-content: center; font-size: 10px; }
 .payment-rail b { font-size: 14px; }
 .payment-rail > svg { color: var(--aqua, #77ddca); }
-.payment-form { padding: 20px; }
+.payment-form { padding: 20px; container: payment-panel / inline-size; min-width: 0; }
 .payment-form-head { margin-bottom: 12px; }
 .payment-form-title { color: var(--text, #f3eef1); font-size: 17px; font-weight: 600; }
 .payment-form > label { gap: 7px; margin: 10px 0; color: var(--text, #f3eef1); font-size: 13px; }
@@ -129,7 +129,7 @@
 .app-shell .main-area,
 .app-shell .content-wrap,
 .app-shell .swap-workspace { min-width: 0; }
-.app-shell .content-wrap { box-sizing: border-box; width: 100%; }
+.app-shell .content-wrap { box-sizing: border-box; width: 100%; container: wallet-content / inline-size; }
 .app-shell .swap-workspace { box-sizing: border-box; }
 .swap-recovery-history,
 .swap-recovery-history li { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
@@ -150,6 +150,9 @@
   .app-shell .payments-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 920px; }
   .app-shell .payment-intro { padding: 4px 0 0; }
   .app-shell .payment-form { width: 100%; box-sizing: border-box; }
+  .app-shell .service-run-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-run-grid > *,
+  .app-shell .service-job-status { min-width: 0; }
   .market-ticker { gap: 12px; }
   .ticker-coin:nth-of-type(n+4) { display: none; }
   .ticker-coin small { display: none; }
@@ -210,6 +213,25 @@
   }
   .app-shell .mobile-tabs button.selected { color: var(--gold-soft); }
   .app-shell .shortcut-trigger { display: none; }
+}
+
+/* Wallet sidebars can narrow a card even when the browser window stays wide. */
+@container payment-panel (max-width: 780px) {
+  .app-shell .verification-input-fields { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-job-status,
+  .app-shell .service-job-status > *,
+  .app-shell .service-job-status label,
+  .app-shell .service-job-status .mandate-terms { min-width: 0; max-width: 100%; }
+  .app-shell .service-job-status label { display: grid; width: 100%; }
+  .app-shell .service-job-status select { box-sizing: border-box; width: 100%; }
+  .app-shell .service-job-status .mandate-terms dl { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container wallet-content (max-width: 900px) {
+  .app-shell .service-run-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-run-grid > *,
+  .app-shell .service-run-side,
+  .app-shell .service-job-status { min-width: 0; }
 }
 @media (max-width: 620px) {
   .payments-workspace .page-heading { margin-top: 2px; margin-bottom: 10px; }

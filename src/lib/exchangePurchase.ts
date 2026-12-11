@@ -1,4 +1,4 @@
-import { PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
+import { ComputeBudgetProgram, PublicKey, SystemProgram, Transaction, type Blockhash, type TransactionInstruction } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -39,13 +39,51 @@ export class ExchangeInputRejected extends Error {}
 export class SellerCheckoutUnavailable extends Error {}
 type TxReview = Readonly<{
   quote: ExchangeQuote; payer: string; blockhash: string; feeLamports: number; rentLamports: number;
-  message: Uint8Array; prepared: PreparedSolanaTransaction
+  message: Uint8Array; prepared: PreparedSolanaTransaction; walletAdjusted?: boolean
 }>
 export type ExchangeTransactionReview = TxReview
 
 function record(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('Agent Exchange returned an invalid response.')
   return value as Record<string, unknown>
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array) {
+  return left.length === right.length && left.every((byte, index) => byte === right[index])
+}
+
+function isAllowedWalletFeeInstruction(instruction: TransactionInstruction): boolean {
+  if (!instruction.programId.equals(ComputeBudgetProgram.programId) || instruction.keys.length !== 0) return false
+  const data = instruction.data
+  if (data.length === 5 && data[0] === 2) {
+    const units = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1, true)
+    return units > 0 && units <= 1_400_000
+  }
+  return data.length === 9 && data[0] === 3
+}
+
+function coreInstructions(transaction: Transaction): TransactionInstruction[] {
+  let reachedPayment = false
+  const feeInstructions = new Set<number>()
+  for (const instruction of transaction.instructions) {
+    if (instruction.programId.equals(ComputeBudgetProgram.programId)) {
+      if (reachedPayment || !isAllowedWalletFeeInstruction(instruction)) {
+        throw new Error('Your wallet changed the payment instructions. No payment was sent.')
+      }
+      const kind = instruction.data[0]
+      if (feeInstructions.has(kind)) throw new Error('Your wallet added duplicate network fee instructions. No payment was sent.')
+      feeInstructions.add(kind)
+    } else {
+      reachedPayment = true
+    }
+  }
+  return transaction.instructions.filter(instruction => !instruction.programId.equals(ComputeBudgetProgram.programId))
+}
+
+function sameInstruction(left: TransactionInstruction, right: TransactionInstruction): boolean {
+  return left.programId.equals(right.programId) && sameBytes(left.data, right.data) && left.keys.length === right.keys.length &&
+    left.keys.every((key, index) => key.pubkey.equals(right.keys[index].pubkey) &&
+      key.isSigner === right.keys[index].isSigner && key.isWritable === right.keys[index].isWritable)
 }
 
 export function exchangeInput(text: string) {
@@ -407,6 +445,46 @@ export function createExchangePaymentRpc(fetcher: typeof fetch = fetch) {
       checkExpiry(review.quote)
       if (record(await rpc('isBlockhashValid', [review.blockhash, { commitment: 'confirmed' }], signal)).value !== true) {
         throw new Error('The payment transaction expired. Prepare the original quote again.')
+      }
+    },
+    async reviewWalletAdjustment(review: TxReview, signed: string, signal: AbortSignal): Promise<TxReview> {
+      checkExpiry(review.quote)
+      const original = Transaction.from(decodeBase64(review.prepared.transactionBase64))
+      const adjusted = Transaction.from(decodeBase64(signed))
+      const message = adjusted.serializeMessage()
+      if (sameBytes(review.message, message)) throw new Error('The signed payment did not match its review.')
+      if (original.feePayer?.toBase58() !== review.payer || adjusted.feePayer?.toBase58() !== review.payer ||
+          original.signatures.length !== 1 || adjusted.signatures.length !== 1 ||
+          original.signatures[0].publicKey.toBase58() !== review.payer || adjusted.signatures[0].publicKey.toBase58() !== review.payer ||
+          !sameBytes(original.serializeMessage(), review.message)) {
+        throw new Error('Your wallet changed the payment account. No payment was sent.')
+      }
+      const before = coreInstructions(original)
+      const after = coreInstructions(adjusted)
+      if (before.length !== after.length || !before.every((instruction, index) => sameInstruction(instruction, after[index]))) {
+        throw new Error('Your wallet changed the payment instructions. No payment was sent.')
+      }
+      const signature = adjusted.signatures[0].signature
+      if (!signature || !ed25519.verify(signature, message, key(review.payer).toBytes(), { zip215: false })) {
+        throw new Error('Your wallet returned an invalid payment approval. No payment was sent.')
+      }
+      const blockhash = adjusted.recentBlockhash
+      if (!blockhash) throw new Error('Your wallet returned an incomplete payment. No payment was sent.')
+      if (blockhash !== review.blockhash &&
+          record(await rpc('isBlockhashValid', [blockhash, { commitment: 'confirmed' }], signal)).value !== true) {
+        throw new Error('Your wallet returned an expired payment. Prepare the original quote again.')
+      }
+      const fee = await rpc('getFeeForMessage', [encodeBase64(message), { commitment: 'confirmed' }], signal)
+      const feeLamports = lamports(record(fee).value)
+      const unsigned = Transaction.from(decodeBase64(signed))
+      unsigned.signatures = unsigned.signatures.map(({ publicKey }) => ({ publicKey, signature: null }))
+      return {
+        ...review,
+        blockhash,
+        feeLamports,
+        message,
+        prepared: { ...review.prepared, transactionBase64: encodeBase64(await unsigned.serialize({ requireAllSignatures: false, verifySignatures: false })) },
+        walletAdjusted: true,
       }
     },
     async submit(signed: string, expected: string, signal: AbortSignal) {

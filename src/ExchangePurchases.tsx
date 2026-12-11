@@ -11,6 +11,7 @@ import {
   withExchangePaymentLock, type ExchangeJob, type ExchangeReceipt, type ExchangeTransactionReview, type Purchase, type SellerSettlement,
 } from './lib/exchangePurchase'
 import type { WalletRecord } from './lib/walletVault'
+import { solanaFeeLabel } from './lib/solanaFeeLabel'
 
 type Props = {
   service?: { id: string; title: string; kind: 'free' | 'paid'; seller?: true; catalogPrice?: string; inputSchema?: Record<string, unknown> }
@@ -42,6 +43,16 @@ function canSign(wallet: ConnectedExternalWallet): wallet is Extract<ConnectedEx
   const feature = wallet.wallet.features[SolanaSignTransaction] as SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined
   return wallet.account.chains.includes('solana:mainnet') && wallet.account.features.includes(SolanaSignTransaction) &&
     typeof feature?.signTransaction === 'function' && Boolean(feature.supportedTransactionVersions?.includes('legacy'))
+}
+
+function serviceDisplayName(serviceId: string, current?: Props['service']) {
+  if (current?.id === serviceId) return current.title
+  if (serviceId.startsWith('external.')) return 'Marketplace service'
+  return ({
+    'verify.basic': 'Basic verification',
+    'verify.deep': 'Deep verification',
+    'receipt.verify': 'Receipt verification',
+  } as Record<string, string>)[serviceId] ?? 'Saved service'
 }
 
 export default function ExchangePurchases({ service, inputText, accountScope, connectedWallets, onOpenWallets, selectedPayerId, paymentMethod }: Props) {
@@ -258,10 +269,18 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         const connected = currentWallets.current.filter(canSign).find(wallet =>
           selectedExternal && wallet.id === selectedExternal.id && wallet.wallet === selectedExternal.wallet && wallet.address === payer)
         if (!connected) throw new Error('The selected payer is no longer connected.')
-        signed = await signWithExternalSolanaWallet(connected, review.prepared)
+        signed = await signWithExternalSolanaWallet(connected, { ...review.prepared, allowWalletTransactionChanges: true })
       }
       signal.throwIfAborted()
-      const signature = checkExchangeSignature(review, signed)
+      let signature: string
+      try { signature = checkExchangeSignature(review, signed) }
+      catch (error) {
+        if (selectedLocal) throw error
+        const adjustedReview = await rpc.reviewWalletAdjustment(review, signed, signal)
+        setReview(adjustedReview)
+        setMessage('Your wallet adjusted this payment. Review it again before signing. No payment has been sent.')
+        return
+      }
       if (latest.quote?.seller) await exchange.requireSellerCheckout(signal)
       await rpc.isCurrent(review, signal)
       const original = { ...latest, payment: { payer: review.payer, signature, stage: 'submitted' as const } }
@@ -360,7 +379,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       {inputMessage && <p role={inputMessageIsError ? 'alert' : 'status'}
         className={`service-input-notice ${inputMessageIsError ? 'is-invalid' : 'is-guidance'}`}>{inputMessage}</p>}
       {pendingSameService ? <button className="button-secondary" type="button" disabled={!!activity}
-        onClick={() => check(pendingSameService)}>Check original {service.title} job</button>
+        onClick={() => check(pendingSameService)}>Continue saved request</button>
         : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start}
           disabled={!!activity || Boolean(inputError && !createPending) || (service.kind === 'paid' && !payer)}>
           {activity === 'start' ? 'Starting…' : createPending ? 'Recover original service request' :
@@ -368,14 +387,17 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         </button>}
       {createPending && <p>Restore the original service input and payer to recover a request whose response was interrupted.</p>}
     </div>}
-    {visiblePurchases.length > 0 && <label>Saved Exchange jobs<select value={activeId} disabled={!!activity}
+    {visiblePurchases.length > 0 && <label>Saved requests<select value={activeId} disabled={!!activity}
       onChange={event => { const item = purchases.find(job => job.jobId === event.target.value); if (item) check(item) }}>
-      <option value="">Choose a job</option>
-      {visiblePurchases.map(item => <option key={item.jobId} value={item.jobId}>{item.serviceId} · {item.jobId}</option>)}
+      <option value="">Choose a request</option>
+      {visiblePurchases.map((item, index) => <option key={item.jobId} value={item.jobId}>
+        {serviceDisplayName(item.serviceId, service)} · Request {index + 1}
+      </option>)}
     </select></label>}
     {purchase && <div className="service-job-status">
-      <h3>{purchase.serviceId}</h3>
-      <details className="service-purchase-details"><summary>Payment details</summary><code>{purchase.jobId}</code>
+      <h3>{serviceDisplayName(purchase.serviceId, service)}</h3>
+      <details className="service-purchase-details"><summary>Payment details</summary>
+      <p>Request reference <code>{purchase.jobId}</code></p>
       {purchase.quote && <div className="mandate-terms"><dl>
         <div>
         <dt>{sellerQuote ? 'Buyer total to Exchange treasury' : 'Exact service price'}</dt><dd>{formatUsdc(purchase.quote.units)} USDC</dd>
@@ -400,6 +422,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         <dt>Quote expires</dt><dd>{new Date(purchase.quote.expiresAt).toLocaleString()}</dd>
         </div>
       </dl></div>}
+      {purchase.payment && <p>Transaction reference <code>{purchase.payment.signature}</code></p>}
       </details>
       {isPayable && canMutateSeller && <div className="service-run-side">
         <p>{sellerQuote ? 'You send one public USDC transfer to the Exchange treasury. Exchange handles the seller payout separately.' :
@@ -408,9 +431,12 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         {payer === purchase.quotedPayer && payer && !review && <button className="button-secondary" type="button"
           disabled={!!activity} onClick={prepare}>Review payment transaction</button>}
         {review && <div>
-          <p>Solana fee estimate <b>{review.feeLamports} lamports</b>{review.rentLamports > 0 && <> plus up to <b>{review.rentLamports} lamports</b> to create the recipient token account</>}.</p>
+          <p>Network fee <b>{solanaFeeLabel(review.feeLamports)}</b>{review.rentLamports > 0 && <>. A new USDC payment account may need a one-time reserve of up to <b>{solanaFeeLabel(review.rentLamports)}</b>.</>}</p>
+          {review.walletAdjusted && <p role="status">Your wallet adjusted this payment. Review the current network fee and confirm again before it is sent.</p>}
           {selectedLocal && <label>Wallet passphrase<input type="password" autoComplete="off" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
-          <button type="button" className="button-primary" onClick={approve} disabled={!!activity || Boolean(selectedLocal && !passphrase)}>Approve and send {formatUsdc(review.quote.units)} USDC</button>
+          <button type="button" className="button-primary" onClick={approve} disabled={!!activity || Boolean(selectedLocal && !passphrase)}>
+            {review.walletAdjusted ? 'Confirm updated review and approve in wallet' : `Approve and send ${formatUsdc(review.quote.units)} USDC`}
+          </button>
           <button type="button" className="text-action" disabled={!!activity} onClick={() => { setReview(undefined); setPassphrase('') }}>Cancel payment review</button>
         </div>}
       </div>}
@@ -418,12 +444,11 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         : observed?.chain === 'failed' ? 'Failed on Solana; the service transfer did not settle.'
           : purchase.payment ? 'Original submission is awaiting confirmation' : observed?.job?.status === 'recovery_required' ? 'Exchange reports it accepted a payment'
             : purchase.quote.expiresAt <= Date.now() ? 'Quote expired' : 'Awaiting payment'}</p>}
-      {purchase.payment && <p>Original signature <code>{purchase.payment.signature}</code></p>}
       <p><b>Service delivery</b> {observed?.job?.status === 'completed' ?
         sellerQuote && !observed.receipt ? 'Exchange reports completion. Delivery receipt is unverified.' : 'Completed' :
         observed?.job?.status === 'recovery_required'
         ? 'Recovery required. The service will not be replayed automatically.' : observed?.job?.started ? 'Processing'
-          : observed?.job?.status?.replaceAll('_', ' ') ?? 'Check the original job for delivery status.'}</p>
+          : observed?.job?.status?.replaceAll('_', ' ') ?? 'Check delivery status.'}</p>
       {sellerQuote && <p><b>Seller payout</b> {observed?.settlement?.status === 'settled' ? <>Exchange records a separate payout. Signature <code>{observed.settlement.payoutSignature}</code></> :
         observed?.settlement?.status === 'pending' ? 'Pending scheduled settlement.' :
           observed?.receipt?.sellerPayoutPending ? 'Pending when the delivery receipt was issued. Current payout status is unavailable.' :
@@ -434,7 +459,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       {observed?.job?.status === 'completed' && observed.job.result !== undefined && (!sellerQuote || observed.receipt) &&
         <details><summary>View service result</summary><pre>{JSON.stringify(observed.job.result, null, 2)}</pre></details>}
       {observed?.receipt && <a href={`${PRIVATEPAY_ORIGIN}/api/receipts/${encodeURIComponent(observed.receipt.id)}`} target="_blank" rel="noreferrer">Open verified receipt <ExternalLink size={12} /></a>}
-      <button className="button-secondary" type="button" disabled={!!activity} onClick={() => check(purchase)}>Check original job status</button>
+      <button className="button-secondary" type="button" disabled={!!activity} onClick={() => check(purchase)}>Refresh status</button>
       {purchase.payment && canMutateSeller && (purchase.payment.stage !== 'proof-unknown' || observed?.retryProof) && observed?.chain === 'finalized' &&
         observed.job?.status === 'awaiting_payment' && !observed.job.started && !observed.job.paymentVerified &&
         <button className="button-primary" type="button" disabled={!!activity} onClick={() => verify(purchase)}>
