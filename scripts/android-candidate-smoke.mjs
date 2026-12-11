@@ -390,9 +390,15 @@ async function navigate(click, label, hash) {
 export function offlinePrivatePayGuestGate(root = document, diagnostics = false) {
   if (typeof root === 'boolean') { diagnostics = root; root = document }
   const panel = root.querySelector('.payments-layout')
-  const merchant = panel?.querySelector('section[aria-label="External service payment"]')
-  if (!panel || !merchant) {
-    const checks = { paymentsPanel: Boolean(panel), merchantSection: Boolean(merchant) }
+  const paymentForm = panel?.querySelector('section.payment-form')
+  const otherOptions = panel?.querySelector('details.payment-other-options')
+  const otherSummary = otherOptions?.querySelector(':scope > summary')
+  const merchant = otherOptions?.querySelector('section[aria-label="Pay a merchant link"]')
+  if (!panel || !paymentForm || !otherOptions || !merchant) {
+    const checks = {
+      paymentsPanel: Boolean(panel), paymentForm: Boolean(paymentForm),
+      otherOptions: Boolean(otherOptions), merchantSection: Boolean(merchant),
+    }
     return diagnostics ? checks : false
   }
 
@@ -407,8 +413,8 @@ export function offlinePrivatePayGuestGate(root = document, diagnostics = false)
     && !control.closest('[hidden], [inert], [aria-hidden="true"]')
   const available = control => visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
 
-  const service = field(panel, 'select', 'Choose what to pay for')
-  const walletTools = panel.querySelector('details.payment-wallet-tools')
+  const service = field(paymentForm, 'select', 'Choose what to pay for')
+  const walletTools = paymentForm.querySelector('details.payment-wallet-tools')
   const link = field(merchant, 'input', 'Merchant payment link')
   const reviewLink = named(merchant, 'button', 'Review link')
   const rail = panel.querySelector('.payment-rail [role="status"]')
@@ -422,16 +428,21 @@ export function offlinePrivatePayGuestGate(root = document, diagnostics = false)
   const actions = panel.querySelectorAll('button, [role="button"], a[href], summary, input[type="submit"], input[type="button"]')
   const paymentActions = Array.from(actions).some(action => [action.textContent, action.value, action.getAttribute('aria-label')]
     .some(name => name && (paymentAction.test(name) || paymentWorkflow.test(name.trim()))))
+  const merchantOptionsCollapsed = !otherOptions.open
+  const merchantLinkEmpty = Boolean(link && link.value === '' && !link.readOnly)
+  const merchantReviewDisabled = Boolean(reviewLink && reviewLink.disabled)
+  const merchantLinkStateValid = merchantLinkEmpty && (merchantOptionsCollapsed || (available(link) && visible(reviewLink) && merchantReviewDisabled))
   const checks = {
     serviceChooserAvailable: available(service),
-    merchantLinkAvailable: available(link),
+    merchantOptionsAvailable: visible(otherSummary),
+    merchantLinkStateValid,
     walletToolsCollapsed: Boolean(walletTools && !walletTools.open),
-    noPayerChooser: !field(panel, 'select', 'Paying wallet'),
+    noPayerChooser: !visible(field(paymentForm, 'select', 'Paying wallet')),
     noServiceSelected: Boolean(service && service.value === '' && service.options[0]?.value === ''),
-    noProtectedBalancePanel: !panel.querySelector('details[aria-label="PrivatePAY protected USDC"]'),
-    merchantReviewDisabled: Boolean(visible(reviewLink) && reviewLink.disabled),
-    merchantLinkEmpty: Boolean(link && link.value === '' && !link.readOnly),
-    paymentStatusNeedsRefresh: rail?.textContent === 'Payment status needs a refresh',
+    noProtectedBalancePanel: !visible(paymentForm.querySelector('details[aria-label="PrivatePAY protected USDC"]')),
+    merchantReviewDisabled,
+    merchantLinkEmpty,
+    paymentStatusUnavailable: rail?.textContent === 'Payments are temporarily unavailable',
     retryAvailable: available(retry),
     noSensitiveCheckoutState: !sensitiveState,
     noPaymentActions: !paymentActions,
@@ -648,17 +659,17 @@ async function runSmoke() {
       } catch {
         console.error('Android native focus at failure unavailable')
       }
-      const pages = await readPages()
-      const { page, ...counts } = classifyTarget(pages, target)
-      const blank = Array.isArray(pages) ? pages.filter(entry => entry?.type === 'page' && entry.url === 'about:blank').length : null
-      console.error('Android guest startup target at failure', JSON.stringify({ ...counts, blank }))
-      if (page) {
-        try {
-          await connectInspector(inspectorUrl(port, page), 2500)
-          console.error('Android PrivatePAY gate checks', JSON.stringify(await evaluate(offlinePrivatePayGuestGate, true)))
-        }
-        catch { console.error('Android guest startup inspection could not connect') }
+    }
+    const pages = await readPages()
+    const { page, ...counts } = classifyTarget(pages, target)
+    const blank = Array.isArray(pages) ? pages.filter(entry => entry?.type === 'page' && entry.url === 'about:blank').length : null
+    console.error('Android guest startup target at failure', JSON.stringify({ ...counts, blank }))
+    if (page) {
+      try {
+        await connectInspector(inspectorUrl(port, page), 2500)
+        console.error('Android PrivatePAY gate checks', JSON.stringify(await evaluate(offlinePrivatePayGuestGate, true)))
       }
+      catch { console.error('Android guest startup inspection could not connect') }
     }
     if (socket?.readyState === WebSocket.OPEN) {
       const page = await evaluateWithin(guestViewState, [], 2500).catch(() => null)

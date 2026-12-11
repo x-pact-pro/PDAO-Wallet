@@ -161,6 +161,56 @@
 @media (max-width: 980px) {
   .app-shell .trade-layout { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 1020px) and (min-width: 851px) {
+  /* Browser wallet side panels leave a narrower page viewport than a normal desktop tab. */
+  .app-shell .sidebar {
+    width: 240px;
+    transform: translateX(-102%);
+    transition: transform .25s ease;
+    box-shadow: 20px 0 50px rgb(0 0 0 / 30%);
+  }
+  .app-shell .sidebar.sidebar-open { transform: translateX(0); }
+  .app-shell .sidebar-close { display: grid; margin-inline-start: auto; }
+  .app-shell .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    border: 0;
+    background: rgb(0 0 0 / 50%);
+    backdrop-filter: blur(2px);
+  }
+  .app-shell .main-area { width: 100%; margin-inline-start: 0; }
+  .app-shell .topbar { min-height: 62px; padding-inline: 20px; }
+  .app-shell .mobile-menu { display: grid; }
+  .app-shell .content-wrap { padding: 25px 20px 90px; }
+  .app-shell .mobile-tabs {
+    height: 64px;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    padding: 4px 10px max(4px, env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--line-bright);
+    background: rgb(9 17 27 / 94%);
+    backdrop-filter: blur(20px);
+  }
+  .app-shell .mobile-tabs button {
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: #8192a4;
+    font-size: 9px;
+    cursor: pointer;
+  }
+  .app-shell .mobile-tabs button.selected { color: var(--gold-soft); }
+  .app-shell .shortcut-trigger { display: none; }
+}
 @media (max-width: 620px) {
   .payments-workspace .page-heading { margin-top: 2px; margin-bottom: 10px; }
   .payments-layout { gap: 8px; }

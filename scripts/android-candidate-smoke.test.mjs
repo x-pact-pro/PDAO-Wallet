@@ -216,7 +216,7 @@ test('focus diagnostics expose counts and original owner checks without revealin
 function guestControl(selector, textContent, properties = {}) {
   return {
     selector, textContent, value: '', labels: [], disabled: false, visibility: 'visible',
-    getClientRects: () => [{}], closest: () => null,
+    getClientRects() { return this.hiddenParent && !this.hiddenParent.open ? [] : [{}] }, closest: () => null,
     getAttribute(name) { return name === 'aria-label' ? this.ariaLabel : null },
     matches(query) { return query.split(', ').includes(this.selector) || (this.disabled && query.includes(':disabled')) },
     ...properties,
@@ -230,17 +230,30 @@ function guestField(tag, label, properties) {
 function privatePayGuestFixture() {
   const service = guestField('select', 'Choose what to pay for', { options: [{ value: '' }] })
   const walletTools = guestControl('details.payment-wallet-tools', '', { open: false })
-  const rail = { textContent: 'Payment status needs a refresh' }
+  const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }], hiddenParent: walletTools })
+  const protectedBalance = guestControl('details[aria-label="PrivatePAY protected USDC"]', '', { hiddenParent: walletTools })
+  const rail = { textContent: 'Payments are temporarily unavailable' }
   const retry = guestControl('button', 'Check again')
-  const link = guestField('input', 'Merchant payment link')
+  const link = guestField('input', 'Merchant payment link', { hiddenParent: null })
   const reviewLink = guestControl('button', 'Review link', { disabled: true })
-  const merchant = [link, reviewLink]
-  const checkout = [service]
-  const controls = () => [...merchant, ...checkout, walletTools, ...(walletTools.children ?? []), retry]
+  const merchantSummary = guestControl('summary', 'Other ways to pay')
+  const merchant = guestControl('section[aria-label="Pay a merchant link"]')
+  const merchantControls = [link, reviewLink]
+  merchant.querySelectorAll = selector => merchantControls.filter(control => control.matches(selector))
+  const merchantOptions = guestControl('details.payment-other-options', '', { open: false })
+  merchantOptions.querySelector = selector => selector === ':scope > summary' ? merchantSummary
+    : selector === 'section[aria-label="Pay a merchant link"]' ? merchant : null
+  const paymentForm = guestControl('section.payment-form')
+  paymentForm.querySelector = selector => selector === 'details.payment-wallet-tools' ? walletTools
+    : selector === 'details[aria-label="PrivatePAY protected USDC"]' ? protectedBalance : null
+  const checkout = [service, payer]
+  paymentForm.querySelectorAll = selector => checkout.filter(control => control.matches(selector))
+  const controls = () => [merchantOptions, merchant, merchantSummary, ...merchantControls, paymentForm,
+    ...checkout, protectedBalance, walletTools, ...(walletTools.children ?? []), retry]
   const scope = nodes => ({ querySelectorAll: selector => nodes().filter(control => control.matches(selector)) })
   const elements = {
-    'section[aria-label="External service payment"]': scope(() => merchant),
-    'details.payment-wallet-tools': walletTools,
+    'section.payment-form': paymentForm,
+    'details.payment-other-options': merchantOptions,
     '.payment-rail [role="status"]': rail,
   }
   const panel = {
@@ -251,7 +264,8 @@ function privatePayGuestFixture() {
     querySelector: selector => selector === '.payments-layout' ? panel : null,
     defaultView: { getComputedStyle: control => ({ visibility: control.visibility }) },
   }
-  return { root, service, walletTools, rail, retry, link, reviewLink, checkout, merchant, elements }
+  return { root, service, walletTools, rail, retry, link, reviewLink, merchantOptions, merchantSummary,
+    merchant: merchantControls, merchantSection: merchant, paymentForm, payer, protectedBalance, checkout, elements }
 }
 
 test('offline guests can choose a service or review a merchant link without exposing a signer or payment action', () => {
@@ -260,19 +274,22 @@ test('offline guests can choose a service or review a merchant link without expo
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
   view.service.options = [{ value: '' }]
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  view.merchantOptions.open = true
+  assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  view.merchantOptions.open = false
   for (const mutate of [
     v => { v.rail.textContent = 'Checking payment availability…' },
     v => { v.service.value = 'verify.basic' },
-    v => { v.checkout.push(guestField('select', 'Paying wallet', { options: [{ value: '' }] })) },
+    v => { v.payer.hiddenParent = null },
     v => { v.service.options = [] },
     v => { v.retry.disabled = true },
     v => { v.link.value = 'previous offer' },
     v => { v.link.readOnly = true },
     v => { v.reviewLink.disabled = false },
+    v => { v.merchantOptions.open = true; v.link.value = 'previous merchant link' },
     v => { v.walletTools.open = true },
-    v => { v.checkout.push(guestControl('details[aria-label="PrivatePAY protected USDC"]', 'Protected balance')) },
-    v => { v.elements['details.payment-wallet-tools'] = undefined },
-    v => { v.elements['section[aria-label="External service payment"]'] = undefined },
+    v => { v.elements['section.payment-form'] = undefined },
+    v => { v.elements['details.payment-other-options'] = undefined },
   ]) {
     const changed = privatePayGuestFixture()
     mutate(changed)

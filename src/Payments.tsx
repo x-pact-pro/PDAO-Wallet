@@ -197,7 +197,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   return <div className="payments-layout">
     <section className="payment-intro">
       <h2 className="sr-only" ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
-      <div className={`payment-rail ${railState}`}><span className="rail-status"><i /> {railState === 'live' ? 'READY' : railState === 'loading' ? 'CHECKING' : 'CHECK'}</span><div><b role="status">{railState === 'live' ? 'Protected payment rail available' : railState === 'loading' ? 'Checking payment availability…' : 'Payment status needs a refresh'}</b>
+      <div className={`payment-rail ${railState}`}><span className="rail-status"><i /> {railState === 'live' ? 'READY' : railState === 'loading' ? 'CHECKING' : 'UNAVAILABLE'}</span><div><b role="status">{railState === 'live' ? 'Protected payments are ready' : railState === 'loading' ? 'Checking payment availability…' : 'Payments are temporarily unavailable'}</b>
         {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&
           <button type="button" className="text-action" disabled={railState === 'loading'} onClick={() => {
             setRailState('loading')
@@ -232,7 +232,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         </select></label>}
         {payer && <PrivatePayBalance owner={owner} localPayer={localPayer} externalPayer={externalPayer} />}
       </> : <details className="payment-wallet-tools">
-        <summary>Wallet tools and protected balance</summary>
+        <summary>Wallet & balance</summary>
         <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
           <option value="">Choose a wallet</option>
           {wallets.filter(wallet => wallet.solanaAddress).map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PDAO Wallet · {wallet.solanaAddress.slice(0, 7)}…{wallet.solanaAddress.slice(-5)}</option>)}
