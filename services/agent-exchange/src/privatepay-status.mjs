@@ -44,27 +44,50 @@ function authorizedOrigin(signature, payer, requestId, paymentId, issuedAt) {
 
 function paymentStatus(record, now) {
   if (["paid", "settled"].includes(record.state)) return "paid";
+  if (["settling", "settlement_pending"].includes(record.state)) return "pending";
   const expiry = record.checkout_expires_at || record.expires_at;
   if (expiry && Number.isFinite(Date.parse(expiry)) && Date.parse(expiry) <= now) return "expired";
   if (["failed", "settlement_failed", "challenge_failed"].includes(record.state)) return "failed";
-  if (["creating", "settling", "settlement_pending"].includes(record.state)) return "pending";
+  if (record.state === "creating") return "pending";
   if (["checkout_created", "payment_required"].includes(record.state)) return "created";
   return null;
 }
 
-export async function persistPrivatePayCheckoutPending({ storage, requestKey, record, state, retryAfterSeconds = 2, now = Date.now }) {
+export async function persistPrivatePayCheckoutState({ storage, requestKey, record, state, retryAfterSeconds, now = Date.now }) {
   if (!record?.payment_id) return;
-  const pending = {
-    ...record,
-    state,
-    retry_after_seconds: Math.max(1, Math.min(60, Number(retryAfterSeconds) || 2)),
-    updated_at: new Date(now()).toISOString(),
-  };
-  await Promise.all([
-    storage.put("Payments", `privatepay_checkout_${record.payment_id}`, pending),
-    storage.put("Payments", requestKey, pending),
-  ]);
-  return pending;
+  const changes = { state, updated_at: new Date(now()).toISOString() };
+  if (retryAfterSeconds !== undefined)
+    changes.retry_after_seconds = Math.max(1, Math.min(60, Number(retryAfterSeconds) || 2));
+  return storage.updatePrivatePayCheckout({
+    paymentId: record.payment_id,
+    requestId: record.request_id,
+    payer: record.payer,
+    requestKey,
+    onlyIfUnpaid: true,
+    changes,
+  });
+}
+
+export async function persistPrivatePayCheckoutPending({ storage, requestKey, record, state, retryAfterSeconds = 2, now = Date.now }) {
+  return persistPrivatePayCheckoutState({ storage, requestKey, record, state, retryAfterSeconds, now });
+}
+
+export async function persistPrivatePayCheckoutPaid({ storage, requestKey, record, paymentResponse, settlementTransaction, paidAt, now = Date.now }) {
+  if (!record?.payment_id) return;
+  return storage.updatePrivatePayCheckout({
+    paymentId: record.payment_id,
+    requestId: record.request_id,
+    payer: record.payer,
+    requestKey,
+    onlyIfUnpaid: true,
+    changes: {
+      state: "paid",
+      paid_at: paidAt,
+      payment_response: paymentResponse,
+      settlement_transaction: settlementTransaction ?? null,
+      updated_at: new Date(now()).toISOString(),
+    },
+  });
 }
 
 /** Reads the Exchange-owned checkout record after verifying a short-lived payer message signature. */

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import nacl from "tweetnacl";
 import { PublicKey } from "@solana/web3.js";
-import { PRIVATEPAY_STATUS_ORIGINS, persistPrivatePayCheckoutPending, readPrivatePayCheckoutStatus } from "../src/privatepay-status.mjs";
+import { PRIVATEPAY_STATUS_ORIGINS, persistPrivatePayCheckoutPaid, persistPrivatePayCheckoutPending, persistPrivatePayCheckoutState, readPrivatePayCheckoutStatus } from "../src/privatepay-status.mjs";
 import { MemoryStore } from "../src/storage.mjs";
 
 process.env.AGENT_EXCHANGE_TEST_MODE = "true";
@@ -81,11 +81,17 @@ test("PrivatePAY pending and expired states are derived without provider calls",
   const expiredResult = await readPrivatePayCheckoutStatus({ storage: testStorage(expired), query: { request_id: requestId, payment_id: paymentId }, authorization: signedAuthorization() });
   assert.equal(expiredResult.statusCode, 200);
   assert.equal(expiredResult.body.status, "expired");
+  const expiredSettlement = { ...baseRecord, state: "settlement_pending", checkout_expires_at: new Date(Date.now() - 1).toISOString() };
+  const unresolved = await readPrivatePayCheckoutStatus({ storage: testStorage(expiredSettlement), query: { request_id: requestId, payment_id: paymentId }, authorization: signedAuthorization() });
+  assert.equal(unresolved.statusCode, 202);
+  assert.equal(unresolved.body.status, "pending");
 });
 
 test("a 202 checkout is durably recorded before its signed status is read", async () => {
   const storage = new MemoryStore();
   const requestKey = "privatepay_checkout_request_test";
+  await storage.put("Payments", baseRecord.id, baseRecord);
+  await storage.put("Payments", requestKey, baseRecord);
   await persistPrivatePayCheckoutPending({ storage, requestKey, record: baseRecord, state: "settlement_pending", retryAfterSeconds: 4 });
   const status = await readPrivatePayCheckoutStatus({
     storage, query: { request_id: requestId, payment_id: paymentId }, authorization: signedAuthorization(),
@@ -94,6 +100,60 @@ test("a 202 checkout is durably recorded before its signed status is read", asyn
   assert.equal(status.body.status, "pending");
   assert.equal(status.body.retry_after_seconds, 4);
   assert.equal((await storage.get("Payments", requestKey)).state, "settlement_pending");
+});
+
+test("a delayed pending response cannot downgrade a paid checkout or overwrite a newer request", async () => {
+  const storage = new MemoryStore();
+  const requestKey = "privatepay_checkout_request_test";
+  const paid = { ...baseRecord, state: "paid", payment_response: { transaction: "privatepay:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } };
+  await storage.put("Payments", paid.id, paid);
+  await storage.put("Payments", requestKey, paid);
+  await persistPrivatePayCheckoutPending({ storage, requestKey, record: baseRecord, state: "settlement_pending" });
+  assert.equal((await storage.get("Payments", paid.id)).state, "paid");
+  assert.equal((await storage.get("Payments", requestKey)).payment_response.transaction, paid.payment_response.transaction);
+
+  const newer = { ...baseRecord, payment_id: "4".repeat(64), id: requestKey, state: "payment_required" };
+  await storage.put("Payments", baseRecord.id, { ...baseRecord, state: "payment_required" });
+  await storage.put("Payments", requestKey, newer);
+  await persistPrivatePayCheckoutPending({ storage, requestKey, record: baseRecord, state: "settlement_pending" });
+  assert.equal((await storage.get("Payments", baseRecord.id)).state, "settlement_pending");
+  assert.equal((await storage.get("Payments", requestKey)).payment_id, newer.payment_id);
+  assert.equal((await storage.get("Payments", requestKey)).state, "payment_required");
+});
+
+test("a paid receipt updates only its bound checkout and cannot replace a newer request", async () => {
+  const storage = new MemoryStore();
+  const requestKey = "privatepay_checkout_request_test";
+  await storage.put("Payments", baseRecord.id, baseRecord);
+  const newer = { ...baseRecord, payment_id: "4".repeat(64), id: requestKey, state: "payment_required" };
+  await storage.put("Payments", requestKey, newer);
+  const paymentResponse = { success: true, transaction: `privatepay:${"b".repeat(32)}` };
+  await persistPrivatePayCheckoutPaid({
+    storage, requestKey, record: baseRecord, paymentResponse,
+    settlementTransaction: "provider-receipt", paidAt: new Date().toISOString(),
+  });
+  assert.equal((await storage.get("Payments", baseRecord.id)).state, "paid");
+  assert.deepEqual((await storage.get("Payments", baseRecord.id)).payment_response, paymentResponse);
+  assert.equal((await storage.get("Payments", requestKey)).payment_id, newer.payment_id);
+
+  const settled = { ...baseRecord, state: "paid", payment_response: { transaction: `privatepay:${"c".repeat(32)}` } };
+  await storage.put("Payments", baseRecord.id, settled);
+  await persistPrivatePayCheckoutPaid({
+    storage, requestKey, record: baseRecord, paymentResponse,
+    settlementTransaction: "late-provider-receipt", paidAt: new Date().toISOString(),
+  });
+  assert.deepEqual((await storage.get("Payments", baseRecord.id)).payment_response, settled.payment_response);
+});
+
+test("a delayed checkout challenge cannot change a paid state back to payment-required", async () => {
+  const storage = new MemoryStore();
+  const requestKey = "privatepay_checkout_request_test";
+  const paid = { ...baseRecord, state: "paid", payment_response: { transaction: `privatepay:${"d".repeat(32)}` } };
+  await storage.put("Payments", paid.id, paid);
+  await storage.put("Payments", requestKey, paid);
+  await persistPrivatePayCheckoutState({ storage, requestKey, record: baseRecord, state: "payment_required" });
+  assert.equal((await storage.get("Payments", paid.id)).state, "paid");
+  assert.equal((await storage.get("Payments", requestKey)).state, "paid");
 });
 
 test("legacy checkout status never substitutes a different current asset or recipient", async () => {
@@ -114,9 +174,10 @@ test("PrivatePAY status rejects stale, malformed, mismatched, and non-payer auth
   await assert.rejects(readPrivatePayCheckoutStatus({ storage: testStorage(), query: { ...query, request_id: otherRequest }, authorization: signedAuthorization({ request: otherRequest }) }), error => error.statusCode === 404);
   const otherPair = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(19));
   const otherWallet = new PublicKey(otherPair.publicKey).toBase58();
-  const message = new TextEncoder().encode(`PrivateDAO PrivatePAY status v1\norigin=${PRIVATEPAY_STATUS_ORIGINS[0]}\npayer=${otherWallet}\nrequest_id=${requestId}\npayment_id=${paymentId}\nissued_at=${Math.floor(Date.now() / 1000)}`);
+  const otherIssued = Math.floor(Date.now() / 1000);
+  const message = new TextEncoder().encode(`PrivateDAO PrivatePAY status v1\norigin=${PRIVATEPAY_STATUS_ORIGINS[0]}\npayer=${otherWallet}\nrequest_id=${requestId}\npayment_id=${paymentId}\nissued_at=${otherIssued}`);
   const otherSignature = Buffer.from(nacl.sign.detached(message, otherPair.secretKey)).toString("base64");
-  await assert.rejects(readPrivatePayCheckoutStatus({ storage: testStorage(), query, authorization: `PrivatePAY-Status ${otherWallet}.${Math.floor(Date.now() / 1000)}.${otherSignature}` }), error => error.statusCode === 404);
+  await assert.rejects(readPrivatePayCheckoutStatus({ storage: testStorage(), query, authorization: `PrivatePAY-Status ${otherWallet}.${otherIssued}.${otherSignature}` }), error => error.statusCode === 404);
 });
 
 test("GET /api/privatepay/x402/status routes through the signed read-only checkout handler", async () => {

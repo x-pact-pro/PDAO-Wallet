@@ -175,7 +175,8 @@
   .app-shell.sidebar-collapsed .sidebar { width: 240px; padding-inline: 18px; }
   .app-shell .sidebar.sidebar-open { transform: translateX(0); }
   .app-shell.sidebar-collapsed .sidebar.sidebar-open .sidebar-brand { justify-content: flex-start; padding-inline: 8px; }
-  .app-shell.sidebar-collapsed .sidebar.sidebar-open :is(.sidebar-brand > span, .sidebar-close, .workspace-label, .workspace-select > svg, .nav-group, .nav-link > span, .nav-link > .live-tag, .privacy-card > div, .privacy-card > svg) { display: initial; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open :is(.sidebar-brand > span, .workspace-label, .privacy-card > div) { display: grid; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open :is(.workspace-select > svg, .nav-link > span, .nav-link > .live-tag, .privacy-card > svg) { display: initial; }
   .app-shell.sidebar-collapsed .sidebar.sidebar-open .sidebar-close { display: grid; }
   .app-shell.sidebar-collapsed .sidebar.sidebar-open .nav-group { display: block; }
   .app-shell.sidebar-collapsed .sidebar.sidebar-open .workspace-select { justify-content: flex-start; margin: 20px 0 25px; padding: 9px 10px; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import ServiceInputEditor, { numericInputValue } from './ServiceInputEditor'
+import ServiceInputEditor, { numericInputText, numericInputValue } from './ServiceInputEditor'
 
 describe('ServiceInputEditor', () => {
   it.each(['0.', '1.', '-', '-0'])('keeps editable intermediate numeric input %s', raw => {
@@ -10,6 +10,12 @@ describe('ServiceInputEditor', () => {
   it('converts completed decimal values for the service request', () => {
     expect(numericInputValue('number', '0.25')).toBe(0.25)
   })
+
+  it.each([['1.0', 1], ['0.0', 0], ['1.50', 1.5]] as const)(
+    'keeps the typed decimal form %s visible while its validated value is %s', (draft, current) => {
+      expect(numericInputText(draft, current)).toBe(draft)
+    },
+  )
 
   it('renders common request fields as a short form rather than a JSON editor', () => {
     const html = renderToStaticMarkup(<ServiceInputEditor service={{

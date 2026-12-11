@@ -72,7 +72,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const operation = useRef<{ kind: Operation; abort: AbortController } | undefined>(undefined)
   const currentWallets = useRef(connectedWallets)
   const serviceId = service?.id
-  const inputError = service ? validateServiceInput(service.inputSchema, inputText) : undefined
+  const inputError = service ? validateServiceInput(service.inputSchema, inputText, service.id) : undefined
   const inputMessage = serviceInputMessage(serviceId, inputText, inputError)
   const inputMessageIsError = inputMessage?.startsWith('Check ') ?? false
   const purchase = purchases.find(item => item.jobId === activeId)
