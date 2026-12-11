@@ -4,7 +4,9 @@ import {
 } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { Buffer } from 'buffer'
-import type { SwapSelection } from './jupiterOrder.ts'
+import { jupiterSwapToken, SOL_MINT, type SwapSelection } from './jupiterOrder.ts'
+import { createPdaoJupiterFeeAccountInstruction, PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount } from './jupiterPlatformFee.ts'
+import { CLASSIC_TOKEN_PROGRAM } from './swapMint.ts'
 
 type JsonRecord = Record<string, unknown>
 type LookupConnection = Pick<Connection, 'getAddressLookupTable' | 'simulateTransaction'>
@@ -102,8 +104,10 @@ export async function buildJupiterSwapTransaction(body: unknown, selection: Swap
   if (!Number.isSafeInteger(metadata.lastValidBlockHeight) || Number(metadata.lastValidBlockHeight) < 1)
     throw new Error('Jupiter did not return a valid block height for the transaction.')
 
+  const feeProgram = outputMint === SOL_MINT ? CLASSIC_TOKEN_PROGRAM : jupiterSwapToken(selection, outputMint).program
+  const feeAccount = await pdaoJupiterFeeAccount(outputMint, feeProgram)
   const compute = readInstructionList(row.computeBudgetInstructions, 'compute budget')
-  const setup = readInstructionList(row.setupInstructions, 'setup')
+  const setup = [createPdaoJupiterFeeAccountInstruction(payer, feeAccount), ...readInstructionList(row.setupInstructions, 'setup')]
   const other = readInstructionList(row.otherInstructions, 'other')
   const swap = readInstruction(row.swapInstruction, 'swap')
   const cleanup = row.cleanupInstruction == null ? [] : [readInstruction(row.cleanupInstruction, 'cleanup')]
@@ -162,9 +166,10 @@ export async function buildJupiterSwapTransaction(body: unknown, selection: Swap
     signatureFeePayer: payer,
     prioritizationFeePayer: payer,
     rentFeePayer: payer,
-    feeBps: 0,
-    feeMint: null,
-    platformFee: { feeBps: 0 },
+    feeBps: PDAO_JUPITER_FEE_BPS,
+    feeMint: feeAccount.mint,
+    feeAccount: feeAccount.address,
+    platformFee: { feeBps: PDAO_JUPITER_FEE_BPS, feeMint: feeAccount.mint },
     signatureFeeLamports: 5_000,
     prioritizationFeeLamports: 1_000_000,
   }

@@ -25,7 +25,7 @@ function orderQuery(value, { build }) {
   if (typeof value !== 'string' || value.length > 4096) return false
   const params = new URLSearchParams(value)
   const allowed = new Set(['inputMint', 'outputMint', 'amount', 'taker', 'slippageBps', 'excludeDexes',
-    ...(build ? ['computeUnitPricePercentile'] : [])])
+    ...(build ? ['computeUnitPricePercentile', 'platformFeeBps', 'feeAccount'] : [])])
   const seen = new Set()
   for (const [key, val] of params) {
     if (!allowed.has(key) || seen.has(key) || !val || val.length > 256) return false
@@ -43,7 +43,9 @@ function orderQuery(value, { build }) {
   if (dexes !== null && !/^[A-Za-z0-9 ,_-]{1,128}$/.test(dexes)) return false
   const percentile = params.get('computeUnitPricePercentile')
   if (percentile !== null && !['medium', 'high', 'veryHigh'].includes(percentile)) return false
-  if (build !== (taker !== null) || (build && (percentile === null || slippage === null))) return false
+  const platformFeeBps = params.get('platformFeeBps'), feeAccount = params.get('feeAccount')
+  if (build !== (taker !== null) || (build && (percentile === null || slippage === null ||
+      platformFeeBps !== '50' || !PUBKEY.test(feeAccount ?? '')))) return false
   return true
 }
 function validRequest(body) {

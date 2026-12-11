@@ -47,6 +47,8 @@ import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } 
 import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { buildJupiterSwapTransaction } from './lib/jupiterBuild'
+import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount } from './lib/jupiterPlatformFee'
+import { CLASSIC_TOKEN_PROGRAM } from './lib/swapMint'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
@@ -1726,8 +1728,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (alternate) {
         if (alternate.params !== identity) throw new Error('The swap changed. Review the new selection.')
       }
+      const feeAccount = await pdaoJupiterFeeAccount(outputMint, outputTokenMeta?.program ?? CLASSIC_TOKEN_PROGRAM)
       const prepared = await prepareAdaptiveJupiterBuild({ api: tradeApi, signal, inputMint, outputMint, units,
-        payer: payerAddress, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
+        payer: payerAddress, feeAccount: feeAccount.address, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
         pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
       const effectiveSlippageBps = prepared.slippageBps
       const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps: effectiveSlippageBps,
@@ -1916,7 +1919,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <dl>
         <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>Platform fee</dt><dd>{(order.platformFeeBps / 100).toFixed(2)}%{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'selected token'}` : ''}</dd>
+        <dt>PDAO fee</dt><dd>{(PDAO_JUPITER_FEE_BPS / 100).toFixed(2)}% · {order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : to}</dd>
+        {Number(reviewedSwap.quote.rentCeilingSol) > 0 && <><dt>First-time account setup</dt><dd>Up to {reviewedSwap.quote.rentCeilingSol} SOL, paid by this wallet. This may include PDAO's fee account.</dd></>}
         <dt>Estimated network fee</dt><dd>Up to {reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
       </dl>
       <details className="routed-trade-help"><summary>Advanced details</summary>
@@ -1925,6 +1929,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
           <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
           {order.inputToken && <><dt>Input SPL mint</dt><dd><bdi dir="ltr">{order.inputToken.mint}</bdi></dd></>}
           {order.outputToken && <><dt>Output SPL mint</dt><dd><bdi dir="ltr">{order.outputToken.mint}</bdi></dd></>}
+          {order.feeAccount && <><dt>PDAO fee recipient</dt><dd><bdi dir="ltr">{order.feeAccount}</bdi></dd></>}
           <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Maximum slippage in signed order</dt><dd>{reviewedSwap.slippageMode === 'auto' ? 'Auto · ' : 'Custom · '}{order.slippageBps} bps</dd>

@@ -4,6 +4,7 @@ import bs58 from 'bs58'
 import { parseTradePriceReview, type TradePriceReview } from './executionPrice.ts'
 import { CLASSIC_TOKEN_PROGRAM, decodeSwapMint, TOKEN_2022_PROGRAM, type SwapTokenProgram } from './swapMint.ts'
 import { MAX_SWAP_SLIPPAGE_BPS } from './swapAmounts.ts'
+import { PDAO_JUPITER_FEE_BPS } from './jupiterPlatformFee.ts'
 export { CLASSIC_TOKEN_PROGRAM } from './swapMint.ts'
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
@@ -66,6 +67,7 @@ export type JupiterIntent = SwapSelection & Readonly<{
   minimumOutput: bigint
   platformFeeBps: number
   feeMint: string | null
+  feeAccount: string | null
   maxSignatureFee: bigint
   maxPriorityFee: bigint
   intermediateMints?: readonly string[]
@@ -140,6 +142,15 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   if ((platform.feeBps ?? 0) !== platformFeeBps ||
       (platformFeeBps !== 0 && ((row.feeMint !== inputMint && row.feeMint !== outputMint) || platform.feeMint !== row.feeMint)))
     throw new Error('Jupiter returned an unsupported fee breakdown or fee asset.')
+  let feeAccount: string | null = null
+  if (platformFeeBps === PDAO_JUPITER_FEE_BPS) {
+    if (row.feeMint !== outputMint) throw new Error('PDAO swap fees must be collected in the output token.')
+    if (typeof row.feeAccount !== 'string') throw new Error('Jupiter did not return PDAO\'s reviewed swap-fee account.')
+    try {
+      feeAccount = new PublicKey(row.feeAccount).toBase58()
+      if (feeAccount !== row.feeAccount) throw Error()
+    } catch { throw new Error('Jupiter returned an invalid PDAO swap-fee account.') }
+  }
   const lastValidBlockHeight = typeof row.lastValidBlockHeight === 'number'
     ? String(integer(row.lastValidBlockHeight, Number.MAX_SAFE_INTEGER, 'last valid block height')) : row.lastValidBlockHeight
   if (units(lastValidBlockHeight, 'last valid block height') === 0n) throw new Error('Jupiter order has no valid block height.')
@@ -155,7 +166,7 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   return Object.freeze({
     ...selection, transactionBase64: row.transaction, requestId: row.requestId, lastValidBlockHeight: lastValidBlockHeight as string,
     expiresAt: requestedAt + JUPITER_REVIEW_MS, quotedOutput, minimumOutput: signedMinimumOutput, slippageBps, platformFeeBps,
-    feeMint: platformFeeBps === 0 ? null : row.feeMint as string, intermediateMints,
+    feeMint: platformFeeBps === 0 ? null : row.feeMint as string, feeAccount, intermediateMints,
     maxSignatureFee: BigInt(integer(row.signatureFeeLamports, 5_000, 'signature fee')),
     maxPriorityFee: BigInt(integer(row.prioritizationFeeLamports, MAX_JUPITER_PRIORITY_LAMPORTS, 'priority fee')),
   })

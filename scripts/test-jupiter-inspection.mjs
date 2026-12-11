@@ -96,6 +96,15 @@ for (const fixture of fixtures) {
     otherAmountThreshold: String(params.intent.quotedOutput + 1n) }, params.selection, 100), /above its quoted output/)
   assert.throws(() => readJupiterIntent({ ...params.order, swapMode: 'ExactOut' }, params.selection, 100), /ExactIn/)
   assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 101 }, params.selection, 100), /swap fee/)
+  const feeAccount = 'Vote111111111111111111111111111111111111111'
+  const feeIntent = readJupiterIntent({ ...params.order, feeBps: 50, feeMint: params.selection.outputMint,
+    feeAccount, platformFee: { feeBps: 50, feeMint: params.selection.outputMint } }, params.selection, 100)
+  assert.equal(feeIntent.platformFeeBps, 50)
+  assert.equal(feeIntent.feeAccount, feeAccount)
+  assert.throws(() => readJupiterIntent({ ...params.order, feeBps: 50, feeMint: params.selection.outputMint,
+    platformFee: { feeBps: 50, feeMint: params.selection.outputMint } }, params.selection, 100), /fee account/)
+  await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...feeIntent, feeAccount: '11111111111111111111111111111111' } }),
+    /configured treasury token account/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, inputAmount: params.intent.inputAmount - 1n } }), /Jupiter instruction amount|wraps more SOL/)
   await assert.rejects(inspectJupiterSwap({ ...params, intent: { ...params.intent, minimumOutput: params.intent.quotedOutput } }), /minimum output/)
   assert.throws(() => readJupiterIntent(params.order,

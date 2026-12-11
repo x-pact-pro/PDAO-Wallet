@@ -2,6 +2,7 @@ import { PACKET_DATA_SIZE, PublicKey, TransactionMessage } from '@solana/web3.js
 import type { Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
 import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, readJupiterSwapMint, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
+import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount, PDAO_SOLANA_TREASURY } from './jupiterPlatformFee.ts'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
 import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
@@ -23,6 +24,7 @@ export type InspectedSwap = Readonly<{
 type RouteAccounts = Readonly<{
   payer: string; source: string; destination: string; wsol: string
   endpoints: Map<string, { address: string; token: ReturnType<typeof jupiterSwapToken> }>
+  fee: Awaited<ReturnType<typeof pdaoJupiterFeeAccount>> | null
   transit: Map<string, TransitAccount>; volume: string | null
 }>
 type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
@@ -78,6 +80,9 @@ async function inspectRoute(instruction: TransactionInstruction, intent: Jupiter
   if (amount !== intent.inputAmount || quoted !== intent.quotedOutput || slippage !== intent.slippageBps ||
       quoted * BigInt(10_000 - slippage) / 10_000n < intent.minimumOutput || fee !== intent.platformFeeBps)
     throw new Error('Jupiter instruction amount, minimum output, slippage or platform fee differs from the reviewed order.')
+  if (intent.platformFeeBps === PDAO_JUPITER_FEE_BPS &&
+      (!accounts.fee || intent.feeMint !== intent.outputMint || accounts.fee.mint !== intent.outputMint))
+    throw new Error('The encoded route does not match PDAO\'s reviewed output-token fee.')
   // RouteV2 has a further basis point field before the route plan. Wallet
   // support is limited to the observed zero value.
   if (v2 && view.getUint16(economics + 20, true) !== 0) throw new Error('Unsupported Jupiter RouteV2 surplus configuration.')
@@ -86,7 +91,7 @@ async function inspectRoute(instruction: TransactionInstruction, intent: Jupiter
 function inspectSimulation(
   sim: SimulatedTransactionResponse, keys: string[], accounts: RouteAccounts, intent: JupiterIntent,
   routeIndex: number, wrapped: bigint, maxNetworkFee: bigint, maxAccountRent: bigint,
-  created: Set<string>, classicRent: bigint, volumeRent: bigint,
+  created: Set<string>, classicRent: bigint, extendedRent: bigint, volumeRent: bigint,
 ) {
   const { preBalances, postBalances, preTokenBalances, postTokenBalances, fee, innerInstructions } = sim
   if (!preBalances || !postBalances || preBalances.length !== keys.length || postBalances.length !== keys.length ||
@@ -115,6 +120,15 @@ function inspectSimulation(
       if (intermediate && (byAccount.has(address) || row.owner !== payer || row.programId !== SPL ||
           row.mint !== intermediate.mint || row.uiTokenAmount.decimals !== intermediate.decimals))
         throw new Error('Simulated intermediate token account differs from its canonical wallet ATA.')
+      if (accounts.fee && address === accounts.fee.address &&
+          (byAccount.has(address) || row.owner !== PDAO_SOLANA_TREASURY || row.programId !== accounts.fee.tokenProgram ||
+            row.mint !== accounts.fee.mint || row.uiTokenAmount.decimals !== (accounts.fee.mint === SOL_MINT ? 9 :
+              jupiterSwapToken(intent, accounts.fee.mint).decimals)))
+        throw new Error('Simulated PDAO fee account does not match the reviewed treasury, mint and token program.')
+      if (accounts.fee && address === accounts.fee.address) {
+        byAccount.set(address, BigInt(row.uiTokenAmount.amount))
+        continue
+      }
       if (row.owner === accounts.payer) {
         walletAccounts.add(address)
         byAccount.set(address, BigInt(row.uiTokenAmount.amount))
@@ -195,7 +209,8 @@ function inspectSimulation(
     } else if (destination === accounts.destination && typeof source === 'string' && !walletAccounts.has(source) && authority !== accounts.payer) {
       grossReceived += amount
     } else if (source === accounts.destination && authority === accounts.payer && intent.feeMint === intent.outputMint &&
-        inner.stackHeight === 2 && typeof destination === 'string' && !walletAccounts.has(destination)) {
+        inner.stackHeight === 2 && typeof destination === 'string' && !walletAccounts.has(destination) &&
+        (!accounts.fee || destination === accounts.fee.address)) {
       outputFee += amount
     } else {
       throw new Error('Jupiter route changed a wallet account outside the reviewed input and output.')
@@ -213,7 +228,10 @@ function inspectSimulation(
     intermediateRent += rent
   }
   const feeBps = BigInt(intent.platformFeeBps)
-  if (outputFee > grossReceived * feeBps / 10_000n)
+  if (outputFee > grossReceived * feeBps / 10_000n ||
+      (accounts.fee && (outputFee === 0n || grossReceived * feeBps / 10_000n === 0n ||
+        outputFee !== grossReceived * feeBps / 10_000n ||
+        (after.get(accounts.fee.address) ?? 0n) - (before.get(accounts.fee.address) ?? 0n) !== outputFee)))
     throw new Error('Simulation exceeded the reviewed platform fee.')
   const received = grossReceived - outputFee
   if (spent !== intent.inputAmount || received < intent.minimumOutput) throw new Error('Simulated route transfers do not match the reviewed input and minimum output.')
@@ -227,7 +245,17 @@ function inspectSimulation(
       throw new Error('Simulated input or output token balance differs from the reviewed swap.')
     endpointRent += rent
   }
-  const totalRent = endpointRent + intermediateRent + (volumeClosed ? 0n : paidVolumeRent)
+  let feeRent = 0n
+  if (accounts.fee && created.has(accounts.fee.address)) {
+    const index = keys.indexOf(accounts.fee.address)
+    const beforeLamports = preBalances[index], rent = lamportDelta(accounts.fee.address)
+    const feeAtaRent = accounts.fee.tokenProgram === TOKEN_2022 ? extendedRent : classicRent
+    if (index < 0 || beforeLamports === undefined || beforeLamports < 0n ||
+        (beforeLamports === 0n ? rent !== feeAtaRent : rent !== 0n))
+      throw new Error('PDAO fee-account rent differs from the reviewed token setup.')
+    feeRent = rent
+  }
+  const totalRent = endpointRent + intermediateRent + feeRent + (volumeClosed ? 0n : paidVolumeRent)
   const solDelta = lamportDelta(payer) + lamportDelta(wsol) + totalRent + fee
   const expectedSolDelta = intent.inputMint === SOL_MINT ? -spent : intent.outputMint === SOL_MINT ? received : 0n
   if (totalRent > maxAccountRent ||
@@ -274,6 +302,11 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
       throw new Error('A reviewed token mint changed. Request a fresh quote.')
     endpoints.set(mint, { address: await derive(mint, token.program), token })
   }
+  const feeTokenProgram = intent.outputMint === SOL_MINT ? SPL : jupiterSwapToken(intent, intent.outputMint).program
+  const fee = intent.platformFeeBps === PDAO_JUPITER_FEE_BPS
+    ? await pdaoJupiterFeeAccount(intent.outputMint, feeTokenProgram) : null
+  if (fee && (intent.feeMint !== intent.outputMint || intent.feeAccount !== fee.address))
+    throw new Error('PDAO fee terms do not match the configured treasury token account.')
   const wsol = await derive(SOL_MINT, SPL)
   const keyList = message.getAccountKeys({ accountKeysFromLookups })
   const addresses = Array.from({ length: keyList.length }, (_, index) => keyList.get(index)!.toBase58())
@@ -299,7 +332,7 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     route?.keys.some(k => k.pubkey.toBase58() === PUMP_AMM)
     ? await pumpVolumeAccount(payer) : null
   const volume = derivedVolume && writableRouteKey(derivedVolume) ? derivedVolume : null
-  const accounts = { payer: intent.payer, wsol, endpoints, transit, volume,
+  const accounts = { payer: intent.payer, wsol, endpoints, fee, transit, volume,
     source: intent.inputMint === SOL_MINT ? wsol : endpoints.get(intent.inputMint)!.address,
     destination: intent.outputMint === SOL_MINT ? wsol : endpoints.get(intent.outputMint)!.address }
   const programs = new Set<string>(), created = new Set<string>(), compute = new Map<number, bigint>()
@@ -325,11 +358,15 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
       case ATA: {
         const endpoint = endpoints.get(at(3))
         const intermediateAddress = transit.get(at(1))?.mint === at(3) ? at(1) : undefined
-        const address = at(3) === SOL_MINT ? wsol : endpoint?.address ?? intermediateAddress
+        const feeAta = Boolean(accounts.fee && at(1) === accounts.fee.address && at(2) === accounts.fee.owner &&
+          at(3) === accounts.fee.mint && at(5) === accounts.fee.tokenProgram)
+        const address = feeAta ? accounts.fee!.address : at(3) === SOL_MINT ? wsol : endpoint?.address ?? intermediateAddress
+        const owner = feeAta ? accounts.fee!.owner : intent.payer
+        const tokenProgram = feeAta ? accounts.fee!.tokenProgram : endpoint?.token.program ?? SPL
         if (routeIndex >= 0 || !address || created.has(address) || data.length > 1 || ![0, 1].includes(data[0] ?? 0) ||
             (keys.length !== 6 && !(keys.length === 7 && at(6) === 'SysvarRent111111111111111111111111111111111')) ||
-            at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== intent.payer || at(4) !== SYSTEM ||
-            at(5) !== (endpoint?.token.program ?? SPL)) reject('token-account-setup')
+            at(0) !== intent.payer || at(1) !== address || !keys[1]?.isWritable || at(2) !== owner || at(4) !== SYSTEM ||
+            at(5) !== tokenProgram || (feeAta && data[0] !== 1)) reject('token-account-setup')
         created.add(address!)
         break
       }
@@ -360,7 +397,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     }
   }
   const swapsSol = [intent.inputMint, intent.outputMint].includes(SOL_MINT)
-  if (routeIndex < 0 || (swapsSol && !closed) || (intent.inputMint === SOL_MINT && !synced))
+  if (routeIndex < 0 || (swapsSol && !closed) || (intent.inputMint === SOL_MINT && !synced) ||
+      (accounts.fee && !created.has(accounts.fee.address)))
     throw new Error('Swap lacks the reviewed Jupiter route or expected SOL wrapping and cleanup.')
   const price = compute.get(3) ?? 0n
   const limit = compute.get(2)
@@ -369,14 +407,15 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
   if (priorityFee > intent.maxPriorityFee) throw new Error('Swap compute fee exceeds the reviewed priority fee ceiling.')
   const maxNetworkFee = intent.maxSignatureFee + priorityFee
   // The associated account program adds ImmutableOwner to a Token-2022 ATA.
-  const extended = [...endpoints.values()].filter(endpoint => endpoint.token.program === TOKEN_2022 && created.has(endpoint.address)).length
+  const extended = [...endpoints.values()].filter(endpoint => endpoint.token.program === TOKEN_2022 && created.has(endpoint.address)).length +
+    (accounts.fee?.tokenProgram === TOKEN_2022 && created.has(accounts.fee.address) ? 1 : 0)
   const classic = created.size - extended
   const [classicRent, extendedRent, volumeRent] = await Promise.all([
     classic ? connection.getMinimumBalanceForRentExemption(165, 'confirmed') : 0n,
     extended ? connection.getMinimumBalanceForRentExemption(170, 'confirmed') : 0n,
     volume ? connection.getMinimumBalanceForRentExemption(PUMP_VOLUME_SIZE, 'confirmed') : 0n,
   ])
-  const maxAccountRent = BigInt(classic) * classicRent + extendedRent + volumeRent
+  const maxAccountRent = BigInt(classic) * classicRent + BigInt(extended) * extendedRent + volumeRent
   const simulation = await connection.simulateTransaction(transaction, { commitment: 'confirmed', sigVerify: false, innerInstructions: true })
   if (simulation.value.err !== null)
     throw new JupiterSimulationError(simulation.value.err, simulation.value.logs, routeIndex, intent.slippageBps)
@@ -387,6 +426,6 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
       throw new Error('Simulated address lookup table accounts differ from the inspected accounts.')
   }
   inspectSimulation(simulation.value, addresses, accounts, intent, routeIndex, wrapped, maxNetworkFee, maxAccountRent,
-    created, classicRent, volumeRent)
+    created, classicRent, extendedRent, volumeRent)
   return { messageHash: await jupiterMessageHash(transaction), programs: [...programs], writableAccounts, maxNetworkFee, maxAccountRent }
 }
