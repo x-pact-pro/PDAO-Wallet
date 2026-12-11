@@ -141,7 +141,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
-  overview: { eyebrow: 'PDAO WALLET · WORKSPACE', title: '5D Spatial Workspace', subtitle: 'Your portfolio, market signals and network activity in one view.' },
+  overview: { eyebrow: 'YOUR WALLET', title: 'Your wallet, at a glance.', subtitle: 'Balances, markets and recent activity in one clear view.' },
   markets: { eyebrow: 'MARKET INTELLIGENCE', title: 'The market, in focus.', subtitle: 'Live prices and movement, with the signal in view.' },
   trade: { eyebrow: '', title: 'Swap', subtitle: '' },
   alpha: { eyebrow: 'DISCOVERY', title: 'Find the signal.', subtitle: 'Explore momentum, liquidity and emerging on-chain activity.' },
