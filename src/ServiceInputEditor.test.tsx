@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import ServiceInputEditor, { numericInputText, numericInputValue } from './ServiceInputEditor'
+import ServiceInputEditor, { numericInputText, numericInputValue, shouldResetNumericDrafts } from './ServiceInputEditor'
 
 describe('ServiceInputEditor', () => {
   it.each(['0.', '1.', '-', '-0'])('keeps editable intermediate numeric input %s', raw => {
@@ -16,6 +16,12 @@ describe('ServiceInputEditor', () => {
       expect(numericInputText(draft, current)).toBe(draft)
     },
   )
+
+  it('keeps a locally emitted numeric draft but resets it when newer JSON replaces the value', () => {
+    expect(shouldResetNumericDrafts('{\n  "amount": 1\n}', '{\n  "amount": 1\n}')).toBe(false)
+    expect(shouldResetNumericDrafts('{\n  "amount": 2\n}', '{\n  "amount": 1\n}')).toBe(true)
+    expect(shouldResetNumericDrafts('{\n  "amount": 2\n}', null)).toBe(true)
+  })
 
   it('renders common request fields as a short form rather than a JSON editor', () => {
     const html = renderToStaticMarkup(<ServiceInputEditor service={{

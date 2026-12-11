@@ -6400,7 +6400,13 @@ async function handle(e) {
       await persistPrivatePayCheckoutState({ storage: checkoutStore, requestKey, record: nextBinding, state: "payment_required", now });
       const currentCheckout = await checkoutStore.get("Payments", `privatepay_checkout_${checkout.payment_id}`);
       if (currentCheckout?.state === "paid" && currentCheckout.payment_response)
-        return json({ status: "paid", request_id: requirements.request_id, payment_response: currentCheckout.payment_response, pdao_fee: pdaoFee, provider_visibility: "authenticated_provider_only" }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(currentCheckout.payment_response) });
+        return json({
+          status: "paid",
+          request_id: requirements.request_id,
+          payment_response: currentCheckout.payment_response,
+          ...(currentCheckout.payment_response.extensions?.pdao_fee ? { pdao_fee: currentCheckout.payment_response.extensions.pdao_fee } : {}),
+          provider_visibility: "authenticated_provider_only",
+        }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(currentCheckout.payment_response) });
       return json({
         error: "payment_required",
         x402: providerRequirements,

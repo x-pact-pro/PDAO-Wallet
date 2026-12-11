@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { ExchangeCatalogService } from './lib/exchangeCatalog'
 import './ServiceInputEditor.css'
@@ -16,6 +16,10 @@ export function numericInputValue(type: string, raw: string): number | string {
 export function numericInputText(draft: string | undefined, current: unknown): string {
   if (draft !== undefined) return draft
   return typeof current === 'string' || typeof current === 'number' ? String(current) : ''
+}
+
+export function shouldResetNumericDrafts(value: string, lastLocalValue: string | null): boolean {
+  return lastLocalValue !== value
 }
 
 function readObject(value: string): InputRecord {
@@ -51,7 +55,15 @@ export default function ServiceInputEditor({ service, value, onChange }: {
   const required = new Set(Array.isArray(schema?.required) ? schema.required.filter((item): item is string => typeof item === 'string') : [])
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({})
-  useEffect(() => setNumericDrafts({}), [service.id])
+  const lastLocalValue = useRef<string | null>(value)
+  useEffect(() => {
+    if (shouldResetNumericDrafts(value, lastLocalValue.current)) setNumericDrafts({})
+    lastLocalValue.current = value
+  }, [value])
+  useEffect(() => {
+    setNumericDrafts({})
+    lastLocalValue.current = value
+  }, [service.id])
   const formValue = readObject(value)
   const hasAdvancedFields = fields.length === 0 || fields.length !== Object.keys(
     schema?.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
@@ -62,10 +74,14 @@ export default function ServiceInputEditor({ service, value, onChange }: {
     const next = readObject(value)
     if (nextValue === undefined) delete next[name]
     else next[name] = nextValue
-    onChange(JSON.stringify(next, null, 2))
+    const serialized = JSON.stringify(next, null, 2)
+    lastLocalValue.current = serialized
+    onChange(serialized)
   }
 
   function updateText(event: ChangeEvent<HTMLTextAreaElement>) {
+    lastLocalValue.current = null
+    setNumericDrafts({})
     onChange(event.target.value)
   }
 

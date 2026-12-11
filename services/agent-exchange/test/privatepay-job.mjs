@@ -784,6 +784,59 @@ test("generic PrivatePAY x402 recovers when the retry includes the failed paymen
   }
 });
 
+test("generic PrivatePAY returns a receipt if payment settles while its challenge is being created", async () => {
+  const originalFetch = globalThis.fetch;
+  let checkoutCreates = 0;
+  let checkoutRequest;
+  const storage = new MemoryStore();
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.endsWith("/v1/payments")) {
+      checkoutCreates += 1;
+      checkoutRequest = JSON.parse(init.body || "{}");
+      return new Response(JSON.stringify({ id: "d".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.endsWith(`/v1/x402/payments/${"d".repeat(64)}/pay`)) {
+      const paymentResponse = {
+        success: true,
+        transaction: `privatepay:${"e".repeat(32)}`,
+        extensions: { pdao_fee: { required: false, status: "not_required" } },
+      };
+      for (const [key, record] of storage.map("Payments")) {
+        if (record.payment_id === "d".repeat(64)) await storage.put("Payments", key, { ...record, state: "paid", payment_response: paymentResponse });
+      }
+      const accepted = {
+        scheme: "exact-magicblock",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        amount: "1000",
+        payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+        maxTimeoutSeconds: 60,
+        extra: { paymentId: "d".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+      };
+      return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource }, accepts: [accepted] }) } });
+    }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests({ storage });
+    const response = await request("/api/privatepay/x402", "POST", {
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      resource: "https://agents.example/api/paid-during-challenge",
+      provider_id: "provider-1",
+      amount_base_units: "1000",
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = JSON.parse(response.body);
+    assert.equal(body.status, "paid");
+    assert.equal(body.payment_response.transaction, `privatepay:${"e".repeat(32)}`);
+    assert.deepEqual(body.pdao_fee, { required: false, status: "not_required" });
+    assert.equal(checkoutCreates, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("generic PrivatePAY x402 resumes a pending checkout by payment id", async () => {
   const originalFetch = globalThis.fetch;
   let checkoutCreates = 0;
