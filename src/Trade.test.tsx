@@ -30,7 +30,7 @@ describe('routed Trade wallet entry', () => {
       onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
-    expect(html).toContain('Auto · PDAO bounded policy')
+    expect(html).toContain('Automatic · Recommended')
     expect(html).toContain('checked=""')
     expect(html).not.toContain('aria-label="Price tolerance"')
     expect(html).toContain('Create a PDAO wallet')
