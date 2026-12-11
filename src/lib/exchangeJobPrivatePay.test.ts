@@ -255,9 +255,9 @@ describe('job-specific PrivatePAY', () => {
     await expect(client.capability(service, signal)).resolves.toBe(PRIVATEPAY_ORIGIN)
     await expect(client.capability({ id: 'external.agent_fixture_commerce.paid_read', title: 'Seller', kind: 'paid', seller: true }, signal))
       .rejects.toThrow('not enabled for external seller checkout')
-    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher).toHaveBeenCalledTimes(3)
     expect(fetcher.mock.calls.map(([url]) => String(url)).sort()).toEqual([
-      `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`,
+      `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`,
     ].sort())
     expect(() => newPrivatePayJob({ ...service, id: 'privatepay.x402' }, payer, '{}')).toThrow()
   })

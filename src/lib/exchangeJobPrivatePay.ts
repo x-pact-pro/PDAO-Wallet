@@ -264,7 +264,10 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
   const privatePayAt = (origin: PrivatePayOrigin) => createPrivatePayClient(fetcher, undefined, 6_000, origin)
   async function capability(service: JobService, signal: AbortSignal) {
     const path = createPath(service)
-    if (path !== 'jobs') throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
+    if (path !== 'jobs') {
+      if (!await privatePayAt(PRIVATEPAY_ORIGIN).railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
+      throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
+    }
     let lastStatus = 0
     for (const origin of PRIVATEPAY_ORIGINS) {
       signal.throwIfAborted()
