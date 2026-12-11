@@ -3,7 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { verifyAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { exchangeInput } from './exchangePurchase'
-import { privatePayRecordOrigin, type PrivatePayOrigin } from './exchangeOrigin'
+import { PRIVATEPAY_ORIGINS, privatePayRecordOrigin, type PrivatePayOrigin } from './exchangeOrigin'
 import { address, assertFresh, canonical, decodeBase64, encodeBase64, encodeProof, formatUsdc, inspectPaymentTransaction, object, usdcUnits,
   PRIVATEPAY_NETWORK, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC, PRIVATEPAY_VALIDATOR,
   type PaymentAttempt, type PaymentChallenge, type PaymentProof, type ReviewedPayment } from './privatepay'
@@ -244,31 +244,50 @@ export async function inspectJobChallenge(job: JobPurchase, merchant: string, re
 }
 
 export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
-  const privatePay = createPrivatePayClient(fetcher)
-  async function request(path: string, signal: AbortSignal, post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }): Promise<JobResponse> {
+  let transportOrigin: PrivatePayOrigin = PRIVATEPAY_ORIGIN
+  async function requestAt(origin: PrivatePayOrigin, path: string, signal: AbortSignal,
+    post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }, timeoutMs = 30_000): Promise<JobResponse> {
     const headers = new Headers({ accept: 'application/json' })
     if (post?.readAuthorization) headers.set('Authorization', post.readAuthorization)
     if (post?.body) headers.set('content-type', 'application/json')
     if (post?.proof) headers.set('PAYMENT-SIGNATURE', encodeProof(post.proof))
     if (post?.idempotencyKey) headers.set('Idempotency-Key', post.idempotencyKey)
-    const response = await fetcher(`${PRIVATEPAY_ORIGIN}/api/${path}`, { method: post ? 'POST' : 'GET', headers,
+    const response = await fetcher(`${origin}/api/${path}`, { method: post ? 'POST' : 'GET', headers,
       body: post?.body && canonical(post.body), credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) })
     const data: unknown = await response.json().catch(() => ({}))
     signal.throwIfAborted()
     return { status: response.status, data: object(data), required: response.headers.get('PAYMENT-REQUIRED') }
   }
+  const request = (path: string, signal: AbortSignal, post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }) =>
+    requestAt(transportOrigin, path, signal, post)
+  const privatePayAt = (origin: PrivatePayOrigin) => createPrivatePayClient(fetcher, undefined, 6_000, origin)
   async function capability(service: JobService, signal: AbortSignal) {
     const path = createPath(service)
-    if (!await privatePay.railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
     if (path !== 'jobs') throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
-    const capability = await request('jobs/privatepay/idempotency', signal)
-    if (capability.status !== 200 || capability.data.version !== 1 || capability.data.scope !== 'privatepay' ||
-      capability.data.idempotency_key_format !== 'uuidv4' || capability.data.payer_scoped !== true) {
-      throw new Error(`Hosted first-party checkout has not confirmed keyed PrivatePAY v1 (HTTP ${capability.status}).`)
+    let lastStatus = 0
+    for (const origin of PRIVATEPAY_ORIGINS) {
+      signal.throwIfAborted()
+      try {
+        const [railReady, keyed] = await Promise.all([
+          privatePayAt(origin).railReady(signal),
+          requestAt(origin, 'jobs/privatepay/idempotency', signal, undefined, 6_000),
+        ])
+        lastStatus = keyed.status
+        if (railReady && keyed.status === 200 && keyed.data.version === 1 && keyed.data.scope === 'privatepay' &&
+          keyed.data.idempotency_key_format === 'uuidv4' && keyed.data.payer_scoped === true) {
+          transportOrigin = origin
+          return origin
+        }
+      } catch {
+        signal.throwIfAborted()
+        lastStatus = 0
+      }
     }
+    const suffix = lastStatus ? ` (HTTP ${lastStatus})` : ''
+    throw new Error(`PrivatePAY checkout is temporarily unreachable on its configured service endpoints. Retry the availability check${suffix}.`)
   }
-  return { capability, merchant: privatePay.route,
+  return { capability, merchant: (signal: AbortSignal) => privatePayAt(transportOrigin).route(signal),
     async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal) {
       const input = exchangeInput(inputText)
       if (digest(input) !== job.inputHash || job.serviceId !== service.id || job.seller !== !!service.seller || job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Restore the original service input to recover this purchase.')
@@ -301,7 +320,7 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     async review(job: JobPurchase, scope: string, signal: AbortSignal) {
       if (job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Check the original job before taking any payment action.')
       if (!job.buyerPricing) throw new Error(missingPricing)
-      const merchant = await privatePay.route(signal)
+      const merchant = await privatePayAt(transportOrigin).route(signal)
       const requestedAt = Date.now()
       const result = await request(`${jobPath(job)}/privatepay/challenge`, signal, {})
       if (result.status === 410 && result.data.code === 'JOB_QUOTE_EXPIRED' && result.data.job_id === job.jobId && result.data.request_id === job.requestId) throw new ExpiredPrivateJobQuote()

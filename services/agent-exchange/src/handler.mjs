@@ -642,7 +642,7 @@ const json = (body, status = 200, headers = {}) => ({
     "cache-control": "no-store",
     "access-control-allow-origin": config.corsOrigin,
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type, authorization, cookie, x-pdao-owner-token, mcp-protocol-version, mcp-session-id, payment-signature, x-github-event, x-hub-signature-256",
+    "access-control-allow-headers": "content-type, authorization, cookie, x-pdao-owner-token, mcp-protocol-version, mcp-session-id, payment-signature, idempotency-key, x-github-event, x-hub-signature-256",
     "access-control-expose-headers": "payment-required, payment-response",
     ...headers,
   },
