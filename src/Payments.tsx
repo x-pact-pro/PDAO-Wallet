@@ -10,6 +10,7 @@ import { createPrivatePaySession } from './lib/privatepaySession'
 import type { PaymentState } from './lib/privatepaySession'
 import { catalogPrice, firstPartyPaymentService, privatePayServiceId, serviceInputTemplate, type ExchangeCatalogService } from './lib/exchangeCatalog'
 import ExchangePurchases from './ExchangePurchases'
+import VerificationInputEditor from './VerificationInputEditor'
 import PrivatePayBalance from './PrivatePayBalance'
 import ExternalPrivatePay from './ExternalPrivatePay'
 import { isWalletConnectPayEntryLink, type PaymentEntryIntent } from './lib/paymentEntryIntent'
@@ -217,11 +218,10 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           <option value="direct">Regular USDC</option>
           <option value="privatepay">Protected USDC</option>
         </select></label>}
-        <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false}
-          aria-describedby={selectedService.id.startsWith('verify.') ? 'verification-input-help' : undefined} /></label>
-        {selectedService.id.startsWith('verify.') && <p id="verification-input-help" className="payment-input-help">
-          Add a Solana mint under <code>mint</code>, an EVM contract under <code>asset</code> with its <code>network</code>, or the evidence to check under <code>record</code>. Example: <code>{'{"record":{"id":"your-record-id","evidence":"public evidence"}}'}</code>. Never enter a recovery phrase or private key.
-        </p>}
+        {selectedService.id.startsWith('verify.')
+          ? <VerificationInputEditor service={selectedService} value={serviceInput} onChange={setServiceInput} />
+          : <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} />
+            </label>}
         <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
           inputSchema: selectedService.input_schema }}
           inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}

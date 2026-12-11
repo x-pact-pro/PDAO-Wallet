@@ -127,9 +127,10 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
   const signedMinimumOutput = quotedOutput * BigInt(10_000 - slippageBps) / 10_000n
   if (minimumOutput === 0n || signedMinimumOutput === 0n)
     throw new Error('The minimum received rounds to zero at this amount and price tolerance. Review the amount or tolerance before requesting another quote.')
-  // Alchemy's quote threshold is informational; the Jupiter instruction's
-  // output amount and slippage fields determine the enforceable floor. Use
-  // that exact floor in the review even if Alchemy rounds its threshold up or
+  // The provider threshold can differ by one unit from the Jupiter instruction's
+  // enforceable floor. The instruction's output amount and slippage fields
+  // determine the floor. Use
+  // that exact floor in the review even if the provider threshold rounds up or
   // down. inspectRoute independently decodes the serialized instruction and
   // verifies it cannot deliver less than this reviewed amount.
   if (minimumOutput > quotedOutput)

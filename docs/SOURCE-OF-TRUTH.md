@@ -31,9 +31,10 @@ Mainnet transaction is implied by build or deployment checks.
   device or in the user's selected external wallet. Helius SPR remains a
   separately configured privacy feature; do not remove its secret until that
   feature and its Lambda environment are deliberately retired.
-- Alchemy Trader API supplies Solana swap quotes and builds; the protected
-  Wallet API keeps the Alchemy key server-side. Jupiter remains supplemental
-  for token discovery, metadata, and prices for newly indexed mints. LI.FI
+- Jupiter Swap API supplies Solana swap quotes and builds, including RTSE for
+  Auto slippage; the protected Wallet API keeps the Jupiter key server-side.
+  Alchemy remains the Solana RPC for balances, mint reads, simulation, receipts,
+  and user-signed transaction submission. LI.FI
   supplies EVM route quotes. A read-only Alchemy build request returned
   unsigned instructions; no wallet signed or submitted a transaction.
 - Authenticated portfolio requests on the current browser session reached the

@@ -415,10 +415,14 @@ test("verification input validation matches the service, UI, MCP, API, and A2A c
   resetForTests();
   const catalog = JSON.parse((await request("/api/services")).body);
   const manifest = catalog.services.find((service) => service.id === "verify.basic");
+  const deepManifest = catalog.services.find((service) => service.id === "verify.deep");
   assert.ok(manifest);
+  assert.ok(deepManifest);
   assert.equal(manifest.input_schema.properties.mint.pattern, "^[1-9A-HJ-NP-Za-km-z]{32,44}$|^0x[0-9a-fA-F]{40}$");
   assert.equal(manifest.input_schema.properties.asset.pattern, manifest.input_schema.properties.mint.pattern);
   assert.deepEqual(manifest.input_schema.anyOf, [{ required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }]);
+  assert.deepEqual(deepManifest.input_schema.anyOf, [{ required: ["mint"] }, { required: ["asset"] }]);
+  assert.equal(deepManifest.input_schema.properties.record, undefined);
 
   const page = await request("/services/verify-basic");
   assert.equal(page.statusCode, 200);
@@ -440,6 +444,7 @@ test("verification input validation matches the service, UI, MCP, API, and A2A c
     { asset: "not-an-address" },
     { record: [] },
     { record: null },
+    { record: {} },
     { network: 42, record: { claim: "invalid-network-type" } },
     { record: { claim: "unknown-property" }, unexpected: true },
   ];
@@ -450,6 +455,10 @@ test("verification input validation matches the service, UI, MCP, API, and A2A c
       assert.doesNotMatch(response.body, /payment_intent/, `${service_id} validation must run before payment`);
     }
   }
+
+  const deepRecord = await request("/api/jobs", "POST", { service_id: "verify.deep", input: { record: { claim: "not a deep on-chain check" } } });
+  assert.equal(deepRecord.statusCode, 400);
+  assert.doesNotMatch(deepRecord.body, /payment_intent/);
 
   for (const input of [{ mint: "" }, { asset: "not-an-address" }, { record: [] }]) {
     const response = JSON.parse((await request("/mcp", "POST", {

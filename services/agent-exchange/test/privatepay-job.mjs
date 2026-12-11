@@ -172,7 +172,16 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     }
     const payload = JSON.parse(init.body || "{}");
     if (payload.method === "getAccountInfo")
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: null } }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: {
+        owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        data: { parsed: { type: "mint", info: { mintAuthority: null, freezeAuthority: null, decimals: 9, supply: "1000000000" } } },
+      } } }), { status: 200, headers: { "content-type": "application/json" } });
+    if (payload.method === "getTokenSupply")
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { amount: "1000000000", decimals: 9, uiAmountString: "1" } } }), { status: 200, headers: { "content-type": "application/json" } });
+    if (payload.method === "getTokenLargestAccounts")
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: [] } }), { status: 200, headers: { "content-type": "application/json" } });
+    if (payload.method === "getSignaturesForAddress")
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: [] }), { status: 200, headers: { "content-type": "application/json" } });
     throw new Error(`unexpected fixture request: ${target}`);
   };
   try {
@@ -181,7 +190,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     const createBody = {
       service_id: "verify.deep",
       payment_mode: "privatepay",
-      input: { record: { lifecycle: "privatepay-fixture" } },
+      input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
     };
     const createHeaders = { "Idempotency-Key": idempotencyKey };
@@ -218,7 +227,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     assert.equal(replayBody.quote.quote_id, challenge.quote.quote_id);
     assert.equal(replayBody.quote.buyer_pricing.pricing_digest, challenge.quote.buyer_pricing.pricing_digest);
     assert.equal(checkoutCreates, 1);
-    const conflict = await request("/api/jobs", "POST", { ...createBody, input: { record: { lifecycle: "changed" } } }, createHeaders);
+    const conflict = await request("/api/jobs", "POST", { ...createBody, input: { network: "solana-mainnet-beta", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } }, createHeaders);
     assert.equal(conflict.statusCode, 409);
     assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
     assert.equal(checkoutCreates, 1);
@@ -247,7 +256,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     assert.equal(pending.statusCode, 202);
     assert.equal(JSON.parse(pending.body).status, "pending");
     const completed = await request(`/api/jobs/${jobId}/privatepay`, "POST", undefined, { "PAYMENT-SIGNATURE": paymentSignature });
-    assert.equal(completed.statusCode, 200);
+    assert.equal(completed.statusCode, 200, completed.body);
     assert.match(completed.headers["PAYMENT-RESPONSE"], /^[A-Za-z0-9+/=_-]+$/);
     const result = JSON.parse(completed.body);
     assert.equal(result.status, "completed");
@@ -346,7 +355,7 @@ test("PrivatePAY jobs persist a pending checkout and fetch its challenge on retr
     const created = await request("/api/jobs", "POST", {
       service_id: "verify.deep",
       payment_mode: "privatepay",
-      input: { record: { lifecycle: "pending-checkout" } },
+      input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
     });
     assert.equal(created.statusCode, 202);
@@ -389,7 +398,7 @@ test("PrivatePAY keyed checkout does not create a second provider payment after 
     const body = {
       service_id: "verify.deep",
       payment_mode: "privatepay",
-      input: { record: { lifecycle: "uncertain-checkout" } },
+      input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
     };
     const headers = { "Idempotency-Key": key };
@@ -443,7 +452,7 @@ test("PrivatePAY job rejects a provider challenge whose amount differs from the 
     const response = await request("/api/jobs", "POST", {
       service_id: "verify.deep",
       payment_mode: "privatepay",
-      input: { record: { lifecycle: "provider-quote-mismatch" } },
+      input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
     });
     assert.equal(response.statusCode, 503);

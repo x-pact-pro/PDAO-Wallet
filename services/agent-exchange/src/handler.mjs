@@ -1517,10 +1517,12 @@ function serviceInputSchema(service) {
       network: NETWORK_SCHEMA(service),
       mint: { type: "string", pattern: VERIFICATION_ADDRESS_PATTERN },
       asset: { type: "string", pattern: VERIFICATION_ADDRESS_PATTERN },
-      record: { type: "object" },
+      ...(id === "verify.deep" ? {} : { record: { type: "object", minProperties: 1 } }),
       expected_digest: { type: "string" },
     },
-    anyOf: [{ required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }],
+    anyOf: id === "verify.deep"
+      ? [{ required: ["mint"] }, { required: ["asset"] }]
+      : [{ required: ["mint"] }, { required: ["asset"] }, { required: ["record"] }],
     additionalProperties: false,
   };
   if (id === "forensics.trace") return {
@@ -1624,9 +1626,11 @@ function validateServiceInput(serviceId, input = {}) {
   const evm = /^0x[0-9a-fA-F]{40}$/;
   const isEvm = ["ethereum-mainnet", "base-mainnet", "arbitrum-mainnet"].includes(network);
   if (["verify.basic", "verify.deep"].includes(serviceId)) {
-    const allowed = new Set(["network", "mint", "asset", "record", "expected_digest"]);
+    const allowed = new Set(["network", "mint", "asset", ...(serviceId === "verify.basic" ? ["record"] : []), "expected_digest"]);
     if (Object.keys(input).some((key) => !allowed.has(key)))
-      throw new Error("verify input only accepts network, mint, asset, record, and expected_digest");
+      throw new Error(serviceId === "verify.deep"
+        ? "deep verification only accepts network, mint or asset, and expected_digest"
+        : "basic verification only accepts network, mint, asset, record, and expected_digest");
     if (input.network !== undefined && typeof input.network !== "string")
       throw new Error("network must be a supported network identifier");
     if (input.expected_digest !== undefined && typeof input.expected_digest !== "string")
@@ -1640,8 +1644,10 @@ function validateServiceInput(serviceId, input = {}) {
     }
     if (Object.hasOwn(input, "record") && (!input.record || typeof input.record !== "object" || Array.isArray(input.record)))
       throw new Error("record must be a JSON object");
+    if (Object.hasOwn(input, "record") && Object.keys(input.record).length === 0)
+      throw new Error("record must contain at least one field");
     if (!Object.hasOwn(input, "mint") && !Object.hasOwn(input, "asset") && !Object.hasOwn(input, "record"))
-      throw new Error("mint or record is required");
+      throw new Error(serviceId === "verify.deep" ? "a public mint or contract address is required" : "mint or record is required");
     return;
   }
   if (isEvm && !isEvmServiceSupported(serviceId) && !["verify.basic", "verify.deep", "decision.context", "receipt.verify", "agent.match", "intelligence.synthesize", "sponsored.discovery", "research.asset", "research.wallet", "wallet.bot.classify", "forensics.trace", "contract.explain", "contract.inspect", "launch.check", "transaction.explain", "anomaly.detect", "agent.research.report", "portfolio.intelligence", "market.snapshot"].includes(serviceId))

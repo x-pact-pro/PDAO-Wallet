@@ -73,6 +73,12 @@ export function catalogCounts(services: CatalogTerms[]) {
 }
 
 export function serviceInputTemplate(service: ExchangeCatalogService): string {
+  if (service.id === 'verify.basic' || service.id === 'verify.deep') {
+    const networks = catalogTargetNetworks(service) ?? []
+    const network = networks.includes('solana-mainnet-beta') ? 'solana-mainnet-beta' : networks[0]
+    if (network === 'solana-mainnet-beta' || !network) return JSON.stringify({ network: 'solana-mainnet-beta', mint: '' }, null, 2)
+    return JSON.stringify({ network, asset: '' }, null, 2)
+  }
   const schema = service.input_schema as {
     properties?: Record<string, { default?: unknown; type?: unknown }>
     required?: unknown
@@ -112,6 +118,8 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
       ? schema.properties as Record<string, unknown> : {}
     const required = Array.isArray(schema.required)
       ? schema.required.filter((name): name is string => typeof name === 'string') : []
+    if (typeof schema.minProperties === 'number' && Object.keys(candidate).length < schema.minProperties)
+      return `Add at least ${schema.minProperties} field${schema.minProperties === 1 ? '' : 's'} to the record.`
     for (const name of required) {
       if (!Object.hasOwn(candidate, name)) return `This service requires the “${name}” field.`
       if (typeof candidate[name] === 'string' && !candidate[name].trim()) {
@@ -130,6 +138,10 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
       if (type !== undefined && !matchesType(entry, type)) {
         const expected = Array.isArray(type) ? type.join(' or ') : String(type)
         return `“${name}” must be ${expected}.`
+      }
+      if (isRecordValue(entry) && typeof property.minProperties === 'number' &&
+          Object.keys(entry).length < property.minProperties) {
+        return `“${name}” needs at least ${property.minProperties} field${property.minProperties === 1 ? '' : 's'}.`
       }
       if (typeof entry === 'string' && typeof property.pattern === 'string') {
         let pattern: RegExp
@@ -158,6 +170,10 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
     return
   }
   return objectSchemaError(inputSchema, root)
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function firstPartyPaymentService(service: ExchangeCatalogService) {

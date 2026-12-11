@@ -48,7 +48,7 @@ describe('Exchange catalog presentation', () => {
     ]) expect(firstPartyPaymentService({ ...paid, ...override })).toBe(false)
   })
 
-  it('does not fill an anyOf input choice with an empty required string', () => {
+  it('opens verification with a clear empty address field and requires meaningful input', () => {
     const service = {
       id: 'verify.basic',
       input_schema: {
@@ -56,18 +56,25 @@ describe('Exchange catalog presentation', () => {
         properties: {
           mint: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
           asset: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
-          record: { type: 'object' },
+          record: { type: 'object', minProperties: 1 },
         },
         anyOf: [{ required: ['mint'] }, { required: ['asset'] }, { required: ['record'] }],
         additionalProperties: false,
       },
     }
-    expect(serviceInputTemplate(service)).toBe('{}')
+    expect(serviceInputTemplate(service)).toBe('{\n  "network": "solana-mainnet-beta",\n  "mint": ""\n}')
+    expect(serviceInputTemplate({ id: 'verify.deep', supported_target_networks: ['ethereum-mainnet'] }))
+      .toBe('{\n  "network": "ethereum-mainnet",\n  "asset": ""\n}')
     expect(serviceInputTemplate({ input_schema: { properties: { mint: null, record: { type: 'object' } } } })).toBe('{}')
     expect(validateServiceInput(service.input_schema, '{}')).toContain('mint')
     expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('required format')
     expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('required format')
     expect(validateServiceInput(service.input_schema, '{"mint":"So11111111111111111111111111111111111111112"}')).toBeUndefined()
+    expect(validateServiceInput(service.input_schema, '{"record":{}}')).toContain('at least 1 field')
+    expect(validateServiceInput({ ...service.input_schema,
+      properties: { mint: service.input_schema.properties.mint, asset: service.input_schema.properties.asset },
+      anyOf: [{ required: ['mint'] }, { required: ['asset'] }],
+    }, '{"record":{"claim":"sample"}}')).toContain('not an input field')
     expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
   })
 

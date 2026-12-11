@@ -36,7 +36,7 @@ import { localMarketRoute, selectMarketLeg, type MarketPair, type MarketLeg } fr
 import { ExternalMarketPair } from './ExternalMarketPair'
 import { useJupiterEstimate } from './useJupiterEstimate'
 import { DEFAULT_SWAP_SLIPPAGE_BPS, parseTokenAmount } from './lib/swapAmounts'
-import { AdaptiveSwapApiError, prepareAdaptiveAlchemySwap } from './lib/adaptiveSlippage'
+import { AdaptiveSwapApiError, prepareAdaptiveJupiterBuild } from './lib/jupiterBuildFlow'
 import { useSwapBalance } from './useSwapBalance'
 import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
@@ -46,7 +46,7 @@ import { JupiterInstructionReviewError, JupiterSimulationError } from './lib/jup
 import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } from './lib/jupiterTransit'
 import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
-import { buildAlchemySwapTransaction } from './lib/alchemySwap'
+import { buildJupiterSwapTransaction } from './lib/jupiterBuild'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
 import {
@@ -86,6 +86,7 @@ import { CardEarlyAccess, CARD_API_AUDIENCE } from './CardEarlyAccess'
 import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, privatePayServiceId, serviceInputTemplate, type ExchangeCatalogService as Service } from './lib/exchangeCatalog'
 import Payments from './Payments'
 import ExchangePurchases from './ExchangePurchases'
+import VerificationInputEditor from './VerificationInputEditor'
 import { supportsSellerCheckout } from './lib/exchangePurchase'
 import './App.css'
 import './AppRefinements.css'
@@ -1722,13 +1723,13 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (alternate) {
         if (alternate.params !== identity) throw new Error('The swap changed. Review the new selection.')
       }
-      const prepared = await prepareAdaptiveAlchemySwap({ api: tradeApi, signal, inputMint, outputMint, units,
+      const prepared = await prepareAdaptiveJupiterBuild({ api: tradeApi, signal, inputMint, outputMint, units,
         payer: payerAddress, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
         pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
       const effectiveSlippageBps = prepared.slippageBps
       const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps: effectiveSlippageBps,
         inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
-      const body = await buildAlchemySwapTransaction(prepared.providerBody, selection, connection)
+      const body = await buildJupiterSwapTransaction(prepared.providerBody, selection, connection)
       const requestedAt = prepared.requestedAt
       const quote = readJupiterIntent(body, selection, requestedAt)
       const usesPump = pumpAmmInRoutePlan(body)
@@ -1875,7 +1876,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {(inputToken.chain === 'solana' && inputMint !== SOL_MINT && !getCatalogTradeToken('solana', inputMint) ||
       outputToken.chain === 'solana' && outputMint !== SOL_MINT && !getCatalogTradeToken('solana', outputMint)) &&
       <p className="swap-mint">Review token mint addresses under Wallet and route details before approval.</p>}
-    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageMode === 'auto' ? 'Auto · PDAO protection' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
+    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageMode === 'auto' ? 'Auto · Jupiter RTSE' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
     <fieldset className="trade-slippage-mode" disabled={confirming}>
       <legend>Price protection</legend>
       <label><input type="radio" name="trade-slippage-mode" value="auto" checked={slippageMode === 'auto'} onChange={() => {
@@ -1887,7 +1888,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         setSlippageMode('manual'); clearQuote(priceFloorRejected || awaitingToleranceReview)
       }} /> Custom</label>
     </fieldset>
-    {slippageMode === 'auto' ? <p className="trade-slippage-guidance">Auto sets 0.50–3.00% from Alchemy’s live route impact, adds a Pump/Moonshot buffer, and rejects routes above 2.50% impact.</p> : <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
+    {slippageMode === 'auto' ? <p className="trade-slippage-guidance">Auto uses Jupiter’s real-time slippage estimate for the current route. Custom lets you set a fixed maximum.</p> : <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
       <input ref={priceTolerance} type="range" min="0" max="9990" step="1" aria-label="Price tolerance"
         aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
@@ -2024,7 +2025,7 @@ function Exchange({ services, totals, state, query, setQuery, category, setCateg
     <h2>Marketplace services</h2>
     <p>Choose a service, review its quote, and track payment and delivery. Providers can publish inspection, research, and information tools here.</p>
     <a className="button-secondary exchange-seller-link" href={`${PRIVATEPAY_ORIGIN}/sellers`} target="_blank" rel="noopener noreferrer">Open seller workspace <ExternalLink size={15} aria-hidden="true" /></a>
-  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">The selected marketplace service receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
+  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div>{selected.id?.startsWith('verify.') ? <VerificationInputEditor service={selected} value={inputText} onChange={setInputText} /> : <><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">The selected marketplace service receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></>}</div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
     <ExchangePurchases key={accountScope} accountScope={accountScope} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} inputText={inputText}
       service={selected?.id && canRun ? { id: selected.id, title: selected.title ?? selected.name ?? selected.id, kind: paid ? 'paid' : 'free',
         inputSchema: selected.input_schema,

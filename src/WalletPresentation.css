@@ -595,6 +595,112 @@
   font-family: var(--mono);
 }
 
+.verification-input-editor {
+  display: grid;
+  gap: .7rem;
+  padding: .8rem;
+  border: 1px solid var(--wallet-edge);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+
+.verification-input-heading,
+.verification-input-modes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+.verification-input-heading > span,
+.verification-input-editor label {
+  color: var(--wallet-silver);
+  font-size: .82rem;
+}
+
+.verification-input-modes {
+  justify-content: flex-start;
+  padding: 3px;
+  border: 1px solid var(--wallet-edge);
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.verification-input-modes button {
+  border: 0;
+  border-radius: 999px;
+  padding: .42rem .65rem;
+  background: transparent;
+  color: var(--wallet-muted);
+  font: inherit;
+  font-size: .72rem;
+  cursor: pointer;
+}
+
+.verification-input-modes button.is-selected {
+  background: var(--wallet-panel);
+  color: var(--wallet-silver);
+}
+
+.verification-input-fields {
+  display: grid;
+  grid-template-columns: minmax(150px, .6fr) minmax(220px, 1.4fr);
+  gap: .65rem;
+}
+
+.verification-input-editor label {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+}
+
+.verification-input-editor input,
+.verification-input-editor select,
+.verification-input-editor textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--wallet-edge);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--wallet-silver);
+  font: inherit;
+  font-size: .84rem;
+  line-height: 1.45;
+}
+
+.verification-input-editor input:focus-visible,
+.verification-input-editor select:focus-visible,
+.verification-input-editor textarea:focus-visible,
+.verification-input-modes button:focus-visible {
+  outline: 2px solid var(--wallet-accent);
+  outline-offset: 2px;
+}
+
+.verification-record-field textarea {
+  min-height: 6rem;
+  resize: vertical;
+  font-family: var(--mono);
+}
+
+.verification-input-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--wallet-muted);
+  font-size: .76rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .verification-input-heading,
+  .verification-input-fields {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .verification-input-heading { display: grid; }
+}
+
 .payments-layout .payment-step :is(p, summary),
 .payments-layout [aria-label="External service payment"] :is(p, dd, dt) {
   font-size: .85rem;

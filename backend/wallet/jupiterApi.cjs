@@ -1,7 +1,6 @@
 'use strict'
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
-const { getAlchemyApiKey } = require('./providerSecrets.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const JUPITER_KEY = /^jup_[A-Za-z0-9_-]{8,200}$/
@@ -38,12 +37,13 @@ function orderQuery(value, { build }) {
   const taker = params.get('taker')
   if (taker !== null && !PUBKEY.test(taker)) return false
   const slippage = params.get('slippageBps')
-  if (slippage !== null && (!/^(0|[1-9]\d{0,3})$/.test(slippage) || Number(slippage) > 9990)) return false
+  if (slippage !== null && !(build && slippage === 'rtse') &&
+      (!/^(0|[1-9]\d{0,3})$/.test(slippage) || Number(slippage) > 9990)) return false
   const dexes = params.get('excludeDexes')
   if (dexes !== null && !/^[A-Za-z0-9 ,_-]{1,128}$/.test(dexes)) return false
   const percentile = params.get('computeUnitPricePercentile')
   if (percentile !== null && !['medium', 'high', 'veryHigh'].includes(percentile)) return false
-  if (build !== (taker !== null) || (build && percentile === null)) return false
+  if (build !== (taker !== null) || (build && (percentile === null || slippage === null))) return false
   return true
 }
 function validRequest(body) {
@@ -213,20 +213,20 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
       : 'https://api.jup.ag/tokens/v2/recent'
     headers = { accept: 'application/json', 'x-api-key': key }
   } else {
-    try { key = await getAlchemyApiKey() }
-    catch { return reply(503, { error: 'alchemy_swap_unavailable' }) }
+    try { key = await jupiterCredentials(process.env.JUPITER_API_SECRET_ARN) }
+    catch { return reply(503, { error: 'jupiter_swap_unavailable' }) }
     const path = body.action === 'build' ? 'build' : 'order'
-    url = `https://solana-mainnet.g.alchemy.com/v2/${key}/swap/v2/${path}?${body.query}`
-    headers = { accept: 'application/json' }
+    url = `https://api.jup.ag/swap/v2/${path}?${body.query}`
+    headers = { accept: 'application/json', 'x-api-key': key }
   }
   let upstream
   try { upstream = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(15_000), redirect: 'manual', credentials: 'omit' }) }
-  catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'alchemy_swap_provider_unavailable' }) }
+  catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'jupiter_swap_provider_unavailable' }) }
   try {
     const contentType = upstream.headers.get('content-type') ?? ''
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
       await upstream.body?.cancel()
-      return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'alchemy_swap_provider_unavailable' })
+      return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'jupiter_swap_provider_unavailable' })
     }
     const responseBody = await readText(upstream, key)
     if (tokenAction) {
@@ -243,7 +243,7 @@ async function proxy(event, { issuer, identityIssuer, audience, reply }) {
       catch { return reply(502, { error: 'token_metadata_provider_unavailable' }) }
     }
     return { ...reply(upstream.status, null), body: responseBody }
-  } catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'alchemy_swap_provider_unavailable' }) }
+  } catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'jupiter_swap_provider_unavailable' }) }
 }
 
 module.exports = { proxy, lookupTokenMetadata }
