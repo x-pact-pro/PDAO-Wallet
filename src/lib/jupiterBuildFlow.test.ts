@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AdaptiveSwapApiError, JUPITER_RTSE, prepareAdaptiveJupiterBuild, readJupiterBuildDetails } from './jupiterBuildFlow'
 
+const feeAccount = 'Vote111111111111111111111111111111111111111'
+
 const route = (slippageBps: number, extra: Record<string, unknown> = {}) => ({
   inputMint: 'input', outputMint: 'output', inAmount: '12', outAmount: '34', otherAmountThreshold: '33',
   swapMode: 'ExactIn', slippageBps, routePlan: [{ swapInfo: { label: 'PumpSwap' } }],
@@ -13,9 +15,11 @@ describe('Jupiter RTSE build flow', () => {
     let params: URLSearchParams | undefined
     const build = vi.fn(async (value: URLSearchParams) => { params = value; return Response.json(route(15)) })
     const result = await prepareAdaptiveJupiterBuild({ api: { build }, signal: new AbortController().signal,
-      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', mode: 'auto', manualSlippageBps: 75 })
+      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', feeAccount, mode: 'auto', manualSlippageBps: 75 })
     expect(params?.get('slippageBps')).toBe(JUPITER_RTSE)
     expect(params?.get('taker')).toBe('payer')
+    expect(params?.get('platformFeeBps')).toBe('50')
+    expect(params?.get('feeAccount')).toBe(feeAccount)
     expect(result.slippageBps).toBe(15)
     expect(build).toHaveBeenCalledOnce()
   })
@@ -24,7 +28,7 @@ describe('Jupiter RTSE build flow', () => {
     let params: URLSearchParams | undefined
     const build = vi.fn(async (value: URLSearchParams) => { params = value; return Response.json(route(175)) })
     const result = await prepareAdaptiveJupiterBuild({ api: { build }, signal: new AbortController().signal,
-      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', mode: 'manual', manualSlippageBps: 175 })
+      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', feeAccount, mode: 'manual', manualSlippageBps: 175 })
     expect(params?.get('slippageBps')).toBe('175')
     expect(result.slippageBps).toBe(175)
   })
@@ -33,7 +37,7 @@ describe('Jupiter RTSE build flow', () => {
     let params: URLSearchParams | undefined
     const build = vi.fn(async (value: URLSearchParams) => { params = value; return Response.json(route(15)) })
     await prepareAdaptiveJupiterBuild({ api: { build }, signal: new AbortController().signal,
-      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', mode: 'auto', manualSlippageBps: 75,
+      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', feeAccount, mode: 'auto', manualSlippageBps: 75,
       excludePumpAmm: true, pumpAmmDexLabel: 'PumpAmm' })
     expect(params?.get('excludeDexes')).toBe('PumpAmm')
   })
@@ -53,7 +57,7 @@ describe('Jupiter RTSE build flow', () => {
   it('preserves authentication errors from the secured Jupiter route', async () => {
     const build = vi.fn(async () => new Response(null, { status: 401 }))
     await expect(prepareAdaptiveJupiterBuild({ api: { build }, signal: new AbortController().signal,
-      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', mode: 'auto', manualSlippageBps: 75 }))
+      inputMint: 'input', outputMint: 'output', units: '12', payer: 'payer', feeAccount, mode: 'auto', manualSlippageBps: 75 }))
       .rejects.toMatchObject({ status: 401, name: 'AdaptiveSwapApiError' } satisfies Partial<AdaptiveSwapApiError>)
   })
 })

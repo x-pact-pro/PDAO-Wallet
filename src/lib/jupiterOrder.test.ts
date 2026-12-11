@@ -44,7 +44,7 @@ describe('Jupiter token-pair intent metadata', () => {
     expect(jupiterSwapToken(selection, selection.outputMint)).toMatchObject({ decimals: 3, program: CLASSIC_TOKEN_PROGRAM })
     expect(describeJupiterPriceReview({
       ...selection, transactionBase64: '', requestId: 'fixture', lastValidBlockHeight: '1', expiresAt: Date.now() + 60_000,
-      quotedOutput: 12_345n, minimumOutput: 12_283n, platformFeeBps: 0, feeMint: null,
+      quotedOutput: 12_345n, minimumOutput: 12_283n, platformFeeBps: 0, feeMint: null, feeAccount: null,
       maxSignatureFee: 5_000n, maxPriorityFee: 0n,
     })).toMatchObject({
       inputDecimals: 8, outputDecimals: 3, inputLabel: 'INPUT', outputLabel: 'OUTPUT',
@@ -57,7 +57,7 @@ describe('Jupiter token-pair intent metadata', () => {
       outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', inputAmount: 1_000_000_000n,
       slippageBps: 50, transactionBase64: '', requestId: 'fixture', lastValidBlockHeight: '1',
       expiresAt: Date.now() + 60_000, quotedOutput: 100_000_000n, minimumOutput: 99_500_000n,
-      platformFeeBps: 0, feeMint: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
+      platformFeeBps: 0, feeMint: null, feeAccount: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
     })).toMatchObject({ inputDecimals: 9, outputDecimals: 6, inputLabel: 'SOL', outputLabel: 'USDC' })
   })
 })

@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { Buffer } from 'buffer'
 import { buildJupiterSwapTransaction } from './jupiterBuild'
 import { SOL_MINT, USDC_MINT, type SwapSelection } from './jupiterOrder'
+import { ASSOCIATED_TOKEN_PROGRAM, PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount } from './jupiterPlatformFee'
+import { CLASSIC_TOKEN_PROGRAM } from './swapMint'
 
 const payer = new PublicKey(new Uint8Array(32).fill(17))
 const blockhashBytes = Array.from({ length: 32 }, (_, index) => index + 1)
@@ -64,12 +66,14 @@ describe('Jupiter Solana swap build', () => {
     expect(transaction.message.header.numRequiredSignatures).toBe(1)
     expect(transaction.message.compiledInstructions.map(({ programIdIndex }) =>
       transaction.message.staticAccountKeys[programIdIndex]?.toBase58())).toEqual([
-      ComputeBudgetProgram.programId.toBase58(), program(41), program(42), 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+      ComputeBudgetProgram.programId.toBase58(), program(41), ASSOCIATED_TOKEN_PROGRAM, program(42), 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
       program(43), program(44), program(45),
     ])
     expect(result).toMatchObject({
       router: 'metis', gasless: false, taker: selection.payer,
-      lastValidBlockHeight: 1000, feeBps: 0, signatureFeeLamports: 5000,
+      lastValidBlockHeight: 1000, feeBps: PDAO_JUPITER_FEE_BPS, feeMint: USDC_MINT,
+      feeAccount: expect.any(String),
+      platformFee: { feeBps: PDAO_JUPITER_FEE_BPS, feeMint: USDC_MINT }, signatureFeeLamports: 5000,
       prioritizationFeeLamports: 1_000_000,
     })
   })
@@ -91,6 +95,20 @@ describe('Jupiter Solana swap build', () => {
     expect(simulateTransaction).toHaveBeenCalledOnce()
     expect(limit && readU32(limit.data)).toBe(148_148)
     expect(price && readU64(price.data)).toBe(7_500n)
+  })
+
+  it('adds an idempotent PDAO output-token fee account before the routed swap', async () => {
+    const result = await buildJupiterSwapTransaction(build(), selection, mockConnection())
+    const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
+    const setup = TransactionMessage.decompile(transaction.message).instructions.find(ix => ix.programId.toBase58() === ASSOCIATED_TOKEN_PROGRAM)
+    const fee = await pdaoJupiterFeeAccount(USDC_MINT, CLASSIC_TOKEN_PROGRAM)
+    expect(setup?.data).toEqual(Uint8Array.of(1))
+    expect(setup?.keys.map(entry => entry.pubkey.toBase58())).toEqual([
+      selection.payer, fee.address, fee.owner, fee.mint, '11111111111111111111111111111111', CLASSIC_TOKEN_PROGRAM,
+    ])
+    expect(setup?.keys.map(entry => [entry.isSigner, entry.isWritable])).toEqual([
+      [true, true], [false, true], [false, false], [false, false], [false, false], [false, false],
+    ])
   })
 
   it('stops the build when the preliminary compute simulation fails', async () => {

@@ -1,3 +1,6 @@
+import { PublicKey } from '@solana/web3.js'
+import { PDAO_JUPITER_FEE_BPS } from './jupiterPlatformFee.ts'
+
 export const JUPITER_RTSE = 'rtse'
 
 export type AdaptiveSlippageMode = 'auto' | 'manual'
@@ -41,15 +44,22 @@ export async function prepareAdaptiveJupiterBuild(input: {
   outputMint: string
   units: string
   payer: string
+  feeAccount: string
   mode: AdaptiveSlippageMode
   manualSlippageBps: number
   excludePumpAmm?: boolean
   pumpAmmDexLabel?: string
 }): Promise<{ providerBody: unknown; slippageBps: number; requestedAt: number }> {
-  const { api, signal, inputMint, outputMint, units, payer, mode, manualSlippageBps, excludePumpAmm,
+  const { api, signal, inputMint, outputMint, units, payer, feeAccount, mode, manualSlippageBps, excludePumpAmm,
     pumpAmmDexLabel = 'PumpAmm' } = input
+  let canonicalFeeAccount: string
+  try {
+    canonicalFeeAccount = new PublicKey(feeAccount).toBase58()
+    if (canonicalFeeAccount !== feeAccount) throw Error()
+  } catch { throw new Error('The PDAO swap-fee account is invalid.') }
   const params = new URLSearchParams({ inputMint, outputMint, amount: units, taker: payer,
     slippageBps: mode === 'auto' ? JUPITER_RTSE : String(manualSlippageBps), computeUnitPricePercentile: 'medium',
+    platformFeeBps: String(PDAO_JUPITER_FEE_BPS), feeAccount: canonicalFeeAccount,
   })
   if (excludePumpAmm) params.set('excludeDexes', pumpAmmDexLabel)
   const requestedAt = Date.now()

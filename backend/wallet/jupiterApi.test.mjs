@@ -17,6 +17,7 @@ const alchemyArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:private
 const issuer = 'https://wallet-auth.example/'
 const audience = 'https://wallet.example/api'
 const payer = '11111111111111111111111111111111'
+const feeAccount = 'Vote111111111111111111111111111111111111111'
 const output = 'SysvarRent111111111111111111111111111111111'
 const human = { iss: issuer, aud: audience, sub: 'auth0|human', azp: 'wallet-client', exp: Math.floor(Date.now() / 1000) + 1000 }
 const event = (body, claims = human) => ({
@@ -139,7 +140,7 @@ describe('Wallet Jupiter API proxy', () => {
     expect(p.logs).not.toHaveBeenCalled()
   })
   it('builds a Jupiter RTSE order through the protected server-side API key', async () => {
-    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium`
+    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`
     const upstream = vi.fn(async (url, init) => {
       expect(url).toBe(`https://api.jup.ag/swap/v2/build?${query}`)
       expect(init.method).toBe('GET')
@@ -150,7 +151,7 @@ describe('Wallet Jupiter API proxy', () => {
     expect(upstream).toHaveBeenCalledOnce()
   })
   it('requests a manual Jupiter build at the exact user-selected tolerance', async () => {
-    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium`
+    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`
     const upstream = vi.fn(async (url, init) => {
       expect(url).toBe(`https://api.jup.ag/swap/v2/build?${query}`)
       expect(init.method).toBe('GET')
@@ -161,15 +162,15 @@ describe('Wallet Jupiter API proxy', () => {
     expect(upstream).toHaveBeenCalledOnce()
   })
   it('accepts user-selected slippage up to the non-zero-minimum application ceiling', async () => {
-    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9990&computeUnitPricePercentile=medium`
+    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9990&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`
     const upstream = vi.fn(async url => {
       expect(url).toContain(`slippageBps=9990`)
       return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10' })
     })
     expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
-    const rtse = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium`
+    const rtse = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`
     expect((await packaged().call(event(build(rtse)))).statusCode).toBe(200)
-    const invalid = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9991&computeUnitPricePercentile=medium`
+    const invalid = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9991&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`
     expect((await packaged().call(event(build(invalid)))).statusCode).toBe(400)
   })
   it('rejects unrecognized parameters, duplicate keys, extra payload and invalid secret binding', async () => {
@@ -179,6 +180,9 @@ describe('Wallet Jupiter API proxy', () => {
       order(`inputMint=${payer}&inputMint=${payer}&outputMint=${output}&amount=1`),
       build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&excludeRouters=okx&computeUnitPricePercentile=medium`),
       build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&priorityFeeLamports=1&computeUnitPricePercentile=medium`),
+      build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium`),
+      build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium&platformFeeBps=25&feeAccount=${feeAccount}`),
+      build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=not-a-public-key`),
       { action: 'execute', signedTransaction, requestId: 'order-1' },
       { action: 'token-search', query: 'USDC', extra: 'not-allowed' },
       { action: 'token-search', query: 'https://example.com' },
@@ -188,7 +192,7 @@ describe('Wallet Jupiter API proxy', () => {
     expect(p.secret).not.toHaveBeenCalled()
     expect(p.upstream).not.toHaveBeenCalled()
     const invalidArn = packaged(undefined, { JUPITER_API_SECRET_ARN: '' })
-    expect((await invalidArn.call(event(build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium`)))).statusCode).toBe(503)
+    expect((await invalidArn.call(event(build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium&platformFeeBps=50&feeAccount=${feeAccount}`)))).statusCode).toBe(503)
     expect(invalidArn.upstream).not.toHaveBeenCalled()
   })
   it('does not return provider credentials in error bodies or logs', async () => {

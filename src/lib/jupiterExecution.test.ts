@@ -20,7 +20,7 @@ async function fixture(lifetime = 33, lastValidBlockHeight = '120') {
     transactionBase64: base64(transaction), requestId: 'fixture-order', lastValidBlockHeight,
     payer: payer.publicKey.toBase58(), inputMint: SOL_MINT, outputMint: USDC_MINT, inputAmount: 100n,
     expiresAt: Date.now() + 25_000, quotedOutput: 20n, minimumOutput: 19n, slippageBps: 100,
-    platformFeeBps: 0, feeMint: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
+    platformFeeBps: 0, feeMint: null, feeAccount: null, maxSignatureFee: 5_000n, maxPriorityFee: 0n,
   }
   const inspection = { messageHash: await jupiterMessageHash(transaction), maxNetworkFee: 5_000n, maxAccountRent: 0n,
     programs: [], writableAccounts: [] }
