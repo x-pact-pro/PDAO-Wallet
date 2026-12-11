@@ -147,9 +147,10 @@ export function createPrivatePayStatusReader(endpoint: string, sign: PrivatePayS
   }
 }
 
-export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusReader?: PaymentStatusReader, timeoutMs = 30_000) {
+export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusReader?: PaymentStatusReader, timeoutMs = 30_000,
+  apiOrigin: PrivatePayOrigin = PRIVATEPAY_ORIGIN) {
   async function request(path: string, body: unknown, signal: AbortSignal, proof?: PaymentProof): Promise<PaymentHttpResponse> {
-    const { response, body: result } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/${path}`, {
+    const { response, body: result } = await requestJson(fetchImpl, `${apiOrigin}/api/privatepay/${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json', accept: 'application/json',
@@ -164,14 +165,14 @@ export function createPrivatePayClient(fetchImpl: typeof fetch = fetch, statusRe
   }
   return {
     async railReady(signal: AbortSignal) {
-      const { response, body } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, { method: 'GET' }, signal, timeoutMs)
+      const { response, body } = await requestJson(fetchImpl, `${apiOrigin}/api/privatepay/status`, { method: 'GET' }, signal, timeoutMs)
       return response.ok && body.status === 'enabled' && body.protocol === 'x402-v2'
         && body.enabled === true && body.operational === true
         && body.privacy_rail === 'magicblock-private-ephemeral-rollup'
         && Array.isArray(body.supported_payment_networks) && body.supported_payment_networks.includes(PRIVATEPAY_NETWORK)
     },
     async route(signal: AbortSignal): Promise<string> {
-      const { response, body: value } = await requestJson(fetchImpl, `${PRIVATEPAY_ORIGIN}/api/privatepay/route-audit`, {
+      const { response, body: value } = await requestJson(fetchImpl, `${apiOrigin}/api/privatepay/route-audit`, {
         method: 'GET', headers: { accept: 'application/json' },
       }, signal, timeoutMs)
       if (!response.ok || value.read_only !== true || value.asset !== PRIVATEPAY_USDC

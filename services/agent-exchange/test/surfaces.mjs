@@ -747,17 +747,18 @@ test("browser MCP clients receive a complete CORS preflight response", async () 
   assert.match(response.headers["access-control-allow-headers"], /mcp-session-id/);
 });
 
-test("browser PrivatePAY clients receive x402 CORS headers", async () => {
+test("browser PrivatePAY job checkout receives x402 and idempotency CORS headers", async () => {
   resetForTests();
-  const response = await request("/api/privatepay/x402", "OPTIONS", undefined, {
+  const response = await request("/api/jobs", "OPTIONS", undefined, {
     origin: "https://privatedao.org",
     "access-control-request-method": "POST",
-    "access-control-request-headers": "content-type,payment-signature",
+    "access-control-request-headers": "content-type,payment-signature,idempotency-key",
   });
   assert.equal(response.statusCode, 204);
   assert.equal(response.headers["access-control-allow-origin"], "*");
   assert.match(response.headers["access-control-allow-methods"], /POST/);
   assert.match(response.headers["access-control-allow-headers"], /payment-signature/);
+  assert.match(response.headers["access-control-allow-headers"], /idempotency-key/);
   assert.match(response.headers["access-control-expose-headers"], /payment-required/);
   assert.match(response.headers["access-control-expose-headers"], /payment-response/);
 });

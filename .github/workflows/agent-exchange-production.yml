@@ -487,6 +487,7 @@ jobs:
               "mcp-protocol-version",
               "mcp-session-id",
               "payment-signature",
+              "idempotency-key",
               "x-github-event",
               "x-hub-signature-256"
             ],
