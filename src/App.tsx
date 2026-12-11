@@ -36,6 +36,7 @@ import { localMarketRoute, selectMarketLeg, type MarketPair, type MarketLeg } fr
 import { ExternalMarketPair } from './ExternalMarketPair'
 import { useJupiterEstimate } from './useJupiterEstimate'
 import { DEFAULT_SWAP_SLIPPAGE_BPS, parseTokenAmount } from './lib/swapAmounts'
+import { AdaptiveSwapApiError, prepareAdaptiveAlchemySwap } from './lib/adaptiveSlippage'
 import { useSwapBalance } from './useSwapBalance'
 import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
@@ -614,7 +615,7 @@ function App() {
     setTradeVenue(venue)
     changeSection('trade')
   }
-  const openRoutedSwap = (mint: string, side: 'buy' | 'sell', draft?: Pick<RoutedSwapToken, 'amount' | 'slippageBps'>) => {
+  const openRoutedSwap = (mint: string, side: 'buy' | 'sell', draft?: Pick<RoutedSwapToken, 'amount' | 'slippageMode' | 'slippageBps'>) => {
     setExternalPair(null)
     setJupiterPair(null)
     setExternalLeg(null)
@@ -1408,12 +1409,12 @@ function reviewLaunchQuote(summary: string, signal: AbortSignal) {
     responseLanguage: preferredResponseLanguage() }), false, signal)
 }
 
-type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageBps?: number }
+type RoutedSwapToken = { mint: string; side: 'buy' | 'sell'; amount?: string; slippageMode?: 'auto' | 'manual'; slippageBps?: number }
 type AlternateRouteRequest = Pick<JupiterIntent, 'platformFeeBps' | 'feeMint' | 'maxSignatureFee' | 'maxPriorityFee'> & { params: string }
 
 let tradeWalletReturnDraft: {
   scope: string; routeMint: string; routeSide: string; pay: TradeToken; receive: TradeToken; amount: string
-  slippageBps: number
+  slippageMode: 'auto' | 'manual'; slippageBps: number
 } | undefined
 
 function solanaTradeToken(address: string): TradeToken {
@@ -1461,6 +1462,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     if (pickReceiveOnEntry) onPickerOpened?.()
   }, [pickReceiveOnEntry, onPickerOpened])
   const [amount, setAmount] = useState(draft?.amount ?? initialToken?.amount ?? '')
+  const [slippageMode, setSlippageMode] = useState<'auto' | 'manual'>(draft?.slippageMode ?? initialToken?.slippageMode ??
+    (draft?.slippageBps !== undefined || initialToken?.slippageBps !== undefined ? 'manual' : 'auto'))
   const [slippageBps, setSlippageBps] = useState<number>(draft?.slippageBps ?? initialToken?.slippageBps ?? DEFAULT_SWAP_SLIPPAGE_BPS)
   const swapSettings = useRef<HTMLDetailsElement>(null)
   const priceTolerance = useRef<HTMLInputElement>(null)
@@ -1477,6 +1480,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const [reviewedSwap, setReviewedSwap] = useState<{
     order: JupiterIntent; inspection: InspectedSwap; quote: ReviewedVoiceQuote
     price: ReturnType<typeof tradePriceSummary>
+    slippageMode: 'auto' | 'manual'
     alternate?: AlternateRouteRequest
   } | null>(null)
   const order = reviewedSwap?.order, inspection = reviewedSwap?.inspection
@@ -1489,7 +1493,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const priceFloorRejected = error instanceof JupiterSimulationError && error.kind === 'price-floor'
   const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
   const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(),
-    Boolean(!isAuthenticated || order || busy || quoteRejected || awaitingToleranceReview), slippageBps, tradeRpc, tradeApi)
+    Boolean(!isAuthenticated || order || busy || quoteRejected || awaitingToleranceReview),
+    slippageMode === 'manual' ? slippageBps : undefined, tradeRpc, tradeApi)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
   const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
@@ -1635,7 +1640,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }, [reviewedSwap])
   function connectAnotherWallet() {
     const validAmount = /^\d{0,20}(\.\d{0,18})?$/.test(amount.trim()) ? amount.trim() : ''
-    tradeWalletReturnDraft = { scope: draftScope, routeMint, routeSide, pay: payToken, receive: receiveToken, amount: validAmount, slippageBps }
+    tradeWalletReturnDraft = { scope: draftScope, routeMint, routeSide, pay: payToken, receive: receiveToken,
+      amount: validAmount, slippageMode, slippageBps }
     onNavigate('wallet')
   }
   const changeDirection = () => {
@@ -1710,21 +1716,20 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       assertCurrentSigner(revision, signal)
       const inputDecimals = inputMint === SOL_MINT ? 9 : inputTokenMeta!.decimals
       const units = parseTokenAmount(amount, inputDecimals)
-      const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps,
-        inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
-      const params = new URLSearchParams({ inputMint, outputMint, amount: units,
-        taker: payerAddress, slippageBps: String(slippageBps), computeUnitPricePercentile: 'medium',
-      })
+      const identityParams = new URLSearchParams({ inputMint, outputMint, amount: units, taker: payerAddress, slippageMode })
+      if (slippageMode === 'manual') identityParams.set('slippageBps', String(slippageBps))
+      const identity = identityParams.toString()
       if (alternate) {
-        if (alternate.params !== params.toString()) throw new Error('The swap changed. Review the new selection.')
-        params.set('excludeDexes', PUMP_AMM_DEX_LABEL)
+        if (alternate.params !== identity) throw new Error('The swap changed. Review the new selection.')
       }
-      const requestedAt = Date.now()
-      const response = await tradeApi.build(params, signal)
-      const providerBody: unknown = await response.json()
-      if (response.status === 401) throw new Error(JUPITER_AUTH_REQUIRED)
-      if (!response.ok) throw new Error('Could not prepare the swap. Refresh the quote and try again.')
-      const body = await buildAlchemySwapTransaction(providerBody, selection, connection)
+      const prepared = await prepareAdaptiveAlchemySwap({ api: tradeApi, signal, inputMint, outputMint, units,
+        payer: payerAddress, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
+        pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
+      const effectiveSlippageBps = prepared.slippageBps
+      const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps: effectiveSlippageBps,
+        inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
+      const body = await buildAlchemySwapTransaction(prepared.providerBody, selection, connection)
+      const requestedAt = prepared.requestedAt
       const quote = readJupiterIntent(body, selection, requestedAt)
       const usesPump = pumpAmmInRoutePlan(body)
       if (alternate && usesPump !== false) throw new Error('The swap route did not exclude Pump AMM.')
@@ -1734,19 +1739,20 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         throw new Error('The alternate route has different fee terms.')
       const intent = alternate ? Object.freeze({ ...quote, excludePumpAmm: true as const }) : quote
       const transaction = decodeJupiterTransaction(intent.transactionBase64)
-      if (!alternate && usesPump) originalPumpRequest = { params: params.toString(),
+      if (!alternate && usesPump) originalPumpRequest = { params: identity,
         platformFeeBps: quote.platformFeeBps, feeMint: quote.feeMint,
         maxSignatureFee: quote.maxSignatureFee, maxPriorityFee: quote.maxPriorityFee }
       const checked = await inspectJupiterSwap({ connection, transaction, intent })
       assertCurrentSigner(revision, signal)
       assertJupiterReviewCurrent(intent, selection)
       setReviewedSwap({
-        inspection: checked, order: intent, quote: describeInspectedQuote(intent, checked),
+        inspection: checked, order: intent, quote: describeInspectedQuote(intent, checked), slippageMode,
         price: tradePriceSummary(describeJupiterPriceReview(intent)), alternate,
       })
     } catch (reason) {
       if (operation.current === request && mounted.current && !request.signal.aborted) {
-        const detail = reason instanceof Error ? reason.message : 'Could not prepare the swap. Refresh the quote and try again.'
+        const detail = reason instanceof AdaptiveSwapApiError && reason.status === 401 ? JUPITER_AUTH_REQUIRED :
+          reason instanceof Error ? reason.message : 'Could not prepare the swap. Refresh the quote and try again.'
         if (reason instanceof JupiterSimulationError || reason instanceof JupiterInstructionReviewError) {
           setError(reason)
           setAlternateRequest(alternate)
@@ -1774,7 +1780,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     operation.current = request; setBusy('reinspect'); setError('')
     try {
       const selection = { payer: payerAddress, inputMint, outputMint,
-        inputAmount: BigInt(parseTokenAmount(amount, inputDecimals)), slippageBps,
+        inputAmount: BigInt(parseTokenAmount(amount, inputDecimals)), slippageBps: order.slippageBps,
         inputToken: order.inputToken, outputToken: order.outputToken, inputLabel: order.inputLabel, outputLabel: order.outputLabel }
       const current = () => {
         assertCurrentSigner(revision, request.signal)
@@ -1869,8 +1875,19 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {(inputToken.chain === 'solana' && inputMint !== SOL_MINT && !getCatalogTradeToken('solana', inputMint) ||
       outputToken.chain === 'solana' && outputMint !== SOL_MINT && !getCatalogTradeToken('solana', outputMint)) &&
       <p className="swap-mint">Review token mint addresses under Wallet and route details before approval.</p>}
-    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{(slippageBps / 100).toFixed(2)}% tolerance</small><ChevronDown size={16}/></summary>
-    <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
+    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageMode === 'auto' ? 'Auto · PDAO protection' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
+    <fieldset className="trade-slippage-mode" disabled={confirming}>
+      <legend>Price protection</legend>
+      <label><input type="radio" name="trade-slippage-mode" value="auto" checked={slippageMode === 'auto'} onChange={() => {
+        if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
+        setSlippageMode('auto'); clearQuote()
+      }} /> Auto · PDAO bounded policy</label>
+      <label><input type="radio" name="trade-slippage-mode" value="manual" checked={slippageMode === 'manual'} onChange={() => {
+        if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
+        setSlippageMode('manual'); clearQuote(priceFloorRejected || awaitingToleranceReview)
+      }} /> Custom</label>
+    </fieldset>
+    {slippageMode === 'auto' ? <p className="trade-slippage-guidance">Auto sets 0.50–3.00% from Alchemy’s live route impact, adds a Pump/Moonshot buffer, and rejects routes above 2.50% impact.</p> : <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
       <input ref={priceTolerance} type="range" min="0" max="9990" step="1" aria-label="Price tolerance"
         aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
@@ -1880,7 +1897,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       clearQuote(priceFloorRejected || awaitingToleranceReview)
     }} />
       <small>Set this limit per swap. The signed minimum appears in the review before approval.</small>
-    </label></details>
+    </label>}</details>
     {(connectedSolana.length > 0 || localSolanaWallets.length > 0) && <label className="trade-payer-select">Pay from<select disabled={confirming} value={payerAddress ? payerId : ''} onChange={event => {
       operation.current?.abort(); setPayerId(event.target.value); clearQuote(); setPassphrase('')
     }}><option value="">Select a Solana wallet</option>{localSolanaWallets.map(wallet => <option value={`local:${wallet.id}`} key={wallet.id}>PDAO Wallet · {wallet.solanaAddress.slice(0, 6)}…{wallet.solanaAddress.slice(-5)}</option>)}{externalChoices.map(wallet => <option value={`external:${wallet.id}`} key={wallet.id}>{wallet.name} · {wallet.address.slice(0, 6)}…{wallet.address.slice(-5)}</option>)}</select></label>}
@@ -1906,7 +1923,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
           {order.outputToken && <><dt>Output SPL mint</dt><dd><bdi dir="ltr">{order.outputToken.mint}</bdi></dd></>}
           <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
-          <dt>Maximum slippage in signed order</dt><dd>{order.slippageBps} bps</dd>
+          <dt>Maximum slippage in signed order</dt><dd>{reviewedSwap.slippageMode === 'auto' ? 'Auto · ' : 'Custom · '}{order.slippageBps} bps</dd>
         </dl>
         <p>Simulation passed. Solana checks the minimum when the swap executes. Network fees can apply if it fails.</p>
       </details>
@@ -1925,8 +1942,10 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {isAuthenticated && error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
       onClick={onAuthorizeTrade}>Sign in with Google to trade</button>}
     {priceFloorRejected && <button type="button" className="button-secondary" onClick={() => {
+      setSlippageMode('manual')
+      clearQuote(true)
       if (swapSettings.current) swapSettings.current.open = true
-      priceTolerance.current?.focus()
+      window.setTimeout(() => priceTolerance.current?.focus(), 0)
     }}>Change price tolerance</button>}
     {alternateRequest && !quoteRejected && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
       onClick={() => void getQuote(alternateRequest)}>Try another route</button>}

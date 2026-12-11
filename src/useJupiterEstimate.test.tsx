@@ -56,7 +56,7 @@ it('previews a quote-only amount, expires it, and retries without changing the d
   expect(preview.value).toBe('0.36')
   const [url, options] = request.mock.calls[0]
   const params = new URL(String(url)).searchParams
-  expect(params.get('slippageBps')).toBe('50')
+  expect(params.has('slippageBps')).toBe(false)
   expect(params.has('taker')).toBe(false)
   expect(params.get('amount')).toBe('5000000')
   expect(options?.credentials).toBe('omit')
@@ -93,5 +93,5 @@ it('preserves explicit zero in the preview and discards the prior estimate', asy
   await act(() => root.render(<Preview amount="0.005" bps={0} />))
   expect(preview.value).toBeNull()
   await act(() => vi.advanceTimersByTimeAsync(450))
-  expect(request.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('slippageBps'))).toEqual(['50', '0'])
+  expect(request.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('slippageBps'))).toEqual([null, '0'])
 })

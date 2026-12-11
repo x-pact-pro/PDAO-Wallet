@@ -24,15 +24,15 @@ function fixtureWallet(name: string, version: 0 | 'legacy', chain: 'solana:mainn
 }
 
 describe('routed Trade wallet entry', () => {
-  it('offers wallet selection for an empty custom amount with no implicit quote or navigation', () => {
+  it('offers wallet selection with automatic price protection and no implicit quote or navigation', () => {
     const navigate = vi.fn()
     const props = { prices: [], priceState: 'unavailable' as const, connectedWallets: [],
       onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
     expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
-    expect(html).toContain('aria-label="Price tolerance"')
-    expect(html).toContain('min="0" max="9990" step="1"')
-    expect(html).toContain('value="50"')
+    expect(html).toContain('Auto · PDAO bounded policy')
+    expect(html).toContain('checked=""')
+    expect(html).not.toContain('aria-label="Price tolerance"')
     expect(html).toContain('Create a PDAO wallet')
     expect(html).toContain('Restore a PDAO wallet')
     expect(html).toContain('<details class="routed-trade-help">')

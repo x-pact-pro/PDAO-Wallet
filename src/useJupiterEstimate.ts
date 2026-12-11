@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { SOL_MINT, USDC_MINT, readJupiterSwapMint } from './lib/jupiterOrder'
 import { publicJupiterApi, type JupiterApi } from './lib/jupiterApi'
 import { publicJupiterTradeRpc } from './lib/jupiterTradeRpc'
-import { DEFAULT_SWAP_SLIPPAGE_BPS, parseTokenAmount, swapDisplayUnits } from './lib/swapAmounts'
+import { parseTokenAmount, swapDisplayUnits } from './lib/swapAmounts'
 
-type Selection = { inputMint: string; outputMint: string; amount: string; paused: boolean; slippageBps: number; attempt: number }
+type Selection = { inputMint: string; outputMint: string; amount: string; paused: boolean; slippageBps?: number; attempt: number }
 type Estimate = { selection: Selection; value: string | null; expires: number }
 
 // A price preview contains no payer or signable transaction. Review obtains a fresh inspected order.
 export function useJupiterEstimate(inputMint: string, outputMint: string, amount: string, paused: boolean,
-  slippageBps: number = DEFAULT_SWAP_SLIPPAGE_BPS, rpc = publicJupiterTradeRpc, api: JupiterApi = publicJupiterApi) {
+  slippageBps?: number, rpc = publicJupiterTradeRpc, api: JupiterApi = publicJupiterApi) {
   const [estimate, setEstimate] = useState<Estimate | null>(null)
   const [attempt, setAttempt] = useState(0)
   const selection = useMemo(() => ({ inputMint, outputMint, amount, paused, slippageBps, attempt, rpc, api }),
@@ -26,7 +26,8 @@ export function useJupiterEstimate(inputMint: string, outputMint: string, amount
         const connection = rpc.connection(signal)
         const tokenDecimals = mint === USDC_MINT ? 6 : (await readJupiterSwapMint(connection, mint)).decimals
         const units = parseTokenAmount(amount, inputMint === SOL_MINT ? 9 : tokenDecimals)
-        const params = new URLSearchParams({ inputMint, outputMint, amount: units, slippageBps: String(slippageBps) })
+        const params = new URLSearchParams({ inputMint, outputMint, amount: units })
+        if (slippageBps !== undefined) params.set('slippageBps', String(slippageBps))
         const response = await api.order(params, signal)
         if (!response.ok) throw Error('Estimate unavailable')
         const result = await response.json()
