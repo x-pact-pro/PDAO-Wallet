@@ -33,10 +33,6 @@ export function TradeRouteMenu({ venue, onChange }: { venue: TradeVenue; onChang
       aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
       <current.Icon size={18} aria-hidden="true" /><span>{current.label}</span><ChevronDown size={16} aria-hidden="true" />
     </button>
-    <button type="button" className="swap-evm-shortcut" aria-current={venue === 'evm-multichain' ? 'page' : undefined}
-      onClick={() => onChange('evm-multichain')}>
-      <Route size={16} aria-hidden="true" /><span>EVM swap / bridge</span>
-    </button>
     {open && <nav className="swap-route-list" id={id} aria-label="Trading desk">
       {routes.map(({ id: route, name, label, detail, Icon }) => <button type="button" key={route} aria-label={name}
         aria-pressed={route === venue} onClick={() => { setOpen(false); button.current?.focus(); onChange(route) }}>

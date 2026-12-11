@@ -647,6 +647,38 @@
   grid-template-columns: minmax(150px, .6fr) minmax(220px, 1.4fr);
   gap: .65rem;
 }
+.verification-record-simple {
+  display: grid;
+  gap: 11px;
+}
+.verification-record-simple > label {
+  display: grid;
+  gap: 6px;
+  color: var(--text, #e9e7eb);
+  font-size: 13px;
+}
+.verification-record-simple input,
+.verification-record-simple textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-bright, rgba(255,255,255,.16));
+  border-radius: 10px;
+  background: rgba(8, 8, 12, .38);
+  color: var(--text, #f4eff2);
+  font: inherit;
+}
+.verification-record-simple textarea { min-height: 90px; resize: vertical; }
+.verification-record-advanced > summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  color: var(--muted, #aaa1a8);
+  font-size: 12px;
+  cursor: pointer;
+}
+.verification-record-advanced > textarea { font-family: ui-monospace, monospace; }
 
 .verification-input-editor label {
   display: grid;

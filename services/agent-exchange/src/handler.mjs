@@ -48,6 +48,7 @@ import { handleAlibabaSpi } from "./alibaba-marketplace.mjs";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import { configuredQuestIds, createQuestlineClient, participationMessage, readQuestlinePullStatus, validateAndPushQuest, assertSolanaWallet, verifyWalletSignature } from "./questline.mjs";
 import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
+import { readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -1005,6 +1006,7 @@ function openapi() {
     "/api/integrations": { get: { operationId: "integrations" } },
     "/api/questline/{questId}/status": { get: { operationId: "questlinePullStatus", summary: "Read Questline completion", description: "Read-only MagicBlock Pull validation. Returns a JSON boolean and never exposes job IDs, payment details, credentials, or wallet private data.", parameters: [{ name: "questId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }, { name: "user", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "JSON boolean: true only for a validated or completed Questline record" }, "400": { description: "Invalid Solana wallet" }, "404": { description: "Quest is not configured" } } } },
     "/api/privatepay/status": { get: { operationId: "privatePayStatus", summary: "Read PrivatePAY readiness", description: "Read-only, fail-closed status for the Solana Mainnet PrivatePAY x402 rail, MagicBlock private settlement, PDAO entry rule, fees, and privacy boundary.", responses: { "200": { description: "Current readiness and privacy status", content: { "application/json": { schema: privatePayResponse } } } } } },
+    "/api/privatepay/x402/status": { get: { operationId: "privatePayCheckoutStatus", summary: "Read a payer-authorized PrivatePAY checkout status", description: "Read the Exchange-owned checkout record using a recent detached Solana wallet message signature. This endpoint never contacts a payment provider or changes payment state.", parameters: [{ name: "request_id", in: "query", required: true, schema: { type: "string", pattern: "^pp_[a-f0-9]{32}$" } }, { name: "payment_id", in: "query", required: true, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } }, { name: "Authorization", in: "header", required: true, schema: { type: "string", description: "PrivatePAY-Status payer.timestamp.base64Ed25519Signature" } }], responses: { "200": { description: "Matching checkout state and receipt reference" }, "202": { description: "Checkout is still pending" }, "401": { description: "Payer signature is invalid or stale" }, "404": { description: "Checkout does not match the signed payer and request" } } } },
     "/api/privatepay/private-auth-challenge": { get: { operationId: "privatePayWalletChallenge", summary: "Request signed MagicBlock wallet authorization", description: "Return a fresh Mainnet Private TEE challenge for the supplied public wallet. The wallet signs locally; no transaction or payment is authorized.", parameters: [{ name: "wallet", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "Wallet-bound challenge and message" } } } },
     "/api/privatepay/private-balance": { post: { operationId: "privatePayPrivateBalance", summary: "Read wallet-authorized shielded USDC", description: "Exchange the signed MagicBlock challenge for a short-lived provider login inside the backend, then read the exact Mainnet private balance. No bearer token is returned or stored. Payments require a separate wallet transaction signature.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { wallet: { type: "string" }, challenge: { type: "string" }, signature: { type: "string", description: "Base64 Ed25519 wallet signature" } }, required: ["wallet", "challenge", "signature"], additionalProperties: false } } } }, responses: { "200": { description: "Authenticated shielded USDC amount" }, "422": { description: "MagicBlock rejected the private-account balance query; reconcile existing delegation" } } } },
     "/api/privatepay/wallet-balance": { get: { operationId: "privatePayWalletBalance", summary: "Read wallet balances", description: "Read-only Solana Mainnet balance lookup for the connected public wallet. No signature, payment, or private key is requested.", parameters: [{ name: "wallet", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "SOL, USDC, and PDAO balances" }, "400": { description: "Invalid wallet" }, "503": { description: "RPC unavailable" } } } },
@@ -6119,6 +6121,15 @@ async function handle(e) {
   }
   if (method === "GET" && path === "/api/privatepay/status")
     return json(await probePrivatePayRail(config));
+  if (method === "GET" && path === "/api/privatepay/x402/status") {
+    const status = await readPrivatePayCheckoutStatus({
+      storage: await store(),
+      query: e.queryStringParameters || {},
+      authorization: e.headers?.authorization || e.headers?.Authorization || "",
+      config,
+    });
+    return json(status.body, status.statusCode);
+  }
   if (method === "GET" && path === "/api/privatepay/wallet-balance")
     return json(await readPrivatePayWalletBalance(String(e.queryStringParameters?.wallet || "")));
   if (method === "GET" && path === "/api/privatepay/route-audit") {
@@ -6202,6 +6213,9 @@ async function handle(e) {
       request_id: requirements.request_id,
       pdao_selected: requirements.pdao.selected === true,
       pdao_fee_base_units: requirements.pdao.selected === true ? String(requirements.pdao.fee_base_units || "") : null,
+      asset: String(requirements.requirements.accepts?.[0]?.asset || ""),
+      network: String(requirements.requirements.accepts?.[0]?.network || ""),
+      pay_to: String(requirements.requirements.accepts?.[0]?.payTo || ""),
     };
     const paymentSignature = e.headers?.["PAYMENT-SIGNATURE"] || e.headers?.["payment-signature"];
     const bindingMatches = (record) => record
@@ -7432,8 +7446,8 @@ export async function handler(event) {
     return withSecurityHeaders(errorResponse(error));
   }
 }
-export function resetForTests() {
-  storePromise = Promise.resolve(new MemoryStore());
+export function resetForTests({ storage = new MemoryStore() } = {}) {
+  storePromise = Promise.resolve(storage);
   config.adminSmokeToken = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN || "";
   configPromise = Promise.resolve(config);
   resetRuntimeControls();

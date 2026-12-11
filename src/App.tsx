@@ -19,7 +19,7 @@ import { canSignMainnetSwap, connectEvmWallet, connectEvmWalletAccounts, connect
 import {
   Activity, ArrowDownLeft, ArrowDownUp, ArrowLeftRight, ArrowRight, ArrowUpRight, SlidersHorizontal,
   Bot, BookOpen, ChevronDown, CircleHelp, Command, Compass, Copy, CreditCard, ExternalLink,
-  Eye, EyeOff, FileJson, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Menu,
+  Eye, EyeOff, Fingerprint, KeyRound, LayoutDashboard, LockKeyhole, Menu,
   Layers, LifeBuoy, Link2, Network, PanelLeftClose, Plus, Radar, RefreshCw, RotateCcw, Search, ShieldCheck, Store, UsersRound,
   Settings as SettingsIcon, Sparkles, Star, Trash2, UserRound, Wallet, X,
   type LucideIcon,
@@ -57,6 +57,7 @@ import {
 } from './lib/jupiterOrder'
 import { executeJupiterSwap } from './lib/jupiterExecution'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
+import { tradeUserMessage } from './lib/tradeUserMessage'
 import { SwapRecoveryHistory, UnresolvedSwapChoice } from './SwapRecoveryHistory'
 import { extensionAuthRedirectUri, isExtensionRuntime, openExtensionAuthUrl } from './lib/chromeAuth'
 import {
@@ -87,6 +88,7 @@ import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, privat
 import Payments from './Payments'
 import ExchangePurchases from './ExchangePurchases'
 import VerificationInputEditor from './VerificationInputEditor'
+import ServiceInputEditor from './ServiceInputEditor'
 import { supportsSellerCheckout } from './lib/exchangePurchase'
 import './App.css'
 import './AppRefinements.css'
@@ -100,6 +102,7 @@ import { PortfolioAccountPicker, PortfolioAccountScope, PortfolioSnapshotRows, u
 import { SpatialTesseract } from './SpatialTesseract'
 import './SpatialWalletTheme.css'
 import './Welcome.css'
+import './WalletEase.css'
 
 const PersonaReact = lazy(() => import('persona-react'))
 const ExchangeAccountImport = lazy(() => import('./ExchangeAccountImport'))
@@ -145,7 +148,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   exchange: { eyebrow: 'PDAO MARKETPLACES', title: 'Explore services and tools.', subtitle: 'Browse inspection, research and information services. AI trading bots are in Bots; human trading and swaps are in Trade.' },
   bots: { eyebrow: '', title: 'Bot workspace', subtitle: 'Manage trading policies and review execution status.' },
   wallet: { eyebrow: '', title: 'Your wallets', subtitle: 'Connect a wallet, receive funds, or import a public address.' },
-  payments: { eyebrow: 'PRIVATEPAY', title: 'Payments, thoughtfully private.', subtitle: 'Prepare a payment from an exact provider quote.' },
+  payments: { eyebrow: 'PRIVATEPAY', title: 'Private payments', subtitle: 'Choose a service or pay a merchant.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'PDAO Wallet card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
   settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Protected quotes require sign-in; transactions still need your wallet’s approval.' },
@@ -793,8 +796,8 @@ function App() {
           else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
         }}><span className="account-dot" aria-hidden="true">{isAuthenticated && user?.name ? user.name.slice(0, 1) : <UserRound size={15} />}</span><span>{authLoading ? 'Loading…' : isAuthenticated ? (user?.name ?? 'Account') : 'Sign in'}</span></button></div>
       </header>
-      {section !== 'overview' && section !== 'ask' && section !== 'trade' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
-      <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}`}>
+      {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
+      <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
         <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         <div className={`workspace-stage workspace-stage-${section}`}>
@@ -903,7 +906,7 @@ function App() {
         </div>
         <EcosystemResources detailsRef={ecosystemResources} />
         </div>
-        <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a></span><span>USD price sources and timestamps in Markets</span></footer>
+        <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a></span></footer>
       </div>
     </main>
     <nav className="mobile-tabs" aria-label="Quick navigation" inert={mobileNav}>
@@ -1834,9 +1837,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }
 
   const receiptLabel: Record<JupiterChainState, string> = {
-    pending: 'Awaiting Solana confirmation', confirmed: 'Confirmed on Solana', finalized: 'Finalized on Solana',
-    failed: 'Solana finalized the transaction with an error', expired: 'Blockhash expired · original swap outcome unknown',
-    unavailable: 'Solana receipt lookup unavailable',
+    pending: 'Waiting for confirmation', confirmed: 'Swap confirmed', finalized: 'Swap complete',
+    failed: 'Swap failed. Network fees may still apply.', expired: 'Swap outcome is unconfirmed. Check activity before trying again.',
+    unavailable: 'Could not check the swap yet',
   }
   function assetButton(leg: 'pay' | 'receive', token: TradeToken | undefined, symbol: string, address: string) {
     return <button type="button" className="swap-asset-button" disabled={confirming}
@@ -1876,19 +1879,19 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {(inputToken.chain === 'solana' && inputMint !== SOL_MINT && !getCatalogTradeToken('solana', inputMint) ||
       outputToken.chain === 'solana' && outputMint !== SOL_MINT && !getCatalogTradeToken('solana', outputMint)) &&
       <p className="swap-mint">Review token mint addresses under Wallet and route details before approval.</p>}
-    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Swap settings</span><small>{slippageMode === 'auto' ? 'Auto · Jupiter RTSE' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
+    <details className="swap-settings" ref={swapSettings}><summary><SlidersHorizontal size={17} /><span>Price protection</span><small>{slippageMode === 'auto' ? 'Automatic · Recommended' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
     <fieldset className="trade-slippage-mode" disabled={confirming}>
-      <legend>Price protection</legend>
+      <legend>Protect the price</legend>
       <label><input type="radio" name="trade-slippage-mode" value="auto" checked={slippageMode === 'auto'} onChange={() => {
         if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
         setSlippageMode('auto'); clearQuote()
-      }} /> Auto · PDAO bounded policy</label>
+      }} /> Automatic · Recommended</label>
       <label><input type="radio" name="trade-slippage-mode" value="manual" checked={slippageMode === 'manual'} onChange={() => {
         if (operation.current) { operation.current.abort(); operation.current = null; setBusy(null) }
         setSlippageMode('manual'); clearQuote(priceFloorRejected || awaitingToleranceReview)
       }} /> Custom</label>
     </fieldset>
-    {slippageMode === 'auto' ? <p className="trade-slippage-guidance">Auto uses Jupiter’s real-time slippage estimate for the current route. Custom lets you set a fixed maximum.</p> : <label className="trade-payer-select trade-slippage-control">Price tolerance · {(slippageBps / 100).toFixed(2)}%
+    {slippageMode === 'auto' ? <p className="trade-slippage-guidance">Price protection adjusts to the current market. Choose custom only when you want to set your own limit.</p> : <label className="trade-payer-select trade-slippage-control">Maximum price movement · {(slippageBps / 100).toFixed(2)}%
       <input ref={priceTolerance} type="range" min="0" max="9990" step="1" aria-label="Price tolerance"
         aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps} disabled={confirming} onChange={event => {
       const value = Number(event.target.value)
@@ -1913,12 +1916,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <dl>
         <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>Platform fee</dt><dd>{order.platformFeeBps} bps{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'Selected token'}` : ''}</dd>
-        <dt>Network fee ceiling</dt><dd>{reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
-        <dt>Account rent ceiling</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
+        <dt>Platform fee</dt><dd>{(order.platformFeeBps / 100).toFixed(2)}%{order.feeMint ? ` · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : 'selected token'}` : ''}</dd>
+        <dt>Estimated network fee</dt><dd>Up to {reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
       </dl>
-      <details className="routed-trade-help"><summary>Wallet and route details</summary>
+      <details className="routed-trade-help"><summary>Advanced details</summary>
         <dl>
+          <dt>Account setup allowance</dt><dd>{reviewedSwap.quote.rentCeilingSol} SOL</dd>
           <dt>Signing wallet</dt><dd><bdi dir="ltr">{order.payer}</bdi></dd>
           {order.inputToken && <><dt>Input SPL mint</dt><dd><bdi dir="ltr">{order.inputToken.mint}</bdi></dd></>}
           {order.outputToken && <><dt>Output SPL mint</dt><dd><bdi dir="ltr">{order.outputToken.mint}</bdi></dd></>}
@@ -1930,16 +1933,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       </details>
       <details key={reviewedSwap.quote.reference} className="trade-ai-review"
         onToggle={event => setDiscussedQuote(event.currentTarget.open ? reviewedSwap.quote.reference : null)}>
-        <summary>Discuss this quote</summary>
+        <summary>Ask PDAO AI about this swap</summary>
         {discussedQuote === reviewedSwap.quote.reference && <AssistantVoice role="ask" quote={reviewedSwap.quote} scopeKey={`${draftScope}-${payerId}-${reviewedSwap.quote.reference}`}
           language={voiceLanguage} onLanguageChange={setVoiceLanguage} researchActive={false} disabled={confirming} onSignIn={onSignInForVoice} />}
-        <p>{inspection.programs.length} approved programs · Message hash <code>{inspection.messageHash}</code></p>
         <button type="button" className="button-secondary" onClick={() => void reviewTradeWithAI()} disabled={Boolean(busy || aiReviewBusy)}><AgentAvatar size={16} thinking={aiReviewBusy} /> {aiReviewBusy ? 'Reviewing quote…' : 'Ask PDAO AI to review this quote'}</button>
         {aiReviewError && <p className="form-error" role="alert">{aiReviewError}</p>}
         {aiReview && <p className="trade-ai-answer" dir="auto" aria-live="polite">{aiReview}</p>}
       </details>
     </div>}
-    {error && <div className="form-error" role="alert">{quoteRejected ? error.message : error}</div>}
+    {error && <div className="form-error swap-user-error" role="alert">
+      <p>{tradeUserMessage(error instanceof Error ? error.message : error)}</p>
+      <details><summary>More information</summary><code>{error instanceof Error ? error.message : error}</code></details>
+    </div>}
     {isAuthenticated && error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
       onClick={onAuthorizeTrade}>Sign in with Google to trade</button>}
     {priceFloorRejected && <button type="button" className="button-secondary" onClick={() => {
@@ -1950,28 +1955,30 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     }}>Change price tolerance</button>}
     {alternateRequest && !quoteRejected && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
       onClick={() => void getQuote(alternateRequest)}>Try another route</button>}
-    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View transaction on Solscan <ExternalLink size={13} /></a>{pending && providerResult && <small>{providerResult.detail}</small>}
+    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View swap <ExternalLink size={13} /></a>{pending && providerResult && <details><summary>More information</summary><small>{providerResult.detail}</small></details>}
       {chainState === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === execution.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} tradeRpc={tradeRpc} />}</div>}
-    {!isAuthenticated && <div className="swap-wallet-required" role="status">
-      <p>Sign in to use the wallet’s secure Solana trading connection.</p>
-      {onAuthorizeTrade && <button type="button" className="button-secondary" onClick={onAuthorizeTrade}>Sign in to trade</button>}
+    {(!isAuthenticated || (!order && !pending && !payerAddress)) && <div className="swap-wallet-required" role="status">
+      <div className="swap-setup-copy">
+        <b>{!payerAddress ? 'Connect a wallet to swap' : 'Sign in to continue'}</b>
+        <p>{!payerAddress ? 'Your wallet will show the quote and ask you to approve each swap.' : 'Sign in once to request a swap quote. You approve every swap in your wallet.'}</p>
+      </div>
+      <div className="swap-setup-actions">
+        {!isAuthenticated && onAuthorizeTrade && <button type="button" className="button-secondary" onClick={onAuthorizeTrade}>Sign in with Google</button>}
+        {!order && !pending && !payerAddress && <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
+          {connectedSolana.length || localSolanaWallets.length ? 'Choose wallet' : 'Connect wallet'}<Wallet size={16} />
+        </button>}
+      </div>
     </div>}
     <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
-    {!order && !pending && !payerAddress && <div className="swap-wallet-required">
-      <p>Choose a Solana wallet you control to review and sign this swap.</p>
-      <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
-        {connectedSolana.length || localSolanaWallets.length ? 'Choose a wallet' : 'Connect a wallet'}<Wallet size={16} />
-      </button>
-    </div>}
-    {!order && !pending && !selectedLocal && <LocalWalletSetup compact={localSolanaWallets.length > 0} onSaved={record => {
+    {!order && !pending && !selectedLocal && <LocalWalletSetup compact onSaved={record => {
       operation.current?.abort()
       clearQuote()
       setLocalWallets(records => [...records.filter(row => row.id !== record.id), record])
       if (record.solanaAddress) setPayerId(`local:${record.id}`)
-    }} />}
+    }} summary="Create, restore, or import a wallet" />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit"
       onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(!isAuthenticated || busy || pending || !amount.trim())}>
       {busy === 'quote' ? 'Getting quote…' : quoteRejected ? 'Get a fresh quote' : 'Review swap'}<ArrowRight size={16} /></button>}
@@ -2025,7 +2032,7 @@ function Exchange({ services, totals, state, query, setQuery, category, setCateg
     <h2>Marketplace services</h2>
     <p>Choose a service, review its quote, and track payment and delivery. Providers can publish inspection, research, and information tools here.</p>
     <a className="button-secondary exchange-seller-link" href={`${PRIVATEPAY_ORIGIN}/sellers`} target="_blank" rel="noopener noreferrer">Open seller workspace <ExternalLink size={15} aria-hidden="true" /></a>
-  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'JSON input'}</span></div><div className="service-run-grid"><div>{selected.id?.startsWith('verify.') ? <VerificationInputEditor service={selected} value={inputText} onChange={setInputText} /> : <><label className="service-json-label"><FileJson size={14} /> Service input JSON<textarea value={inputText} onChange={event => setInputText(event.target.value)} spellCheck={false} /></label><p className="service-schema-hint">The selected marketplace service receives this JSON. Use the published input fields and leave out recovery phrases and private keys.</p></>}</div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
+  </div><div className="exchange-orbit"><div className="exchange-orbit-ring ring1" /><div className="exchange-orbit-ring ring2" /><div className="exchange-core"><Mark size={42} /></div><div className="orbit-token token-a"><ShieldCheck size={15} /></div><div className="orbit-token token-b"><Command size={15} /></div><div className="orbit-token token-c"><Activity size={15} /></div></div></section><div className="catalog-toolbar"><div className="catalog-count"><span className="eyebrow-dot" /><b>{state === 'live' ? totals.capabilities : '—'}</b> capabilities {state === 'live' && <small>({totals.paid} paid · {totals.free} free){totals.paymentService && ' · PrivatePAY payment service'}</small>} <button className="refresh-inline" onClick={refresh}><RefreshCw size={13} /> Refresh</button></div><div className="catalog-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Describe what you need or filter services" /></div><div className="category-scroll">{categories.map(tab => <button key={tab} className={tab === category ? 'chosen' : ''} onClick={() => setCategory(tab)}>{tab}</button>)}</div></div>{selected && <section className="service-detail card-surface"><div className="service-detail-head"><div><span className="small-label">SELECTED LIVE CAPABILITY</span><h2>{selected.title ?? selected.name ?? selected.id}</h2><p>{selected.summary ?? selected.description ?? 'A live marketplace service.'}</p></div><button className="icon-button" onClick={() => setSelectedId(undefined)} aria-label="Close service details"><X size={16} /></button></div><details className="service-detail-advanced"><summary>Service and network details</summary><div className="service-detail-meta"><span><b>{selected.id}</b> · {selected.category ?? 'PDAO service'}</span><span>{terms?.label}</span><span>{selected.status}</span><span>Target networks: {catalogNetworks(selected).targets}</span><span>Payment network: {catalogNetworks(selected).payment}</span><span>{selected.input ?? 'Structured input'}</span></div></details><div className="service-run-grid"><div>{selected.id?.startsWith('verify.') ? <VerificationInputEditor service={selected} value={inputText} onChange={setInputText} /> : <ServiceInputEditor service={selected} value={inputText} onChange={setInputText} />}</div><div className="service-run-side"><div className="service-run-note"><ShieldCheck size={16} /><span><b>{sellerService ? 'Seller listing' : paid ? 'Quote first' : canRun ? 'Read-only execution' : 'Price unavailable'}</b><small>{sellerService ? supportedSeller ? 'Registered seller. Review the exact buyer total, Exchange fees, and seller proceeds before payment.' : 'This listing is outside the supported Solana Mainnet USDC checkout.' : paid ? 'Review the exact quote and selected payer before approving payment.' : canRun ? 'Run this capability without a payment.' : 'Refresh the catalog to check current pricing before running this capability.'}</small></span></div></div></div></section>}
     <ExchangePurchases key={accountScope} accountScope={accountScope} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} inputText={inputText}
       service={selected?.id && canRun ? { id: selected.id, title: selected.title ?? selected.name ?? selected.id, kind: paid ? 'paid' : 'free',
         inputSchema: selected.input_schema,
@@ -2038,7 +2045,7 @@ function ServiceCard({ service, onSelect }: { service: Service; onSelect: (servi
   const terms = catalogPrice(service)
   const networks = catalogNetworks(service)
   const href = paymentService ? undefined : catalogPublicLink(service.public_url)
-  return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><code>{service.id ?? 'agent.service'}</code><h3>{title}</h3><p>{paymentService ? 'Prepare a private payment using the x402 HTTP protocol.' : service.summary ?? service.description ?? 'A live marketplace service.'}</p></button><div className="service-card-networks"><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
+  return <article className="service-card card-surface"><button className="service-card-main" onClick={() => onSelect(service)}><div className="service-card-top"><span className="service-icon"><Command size={20} /></span><span className="service-category">{paymentService ? 'Payment service' : service.category ?? 'PDAO service'}</span></div><h3>{title}</h3><p>{paymentService ? 'Pay a merchant request with a protected payment.' : service.summary ?? service.description ?? 'A marketplace service.'}</p></button><details className="service-card-details"><summary>Service details</summary><div className="service-card-networks"><span>Service: {service.id ?? 'PDAO service'}</span><span>Target networks: {networks.targets}</span><span>Payment network: {networks.payment}</span>{service.status && <span>{service.status}</span>}</div></details><div className="service-card-footer"><span><b>{terms.label}</b></span><div className="service-card-actions"><button className="service-card-link" onClick={() => onSelect(service)} aria-label={paymentService ? 'Open PrivatePAY payments' : `Open ${title}`}><ArrowRight size={15} /></button>{href ? <a className="service-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`View public ${title}`}><ArrowUpRight size={17} /></a> : null}</div></div></article>
 }
 
 function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, accountScope, openOnDeviceTools, openPrivateBalance, initialSendDraft, onSignInForImport, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnectExternal, onRescanWallets }: {
@@ -2180,13 +2187,11 @@ function ReceiveAddresses({ records, connectedWallets, onToast }: { records: Wal
   const addresses = [
     ...records.flatMap(record => [
       ...(record.solanaAddress ? [{ id: `local-sol-${record.id}`, name: 'PDAO Wallet', network: 'Solana', address: record.solanaAddress }] : []),
-      ...(record.evmAddress ? (['Ethereum Mainnet', 'Base Mainnet', 'Arbitrum One'] as const).map(network => ({
-        id: `local-evm-${network}-${record.id}`, name: 'PDAO Wallet', network, address: record.evmAddress,
-      })) : []),
+      ...(record.evmAddress ? [{ id: `local-evm-${record.id}`, name: 'PDAO Wallet', network: 'Ethereum · Base · Arbitrum', address: record.evmAddress }] : []),
     ]),
     ...connectedWallets.map(wallet => ({ id: wallet.id, name: wallet.name, network: externalWalletNetwork(wallet), address: wallet.address })),
   ]
-  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE ASSETS</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Public deposit addresses</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Use the address for its matching network only. Your EVM address is shared across Ethereum, Base, and Arbitrum; confirm the sender selects the exact network. Never share a recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
+  return <section id="receive-assets" className="receive-addresses card-surface"><div className="section-card-heading"><div><span className="small-label">RECEIVE</span><h2 id="portfolio-wallet-receive" tabIndex={-1}>Receive assets</h2></div><span className="heading-icon"><ArrowDownLeft size={17} /></span></div><p>Choose the matching network when sending. Your EVM address works on Ethereum, Base, and Arbitrum. Never share your recovery phrase or private key.</p>{addresses.length ? <div className="receive-address-list">{addresses.map(item => <article key={item.id}><span><b>{item.name}</b><small>{item.network}</small></span><PublicWalletAddress address={item.address} label={`${item.name} ${item.network}`} onToast={onToast} /></article>)}</div> : <div className="holdings-message">Create or connect a wallet to display a receive address.</div>}</section>
 }
 
 function externalWalletNetwork(wallet: ConnectedExternalWallet) {

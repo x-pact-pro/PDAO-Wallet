@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
-import { validateServiceInput } from './lib/exchangeCatalog'
+import { serviceInputMessage, validateServiceInput } from './lib/exchangeCatalog'
 import { formatUsdc, PRIVATEPAY_ORIGIN } from './lib/privatepay'
 import ExchangeJobPrivatePay from './ExchangeJobPrivatePay'
 import {
@@ -62,6 +62,8 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const currentWallets = useRef(connectedWallets)
   const serviceId = service?.id
   const inputError = service ? validateServiceInput(service.inputSchema, inputText) : undefined
+  const inputMessage = serviceInputMessage(serviceId, inputText, inputError)
+  const inputMessageIsError = inputMessage?.startsWith('Check ') ?? false
   const purchase = purchases.find(item => item.jobId === activeId)
   const observed = purchase ? observations[purchase.jobId] : undefined
   const external = connectedWallets.filter(canSign)
@@ -349,12 +351,14 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       <button type="button" className="text-action" disabled={!!activity} onClick={onOpenWallets}>Open Wallets</button>
     </div>}
     {service && usePrivatePay && <>
-      {inputError && <p role="alert" className="form-error">{inputError}</p>}
+      {inputMessage && <p role={inputMessageIsError ? 'alert' : 'status'}
+        className={`service-input-notice ${inputMessageIsError ? 'is-invalid' : 'is-guidance'}`}>{inputMessage}</p>}
       <ExchangeJobPrivatePay key={`${accountScope}:${service.id}`} service={service} inputText={inputText} inputError={inputError}
         accountScope={accountScope} payer={payer ?? ''} signerId={payerId} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />
     </>}
     {service && !usePrivatePay && <div className="service-run-side">
-      {inputError && <p role="alert" className="form-error">{inputError}</p>}
+      {inputMessage && <p role={inputMessageIsError ? 'alert' : 'status'}
+        className={`service-input-notice ${inputMessageIsError ? 'is-invalid' : 'is-guidance'}`}>{inputMessage}</p>}
       {pendingSameService ? <button className="button-secondary" type="button" disabled={!!activity}
         onClick={() => check(pendingSameService)}>Check original {service.title} job</button>
         : (!service.seller || sellerAvailable === true) && <button className="button-primary" type="button" onClick={start}
@@ -371,7 +375,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     </select></label>}
     {purchase && <div className="service-job-status">
       <h3>{purchase.serviceId}</h3>
-      <code>{purchase.jobId}</code>
+      <details className="service-purchase-details"><summary>Payment details</summary><code>{purchase.jobId}</code>
       {purchase.quote && <div className="mandate-terms"><dl>
         <div>
         <dt>{sellerQuote ? 'Buyer total to Exchange treasury' : 'Exact service price'}</dt><dd>{formatUsdc(purchase.quote.units)} USDC</dd>
@@ -396,6 +400,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         <dt>Quote expires</dt><dd>{new Date(purchase.quote.expiresAt).toLocaleString()}</dd>
         </div>
       </dl></div>}
+      </details>
       {isPayable && canMutateSeller && <div className="service-run-side">
         <p>{sellerQuote ? 'You send one public USDC transfer to the Exchange treasury. Exchange handles the seller payout separately.' :
           'Solana records this USDC payment publicly.'}</p>

@@ -1,5 +1,6 @@
 import {
-  AddressLookupTableAccount, PublicKey, VersionedTransaction,
+  AddressLookupTableAccount, ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage,
+  VersionedTransaction,
 } from '@solana/web3.js'
 import { describe, expect, it, vi } from 'vitest'
 import { Buffer } from 'buffer'
@@ -16,6 +17,20 @@ const instruction = (programId = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', 
   programId, accounts, data: btoa('\x01'),
 })
 const program = (byte: number) => new PublicKey(new Uint8Array(32).fill(byte)).toBase58()
+const apiInstruction = (ix: TransactionInstruction) => ({
+  programId: ix.programId.toBase58(),
+  accounts: ix.keys.map(({ pubkey, isSigner, isWritable }) => ({ pubkey: pubkey.toBase58(), isSigner, isWritable })),
+  data: btoa(String.fromCharCode(...ix.data)),
+})
+const readU32 = (data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1, true)
+const readU64 = (data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(1, true)
+function mockConnection(overrides: Record<string, unknown> = {}) {
+  return {
+    getAddressLookupTable: vi.fn(),
+    simulateTransaction: vi.fn(async () => ({ value: { err: null, unitsConsumed: 100_000 } })),
+    ...overrides,
+  } as unknown as Parameters<typeof buildJupiterSwapTransaction>[2]
+}
 function build(overrides: Record<string, unknown> = {}) {
   return {
     inputMint: selection.inputMint, outputMint: selection.outputMint, inAmount: '10000',
@@ -32,7 +47,7 @@ function build(overrides: Record<string, unknown> = {}) {
 describe('Jupiter Solana swap build', () => {
   it('assembles provider instructions into a wallet-paid v0 transaction with exact lifetime metadata', async () => {
     const ordered = build({
-      computeBudgetInstructions: [instruction(program(41))],
+      computeBudgetInstructions: [apiInstruction(ComputeBudgetProgram.setComputeUnitLimit({ units: 240_000 })), instruction(program(41))],
       setupInstructions: [instruction(program(42))],
       cleanupInstruction: instruction(program(43)),
       otherInstructions: [instruction(program(44))],
@@ -40,6 +55,7 @@ describe('Jupiter Solana swap build', () => {
     })
     const result = await buildJupiterSwapTransaction(ordered, selection, {
       getAddressLookupTable: vi.fn(),
+      simulateTransaction: vi.fn(),
     })
     const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
     expect(transaction.version).toBe(0)
@@ -48,7 +64,7 @@ describe('Jupiter Solana swap build', () => {
     expect(transaction.message.header.numRequiredSignatures).toBe(1)
     expect(transaction.message.compiledInstructions.map(({ programIdIndex }) =>
       transaction.message.staticAccountKeys[programIdIndex]?.toBase58())).toEqual([
-      program(41), program(42), 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+      ComputeBudgetProgram.programId.toBase58(), program(41), program(42), 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
       program(43), program(44), program(45),
     ])
     expect(result).toMatchObject({
@@ -56,6 +72,31 @@ describe('Jupiter Solana swap build', () => {
       lastValidBlockHeight: 1000, feeBps: 0, signatureFeeLamports: 5000,
       prioritizationFeeLamports: 1_000_000,
     })
+  })
+
+  it('simulates Jupiter pricing at the runtime ceiling and adds a measured 20% compute limit', async () => {
+    const simulateTransaction = vi.fn(async (transaction: VersionedTransaction) => {
+      const instructions = TransactionMessage.decompile(transaction.message).instructions
+      const temporaryLimit = instructions.find(ix => ix.programId.equals(ComputeBudgetProgram.programId) && ix.data[0] === 2)
+      expect(temporaryLimit && readU32(temporaryLimit.data)).toBe(1_400_000)
+      return { value: { err: null, unitsConsumed: 123_456 } }
+    })
+    const result = await buildJupiterSwapTransaction(build({
+      computeBudgetInstructions: [apiInstruction(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 7_500 }))],
+    }), selection, mockConnection({ simulateTransaction }))
+    const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
+    const instructions = TransactionMessage.decompile(transaction.message).instructions
+    const limit = instructions.find(ix => ix.programId.equals(ComputeBudgetProgram.programId) && ix.data[0] === 2)
+    const price = instructions.find(ix => ix.programId.equals(ComputeBudgetProgram.programId) && ix.data[0] === 3)
+    expect(simulateTransaction).toHaveBeenCalledOnce()
+    expect(limit && readU32(limit.data)).toBe(148_148)
+    expect(price && readU64(price.data)).toBe(7_500n)
+  })
+
+  it('stops the build when the preliminary compute simulation fails', async () => {
+    const simulateTransaction = vi.fn(async () => ({ value: { err: { InstructionError: [0, 'ComputationalBudgetExceeded'] }, unitsConsumed: 0 } }))
+    await expect(buildJupiterSwapTransaction(build(), selection, mockConnection({ simulateTransaction })))
+      .rejects.toThrow(/safe network simulation/)
   })
 
   it('verifies returned lookup table addresses against the active on-chain table', async () => {
@@ -75,7 +116,7 @@ describe('Jupiter Solana swap build', () => {
         { pubkey: payer.toBase58(), isSigner: true, isWritable: true },
         ...addresses.slice(0, 10).map(address => ({ pubkey: address.toBase58(), isSigner: false, isWritable: true })),
       ]),
-    }), selection, { getAddressLookupTable })
+    }), selection, mockConnection({ getAddressLookupTable }))
     const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
     expect(getAddressLookupTable).toHaveBeenCalledWith(key, { commitment: 'confirmed' })
     expect(transaction.message.version).toBe(0)
@@ -89,9 +130,7 @@ describe('Jupiter Solana swap build', () => {
     ['bad block height', { blockhashWithMetadata: { blockhash: blockhashBytes, lastValidBlockHeight: 0 } }],
     ['invalid instruction data', { swapInstruction: { ...instruction(), data: 'not-base64' } }],
   ])('rejects a build with %s before it can be reviewed', async (_label, override) => {
-    await expect(buildJupiterSwapTransaction(build(override), selection, {
-      getAddressLookupTable: vi.fn(),
-    })).rejects.toThrow()
+    await expect(buildJupiterSwapTransaction(build(override), selection, mockConnection())).rejects.toThrow()
   })
 
   it('rejects lookup table data that is not an on-chain prefix', async () => {
@@ -107,7 +146,7 @@ describe('Jupiter Solana swap build', () => {
     })
     await expect(buildJupiterSwapTransaction(build({
       addressesByLookupTableAddress: { [key.toBase58()]: [foreignAddress.toBase58()] },
-    }), selection, { getAddressLookupTable: vi.fn(async () => ({ context: { slot: 1n }, value: table })) }))
+    }), selection, mockConnection({ getAddressLookupTable: vi.fn(async () => ({ context: { slot: 1n }, value: table })) })))
       .rejects.toThrow(/differs from the active Solana table/)
   })
 })

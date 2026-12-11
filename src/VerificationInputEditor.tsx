@@ -30,20 +30,40 @@ export default function VerificationInputEditor({ service, value, onChange }: {
   const supported = service.supported_target_networks?.filter(network => network in NETWORK_LABELS) ?? Object.keys(NETWORK_LABELS)
   const networks = supported.length ? supported : ['solana-mainnet-beta']
   const allowsRecords = service.id === 'verify.basic'
-  const [mode, setMode] = useState<InputMode>('asset')
-  const [network, setNetwork] = useState(networks.includes('solana-mainnet-beta') ? 'solana-mainnet-beta' : networks[0]!)
-  const [address, setAddress] = useState('')
-  const [recordText, setRecordText] = useState('{}')
+  const initialInput = parseObject(value) ?? {}
+  const initialRecord = allowsRecords && isObject(initialInput.record) ? initialInput.record : undefined
+  const initialRecordEntries = Object.entries(initialRecord ?? {})
+  const [mode, setMode] = useState<InputMode>(initialRecord ? 'record' : 'asset')
+  const [network, setNetwork] = useState(typeof initialInput.network === 'string' && networks.includes(initialInput.network)
+    ? initialInput.network : networks.includes('solana-mainnet-beta') ? 'solana-mainnet-beta' : networks[0]!)
+  const [address, setAddress] = useState(typeof initialInput.mint === 'string' ? initialInput.mint
+    : typeof initialInput.asset === 'string' ? initialInput.asset : '')
+  const [recordText, setRecordText] = useState(initialRecord ? JSON.stringify(initialRecord, null, 2) : '{}')
+  const [recordLabel, setRecordLabel] = useState(initialRecordEntries.length === 1 && typeof initialRecordEntries[0]![1] === 'string'
+    ? initialRecordEntries[0]![0] : 'evidence')
+  const [recordDetails, setRecordDetails] = useState(initialRecordEntries.length === 1 && typeof initialRecordEntries[0]![1] === 'string'
+    ? initialRecordEntries[0]![1] as string : '')
+  const [advancedRecord, setAdvancedRecord] = useState(false)
 
   useEffect(() => {
     const input = parseObject(value)
     if (!input) return
-    const hasRecord = isObject(input.record)
-    setMode(allowsRecords && hasRecord ? 'record' : 'asset')
+    const record = isObject(input.record) ? input.record : undefined
+    setMode(allowsRecords && record ? 'record' : 'asset')
     const nextNetwork = typeof input.network === 'string' && networks.includes(input.network) ? input.network : networks[0]!
     setNetwork(nextNetwork)
     setAddress(typeof input.mint === 'string' ? input.mint : typeof input.asset === 'string' ? input.asset : '')
-    if (hasRecord) setRecordText(JSON.stringify(input.record, null, 2))
+    if (record) {
+      const entries = Object.entries(record)
+      setRecordText(JSON.stringify(record, null, 2))
+      if (entries.length === 1 && typeof entries[0]![1] === 'string') {
+        setRecordLabel(entries[0]![0])
+        setRecordDetails(entries[0]![1] as string)
+      } else {
+        setRecordLabel('evidence')
+        setRecordDetails('')
+      }
+    }
   }, [allowsRecords, networks.join(','), value])
 
   function updateAsset(nextAddress: string, nextNetwork = network) {
@@ -52,7 +72,7 @@ export default function VerificationInputEditor({ service, value, onChange }: {
     delete next.record
     delete next.mint
     delete next.asset
-    next[nextNetwork === 'solana-mainnet-beta' ? 'mint' : 'asset'] = nextAddress
+    if (nextAddress.trim()) next[nextNetwork === 'solana-mainnet-beta' ? 'mint' : 'asset'] = nextAddress
     onChange(JSON.stringify(next, null, 2))
   }
 
@@ -69,7 +89,6 @@ export default function VerificationInputEditor({ service, value, onChange }: {
     } else {
       const nextNetwork = networks.includes(network) ? network : networks[0]!
       input.network = nextNetwork
-      input[nextNetwork === 'solana-mainnet-beta' ? 'mint' : 'asset'] = ''
     }
     onChange(JSON.stringify(input, null, 2))
   }
@@ -84,6 +103,18 @@ export default function VerificationInputEditor({ service, value, onChange }: {
     delete input.mint
     delete input.asset
     input.record = parsed
+    onChange(JSON.stringify(input, null, 2))
+  }
+
+  function updateSimpleRecord(label: string, details: string) {
+    const input = parseObject(value) ?? {}
+    delete input.network
+    delete input.mint
+    delete input.asset
+    const key = label.trim() || 'evidence'
+    const record = details.trim() ? { [key]: details.trim() } : {}
+    input.record = record
+    setRecordText(JSON.stringify(record, null, 2))
     onChange(JSON.stringify(input, null, 2))
   }
 
@@ -105,13 +136,25 @@ export default function VerificationInputEditor({ service, value, onChange }: {
       }}>
         {networks.map(id => <option key={id} value={id}>{NETWORK_LABELS[id] ?? id}</option>)}
       </select></label>
-      <label>{solana ? 'Token mint address' : 'Contract address'}<input type="text" inputMode="text" autoCapitalize="off" autoCorrect="off"
-        spellCheck={false} autoComplete="off" required pattern={addressPattern} value={address}
-        placeholder={solana ? 'Paste the public Solana mint address' : 'Paste the public contract address'}
+      <label>{solana ? 'Token address' : 'Contract address'}<input type="text" inputMode="text" autoCapitalize="off" autoCorrect="off"
+        spellCheck={false} autoComplete="off" required pattern={addressPattern} aria-invalid={Boolean(address && !new RegExp(`^${addressPattern}$`).test(address))} value={address}
+        placeholder={solana ? 'Paste the public token address' : 'Paste the public contract address'}
         onChange={event => { setAddress(event.target.value); updateAsset(event.target.value) }} /></label>
-      <p className="verification-input-help">Use the exact public address on this network. The quote is prepared after the address is valid.</p>
-    </div> : <label className="verification-record-field">Evidence record JSON<textarea value={recordText} onChange={event => editRecord(event.target.value)} spellCheck={false}
-      aria-describedby="verification-record-help" /></label>}
-    {mode === 'record' && <p id="verification-record-help" className="verification-input-help">Basic verification records a digest of the JSON you provide. It does not independently confirm external claims or fetch links. Do not include private keys or recovery phrases.</p>}
+      <p className="verification-input-help">Paste the public address of the token or contract you want checked.</p>
+    </div> : <div className="verification-record-simple">
+      <label>Evidence label<input value={recordLabel} maxLength={80} placeholder="e.g. source" onChange={event => {
+        setRecordLabel(event.target.value)
+        updateSimpleRecord(event.target.value, recordDetails)
+      }} /></label>
+      <label>Evidence details<textarea value={recordDetails} maxLength={4000} placeholder="Add the public details you want to record" onChange={event => {
+        setRecordDetails(event.target.value)
+        updateSimpleRecord(recordLabel, event.target.value)
+      }} /></label>
+      <details className="verification-record-advanced" open={advancedRecord} onToggle={event => setAdvancedRecord(event.currentTarget.open)}>
+        <summary>Advanced JSON</summary>
+        <textarea value={recordText} onChange={event => editRecord(event.target.value)} spellCheck={false} aria-label="Advanced evidence JSON" />
+      </details>
+      <p id="verification-record-help" className="verification-input-help">This records the details you provide. It does not independently verify claims or visit links. Never include private keys or recovery phrases.</p>
+    </div>}
   </div>
 }

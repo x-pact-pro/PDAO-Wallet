@@ -19,11 +19,10 @@ export function SwapRecoveryHistory({ storageKey, currentSignature }: { storageK
   const previous = history.filter(receipt => receipt.signature !== currentSignature)
   if (unreadable) return <p role="alert">Saved swap history is unavailable.</p>
   if (!previous.length) return null
-  return <details><summary>Previously unresolved swaps ({previous.length})</summary>
+  return <details className="swap-recovery-history"><summary>Previous swaps · check before trading again ({previous.length})</summary>
     <ul>{previous.map(receipt => <li key={receipt.signature}>
-      <a href={`https://solscan.io/tx/${receipt.signature}`} target="_blank" rel="noopener noreferrer">
-        Check original transaction <bdi>{receipt.signature}</bdi>
-      </a>
+      <a href={`https://solscan.io/tx/${receipt.signature}`} target="_blank" rel="noopener noreferrer">Check previous swap</a>
+      <details className="swap-recovery-reference"><summary>Transaction reference</summary><code>{receipt.signature}</code></details>
       <SwapReceiptDetails receipt={receipt} />
     </li>)}</ul></details>
 }

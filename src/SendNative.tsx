@@ -80,6 +80,14 @@ const networkName = (network: NativeNetwork) => network === 'solana' ? 'Solana M
     : network === 'robinhood' ? 'Robinhood Chain' : network === 'arc' ? 'Arc Mainnet' : 'Ethereum Mainnet'
 const transferNetwork = (chain: NativeChain, network?: NativeNetwork): NativeNetwork => network ?? (chain === 'solana' ? 'solana' : 'ethereum')
 const evmTransferNetwork = (network: NativeNetwork) => network === 'solana' ? 'ethereum' : network
+const shortAddress = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)}`
+function sendUserError(message: string) {
+  if (/insufficient funds|insufficientfunds|not enough/i.test(message)) return 'This wallet may not have enough funds for the amount and network fee.'
+  if (/wrong network|chain.?id|network mismatch/i.test(message)) return 'The selected wallet is on a different network. Switch networks and review again.'
+  if (/declined|rejected by user/i.test(message)) return 'The wallet declined this transfer.'
+  if (/invalid.*(address|recipient)|recipient.*invalid/i.test(message)) return 'Check the recipient address and try again.'
+  return 'We couldn’t complete this step. Review the details and try again.'
+}
 
 export function SendNative({ records, connectedWallets, initialDraft }: {
   records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[]; initialDraft?: NativeSendDraft
@@ -377,28 +385,32 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       {!initialDraft && <label className="send-field">Network<select disabled={disabled} value={network} onChange={event => {
         invalidate(); setAccountId(''); setNetwork(event.target.value as NativeNetwork)
       }}>
-        <option value="solana">Solana Mainnet · SOL</option><option value="ethereum">Ethereum Mainnet · ETH</option>
-        <option value="base">Base Mainnet · ETH</option><option value="arbitrum">Arbitrum One · ETH</option>
-        <option value="robinhood">Robinhood Chain · ETH</option><option value="arc">Arc Mainnet · USDC</option>
+        <optgroup label="Popular"><option value="solana">Solana · SOL</option><option value="ethereum">Ethereum · ETH</option>
+          <option value="base">Base · ETH</option><option value="arbitrum">Arbitrum · ETH</option></optgroup>
+        <optgroup label="More networks"><option value="robinhood">Robinhood · ETH</option><option value="arc">Arc · USDC</option></optgroup>
       </select></label>}
-      <label className="send-field">From wallet<select disabled={disabled} value={selected?.id ?? ''} onChange={event => selectAccount(event.target.value)}>
+      <label className="send-field">Wallet<select disabled={disabled} value={selected?.id ?? ''} onChange={event => selectAccount(event.target.value)}>
         {!selected && <option value="" disabled>Select a wallet</option>}
         {accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.address.slice(0, 6)}…{item.address.slice(-4)}</option>)}
       </select></label>
-      <label className="send-field">Recipient address<input disabled={disabled} maxLength={64} value={recipient} onChange={event => { invalidate(); setRecipient(event.target.value) }} placeholder={network === 'solana' ? 'Solana address' : '0x…'} autoComplete="off" spellCheck={false} /></label>
+      <label className="send-field">Recipient<input disabled={disabled} maxLength={64} value={recipient} onChange={event => { invalidate(); setRecipient(event.target.value) }} placeholder="Paste a public address" autoComplete="off" spellCheck={false} /></label>
       <label className="send-field">Amount ({network === 'solana' ? 'SOL' : network === 'arc' ? 'USDC' : 'ETH'})<input disabled={disabled} maxLength={80} inputMode="decimal" value={amount} onChange={event => { invalidate(); setAmount(event.target.value) }} placeholder="0.00" /></label>
       {currentReview ? <div className="send-review">
+        <b className="send-review-title">Review transfer</b>
         <span>Network <b>{networkName(transferNetwork(currentReview.chain, currentReview.intent.network))}</b></span>
-        <span>Sender <code>{currentReview.intent.from}</code></span>
-        <span>Amount <b>{nativeAmountLabel(currentReview.chain, currentReview.intent.units, evmTransferNetwork(currentReview.intent.network ?? 'ethereum'))}</b></span>
-        <span>Recipient <code>{currentReview.intent.to}</code></span>
-        <span>{currentReview.chain === 'evm' ? 'Maximum network fee' : 'Network fee'} <b>{nativeFeeLabel(currentReview.chain, currentReview.feeUnits, evmTransferNetwork(currentReview.intent.network ?? 'ethereum'))}</b></span>
-        <span>Maximum total debit <b>{nativeMaximumDebitLabel(currentReview)}</b></span>
+        <span>You send <b>{nativeAmountLabel(currentReview.chain, currentReview.intent.units, evmTransferNetwork(currentReview.intent.network ?? 'ethereum'))}</b></span>
+        <span>To <b title={currentReview.intent.to}>{shortAddress(currentReview.intent.to)}</b></span>
+        <span>Network fee (up to) <b>{nativeFeeLabel(currentReview.chain, currentReview.feeUnits, evmTransferNetwork(currentReview.intent.network ?? 'ethereum'))}</b></span>
+        <span>Total (up to) <b>{nativeMaximumDebitLabel(currentReview)}</b></span>
+        <details className="send-address-details"><summary>Check full addresses</summary>
+          <span>From <code dir="ltr">{currentReview.intent.from}</code></span>
+          <span>To <code dir="ltr">{currentReview.intent.to}</code></span>
+        </details>
         {selected?.external?.chain === 'evm' && <small>Check the amount, recipient and fee limit in your wallet’s approval screen.</small>}
         {selected?.local && !localWalletUnlocked && <div className="send-unlock">
           <label className="send-field">Unlock PDAO Wallet on this device<input disabled={disabled} type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>
           <button type="button" className="button-secondary" disabled={disabled || !passphrase} onClick={() => void unlockSelectedWallet()}>Unlock once</button>
-          <small>Unlock stays in memory until five minutes of inactivity or page close. You still approve each transfer here.</small>
+          <small>Unlock lasts up to five minutes. Review and approve each transfer.</small>
         </div>}
         {selected?.local && localWalletUnlocked && <small role="status">Wallet unlocked on this device. Review and approve this transfer below.</small>}
         <button className="button-primary" onClick={send} disabled={disabled || Boolean(selected?.local && !localWalletUnlocked)}>Sign and send <ArrowUpRight size={15} /></button>
@@ -408,28 +420,29 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       </button>}
     </>}
     {pending && <div className={status === 'confirmed' ? 'send-success' : 'send-review'} role="status" aria-live="polite">
-      <b>{status === 'confirmed' ? `Transfer confirmed on ${networkName(pendingNetwork!)}` : status === 'failed' ? `Transfer failed on ${networkName(pendingNetwork!)}`
-        : status === 'expired-unverified' ? 'Solana blockhash expired. Transfer outcome remains unverified.'
-        : pending.acknowledged ? `Submitted to ${networkName(pendingNetwork!)}. Awaiting confirmation.` : 'Submission outcome is unknown.'}</b>
+      <b>{status === 'confirmed' ? 'Transfer complete' : status === 'failed' ? 'Transfer failed. Network fees may still apply.'
+        : status === 'expired-unverified' ? 'Transfer status is not confirmed. Check your wallet activity before trying again.'
+        : pending.acknowledged ? 'Transfer submitted. Waiting for confirmation.' : 'Transfer status is not confirmed. Check your wallet activity before trying again.'}</b>
       <span>{networkName(pendingNetwork!)} · {nativeAmountLabel(pending.chain, BigInt(pending.units), evmTransferNetwork(pendingNetwork!))}</span>
-      <span>From <code>{pending.from}</code></span><span>Recipient <code>{pending.to}</code></span>
-      {observation.inclusionHeight && <span>{pending.chain === 'solana' ? 'Confirmed slot' : 'Mined block'} <b>{observation.inclusionHeight}</b></span>}
-      {pending.feeUnits !== undefined && <span>Reviewed network fee {pending.chain === 'evm' ? 'limit ' : ''}<b>{nativeFeeLabel(pending.chain, BigInt(pending.feeUnits), evmTransferNetwork(pendingNetwork!))}</b></span>}
-      {observation.actualFeeUnits !== undefined && <span>Fee charged <b>{nativeFeeLabel(pending.chain, observation.actualFeeUnits, evmTransferNetwork(pendingNetwork!))}</b>
-        {pending.feeUnits !== undefined && observation.actualFeeUnits > BigInt(pending.feeUnits) && ' · Exceeds the reviewed fee limit.'}</span>}
-      {pending.reference && <a href={pending.chain === 'solana' ? `https://solscan.io/tx/${pending.reference}` : `${pendingNetwork === 'base' ? 'https://basescan.org' : pendingNetwork === 'arbitrum' ? 'https://arbiscan.io' : pendingNetwork === 'arc' ? 'https://explorer.arc.io' : 'https://etherscan.io'}/tx/${pending.reference}`} target="_blank" rel="noreferrer">{pending.chain === 'solana' ? 'Transaction signature' : 'Transaction hash'} <code style={{ overflowWrap: 'anywhere' }}>{pending.reference}</code> <ExternalLink size={13} /></a>}
+      <details className="send-address-details"><summary>Transfer details</summary>
+        <span>From <code dir="ltr">{pending.from}</code></span><span>To <code dir="ltr">{pending.to}</code></span>
+        {observation.inclusionHeight && <span>{pending.chain === 'solana' ? 'Confirmation' : 'Block'} <b>{observation.inclusionHeight}</b></span>}
+        {pending.feeUnits !== undefined && <span>Reviewed network fee <b>{nativeFeeLabel(pending.chain, BigInt(pending.feeUnits), evmTransferNetwork(pendingNetwork!))}</b></span>}
+        {observation.actualFeeUnits !== undefined && <span>Fee charged <b>{nativeFeeLabel(pending.chain, observation.actualFeeUnits, evmTransferNetwork(pendingNetwork!))}</b>
+          {pending.feeUnits !== undefined && observation.actualFeeUnits > BigInt(pending.feeUnits) && ' · Exceeds the reviewed fee limit.'}</span>}
+      </details>
+      {pending.reference && <a href={pending.chain === 'solana' ? `https://solscan.io/tx/${pending.reference}` : `${pendingNetwork === 'base' ? 'https://basescan.org' : pendingNetwork === 'arbitrum' ? 'https://arbiscan.io' : pendingNetwork === 'arc' ? 'https://explorer.arc.io' : 'https://etherscan.io'}/tx/${pending.reference}`} target="_blank" rel="noreferrer">View transfer <ExternalLink size={13} /></a>}
       {pending.reference && <button type="button" className="button-secondary" onClick={async () => {
         const reference = pending.reference
         if (!reference) return
         try { await navigator.clipboard.writeText(reference); setCopiedReference(reference) }
         catch { setError('Copy unavailable. Select the transaction reference above to copy it.') }
       }}>{copiedReference === pending.reference ? 'Copied' : `Copy transaction ${pending.chain === 'solana' ? 'signature' : 'hash'}`}</button>}
-      {pending.originalReference && <span>Original transaction hash <code style={{ overflowWrap: 'anywhere' }}>{pending.originalReference}</code></span>}
       {status === 'confirmed' || status === 'failed' ? <button className="button-secondary" onClick={nextTransfer} disabled={busy}>Start a new transfer</button> : <>
-        {pending.externalEvm && <label className="send-field">{pending.reference ? 'Replacement hash from your wallet activity' : 'Transaction hash from your wallet activity'}<input value={recoveryHash} onChange={event => setRecoveryHash(event.target.value)} disabled={busy} placeholder="0x…" autoComplete="off" spellCheck={false} /></label>}
+        {pending.externalEvm && <label className="send-field">Transaction ID from wallet activity<input value={recoveryHash} onChange={event => setRecoveryHash(event.target.value)} disabled={busy} placeholder="Paste transaction ID" autoComplete="off" spellCheck={false} /></label>}
         <button className="button-secondary" onClick={() => void run(() => checkStatus(pending, recoveryHash.trim() || undefined))} disabled={busy || (!pending.reference && !recoveryHash.trim())}>Check transaction status</button>
       </>}
     </div>}
-    {(error || storageError) && <p className="send-error" role="alert">{error || storageError}</p>}
+    {(error || storageError) && <div className="send-error" role="alert"><p>{sendUserError(error || storageError)}</p><details><summary>Technical details</summary><code>{error || storageError}</code></details></div>}
   </section>
 }

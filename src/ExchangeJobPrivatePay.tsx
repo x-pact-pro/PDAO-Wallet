@@ -23,6 +23,27 @@ function canReadResult(wallet: ExternalPayer, payer: string) {
 }
 
 type ResultRead = { status: 'reading' } | { status: 'ready'; text: string } | { status: 'error'; message: string }
+export function privateJobUserMessage(value: string) {
+  if (/404|keyed privatepay|hosted first-party checkout/i.test(value))
+    return 'This protected checkout is being updated. Check again shortly.'
+  if (/privatepay_not_ready|503|temporarily unavailable|not ready/i.test(value))
+    return 'Protected payments are temporarily unavailable. Try again shortly.'
+  if (/payer delegation|delegation|shielded USDC/i.test(value))
+    return 'Set up protected USDC for this wallet before continuing.'
+  if (/insufficient.*balance/i.test(value))
+    return 'This wallet does not have enough protected USDC for the service.'
+  if (/expired/i.test(value)) return 'This quote expired. Refresh it to continue.'
+  if (/payer|wallet/i.test(value)) return 'Choose the same Solana wallet that started this checkout.'
+  return 'We couldn’t continue this checkout. Check the saved job or try again.'
+}
+
+function PrivateJobMessage({ value }: { value: string }) {
+  return <div role="status" className="privatepay-user-error">
+    <p>{privateJobUserMessage(value)}</p>
+    <details><summary>More information</summary><code>{value}</code></details>
+  </div>
+}
+
 function PurchasedResult({ job, receiptId, local, external, current }: {
   job: JobPurchase; receiptId: string; local?: WalletRecord; external?: ExternalPayer; current: (expected: JobPurchase) => JobPurchase
 }) {
@@ -269,7 +290,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
   const verifiedReceipt = observation?.receiptId ?? job?.receiptId
   return <section className="service-job-status" aria-label="Job-specific PrivatePAY checkout">
     <h3>PrivatePAY for {service.title}</h3>
-    {capabilityMessage && <p role="status">{capabilityMessage}</p>}
+    {capabilityMessage && <PrivateJobMessage value={capabilityMessage} />}
     {!available && <button type="button" className="text-action" disabled={busy} onClick={checkCapability}>Check PrivatePAY availability</button>}
     {jobs.length > 1 && <label>Saved private jobs<select disabled={busy} value={job?.token ?? ''} onChange={event => setActive(event.target.value)}>
       {jobs.map(item => <option key={item.token} value={item.token}>{item.jobId ?? 'Original creation request'}</option>)}
@@ -331,6 +352,6 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
       </>}
       {job.submitted && !proof && !verifiedReceipt && <p>Check this job for settlement and delivery. If it remains unresolved, give Exchange support the original job ID.</p>}
     </>}
-    <p role="status">{busy ? 'Checking this PrivatePAY job…' : message}</p>
+    {busy ? <p role="status">Checking this payment…</p> : message && <PrivateJobMessage value={message} />}
   </section>
 }

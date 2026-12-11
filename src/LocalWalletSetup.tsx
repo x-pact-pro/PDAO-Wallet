@@ -290,10 +290,11 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     </dialog>, document.body)
 }
 
-export function LocalWalletSetup({ onSaved, onConnect, compact = false }: {
+export function LocalWalletSetup({ onSaved, onConnect, compact = false, summary = 'Use a PDAO wallet' }: {
   onSaved: (record: WalletRecord) => void
   onConnect?: () => void
   compact?: boolean
+  summary?: string
 }) {
   const [action, setAction] = useState<VaultAction | null>(null)
   const controls = <div className="local-wallet-setup">
@@ -303,7 +304,7 @@ export function LocalWalletSetup({ onSaved, onConnect, compact = false }: {
     {onConnect && <button type="button" className="button-secondary" onClick={onConnect}>Connect another wallet</button>}
     {action && <LocalWalletDialog action={action} onSaved={onSaved} onClose={() => setAction(null)} />}
   </div>
-  return compact ? <details className="swap-settings"><summary>Use a PDAO wallet</summary>{controls}</details> : controls
+  return compact ? <details className="swap-settings"><summary>{summary}</summary>{controls}</details> : controls
 }
 
 export default LocalWalletSetup

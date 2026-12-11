@@ -1,5 +1,5 @@
 import {
-  AddressLookupTableAccount, PACKET_DATA_SIZE, PublicKey, TransactionInstruction,
+  AddressLookupTableAccount, ComputeBudgetProgram, PACKET_DATA_SIZE, PublicKey, TransactionInstruction,
   TransactionMessage, VersionedTransaction, type Connection,
 } from '@solana/web3.js'
 import bs58 from 'bs58'
@@ -7,7 +7,9 @@ import { Buffer } from 'buffer'
 import type { SwapSelection } from './jupiterOrder.ts'
 
 type JsonRecord = Record<string, unknown>
-type LookupConnection = Pick<Connection, 'getAddressLookupTable'>
+type LookupConnection = Pick<Connection, 'getAddressLookupTable' | 'simulateTransaction'>
+
+const MAX_COMPUTE_UNITS = 1_400_000
 
 function record(value: unknown): JsonRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
@@ -106,13 +108,43 @@ export async function buildJupiterSwapTransaction(body: unknown, selection: Swap
   const swap = readInstruction(row.swapInstruction, 'swap')
   const cleanup = row.cleanupInstruction == null ? [] : [readInstruction(row.cleanupInstruction, 'cleanup')]
   const tip = row.tipInstruction == null ? [] : [readInstruction(row.tipInstruction, 'tip')]
-  const instructions = [...compute, ...setup, swap, ...cleanup, ...other, ...tip]
+  let instructions = [...compute, ...setup, swap, ...cleanup, ...other, ...tip]
   if (instructions.length > 16) throw new Error('Jupiter swap build contains too many instructions.')
 
   const recentBlockhash = readBlockhash(metadata.blockhash) as unknown as NonNullable<ConstructorParameters<typeof TransactionMessage>[0]['recentBlockhash']>
   const lookupTables = await readLookupTables(row.addressesByLookupTableAddress, connection)
+  const payerKey = canonicalPublicKey(payer, 'wallet payer')
+  const computeBudgetProgram = ComputeBudgetProgram.programId
+  const limits = compute.filter(ix => ix.programId.equals(computeBudgetProgram) && ix.data[0] === 2)
+  if (limits.length > 1) throw new Error('Jupiter returned duplicate compute limits.')
+  if (limits.length === 0) {
+    if (instructions.length >= 16) throw new Error('Jupiter swap build contains too many instructions.')
+    // Jupiter Build intentionally returns a compute-unit price but leaves the limit
+    // to the integrator. Simulate at the runtime maximum, then set a tight, bounded
+    // limit with 20% headroom before the wallet reviews or signs the transaction.
+    const provisional = new VersionedTransaction(new TransactionMessage({
+      payerKey,
+      recentBlockhash,
+      instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: MAX_COMPUTE_UNITS }), ...instructions],
+    }).compileToV0Message(lookupTables))
+    if (provisional.serialize().length > PACKET_DATA_SIZE)
+      throw new Error('Jupiter transaction exceeds Solana packet size.')
+    const simulation = await connection.simulateTransaction(provisional, {
+      commitment: 'confirmed', sigVerify: false, innerInstructions: true,
+    })
+    if (simulation.value.err !== null)
+      throw new Error('The swap could not pass a safe network simulation. Refresh the quote and try again.')
+    const consumed = simulation.value.unitsConsumed
+    const consumedUnits = typeof consumed === 'bigint' ? consumed :
+      typeof consumed === 'number' && Number.isSafeInteger(consumed) ? BigInt(consumed) : 0n
+    if (consumedUnits < 1n || consumedUnits > BigInt(MAX_COMPUTE_UNITS))
+      throw new Error('The swap simulation did not return a valid compute estimate. Refresh the quote and try again.')
+    const limit = Number((consumedUnits * 12n + 9n) / 10n > BigInt(MAX_COMPUTE_UNITS)
+      ? BigInt(MAX_COMPUTE_UNITS) : (consumedUnits * 12n + 9n) / 10n)
+    instructions = [ComputeBudgetProgram.setComputeUnitLimit({ units: limit }), ...instructions]
+  }
   const transaction = new VersionedTransaction(new TransactionMessage({
-    payerKey: canonicalPublicKey(payer, 'wallet payer'),
+    payerKey,
     recentBlockhash,
     instructions,
   }).compileToV0Message(lookupTables))
