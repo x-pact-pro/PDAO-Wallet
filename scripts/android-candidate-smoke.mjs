@@ -387,10 +387,14 @@ async function navigate(click, label, hash) {
   }
 }
 
-export function offlinePrivatePayGuestGate(root = document) {
+export function offlinePrivatePayGuestGate(root = document, diagnostics = false) {
+  if (typeof root === 'boolean') { diagnostics = root; root = document }
   const panel = root.querySelector('.payments-layout')
   const merchant = panel?.querySelector('section[aria-label="External service payment"]')
-  if (!panel || !merchant) return false
+  if (!panel || !merchant) {
+    const checks = { paymentsPanel: Boolean(panel), merchantSection: Boolean(merchant) }
+    return diagnostics ? checks : false
+  }
 
   // Read the native label association without including the text of nested select options.
   const field = (scope, tag, name) => Array.from(scope.querySelectorAll(tag)).find(control =>
@@ -409,20 +413,30 @@ export function offlinePrivatePayGuestGate(root = document) {
   const reviewLink = named(merchant, 'button', 'Review link')
   const rail = panel.querySelector('.payment-rail [role="status"]')
   const retry = named(panel, 'button', 'Check again')
-  if (![service, link].every(available) || !walletTools || walletTools.open) return false
-  if (field(panel, 'select', 'Paying wallet') || service.value !== '' || service.options[0]?.value !== '') return false
-  if (panel.querySelector('details[aria-label="PrivatePAY protected USDC"]')) return false
-  if (!visible(reviewLink) || !reviewLink.disabled || link.value !== '' || link.readOnly) return false
-  if (rail?.textContent !== 'Payment status needs a refresh' || !available(retry)) return false
 
   // The public funding-signature lookup is distinct from a signed checkout or payment receipt.
-  if (panel.querySelector('input[type="password"], .quote-result, .quote-reference, .settlement-step, [role="alert"], '
-    + '[aria-label="Service checkout and orders"], [aria-label="Payment authorization review"], [aria-label="WalletConnect payment status"]')) return false
+  const sensitiveState = panel.querySelector('input[type="password"], .quote-result, .quote-reference, .settlement-step, [role="alert"], '
+    + '[aria-label="Service checkout and orders"], [aria-label="Payment authorization review"], [aria-label="WalletConnect payment status"]')
   const paymentAction = /\b(sign|signed|unlock|approve|verify|verification|proof|quote|checkout|confirm|submit|settle|settlement|receipt)\b/i
   const paymentWorkflow = /^(start (a )?new payment|check (original )?payment status|check status for|review merchant payment|continue to payment)\b/i
   const actions = panel.querySelectorAll('button, [role="button"], a[href], summary, input[type="submit"], input[type="button"]')
-  return !Array.from(actions).some(action => [action.textContent, action.value, action.getAttribute('aria-label')]
+  const paymentActions = Array.from(actions).some(action => [action.textContent, action.value, action.getAttribute('aria-label')]
     .some(name => name && (paymentAction.test(name) || paymentWorkflow.test(name.trim()))))
+  const checks = {
+    serviceChooserAvailable: available(service),
+    merchantLinkAvailable: available(link),
+    walletToolsCollapsed: Boolean(walletTools && !walletTools.open),
+    noPayerChooser: !field(panel, 'select', 'Paying wallet'),
+    noServiceSelected: Boolean(service && service.value === '' && service.options[0]?.value === ''),
+    noProtectedBalancePanel: !panel.querySelector('details[aria-label="PrivatePAY protected USDC"]'),
+    merchantReviewDisabled: Boolean(visible(reviewLink) && reviewLink.disabled),
+    merchantLinkEmpty: Boolean(link && link.value === '' && !link.readOnly),
+    paymentStatusNeedsRefresh: rail?.textContent === 'Payment status needs a refresh',
+    retryAvailable: available(retry),
+    noSensitiveCheckoutState: !sensitiveState,
+    noPaymentActions: !paymentActions,
+  }
+  return diagnostics ? checks : Object.values(checks).every(Boolean)
 }
 
 async function connectInspector(url, timeout = 5000) {
@@ -639,7 +653,10 @@ async function runSmoke() {
       const blank = Array.isArray(pages) ? pages.filter(entry => entry?.type === 'page' && entry.url === 'about:blank').length : null
       console.error('Android guest startup target at failure', JSON.stringify({ ...counts, blank }))
       if (page) {
-        try { await connectInspector(inspectorUrl(port, page), 2500) }
+        try {
+          await connectInspector(inspectorUrl(port, page), 2500)
+          console.error('Android PrivatePAY gate checks', JSON.stringify(await evaluate(offlinePrivatePayGuestGate, true)))
+        }
         catch { console.error('Android guest startup inspection could not connect') }
       }
     }

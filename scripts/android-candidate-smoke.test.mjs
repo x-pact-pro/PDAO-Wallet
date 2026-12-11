@@ -256,6 +256,7 @@ function privatePayGuestFixture() {
 
 test('offline guests can choose a service or review a merchant link without exposing a signer or payment action', () => {
   const view = privatePayGuestFixture()
+  assert.ok(Object.values(offlinePrivatePayGuestGate(view.root, true)).every(Boolean))
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
   view.service.options = [{ value: '' }]
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
