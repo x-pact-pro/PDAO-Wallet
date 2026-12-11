@@ -216,9 +216,19 @@ test('focus diagnostics expose counts and original owner checks without revealin
 function guestControl(selector, textContent, properties = {}) {
   return {
     selector, textContent, value: '', labels: [], disabled: false, visibility: 'visible',
-    getClientRects() { return this.hiddenParent && !this.hiddenParent.open ? [] : [{}] }, closest: () => null,
+    getClientRects: () => [{}],
+    closest(selector) {
+      if (selector !== 'details:not([open])') return null
+      if (this.selector.startsWith('details') && !this.open) return this
+      return this.hiddenParent && !this.hiddenParent.open ? this.hiddenParent : null
+    },
     getAttribute(name) { return name === 'aria-label' ? this.ariaLabel : null },
-    matches(query) { return query.split(', ').includes(this.selector) || (this.disabled && query.includes(':disabled')) },
+    matches(query) {
+      return query.split(', ').includes(this.selector)
+        || (query === 'details' && this.selector.startsWith('details'))
+        || (query === 'summary' && this.selector === 'summary')
+        || (this.disabled && query.includes(':disabled'))
+    },
     ...properties,
   }
 }
@@ -231,16 +241,17 @@ function privatePayGuestFixture() {
   const service = guestField('select', 'Choose what to pay for', { options: [{ value: '' }] })
   const walletTools = guestControl('details.payment-wallet-tools', '', { open: false })
   const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }], hiddenParent: walletTools })
-  const protectedBalance = guestControl('details[aria-label="PrivatePAY protected USDC"]', '', { hiddenParent: walletTools })
+  const protectedBalance = guestControl('details[aria-label="PrivatePAY protected USDC"]', '', { hiddenParent: walletTools, parentElement: walletTools })
   const rail = { textContent: 'Payments are temporarily unavailable' }
   const retry = guestControl('button', 'Check again')
-  const link = guestField('input', 'Merchant payment link', { hiddenParent: null })
+  const link = guestField('input', 'Merchant payment link')
   const reviewLink = guestControl('button', 'Review link', { disabled: true })
-  const merchantSummary = guestControl('summary', 'Other ways to pay')
-  const merchant = guestControl('section[aria-label="Pay a merchant link"]')
+  const merchantOptions = guestControl('details.payment-other-options', '', { open: false })
+  const merchantSummary = guestControl('summary', 'Other ways to pay', { hiddenParent: merchantOptions, parentElement: merchantOptions })
+  link.hiddenParent = merchantOptions
+  const merchant = guestControl('section[aria-label="Pay a merchant link"]', '', { hiddenParent: merchantOptions })
   const merchantControls = [link, reviewLink]
   merchant.querySelectorAll = selector => merchantControls.filter(control => control.matches(selector))
-  const merchantOptions = guestControl('details.payment-other-options', '', { open: false })
   merchantOptions.querySelector = selector => selector === ':scope > summary' ? merchantSummary
     : selector === 'section[aria-label="Pay a merchant link"]' ? merchant : null
   const paymentForm = guestControl('section.payment-form')

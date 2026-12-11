@@ -408,9 +408,13 @@ export function offlinePrivatePayGuestGate(root = document, diagnostics = false)
       node.nodeType === 3 && node.textContent.trim() === name)))
   const named = (scope, selector, name) => Array.from(scope.querySelectorAll(selector)).find(control =>
     (control.getAttribute('aria-label') || control.textContent).trim() === name)
+  const closedDetails = control => control.matches('details')
+    ? control.parentElement?.closest('details:not([open])')
+    : control.closest('details:not([open])')
   const visible = control => control && control.getClientRects().length > 0
     && root.defaultView.getComputedStyle(control).visibility === 'visible'
     && !control.closest('[hidden], [inert], [aria-hidden="true"]')
+    && (!closedDetails(control) || (control.matches('summary') && control.parentElement === closedDetails(control)))
   const available = control => visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
 
   const service = field(paymentForm, 'select', 'Choose what to pay for')
