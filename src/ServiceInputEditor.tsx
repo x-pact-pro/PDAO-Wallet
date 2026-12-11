@@ -6,6 +6,13 @@ import './ServiceInputEditor.css'
 type InputRecord = Record<string, unknown>
 type SchemaField = { title?: unknown; description?: unknown; type?: unknown; enum?: unknown; default?: unknown; format?: unknown }
 
+export function numericInputValue(type: string, raw: string): number | string {
+  if (type === 'integer') return /^-?\d+$/.test(raw) && raw !== '-0' ? Number(raw) : raw
+  if (type !== 'number' || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw) || raw === '-0') return raw
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? parsed : raw
+}
+
 function readObject(value: string): InputRecord {
   try {
     const parsed: unknown = JSON.parse(value)
@@ -78,13 +85,8 @@ export default function ServiceInputEditor({ service, value, onChange }: {
               onChange={event => {
                 const raw = event.target.value
                 if (!raw) { update(name, required.has(name) ? '' : undefined); return }
-                if (type === 'integer') {
-                  if (/^-?\d+$/.test(raw)) update(name, Number(raw))
-                  else update(name, raw)
-                } else if (type === 'number') {
-                  const parsed = Number(raw)
-                  update(name, Number.isFinite(parsed) ? parsed : raw)
-                } else update(name, raw)
+                // Preserve intermediate decimal/sign forms in this controlled field.
+                update(name, type === 'number' || type === 'integer' ? numericInputValue(type, raw) : raw)
               }} />}
           {description && <small>{description}</small>}
         </label>

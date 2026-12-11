@@ -51,6 +51,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const entryLink = initialIntent?.rail === 'walletconnect' && isWalletConnectPayEntryLink(initialIntent.link) ? initialIntent.link : undefined
   const [walletConnectRequest, setWalletConnectRequest] = useState<{ link: string }>()
   const walletConnectLink = walletConnectRequest?.link ?? entryLink
+  const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(entryLink))
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (privateEntry) heading.current?.focus() }, [privateEntry])
   const [merchant, setMerchant] = useState('')
@@ -194,6 +195,9 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const walletConnectPanel = <Suspense fallback={null}><WalletConnectPay key={JSON.stringify([accountScope, walletConnectLink])} accountScope={accountScope} records={wallets} initialLink={walletConnectLink} openRequest={walletConnectRequest}
       onSaved={record => setWallets(rows => [...rows.filter(row => row.id !== record.id), record])}
       connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} /></Suspense>
+  useEffect(() => {
+    if (entryLink || merchant || merchantError || walletConnectRequest) setOtherWaysOpen(true)
+  }, [entryLink, merchant, merchantError, walletConnectRequest])
   return <div className="payments-layout">
     <section className="payment-intro">
       <h2 className="sr-only" ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
@@ -268,32 +272,35 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <p>{paymentUserError(localError || state.error)}</p><details><summary>More information</summary><code>{localError || state.error}</code></details>
       </div>}
       {!serviceId && attempt && <div className="quote-result" aria-live="polite">
-        <div className="quote-result-heading">Previous PrivatePAY checkout</div>
+        <div className="quote-result-heading">Previous protected checkout</div>
         <div className="quote-value">{formatUsdc(attempt.intent.amount)} USDC</div>
-        <div className="quote-reference"><span>Quoted resource</span><code>{attempt.intent.resource}</code></div>
-        <div className="quote-reference"><span>Provider</span><code>{attempt.intent.providerId}</code></div>
         <section className="quote-detail-grid">
-          <div><small>NETWORK</small><b>Solana Mainnet</b></div><div><small>SETTLEMENT</small><b>Private ephemeral rollup</b></div>
-          <div className="quote-recipient"><small>RECIPIENT</small><code>{attempt.intent.recipient}</code><button className="quote-copy" onClick={() => void copyRecipient()}>Copy</button></div>
+          <div><small>NETWORK</small><b>Solana Mainnet</b></div><div><small>PRIVACY</small><b>Protected</b></div>
+          <div className="quote-recipient"><small>MERCHANT RECEIVES</small><code>{attempt.intent.recipient}</code><button className="quote-copy" onClick={() => void copyRecipient()}>Copy</button></div>
         </section>
-        {attempt.requestId && <div className="quote-reference"><span>Request</span><code>{attempt.requestId}</code></div>}
-        {attempt.paymentId && <div className="quote-reference"><span>Payment</span><code>{attempt.paymentId}</code></div>}
+        {(attempt.intent.resource || attempt.requestId || attempt.paymentId || state.retryAt) &&
+          <details className="payment-technical-details"><summary>Support references</summary>
+            {attempt.intent.resource && <div className="quote-reference"><span>Service</span><code>{attempt.intent.resource}</code></div>}
+            {attempt.requestId && <div className="quote-reference"><span>Request reference</span><code>{attempt.requestId}</code></div>}
+            {attempt.paymentId && <div className="quote-reference"><span>Payment reference</span><code>{attempt.paymentId}</code></div>}
+            {state.retryAt && <div className="quote-reference"><span>Next status check</span><code>{new Date(state.retryAt).toLocaleTimeString()}</code></div>}
+          </details>}
         {localPayer && attempt.paymentId && <label className="payment-passphrase">Unlock local wallet<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} autoComplete="current-password" /></label>}
-        {state.stage === 'pending' && <section className="payment-step settlement-step"><p>Settlement is unresolved. Reopen Payments with the same account and payer to check this checkout. Checking status never submits another payment.</p></section>}
-        {state.stage === 'paid' && <section className="payment-step settlement-step"><b>{state.receiptVerified ? 'Receipt verified with the original payer' : 'Payment accepted · provider reports settlement'}</b>
-          <div className="quote-reference"><span>Private receipt reference</span><code>{state.reference}</code></div>
-          <p>{state.receiptVerified ? 'The checkout status matches the reviewed payment terms.' : 'Sign a status message to verify the receipt for this checkout.'}</p>
-          <small>Service fulfillment is unconfirmed. This checkout has no Exchange job attached.</small></section>}
-        {['failed', 'expired'].includes(state.stage) && <p>The authorized status read reports this payment as {state.stage}.</p>}
+        {state.stage === 'pending' && <section className="payment-step settlement-step"><p>Your payment is still processing. Reopen this page with the same account and wallet to check it. Checking status never sends another payment.</p></section>}
+        {state.stage === 'paid' && <section className="payment-step settlement-step"><b>{state.receiptVerified ? 'Payment receipt verified' : 'Payment accepted · receipt check needed'}</b>
+          {state.receiptVerified && <details className="payment-technical-details"><summary>Receipt reference</summary><code>{state.reference}</code></details>}
+          <p>{state.receiptVerified ? 'The confirmed payment matches the terms you reviewed.' : 'Sign a read-only message with the original wallet to confirm this receipt.'}</p>
+          <small>The payment is confirmed; merchant delivery has not been confirmed here.</small></section>}
+        {state.stage === 'failed' && <p>This payment did not complete. Check its status before trying again.</p>}
+        {state.stage === 'expired' && <p>This checkout expired. Check its status before starting another one.</p>}
         {attempt.paymentId && <section className="payment-step">
-          <p>Sign one read-only message with the original payer to check this purchase. Checking status never submits a payment.</p>
+          <p>Approve one read-only message with the original wallet to check this payment. No funds move.</p>
           <button className="button-secondary payment-step-button" disabled={state.busy || Boolean(localPayer && !passphrase)} onClick={() => void checkStatus()}>{state.busy ? 'Working…' : 'Sign to check payment status'}</button>
         </section>}
-        {state.retryAt && <small>Provider retry time: {new Date(state.retryAt).toLocaleTimeString()}</small>}
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
     </section>
-    <details className="payment-other-options" open={Boolean(entryLink || merchant || merchantError)}>
+    <details className="payment-other-options" open={otherWaysOpen} onToggle={event => setOtherWaysOpen(event.currentTarget.open)}>
       <summary>Other ways to pay<ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="payment-other-options-content">
         <section className="merchant-pay-option" aria-label="Pay a merchant link">

@@ -605,6 +605,16 @@ test("generic PrivatePAY x402 endpoint performs verify and settle with a redacte
     assert.match(checkoutRequest.externalReference, /^privatepay-x402-[a-f0-9]{32}$/);
     const challenge = JSON.parse(unpaid.body);
     const paymentRequired = JSON.parse(Buffer.from(unpaid.headers["PAYMENT-REQUIRED"], "base64url").toString("utf8"));
+    const unboundSignature = encodePaymentSignatureHeader({
+      x402Version: 2,
+      resource: paymentRequired.resource,
+      accepted: { ...paymentRequired.accepts[0], extra: { ...paymentRequired.accepts[0].extra, paymentId: "b".repeat(64) } },
+      payload: { transaction: "AQID" },
+    });
+    const unbound = await request("/api/privatepay/x402", "POST", input, { "PAYMENT-SIGNATURE": unboundSignature });
+    assert.equal(unbound.statusCode, 409);
+    assert.equal(JSON.parse(unbound.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
+    assert.deepEqual(calls, []);
     const signature = encodePaymentSignatureHeader({
       x402Version: 2,
       resource: paymentRequired.resource,
@@ -630,6 +640,47 @@ test("generic PrivatePAY x402 endpoint performs verify and settle with a redacte
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("generic PrivatePAY refuses a pending facilitator result bound to a different payment", async () => {
+  const originalFetch = globalThis.fetch;
+  let checkoutRequest;
+  let settleCalls = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.endsWith("/v1/payments")) {
+      checkoutRequest = JSON.parse(init.body || "{}");
+      return new Response(JSON.stringify({ id: "a".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.includes("/v1/x402/payments/") && target.endsWith("/pay")) {
+      const accepted = {
+        scheme: "exact-magicblock",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        amount: "1000",
+        payTo: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+        maxTimeoutSeconds: 60,
+        extra: { paymentId: "a".repeat(64), payer: checkoutRequest.payer, merchantId: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", resource: checkoutRequest.resource, cluster: "mainnet-private", settlement: "ephemeral-rollup", transaction: "AQID" },
+      };
+      return new Response(JSON.stringify({}), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": encodePaymentRequiredHeader({ x402Version: 2, resource: { url: checkoutRequest.resource }, accepts: [accepted] }) } });
+    }
+    if (target.endsWith("/verify"))
+      return new Response(JSON.stringify({ status: "pending", payment_id: "b".repeat(64), retry_after_seconds: 2 }), { status: 202, headers: { "content-type": "application/json" } });
+    if (target.endsWith("/settle")) { settleCalls += 1; return new Response(JSON.stringify({ success: true }), { status: 200 }); }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests();
+    const input = { payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6", resource: "https://agents.example/api/pending-mismatch", provider_id: "provider-1", amount_base_units: "1000" };
+    const unpaid = await request("/api/privatepay/x402", "POST", input);
+    assert.equal(unpaid.statusCode, 402);
+    const required = JSON.parse(Buffer.from(unpaid.headers["PAYMENT-REQUIRED"], "base64url").toString("utf8"));
+    const signature = encodePaymentSignatureHeader({ x402Version: 2, resource: required.resource, accepted: required.accepts[0], payload: { transaction: "AQID" } });
+    const result = await request("/api/privatepay/x402", "POST", input, { "PAYMENT-SIGNATURE": signature });
+    assert.equal(result.statusCode, 502, result.body);
+    assert.equal(JSON.parse(result.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
+    assert.equal(settleCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("generic PrivatePAY x402 recovers a MagicBlock checkout 409 with a fresh challenge", async () => {

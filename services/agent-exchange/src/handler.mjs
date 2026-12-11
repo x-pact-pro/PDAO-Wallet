@@ -48,7 +48,7 @@ import { handleAlibabaSpi } from "./alibaba-marketplace.mjs";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import { configuredQuestIds, createQuestlineClient, participationMessage, readQuestlinePullStatus, validateAndPushQuest, assertSolanaWallet, verifyWalletSignature } from "./questline.mjs";
 import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
-import { readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
+import { persistPrivatePayCheckoutPending, readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -6225,7 +6225,10 @@ async function handle(e) {
       && record.amount_base_units === checkoutBinding.amount_base_units
       && record.request_id === checkoutBinding.request_id
       && record.pdao_selected === checkoutBinding.pdao_selected
-      && record.pdao_fee_base_units === checkoutBinding.pdao_fee_base_units;
+      && record.pdao_fee_base_units === checkoutBinding.pdao_fee_base_units
+      && record.asset === checkoutBinding.asset
+      && record.network === checkoutBinding.network
+      && record.pay_to === checkoutBinding.pay_to;
     const checkoutIdentity = {
       payer: checkoutBinding.payer,
       request_id: checkoutBinding.request_id,
@@ -6233,6 +6236,17 @@ async function handle(e) {
       pdao_fee_base_units: checkoutBinding.pdao_fee_base_units,
     };
     const requestKey = `privatepay_checkout_request_${digest(checkoutIdentity).slice(0, 32)}`;
+    const persistCheckoutPending = (record, state, retryAfterSeconds = 2) => persistPrivatePayCheckoutPending({
+      storage: checkoutStore, requestKey, record, state, retryAfterSeconds, now,
+    });
+    const assertPendingPaymentId = (result, expectedPaymentId) => {
+      const reportedPaymentId = String(result?.payment_id || result?.paymentId || "").trim();
+      if (reportedPaymentId && reportedPaymentId !== expectedPaymentId)
+        throw Object.assign(new Error("MagicBlock returned a pending state for a different checkout"), {
+          statusCode: 502, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH", diagnostic_fields: ["payment_id"],
+        });
+      return expectedPaymentId;
+    };
     const checkoutExpired = (record) => {
       const expiry = record?.checkout_expires_at || record?.expires_at;
       return Boolean(expiry && Date.parse(expiry) <= Date.now());
@@ -6306,8 +6320,10 @@ async function handle(e) {
       let nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: localExpiry, state: "checkout_created", updated_at: now() };
       await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
       await checkoutStore.put("Payments", requestKey, nextBinding);
-      if (checkout.status === "pending")
+      if (checkout.status === "pending") {
+        await persistCheckoutPending(nextBinding, "creating");
         return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: 2 }, 202, { "retry-after": "2" });
+      }
       let challenge;
       try {
         challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: checkout.payment_id });
@@ -6332,8 +6348,10 @@ async function handle(e) {
           nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: retryExpiry, state: "checkout_created", updated_at: now() };
           await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
           await checkoutStore.put("Payments", requestKey, nextBinding);
-          if (checkout.status === "pending")
+          if (checkout.status === "pending") {
+            await persistCheckoutPending(nextBinding, "creating");
             return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: 2 }, 202, { "retry-after": "2" });
+          }
           try {
             challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: checkout.payment_id });
           } catch (retryError) {
@@ -6358,8 +6376,11 @@ async function handle(e) {
           throw error;
         }
       }
-      if (challenge.status === "pending")
+      if (challenge.status === "pending") {
+        const retryAfterSeconds = challenge.retry_after_seconds || 2;
+        await persistCheckoutPending(nextBinding, "creating", retryAfterSeconds);
         return json({ error: "payment_pending", payment_id: checkout.payment_id, status: "pending", retry_after_seconds: challenge.retry_after_seconds || 2 }, 202, { "retry-after": String(challenge.retry_after_seconds || 2) });
+      }
       const providerRequirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
       const mismatchFields = privatePayCheckoutMismatchFields(providerRequirements, requirements.requirements, checkout.payment_id, checkoutBinding.payer);
       if (mismatchFields.length)
@@ -6386,13 +6407,27 @@ async function handle(e) {
     const paymentPayload = decodePrivatePaySignature(paymentSignature);
     const signedPaymentId = String(paymentPayload.accepted?.extra?.paymentId || "").trim();
     const signedPaymentRecord = signedPaymentId ? await checkoutStore.get("Payments", `privatepay_checkout_${signedPaymentId}`) : null;
-    if (signedPaymentRecord && !bindingMatches(signedPaymentRecord))
-      throw Object.assign(new Error("payment signature is not bound to this payer, resource, provider, and amount"), { statusCode: 409, code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH" });
+    const signedRequirements = {
+      resource: paymentPayload.resource,
+      accepts: [paymentPayload.accepted],
+    };
+    const signedMismatchFields = privatePayCheckoutMismatchFields(
+      signedRequirements, requirements.requirements, signedPaymentId, checkoutBinding.payer,
+    );
+    if (!signedPaymentRecord || !bindingMatches(signedPaymentRecord) || signedMismatchFields.length)
+      throw Object.assign(new Error("payment signature is not bound to an active checkout with the same payer and terms"), {
+        statusCode: 409,
+        code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+        diagnostic_fields: signedMismatchFields.length ? signedMismatchFields : ["stored_checkout"],
+      });
     if (signedPaymentRecord?.state === "paid")
       return json({ status: "paid", request_id: requirements.request_id, payment_response: signedPaymentRecord.payment_response, pdao_fee: pdaoFee, provider_visibility: "authenticated_provider_only" }, 200, { "PAYMENT-RESPONSE": encodePaymentResponseHeader(signedPaymentRecord.payment_response) });
     const verification = await privatePayMagicBlockFacilitatorRequest(config, "verify", paymentPayload);
-    if (verification.status === "pending")
-      return json({ error: "privatepay_verification_pending", request_id: requirements.request_id, payment_id: verification.payment_id, status: "pending", retry_after_seconds: verification.retry_after_seconds || 2 }, 202, { "retry-after": String(verification.retry_after_seconds || 2) });
+    if (verification.status === "pending") {
+      const pendingPaymentId = assertPendingPaymentId(verification, signedPaymentId);
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending", verification.retry_after_seconds);
+      return json({ error: "privatepay_verification_pending", request_id: requirements.request_id, payment_id: pendingPaymentId, status: "pending", retry_after_seconds: verification.retry_after_seconds || 2 }, 202, { "retry-after": String(verification.retry_after_seconds || 2) });
+    }
     if (verification.isValid !== true) {
       const reason = verification.invalidReason || verification.reason || verification.error?.code || verification.code;
       console.error(JSON.stringify({ event: "privatepay_verification_rejected", requestId: requirements.request_id,
@@ -6400,10 +6435,15 @@ async function handle(e) {
       return json({ error: "privatepay_payment_invalid", request_id: requirements.request_id, status: "rejected" }, 402);
     }
     const settlement = await privatePayMagicBlockFacilitatorRequest(config, "settle", paymentPayload);
-    if (settlement.status === "pending")
-      return json({ error: "privatepay_settlement_pending", request_id: requirements.request_id, payment_id: settlement.payment_id, status: "pending", retry_after_seconds: settlement.retry_after_seconds || 2 }, 202, { "retry-after": String(settlement.retry_after_seconds || 2) });
-    if (settlement.success !== true)
+    if (settlement.status === "pending") {
+      const pendingPaymentId = assertPendingPaymentId(settlement, signedPaymentId);
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending", settlement.retry_after_seconds);
+      return json({ error: "privatepay_settlement_pending", request_id: requirements.request_id, payment_id: pendingPaymentId, status: "pending", retry_after_seconds: settlement.retry_after_seconds || 2 }, 202, { "retry-after": String(settlement.retry_after_seconds || 2) });
+    }
+    if (settlement.success !== true) {
+      await persistCheckoutPending(signedPaymentRecord, "settlement_pending");
       return json({ error: "privatepay_settlement_unconfirmed", request_id: requirements.request_id, status: "pending" }, 503);
+    }
     const onchainVerification = await verifyPrivatePayMainnetSettlement(config, {
       requestId: requirements.request_id,
       amountBaseUnits: requirements.requirements.accepts[0].amount,
@@ -6411,8 +6451,10 @@ async function handle(e) {
     });
     if (autopilot) {
       const completion = await completePrivatePayAutopilotOperation(config, x402Input.autopilot_policy_id, x402Input.autopilot_operation_id);
-      if (!completion.completed)
+      if (!completion.completed) {
+        await persistCheckoutPending(signedPaymentRecord, "settlement_pending");
         return json({ error: "privatepay_autopilot_accounting_pending", request_id: requirements.request_id, operation_id: x402Input.autopilot_operation_id, status: "pending" }, 503);
+      }
     }
     const paymentResponse = {
       success: true,

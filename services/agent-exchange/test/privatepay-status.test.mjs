@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import nacl from "tweetnacl";
 import { PublicKey } from "@solana/web3.js";
-import { PRIVATEPAY_STATUS_ORIGINS, readPrivatePayCheckoutStatus } from "../src/privatepay-status.mjs";
+import { PRIVATEPAY_STATUS_ORIGINS, persistPrivatePayCheckoutPending, readPrivatePayCheckoutStatus } from "../src/privatepay-status.mjs";
 import { MemoryStore } from "../src/storage.mjs";
 
 process.env.AGENT_EXCHANGE_TEST_MODE = "true";
@@ -81,6 +81,28 @@ test("PrivatePAY pending and expired states are derived without provider calls",
   const expiredResult = await readPrivatePayCheckoutStatus({ storage: testStorage(expired), query: { request_id: requestId, payment_id: paymentId }, authorization: signedAuthorization() });
   assert.equal(expiredResult.statusCode, 200);
   assert.equal(expiredResult.body.status, "expired");
+});
+
+test("a 202 checkout is durably recorded before its signed status is read", async () => {
+  const storage = new MemoryStore();
+  const requestKey = "privatepay_checkout_request_test";
+  await persistPrivatePayCheckoutPending({ storage, requestKey, record: baseRecord, state: "settlement_pending", retryAfterSeconds: 4 });
+  const status = await readPrivatePayCheckoutStatus({
+    storage, query: { request_id: requestId, payment_id: paymentId }, authorization: signedAuthorization(),
+  });
+  assert.equal(status.statusCode, 202);
+  assert.equal(status.body.status, "pending");
+  assert.equal(status.body.retry_after_seconds, 4);
+  assert.equal((await storage.get("Payments", requestKey)).state, "settlement_pending");
+});
+
+test("legacy checkout status never substitutes a different current asset or recipient", async () => {
+  const { asset: _asset, pay_to: _payTo, ...legacy } = baseRecord;
+  await assert.rejects(readPrivatePayCheckoutStatus({
+    storage: testStorage(legacy), query: { request_id: requestId, payment_id: paymentId },
+    authorization: signedAuthorization(),
+    config: { privatePayConfidentialMint: "wrong-asset", privatePayX402PayTo: "wrong-recipient" },
+  }), error => error.statusCode === 503 && error.code === "PRIVATEPAY_STATUS_TERMS_UNAVAILABLE");
 });
 
 test("PrivatePAY status rejects stale, malformed, mismatched, and non-payer authorization", async () => {

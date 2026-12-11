@@ -10,8 +10,6 @@ export const PRIVATEPAY_STATUS_ORIGINS = Object.freeze([
 const PAYMENT_ID = /^[a-f0-9]{64}$/;
 const REQUEST_ID = /^pp_[a-f0-9]{32}$/;
 const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 function notFound() {
   return Object.assign(new Error("PrivatePAY checkout was not found."), { statusCode: 404, code: "PRIVATEPAY_CHECKOUT_NOT_FOUND" });
@@ -54,8 +52,23 @@ function paymentStatus(record, now) {
   return null;
 }
 
+export async function persistPrivatePayCheckoutPending({ storage, requestKey, record, state, retryAfterSeconds = 2, now = Date.now }) {
+  if (!record?.payment_id) return;
+  const pending = {
+    ...record,
+    state,
+    retry_after_seconds: Math.max(1, Math.min(60, Number(retryAfterSeconds) || 2)),
+    updated_at: new Date(now()).toISOString(),
+  };
+  await Promise.all([
+    storage.put("Payments", `privatepay_checkout_${record.payment_id}`, pending),
+    storage.put("Payments", requestKey, pending),
+  ]);
+  return pending;
+}
+
 /** Reads the Exchange-owned checkout record after verifying a short-lived payer message signature. */
-export async function readPrivatePayCheckoutStatus({ storage, query = {}, authorization = "", config = {}, now = Date.now() }) {
+export async function readPrivatePayCheckoutStatus({ storage, query = {}, authorization = "", now = Date.now() }) {
   const requestId = String(query.request_id || "").trim();
   const paymentId = String(query.payment_id || "").trim();
   if (!REQUEST_ID.test(requestId) || !PAYMENT_ID.test(paymentId)) throw notFound();
@@ -90,14 +103,15 @@ export async function readPrivatePayCheckoutStatus({ storage, query = {}, author
     resource: record.resource,
     provider_id: record.provider_id,
     amount_base_units: record.amount_base_units,
-    asset: record.asset || config.privatePayConfidentialMint || USDC,
-    network: record.network || CAIP2,
-    payTo: record.pay_to || config.privatePayX402PayTo || config.privatePayTreasury || config.privatePayPaymentIngress || "",
+    asset: record.asset,
+    network: record.network,
+    payTo: record.pay_to,
     status,
     ...(status === "paid" ? { reference } : {}),
     ...(status === "pending" ? { retry_after_seconds: Number(record.retry_after_seconds) || 2 } : {}),
   };
-  if (![body.resource, body.provider_id, body.amount_base_units, body.payTo].every(value => typeof value === "string" && value.length > 0))
+  if (![body.resource, body.provider_id, body.amount_base_units, body.asset, body.network, body.payTo]
+    .every(value => typeof value === "string" && value.length > 0))
     throw Object.assign(new Error("PrivatePAY checkout terms are incomplete."), { statusCode: 503, code: "PRIVATEPAY_STATUS_TERMS_UNAVAILABLE" });
   return { statusCode: status === "pending" ? 202 : 200, body };
 }

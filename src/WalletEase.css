@@ -172,7 +172,18 @@
     transition: transform .25s ease;
     box-shadow: 20px 0 50px rgb(0 0 0 / 30%);
   }
+  .app-shell.sidebar-collapsed .sidebar { width: 240px; padding-inline: 18px; }
   .app-shell .sidebar.sidebar-open { transform: translateX(0); }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .sidebar-brand { justify-content: flex-start; padding-inline: 8px; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open :is(.sidebar-brand > span, .sidebar-close, .workspace-label, .workspace-select > svg, .nav-group, .nav-link > span, .nav-link > .live-tag, .privacy-card > div, .privacy-card > svg) { display: initial; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .sidebar-close { display: grid; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .nav-group { display: block; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .workspace-select { justify-content: flex-start; margin: 20px 0 25px; padding: 9px 10px; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .nav-link { justify-content: flex-start; padding-inline: 11px; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .sidebar-bottom { display: block; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .privacy-card { width: auto; min-height: 94px; padding: 14px 12px; grid-template-columns: 32px 1fr 16px; justify-items: stretch; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .help-link { justify-content: flex-start; padding: 9px 6px; font-size: 11px; }
+  .app-shell.sidebar-collapsed .sidebar.sidebar-open .help-link > svg:last-child { display: initial; }
   .app-shell .sidebar-close { display: grid; margin-inline-start: auto; }
   .app-shell .scrim {
     position: fixed;
@@ -183,6 +194,7 @@
     backdrop-filter: blur(2px);
   }
   .app-shell .main-area { width: 100%; margin-inline-start: 0; }
+  .app-shell.sidebar-collapsed .main-area { width: 100%; margin-inline-start: 0; }
   .app-shell .topbar { min-height: 62px; padding-inline: 20px; }
   .app-shell .mobile-menu { display: grid; }
   .app-shell .content-wrap { padding: 25px 20px 90px; }

@@ -37,9 +37,9 @@ export function isRegisteredNativeMobileWallet(wallet: Wallet): boolean {
 }
 
 /** The public mobile MWA bridge is supported in Chrome for Android, not arbitrary WebViews. */
-export function supportsWebMobileWalletAdapter(userAgent: string): boolean {
+export function supportsWebMobileWalletAdapter(userAgent: string, isBrave = false): boolean {
   return /Android/i.test(userAgent) && /Chrome\/[\d.]+/i.test(userAgent)
-    && !/(?:;\s*wv\)|\b(?:EdgA|OPR|SamsungBrowser|Firefox|FxiOS|Brave|DuckDuckGo|YaBrowser|Vivaldi)\/)/i.test(userAgent)
+    && !isBrave && !/(?:;\s*wv\)|\b(?:EdgA|OPR|SamsungBrowser|Firefox|FxiOS|Brave|DuckDuckGo|YaBrowser|Vivaldi)\/)/i.test(userAgent)
 }
 
 async function refreshNativeMobileWallets(): Promise<MobileWalletAdapterSetup> {
@@ -72,7 +72,7 @@ export function initializeMobileWalletAdapter(): Promise<MobileWalletAdapterSetu
     mobileRegistration ??= refreshNativeMobileWallets().finally(() => { mobileRegistration = undefined })
     return mobileRegistration
   }
-  if (!supportsWebMobileWalletAdapter(navigator.userAgent)) return Promise.resolve('unsupported-browser')
+  if (!supportsWebMobileWalletAdapter(navigator.userAgent, 'brave' in navigator)) return Promise.resolve('unsupported-browser')
   mobileRegistration ??= (async () => {
     const wallets = getWallets()
     const { LocalSolanaMobileWalletAdapterWallet, registerMwa } = await import('@solana-mobile/wallet-standard-mobile')

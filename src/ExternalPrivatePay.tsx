@@ -29,6 +29,15 @@ export default function ExternalPrivatePay(props: ExternalPrivatePayProps) {
 type Selection = MerchantOffer | SellerOffer | Extract<ExternalLink, { rail: 'walletconnect' }>
 type Payment = { key: string; checkout: MerchantCheckout; observation: MerchantStatus; dispatched?: string; retryable?: boolean; review?: MerchantReview; signed?: MerchantSignature }
 
+function merchantPaymentMessage(payment: Payment) {
+  if (payment.observation.status === 'paid') return 'Payment confirmed. Merchant delivery is not confirmed here.'
+  if (payment.dispatched && payment.observation.status === 'created') return 'The payment result is still being checked. Check this same payment before trying again.'
+  if (payment.observation.status === 'pending') return 'Your payment is processing.'
+  if (payment.observation.status === 'expired') return 'This checkout expired. Check its status before starting another one.'
+  if (payment.observation.status === 'failed') return 'This payment did not complete. Check its status before trying again.'
+  return 'Review this payment before approving it.'
+}
+
 function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, localPayer, externalPayer }: ExternalPrivatePayProps & { scope?: string }) {
   const [link, setLink] = useState(''), [selection, setSelection] = useState<Selection>()
   const [payment, setPayment] = useState<Payment>(), [jobId, setJobId] = useState('')
@@ -165,7 +174,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
         onChange={event => reset(event.target.value)} placeholder="Paste a payment link" /></label>
       <button type="submit" className="button-secondary" disabled={busy || !link}>Review link</button>
     </form>
-    {purchases.length > 0 && <label>Original MagicBlock checkouts<select value="" disabled={busy} onChange={event => {
+    {purchases.length > 0 && <label>Previous merchant checkouts<select value="" disabled={busy} onChange={event => {
       const original = purchases.find(row => row.id === event.target.value)
       if (original) inspect(original.url, original.key)
     }}>
@@ -173,23 +182,21 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
     </select></label>}
     {selection?.rail === 'walletconnect' && <button type="button" className="button-primary" onClick={() => onOpenWalletConnect(selection.url)}>Continue to payment</button>}
     {merchant && <>
-      <h4>MagicBlock merchant offer</h4>{merchant.description && <p><bdi>{merchant.description}</bdi></p>}
-      {merchant.resource && <p>Service resource · <bdi>{merchant.resource}</bdi></p>}
+      <h4>Merchant payment details</h4>{merchant.description && <p><bdi>{merchant.description}</bdi></p>}
       <dl><dt>Merchant recipient</dt><dd><code>{merchant.merchant}</code></dd>
-        <dt>Buyer total · merchant receives</dt><dd>{formatUsdc(merchant.amount)} USDC</dd><dt>PDAO commission</dt><dd>None on this direct link</dd>
-        <dt>Provider fee</dt><dd>{payment?.review ? '0 USDC verified' : '0 USDC required at preparation'}</dd>
-        <dt>Rollup transaction fee</dt><dd>{payment?.review ? '0 lamports verified' : '0 lamports required at preparation'}</dd></dl>
-      <p>Both accounts need delegated USDC on the same private Mainnet validator. A shield deposit has its own fees.</p>
-      <a href={`${PRIVATEPAY_RESOURCE}#privatepay-shield`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open USDC funding setup</a>
+        <dt>You pay · merchant receives</dt><dd>{formatUsdc(merchant.amount)} USDC</dd><dt>Platform fee</dt><dd>None is included in this external payment link</dd>
+        <dt>Transaction fee</dt><dd>{payment?.review ? '0 USDC and 0 network fee verified' : 'No additional fee is required to prepare this payment'}</dd></dl>
+      <p>The payer and merchant need protected USDC on the same supported network. Adding funds may have a separate transaction fee.</p>
+      {merchant.resource && <details><summary>Service reference</summary><bdi>{merchant.resource}</bdi></details>}
+      <a href={`${PRIVATEPAY_RESOURCE}#privatepay-shield`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Set up protected USDC</a>
       {!payment && <button type="button" className="button-secondary" disabled={busy || !payer || !scope || payer === merchant.merchant}
         onClick={() => merchantAction('open')}>Open or recover original checkout</button>}
       {payer === merchant.merchant && <p>Choose a payer different from the merchant.</p>}
     </>}
     {payment && <>
-      <div className="quote-reference"><span>Original MagicBlock payment</span><code>{payment.checkout.id}</code></div>
-      <p role="status">{payment.observation.status === 'paid' ? 'Provider confirms rollup payment. Service delivery is unconfirmed.' : payment.dispatched && payment.observation.status === 'created'
-        ? 'Submission outcome is unresolved. Check this original payment.' : `Provider status: ${payment.observation.status}.`}</p>
-      {(payment.observation.signature || payment.dispatched) && <code>{payment.observation.signature ?? payment.dispatched}</code>}
+      <div className="quote-reference"><span>Payment reference</span><code>{payment.checkout.id}</code></div>
+      <p role="status">{merchantPaymentMessage(payment)}</p>
+      {(payment.observation.signature || payment.dispatched) && <details><summary>Transaction reference</summary><code>{payment.observation.signature ?? payment.dispatched}</code></details>}
       <button type="button" className="text-action" disabled={busy} onClick={() => merchantAction('status')}>Check original payment status</button>
       {terminalMerchantStatus(payment.observation) && purchases.some(row => row.id === payment.checkout.id && row.latest) &&
         <button type="button" className="button-secondary" disabled={busy} onClick={() => merchantAction('next')}>Start next purchase</button>}
