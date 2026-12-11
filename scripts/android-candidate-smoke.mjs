@@ -389,9 +389,8 @@ async function navigate(click, label, hash) {
 
 export function offlinePrivatePayGuestGate(root = document) {
   const panel = root.querySelector('.payments-layout')
-  const balance = panel?.querySelector('section[aria-label="PrivatePAY protected USDC"]')
   const merchant = panel?.querySelector('section[aria-label="External service payment"]')
-  if (!balance || !merchant) return false
+  if (!panel || !merchant) return false
 
   // Read the native label association without including the text of nested select options.
   const field = (scope, tag, name) => Array.from(scope.querySelectorAll(tag)).find(control =>
@@ -404,29 +403,23 @@ export function offlinePrivatePayGuestGate(root = document) {
     && !control.closest('[hidden], [inert], [aria-hidden="true"]')
   const available = control => visible(control) && !control.matches(':disabled, [aria-disabled="true"]')
 
-  const payer = field(panel, 'select', 'Paying wallet')
-  const service = field(panel, 'select', 'Marketplace service')
-  const openWallets = named(panel, 'button', 'Open wallets')
+  const service = field(panel, 'select', 'Choose what to pay for')
+  const walletTools = panel.querySelector('details.payment-wallet-tools')
   const link = field(merchant, 'input', 'Merchant payment link')
   const reviewLink = named(merchant, 'button', 'Review link')
-  const challenge = named(balance, 'button', 'Request protected balance challenge')
-  const setup = named(balance, 'summary', 'Set up or add shielded USDC')
-  const originalFunding = field(balance, 'input', 'Original funding signature')
-  const checkFunding = named(balance, 'button', 'Check original funding transaction')
-  const retry = named(panel, 'button', 'Retry PrivatePAY rail status')
-  if (![payer, service, openWallets, link, setup, retry].every(available)) return false
-  if (originalFunding?.value !== '' || !checkFunding?.disabled) return false
-  if (!visible(challenge) || !challenge.disabled || !visible(reviewLink) || !reviewLink.disabled) return false
-  if (panel.querySelector('.payment-rail [role="status"]')?.textContent !== 'PrivatePAY status unavailable'
-    || openWallets.closest('.wallet-needed')?.querySelector('span')?.textContent !== 'Connect or select a Solana wallet to pay.'
-    || payer.value !== '' || payer.options.length !== 1 || payer.options[0].value !== ''
-    || service.value !== '' || service.options[0]?.value !== '' || link.value !== '' || link.readOnly) return false
+  const rail = panel.querySelector('.payment-rail [role="status"]')
+  const retry = named(panel, 'button', 'Check again')
+  if (![service, link].every(available) || !walletTools || walletTools.open) return false
+  if (field(panel, 'select', 'Paying wallet') || service.value !== '' || service.options[0]?.value !== '') return false
+  if (panel.querySelector('details[aria-label="PrivatePAY protected USDC"]')) return false
+  if (!visible(reviewLink) || !reviewLink.disabled || link.value !== '' || link.readOnly) return false
+  if (rail?.textContent !== 'Payment status needs a refresh' || !available(retry)) return false
 
   // The public funding-signature lookup is distinct from a signed checkout or payment receipt.
   if (panel.querySelector('input[type="password"], .quote-result, .quote-reference, .settlement-step, [role="alert"], '
     + '[aria-label="Service checkout and orders"], [aria-label="Payment authorization review"], [aria-label="WalletConnect payment status"]')) return false
   const paymentAction = /\b(sign|signed|unlock|approve|verify|verification|proof|quote|checkout|confirm|submit|settle|settlement|receipt)\b/i
-  const paymentWorkflow = /^(start a new payment|check (original )?payment status|check status for|review merchant payment)\b/i
+  const paymentWorkflow = /^(start (a )?new payment|check (original )?payment status|check status for|review merchant payment|continue to payment)\b/i
   const actions = panel.querySelectorAll('button, [role="button"], a[href], summary, input[type="submit"], input[type="button"]')
   return !Array.from(actions).some(action => [action.textContent, action.value, action.getAttribute('aria-label')]
     .some(name => name && (paymentAction.test(name) || paymentWorkflow.test(name.trim()))))
