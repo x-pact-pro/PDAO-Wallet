@@ -44,7 +44,7 @@ case "${1:-}" in
         echo 'Wallet process and Android lifecycle evidence at smoke failure:' >&2
         timeout 5 adb shell pidof "$package" >&2 || true
         timeout 5 adb logcat -b events -d -s am_crash am_anr am_kill am_proc_died lmk_kill_occurred \
-          | grep -Ei 'org\.privatedao\.wallet|webview.*sandboxed_process' | tail -20 >&2 || true
+          | grep -Ei 'com\.pdaowallet|org\.privatedao\.wallet|webview.*sandboxed_process' | tail -20 >&2 || true
         timeout 5 adb logcat -b main -d -s chromium:E \
           | grep -Ei 'renderer process|RenderProcessGone|crash' | tail -12 >&2 || true
       fi
