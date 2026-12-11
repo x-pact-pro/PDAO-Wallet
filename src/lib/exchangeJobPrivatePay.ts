@@ -266,7 +266,11 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
       if (!await privatePayAt(PRIVATEPAY_ORIGIN).railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
       throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
     }
-    let lastStatus = 0
+    let sawNotFound = false
+    let sawUnauthorized = false
+    let sawServerError = false
+    let sawNetworkError = false
+    let sawKeyedEndpoint = false
     const candidates = pinnedJob ? [privatePayRecordOrigin(pinnedJob.origin)] : PRIVATEPAY_ORIGINS
     for (const origin of candidates) {
       signal.throwIfAborted()
@@ -275,7 +279,10 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
           privatePayAt(origin).railReady(signal),
           requestAt(origin, 'jobs/privatepay/idempotency', signal, undefined, 6_000),
         ])
-        lastStatus = keyed.status
+        sawKeyedEndpoint ||= keyed.status !== 404
+        sawNotFound ||= keyed.status === 404
+        sawUnauthorized ||= keyed.status === 401 || keyed.status === 403
+        sawServerError ||= keyed.status >= 500
         if (railReady && keyed.status === 200 && keyed.data.version === 1 && keyed.data.scope === 'privatepay' &&
           keyed.data.idempotency_key_format === 'uuidv4' && keyed.data.payer_scoped === true) {
           preferredOrigin = origin
@@ -283,11 +290,19 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
         }
       } catch {
         signal.throwIfAborted()
-        lastStatus = 0
+        sawNetworkError = true
       }
     }
-    const suffix = lastStatus ? ` (HTTP ${lastStatus})` : ''
-    throw new Error(`PrivatePAY checkout is temporarily unreachable on its configured service endpoints. Retry the availability check${suffix}.`)
+    if (sawNotFound && !sawKeyedEndpoint) {
+      throw new Error('Private payments are being updated. Please try again shortly.')
+    }
+    if (sawUnauthorized) {
+      throw new Error('Private payments could not be verified. Refresh the service list and try again.')
+    }
+    if (sawServerError || sawNetworkError) {
+      throw new Error('Private payments are temporarily unavailable. Please try again shortly.')
+    }
+    throw new Error('Private payments are not ready for this service yet. Please try again shortly.')
   }
   return { capability, merchant: (signal: AbortSignal, origin: PrivatePayOrigin = preferredOrigin) => privatePayAt(origin).route(signal),
     async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal) {

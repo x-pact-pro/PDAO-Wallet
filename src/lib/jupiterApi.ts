@@ -5,7 +5,7 @@ export const JUPITER_AUTH_REQUIRED = 'Sign in to use secure swap and token servi
 
 type GetToken = (options: BillingTokenOptions) => Promise<string | undefined>
 
-/** Routes Alchemy Solana swap requests and Jupiter token metadata through the authenticated Wallet API. */
+/** Routes Jupiter swap builds and token metadata through the authenticated Wallet API. */
 export function createJupiterApi(getToken?: GetToken, config = globalThis.window?.PDAO_CONFIG?.walletApi) {
   const protectedRoute = config?.jupiterApi === true
   async function walletRequest(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {

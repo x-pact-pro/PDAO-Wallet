@@ -12,7 +12,6 @@ const source = bundleWalletBackend(`${root}/backend/wallet/handler.cjs`)
 const nodeRequire = createRequire(import.meta.url)
 const path = '/v1/trade/jupiter'
 const jupiterKey = 'jup_fixture_key_0123456789'
-const alchemyKey = 'fixture-only-alchemy-key'
 const jupiterArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/jupiter-api-ABC123'
 const alchemyArn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/solana-mainnet-rpc-ABC123'
 const issuer = 'https://wallet-auth.example/'
@@ -26,7 +25,7 @@ const event = (body, claims = human) => ({
 const signedTransaction = Buffer.alloc(100, 1).toString('base64')
 function packaged(upstream = vi.fn(async () => Response.json({ ok: true })), env = {}) {
   const secret = vi.fn(async ({ SecretId }) => ({
-    SecretString: JSON.stringify(SecretId === jupiterArn ? { JUP_API: jupiterKey } : { ALCHEMY_API_KEY: alchemyKey }),
+    SecretString: JSON.stringify({ JUP_API: jupiterKey }),
   }))
   const logs = vi.fn(), exports = {}
   class Command { constructor(input) { this.input = input } }
@@ -127,24 +126,35 @@ describe('Wallet Jupiter API proxy', () => {
     expect(upstream).toHaveBeenCalledOnce()
     expect(p.secret).toHaveBeenCalledOnce()
   })
-  it('routes quote-only Solana estimates to Alchemy Trader API without a Jupiter key', async () => {
+  it('routes quote-only Solana estimates to the authenticated Jupiter Swap API', async () => {
     const query = `inputMint=${payer}&outputMint=${output}&amount=12&slippageBps=50`
     const upstream = vi.fn(async (url, init) => {
-      expect(url).toBe(`https://solana-mainnet.g.alchemy.com/v2/${alchemyKey}/swap/v2/order?${query}`)
-      expect(init.headers).toEqual({ accept: 'application/json' })
+      expect(url).toBe(`https://api.jup.ag/swap/v2/order?${query}`)
+      expect(init.headers).toEqual({ accept: 'application/json', 'x-api-key': jupiterKey })
       return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10' })
     })
     const p = packaged(upstream)
     expect((await p.call(event(order(query)))).statusCode).toBe(200)
-    expect(p.secret).toHaveBeenCalledWith({ SecretId: alchemyArn })
+    expect(p.secret).toHaveBeenCalledWith({ SecretId: jupiterArn })
     expect(p.logs).not.toHaveBeenCalled()
   })
-  it('requests an Alchemy build with its documented swap and compute-price fields', async () => {
+  it('builds a Jupiter RTSE order through the protected server-side API key', async () => {
+    const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium`
+    const upstream = vi.fn(async (url, init) => {
+      expect(url).toBe(`https://api.jup.ag/swap/v2/build?${query}`)
+      expect(init.method).toBe('GET')
+      expect(init.headers).toEqual({ accept: 'application/json', 'x-api-key': jupiterKey })
+      return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10', slippageBps: 15 })
+    })
+    expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
+    expect(upstream).toHaveBeenCalledOnce()
+  })
+  it('requests a manual Jupiter build at the exact user-selected tolerance', async () => {
     const query = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium`
     const upstream = vi.fn(async (url, init) => {
-      expect(url).toBe(`https://solana-mainnet.g.alchemy.com/v2/${alchemyKey}/swap/v2/build?${query}`)
+      expect(url).toBe(`https://api.jup.ag/swap/v2/build?${query}`)
       expect(init.method).toBe('GET')
-      expect(init.headers).toEqual({ accept: 'application/json' })
+      expect(init.headers).toEqual({ accept: 'application/json', 'x-api-key': jupiterKey })
       return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10' })
     })
     expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
@@ -157,6 +167,8 @@ describe('Wallet Jupiter API proxy', () => {
       return Response.json({ inputMint: payer, outputMint: output, inAmount: '12', outAmount: '10' })
     })
     expect((await packaged(upstream).call(event(build(query)))).statusCode).toBe(200)
+    const rtse = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=rtse&computeUnitPricePercentile=medium`
+    expect((await packaged().call(event(build(rtse)))).statusCode).toBe(200)
     const invalid = `inputMint=${payer}&outputMint=${output}&amount=12&taker=${payer}&slippageBps=9991&computeUnitPricePercentile=medium`
     expect((await packaged().call(event(build(invalid)))).statusCode).toBe(400)
   })
@@ -175,16 +187,16 @@ describe('Wallet Jupiter API proxy', () => {
     for (const body of invalid) expect((await p.call(event(body))).statusCode).toBe(400)
     expect(p.secret).not.toHaveBeenCalled()
     expect(p.upstream).not.toHaveBeenCalled()
-    const invalidArn = packaged(undefined, { JUPITER_TRADE_RPC_SECRET_ARN: '' })
+    const invalidArn = packaged(undefined, { JUPITER_API_SECRET_ARN: '' })
     expect((await invalidArn.call(event(build(`inputMint=${payer}&outputMint=${output}&amount=1&taker=${payer}&slippageBps=50&computeUnitPricePercentile=medium`)))).statusCode).toBe(503)
     expect(invalidArn.upstream).not.toHaveBeenCalled()
   })
   it('does not return provider credentials in error bodies or logs', async () => {
     const query = `inputMint=${payer}&outputMint=${output}&amount=12&slippageBps=50`
-    const p = packaged(vi.fn(async () => new Response(alchemyKey, { headers: { 'content-type': 'application/json' } })))
+    const p = packaged(vi.fn(async () => new Response(jupiterKey, { headers: { 'content-type': 'application/json' } })))
     const result = await p.call(event(order(query)))
     expect(result.statusCode).toBe(502)
-    expect(result.body).not.toContain(alchemyKey)
+    expect(result.body).not.toContain(jupiterKey)
     expect(p.logs).not.toHaveBeenCalled()
   })
 })

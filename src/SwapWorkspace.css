@@ -178,6 +178,11 @@
 .swap-settings summary small { margin-inline-start: auto; font-size: .83rem; }
 .swap-settings[open] summary > svg:last-child { transform: rotate(180deg); }
 .swap-settings .trade-payer-select { margin: .25rem 0 .5rem; }
+.swap-settings .trade-slippage-mode { display: grid; gap: .45rem; margin: .3rem 0 .55rem; padding: 0; border: 0; color: var(--swap-muted); font-size: .82rem; }
+.swap-settings .trade-slippage-mode legend { margin-bottom: .35rem; color: var(--swap-ink, white); font-size: .85rem; }
+.swap-settings .trade-slippage-mode label { display: flex; min-height: 40px; align-items: center; gap: .55rem; cursor: pointer; }
+.swap-settings .trade-slippage-mode input { accent-color: var(--swap-accent); }
+.swap-settings .trade-slippage-guidance { margin: .25rem 0 .6rem; color: var(--swap-muted); font-size: .78rem; line-height: 1.5; }
 .swap-mint { margin: .7rem 0 0; color: var(--swap-muted); font-size: .8rem; }
 .swap-mint bdi { overflow-wrap: anywhere; }
 .swap-wallet-required {

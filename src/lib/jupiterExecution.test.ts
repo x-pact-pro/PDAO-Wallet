@@ -111,7 +111,7 @@ describe('Alchemy wallet-signed swap execution', () => {
       feeBps: 0, signatureFeeLamports: 5000, prioritizationFeeLamports: 0, lastValidBlockHeight: '120',
     }
     expect(readJupiterIntent({ ...fields, otherAmountThreshold: '9900' }, order, 100).minimumOutput).toBe(9900n)
-    // Alchemy may round its provider threshold below the exact floor encoded
+    // A provider threshold may round below the exact floor encoded
     // by the signed Jupiter route; the user review must show the signed floor.
     expect(readJupiterIntent({ ...fields, otherAmountThreshold: '9899' }, order, 100).minimumOutput).toBe(9900n)
     // It may also round upward. The reviewed minimum still comes from the

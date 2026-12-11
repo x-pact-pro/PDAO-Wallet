@@ -37,7 +37,7 @@ async function submitOnce(connection: ReceiptConnection, signedTransaction: stri
     })
     if (acceptedSignature === signature)
       return { state: 'accepted', detail: 'Alchemy accepted the wallet-signed transaction. Checking Solana independently.' } as const
-    return { state: 'unknown', detail: 'Alchemy returned a different signature. Checking the wallet-signed transaction.' } as const
+    return { state: 'unknown', detail: 'The RPC provider returned a different signature. Checking the wallet-signed transaction.' } as const
   } catch {
     return unknown
   }

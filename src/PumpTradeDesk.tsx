@@ -48,7 +48,7 @@ type PumpTradeAdapter = {
 export type PumpTradeDeskProps = {
   connectedWallets: readonly ConnectedExternalWallet[]
   onOpenWallets: () => void
-  onOpenRoutedSwap?: (mint: string, side: 'buy' | 'sell', draft: { amount: string; slippageBps: PumpSlippageBps }) => void
+  onOpenRoutedSwap?: (mint: string, side: 'buy' | 'sell', draft: { amount: string; slippageMode: 'auto' | 'manual'; slippageBps?: PumpSlippageBps }) => void
   onReviewQuote?: (summary: string, signal: AbortSignal) => Promise<{ answer: string }>
   onSignIn?: () => void
 }
@@ -505,7 +505,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         {busy === 'quote' && <button type="button" className="button-secondary" onClick={edit}>Cancel quote</button>}
         {routedMint && onOpenRoutedSwap && <button type="button" className="button-secondary" disabled={inputsLocked}
           onClick={() => { edit(); onOpenRoutedSwap(routedMint, side, {
-            amount, slippageBps: slippageMode === 'manual' ? slippageBps : DEFAULT_SWAP_SLIPPAGE_BPS,
+            amount, slippageMode, ...(slippageMode === 'manual' ? { slippageBps } : {}),
           }) }}>Open in Swap</button>}
       </div>
     </form>

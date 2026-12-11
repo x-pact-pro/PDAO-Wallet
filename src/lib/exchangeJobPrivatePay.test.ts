@@ -331,13 +331,35 @@ describe('job-specific PrivatePAY', () => {
     ])
     expect(String(fetcher.mock.calls.at(-1)?.[0])).toBe(`${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs/${jobId}`)
   })
-  it('fails closed after every allowlisted host misses keyed v1 and reports the final status', async () => {
+  it('fails closed after every allowlisted host misses the checkout capability with a non-technical message', async () => {
     const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/api/privatepay/status')
       ? Response.json({ status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
         privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK] })
       : Response.json({ error: 'not_found' }, { status: 404 }))
     await expect(createJobPrivatePayClient(fetcher).capability(service, signal))
-      .rejects.toThrow('PrivatePAY checkout is temporarily unreachable on its configured service endpoints. Retry the availability check (HTTP 404).')
+      .rejects.toThrow('Private payments are being updated. Please try again shortly.')
+    expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+  it('does not expose gateway status codes when checkout endpoints deny or fail', async () => {
+    const status = { status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+      privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK] }
+    for (const [statusCode, expected] of [
+      [403, 'Private payments could not be verified. Refresh the service list and try again.'],
+      [503, 'Private payments are temporarily unavailable. Please try again shortly.'],
+    ] as const) {
+      const client = createJobPrivatePayClient(async url => String(url).endsWith('/api/privatepay/status')
+        ? Response.json(status)
+        : Response.json({ error: 'unavailable' }, { status: statusCode }))
+      let error: unknown
+      try { await client.capability(service, signal) } catch (cause) { error = cause }
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toBe(expected)
+    }
+  })
+  it('reports a connection retry when capability hosts cannot be reached', async () => {
+    const fetcher = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    await expect(createJobPrivatePayClient(fetcher).capability(service, signal))
+      .rejects.toThrow('Private payments are temporarily unavailable. Please try again shortly.')
     expect(fetcher).toHaveBeenCalledTimes(6)
   })
   it('fails closed when the live PrivatePAY rail status is unavailable or incomplete', async () => {
@@ -345,7 +367,7 @@ describe('job-specific PrivatePAY', () => {
       status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
       privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [],
     }))
-    await expect(client.capability(service, signal)).rejects.toThrow('temporarily unreachable')
+    await expect(client.capability(service, signal)).rejects.toThrow('Private payments are not ready for this service yet.')
   })
   it('recovers the same key/body and pins the body and header of the original 402', async () => {
     const challenge = expiredChallenge()

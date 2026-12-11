@@ -3,7 +3,7 @@ import {
 } from '@solana/web3.js'
 import { describe, expect, it, vi } from 'vitest'
 import { Buffer } from 'buffer'
-import { buildAlchemySwapTransaction } from './alchemySwap'
+import { buildJupiterSwapTransaction } from './jupiterBuild'
 import { SOL_MINT, USDC_MINT, type SwapSelection } from './jupiterOrder'
 
 const payer = new PublicKey(new Uint8Array(32).fill(17))
@@ -29,7 +29,7 @@ function build(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('Alchemy Solana swap build', () => {
+describe('Jupiter Solana swap build', () => {
   it('assembles provider instructions into a wallet-paid v0 transaction with exact lifetime metadata', async () => {
     const ordered = build({
       computeBudgetInstructions: [instruction(program(41))],
@@ -38,7 +38,7 @@ describe('Alchemy Solana swap build', () => {
       otherInstructions: [instruction(program(44))],
       tipInstruction: instruction(program(45)),
     })
-    const result = await buildAlchemySwapTransaction(ordered, selection, {
+    const result = await buildJupiterSwapTransaction(ordered, selection, {
       getAddressLookupTable: vi.fn(),
     })
     const transaction = VersionedTransaction.deserialize(Buffer.from(result.transaction, 'base64'))
@@ -69,7 +69,7 @@ describe('Alchemy Solana swap build', () => {
       },
     })
     const getAddressLookupTable = vi.fn(async () => ({ context: { slot: 1n }, value: table }))
-    const result = await buildAlchemySwapTransaction(build({
+    const result = await buildJupiterSwapTransaction(build({
       addressesByLookupTableAddress: { [key.toBase58()]: addresses.slice(0, 10).map(address => address.toBase58()) },
       swapInstruction: instruction(undefined, [
         { pubkey: payer.toBase58(), isSigner: true, isWritable: true },
@@ -89,7 +89,7 @@ describe('Alchemy Solana swap build', () => {
     ['bad block height', { blockhashWithMetadata: { blockhash: blockhashBytes, lastValidBlockHeight: 0 } }],
     ['invalid instruction data', { swapInstruction: { ...instruction(), data: 'not-base64' } }],
   ])('rejects a build with %s before it can be reviewed', async (_label, override) => {
-    await expect(buildAlchemySwapTransaction(build(override), selection, {
+    await expect(buildJupiterSwapTransaction(build(override), selection, {
       getAddressLookupTable: vi.fn(),
     })).rejects.toThrow()
   })
@@ -105,7 +105,7 @@ describe('Alchemy Solana swap build', () => {
         authority: undefined, addresses: [actualAddress],
       },
     })
-    await expect(buildAlchemySwapTransaction(build({
+    await expect(buildJupiterSwapTransaction(build({
       addressesByLookupTableAddress: { [key.toBase58()]: [foreignAddress.toBase58()] },
     }), selection, { getAddressLookupTable: vi.fn(async () => ({ context: { slot: 1n }, value: table })) }))
       .rejects.toThrow(/differs from the active Solana table/)
