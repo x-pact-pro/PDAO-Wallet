@@ -76,8 +76,8 @@ export function serviceInputTemplate(service: ExchangeCatalogService): string {
   if (service.id === 'verify.basic' || service.id === 'verify.deep') {
     const networks = catalogTargetNetworks(service) ?? []
     const network = networks.includes('solana-mainnet-beta') ? 'solana-mainnet-beta' : networks[0]
-    if (network === 'solana-mainnet-beta' || !network) return JSON.stringify({ network: 'solana-mainnet-beta', mint: '' }, null, 2)
-    return JSON.stringify({ network, asset: '' }, null, 2)
+    if (network === 'solana-mainnet-beta' || !network) return JSON.stringify({ network: 'solana-mainnet-beta' }, null, 2)
+    return JSON.stringify({ network }, null, 2)
   }
   const schema = service.input_schema as {
     properties?: Record<string, { default?: unknown; type?: unknown }>
@@ -170,6 +170,24 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
     return
   }
   return objectSchemaError(inputSchema, root)
+}
+
+export function serviceInputMessage(serviceId: string | undefined, text: string, error: string | undefined): string | undefined {
+  if (!error) return undefined
+  if (serviceId === 'verify.basic' || serviceId === 'verify.deep') {
+    let input: Record<string, unknown> = {}
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>
+    } catch { /* Keep incomplete evidence private; the input control guides the user. */ }
+    const address = [input.mint, input.asset].some(value => typeof value === 'string' && value.trim())
+    const record = input.record && typeof input.record === 'object' && !Array.isArray(input.record) && Object.keys(input.record).length > 0
+    if (!address && !record) return serviceId === 'verify.deep'
+      ? 'Enter a token or contract address to continue.'
+      : 'Enter a token or contract address, or add evidence details.'
+    return 'Check the address and selected network, then try again.'
+  }
+  return 'Review the requested information and try again.'
 }
 
 function isRecordValue(value: unknown): value is Record<string, unknown> {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
-import { ArrowUpRight, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, ShieldCheck } from 'lucide-react'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
 import { canonical, formatUsdc, type PaymentOwner } from './lib/privatepay'
@@ -11,6 +11,7 @@ import type { PaymentState } from './lib/privatepaySession'
 import { catalogPrice, firstPartyPaymentService, privatePayServiceId, serviceInputTemplate, type ExchangeCatalogService } from './lib/exchangeCatalog'
 import ExchangePurchases from './ExchangePurchases'
 import VerificationInputEditor from './VerificationInputEditor'
+import ServiceInputEditor from './ServiceInputEditor'
 import PrivatePayBalance from './PrivatePayBalance'
 import ExternalPrivatePay from './ExternalPrivatePay'
 import { isWalletConnectPayEntryLink, type PaymentEntryIntent } from './lib/paymentEntryIntent'
@@ -34,6 +35,16 @@ const emptySnapshot = () => emptyState
 const noSubscribe = () => () => {}
 type Session = ReturnType<typeof createPrivatePaySession>
 
+function paymentUserError(value: string) {
+  if (/idempotency|capability|404|keyed privatepay/i.test(value))
+    return 'Protected checkout is temporarily unavailable. Check again in a moment.'
+  if (/401|403|magicblock|signature|status|verification/i.test(value))
+    return 'We couldn’t verify this checkout. Check its original status before trying again.'
+  if (/indexeddb|storage|saved checkout/i.test(value))
+    return 'The saved checkout could not be opened on this device. Use the same browser and wallet, then try again.'
+  return 'We couldn’t complete this step. Review the information and try again.'
+}
+
 export default function Payments({ onToast, onNavigate, connectedWallets, services, catalogState, onRefreshCatalog, statusEndpoint = PRIVATEPAY_STATUS_ENDPOINT, initialIntent }: Props) {
   const { user, isAuthenticated, isLoading } = useAuth0()
   const privateEntry = initialIntent?.rail === 'privatepay' && initialIntent.service === privatePayServiceId
@@ -49,6 +60,11 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const [serviceInput, setServiceInput] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'direct' | 'privatepay'>('privatepay')
   const paymentServices = services.filter(firstPartyPaymentService)
+  const paymentServiceGroups = [...paymentServices.reduce((groups, service) => {
+    const category = service.category?.trim() || 'Services'
+    groups.set(category, [...(groups.get(category) ?? []), service])
+    return groups
+  }, new Map<string, ExchangeCatalogService[]>())]
   const selectedService = paymentServices.find(service => service.id === serviceId)
   const servicePrice = selectedService && catalogPrice(selectedService)
   const [wallets, setWallets] = useState<WalletRecord[]>([])
@@ -62,6 +78,10 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const externalPayer = connectedWallets.find((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> =>
     wallet.chain === 'solana' && `external:${wallet.id}` === payerId)
   const payer = localPayer?.solanaAddress ?? externalPayer?.address
+  const payerOptions = [
+    ...wallets.filter(wallet => wallet.solanaAddress).map(wallet => ({ id: `local:${wallet.id}`, name: 'PDAO Wallet', address: wallet.solanaAddress })),
+    ...connectedWallets.filter(wallet => wallet.chain === 'solana').map(wallet => ({ id: `external:${wallet.id}`, name: wallet.name, address: wallet.address })),
+  ]
   // An Auth0 subject scopes local recovery only. It is not an Exchange credential.
   const accountScope = isAuthenticated && user?.sub ? `auth0:${user.sub}` : 'anonymous'
   const owner = payer && !isLoading && (!isAuthenticated || user?.sub) ? { payer, walletId: payerId, accountScope } : undefined
@@ -175,62 +195,78 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       onSaved={record => setWallets(rows => [...rows.filter(row => row.id !== record.id), record])}
       connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} /></Suspense>
   return <div className="payments-layout">
-    {entryLink && walletConnectPanel}
     <section className="payment-intro">
-      <span className="payment-eyebrow"><LockKeyhole size={15} /> PRIVATEPAY</span>
-      <h2 ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
-      <p>Choose a marketplace service or open a merchant payment link. Review the service, merchant and total before paying.</p>
-      <div className="payment-rail"><span className="rail-status"><i /> SOLANA MAINNET</span><div><b role="status">{railState === 'live' ? 'PrivatePAY rail ready' : railState === 'loading' ? 'Checking PrivatePAY rail…' : 'PrivatePAY status unavailable'}</b><small>MagicBlock private settlement · provider status</small>
+      <h2 className="sr-only" ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
+      <div className={`payment-rail ${railState}`}><span className="rail-status"><i /> {railState === 'live' ? 'READY' : railState === 'loading' ? 'CHECKING' : 'UNAVAILABLE'}</span><div><b role="status">{railState === 'live' ? 'Protected payments are ready' : railState === 'loading' ? 'Checking payment availability…' : 'Payments are temporarily unavailable'}</b>
         {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&
           <button type="button" className="text-action" disabled={railState === 'loading'} onClick={() => {
             setRailState('loading')
             setRailCheck(previous => previous + 1)
-          }}>Retry PrivatePAY rail status</button>}
+          }}>Check again</button>}
       </div><ShieldCheck size={19} /></div>
-      <div className="payment-disclosure"><ShieldCheck size={17} /><span>Choose regular or protected USDC. The payment request keeps the merchant address and exact total.</span></div>
     </section>
     <section className="payment-form card-surface">
       <div className="payment-form-head">
-        <span className="small-label">PAYMENT</span>
-        <span className="magicblock-powered"><span>Powered by</span><img src="/assets/magicblock-logo.png" alt="MagicBlock" /></span>
+        <span className="payment-form-title">What would you like to pay for?</span>
       </div>
-      <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
-        <option value="">Select a Solana wallet</option>
-        {wallets.filter(wallet => wallet.solanaAddress).map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PDAO Wallet · {wallet.solanaAddress.slice(0, 8)}…{wallet.solanaAddress.slice(-6)}</option>)}
-        {connectedWallets.filter(wallet => wallet.chain === 'solana').map(wallet => <option key={wallet.id} value={`external:${wallet.id}`}>{wallet.name} · {wallet.address.slice(0, 8)}…{wallet.address.slice(-6)}</option>)}
-      </select>{payer && <small className="payer-address">{payer}</small>}</label>
-      {!payer && <div className="wallet-needed"><span>Connect or select a Solana wallet to pay.</span><button className="text-action" onClick={() => onNavigate('wallet')}>Open wallets <ArrowUpRight size={14} /></button></div>}
-      <PrivatePayBalance owner={owner} localPayer={localPayer} externalPayer={externalPayer} />
-      <label>Marketplace service<select value={serviceId} disabled={state.busy} onChange={event => {
+      <label>Choose what to pay for<select value={serviceId} disabled={state.busy} onChange={event => {
         const next = paymentServices.find(service => service.id === event.target.value)
         setPassphrase('')
         setServiceId(next?.id ?? '')
         setServiceInput(next ? serviceInputTemplate(next) : '')
       }}>
         <option value="">Choose a service</option>
-        {paymentServices.map(service => <option key={service.id} value={service.id}>{service.title ?? service.name ?? service.id} · {catalogPrice(service).label}</option>)}
+        {paymentServiceGroups.map(([category, rows]) => <optgroup key={category} label={category}>
+          {rows.map(service => <option key={service.id} value={service.id}>{service.title ?? service.name ?? service.id} · {catalogPrice(service).label}</option>)}
+        </optgroup>)}
         {serviceId && !selectedService && <option value={serviceId}>{serviceId} · unavailable</option>}
       </select></label>
+      {servicePrice?.kind === 'paid' ? <>
+        {payerOptions.length === 0 ? <button type="button" className="button-primary payment-connect-wallet" onClick={() => onNavigate('wallet')}>
+          Connect a Solana wallet to continue <ArrowUpRight size={15} />
+        </button> : payerOptions.length === 1 && payer ? <div className="payment-selected-wallet">
+          <span>Paying from</span><b>{payerOptions[0]!.name}</b><small>{payer.slice(0, 7)}…{payer.slice(-5)}</small>
+        </div> : <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
+          <option value="">Choose a wallet</option>
+          {payerOptions.map(option => <option key={option.id} value={option.id}>{option.name} · {option.address.slice(0, 7)}…{option.address.slice(-5)}</option>)}
+        </select></label>}
+        {payer && <PrivatePayBalance owner={owner} localPayer={localPayer} externalPayer={externalPayer} />}
+      </> : <details className="payment-wallet-tools">
+        <summary>Wallet & balance</summary>
+        <label>Paying wallet<select value={payerId} disabled={state.busy} onChange={event => setPayerId(event.target.value)}>
+          <option value="">Choose a wallet</option>
+          {wallets.filter(wallet => wallet.solanaAddress).map(wallet => <option key={wallet.id} value={`local:${wallet.id}`}>PDAO Wallet · {wallet.solanaAddress.slice(0, 7)}…{wallet.solanaAddress.slice(-5)}</option>)}
+          {connectedWallets.filter(wallet => wallet.chain === 'solana').map(wallet => <option key={wallet.id} value={`external:${wallet.id}`}>{wallet.name} · {wallet.address.slice(0, 7)}…{wallet.address.slice(-5)}</option>)}
+        </select></label>
+        {!payer && <div className="wallet-needed"><span>Connect a wallet to view its protected balance.</span><button className="text-action" onClick={() => onNavigate('wallet')}>Open wallets <ArrowUpRight size={14} /></button></div>}
+        <PrivatePayBalance owner={owner} localPayer={localPayer} externalPayer={externalPayer} />
+      </details>}
       {catalogState === 'unavailable' && <div className="wallet-needed"><span>Could not refresh marketplace services.</span><button type="button" className="text-action" onClick={onRefreshCatalog}>Refresh services</button></div>}
       {selectedService?.id && servicePrice && (servicePrice.kind === 'paid' || servicePrice.kind === 'free') && <>
-        {servicePrice.kind === 'paid' && <label>Pay with<select value={paymentMethod} disabled={state.busy} onChange={event =>
-          setPaymentMethod(event.target.value === 'direct' ? 'direct' : 'privatepay')}>
-          <option value="direct">Regular USDC</option>
-          <option value="privatepay">Protected USDC</option>
-        </select></label>}
         {selectedService.id.startsWith('verify.')
           ? <VerificationInputEditor service={selectedService} value={serviceInput} onChange={setServiceInput} />
-          : <label className="service-json-label">Service input JSON<textarea value={serviceInput} onChange={event => setServiceInput(event.target.value)} spellCheck={false} />
-            </label>}
-        <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
+          : <ServiceInputEditor service={selectedService} value={serviceInput} onChange={setServiceInput} />}
+        {servicePrice.kind === 'paid' && <details className="payment-method-details">
+          <summary>Payment method · {paymentMethod === 'privatepay' ? 'Protected' : 'Regular USDC'}<ChevronDown size={15} aria-hidden="true" /></summary>
+          <fieldset className="payment-method-switch" disabled={state.busy}>
+            <legend>Choose a payment method</legend>
+            <label><input type="radio" name="payment-method" value="privatepay" checked={paymentMethod === 'privatepay'}
+              onChange={() => setPaymentMethod('privatepay')} /><span>Protected</span></label>
+            <label><input type="radio" name="payment-method" value="direct" checked={paymentMethod === 'direct'}
+              onChange={() => setPaymentMethod('direct')} /><span>Regular USDC</span></label>
+          </fieldset>
+        </details>}
+        {(servicePrice.kind === 'free' || payer) && <ExchangePurchases key={selectedService.id} service={{ id: selectedService.id, title: selectedService.title ?? selectedService.name ?? selectedService.id, kind: servicePrice.kind,
           inputSchema: selectedService.input_schema }}
           inputText={serviceInput} selectedPayerId={localPayer ? `vault:${localPayer.id}` : payerId} paymentMethod={paymentMethod}
           connectedWallets={connectedWallets}
-          accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />
+          accountScope={user?.sub ?? 'guest'} onOpenWallets={() => onNavigate('wallet')} />}
       </>}
       {serviceId && attempt && <button type="button" className="text-action" onClick={() => { setServiceId(''); setServiceInput('') }}>View previous checkout</button>}
       {merchantError && <div className="wallet-needed"><span>Could not verify the marketplace merchant.</span><button type="button" className="text-action" onClick={() => setMerchantCheck(previous => previous + 1)}>Retry merchant lookup</button></div>}
-      {(localError || (!serviceId && state.error)) && <div className="form-error" role="alert">{localError || state.error}</div>}
+      {(localError || (!serviceId && state.error)) && <div className="form-error payment-user-error" role="alert">
+        <p>{paymentUserError(localError || state.error)}</p><details><summary>More information</summary><code>{localError || state.error}</code></details>
+      </div>}
       {!serviceId && attempt && <div className="quote-result" aria-live="polite">
         <div className="quote-result-heading">Previous PrivatePAY checkout</div>
         <div className="quote-value">{formatUsdc(attempt.intent.amount)} USDC</div>
@@ -257,8 +293,16 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
     </section>
-    <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenExchange={() => onNavigate('exchange')}
-      onOpenWalletConnect={link => { if (isWalletConnectPayEntryLink(link)) setWalletConnectRequest({ link }) }} />
-    {!entryLink && walletConnectPanel}
+    <details className="payment-other-options" open={Boolean(entryLink || merchant || merchantError)}>
+      <summary>Other ways to pay<ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="payment-other-options-content">
+        <section className="merchant-pay-option" aria-label="Pay a merchant link">
+          <h3>Pay a merchant link</h3>
+          <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenExchange={() => onNavigate('exchange')}
+            onOpenWalletConnect={link => { if (isWalletConnectPayEntryLink(link)) setWalletConnectRequest({ link }) }} />
+        </section>
+        {walletConnectPanel}
+      </div>
+    </details>
   </div>
 }

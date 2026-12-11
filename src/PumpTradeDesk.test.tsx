@@ -20,10 +20,11 @@ const quote: PumpDeskQuote = {
 describe('PumpTradeDesk review', () => {
   it('renders the user-selected mint, wallet, exact raw amounts, minimum and fee ceiling', () => {
     const html = renderToStaticMarkup(<PumpTradeQuoteDetails quote={quote} expired={false} />)
-    for (const text of [mint, payer, quote.route, '0.000000001 SOL', '0.000844 tokens',
-      '0.000836 tokens', '1.00%', '1.25%', 'PDAO Auto policy', 'Network fee ceiling', '0.000005 SOL']) {
+    for (const text of ['0.000000001 SOL', '0.000844 tokens', '0.000836 tokens', '1.25%', 'Network fee ceiling', '0.000005 SOL']) {
       expect(html).toContain(text)
     }
+    expect(html).toContain('<summary>More swap details</summary>')
+    for (const detail of [mint, payer, quote.route, '1.00%', 'Automatic']) expect(html).toContain(detail)
     expect(html).not.toContain('This quote expired')
   })
 
@@ -60,8 +61,8 @@ describe('PumpTradeDesk review', () => {
     const reviewed = { ...quote, selection: { ...quote.selection, side: entry.side }, input: entry.input,
       output: entry.output, minimum: { ...entry.output, units: entry.minimum } }
     const html = renderToStaticMarkup(<PumpTradeQuoteDetails quote={reviewed} expired={false} />)
-    expect(html).toContain(`<dt>Expected execution rate</dt><dd><bdi dir="ltr">${entry.quotedRate}</bdi></dd>`)
-    expect(html).toContain(`<dt>Minimum execution rate</dt><dd><bdi dir="ltr">${entry.minimumRate}</bdi></dd>`)
+    expect(html).toContain(`<dt>Expected price</dt><dd><bdi dir="ltr">${entry.quotedRate}</bdi></dd>`)
+    expect(html).toContain(`<dt>Minimum price</dt><dd><bdi dir="ltr">${entry.minimumRate}</bdi></dd>`)
     expect(html).toContain('<dt>Network fee ceiling</dt><dd>0.000005 SOL</dd>')
   })
 

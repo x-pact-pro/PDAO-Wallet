@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
+import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputMessage, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
 
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
@@ -54,6 +54,7 @@ describe('Exchange catalog presentation', () => {
       input_schema: {
         type: 'object',
         properties: {
+          network: { type: 'string', enum: ['solana-mainnet-beta'] },
           mint: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
           asset: { type: 'string', pattern: '^[1-9A-HJ-NP-Za-km-z]{32,88}$|^0x[0-9a-fA-F]{40}$' },
           record: { type: 'object', minProperties: 1 },
@@ -62,20 +63,30 @@ describe('Exchange catalog presentation', () => {
         additionalProperties: false,
       },
     }
-    expect(serviceInputTemplate(service)).toBe('{\n  "network": "solana-mainnet-beta",\n  "mint": ""\n}')
+    expect(serviceInputTemplate(service)).toBe('{\n  "network": "solana-mainnet-beta"\n}')
     expect(serviceInputTemplate({ id: 'verify.deep', supported_target_networks: ['ethereum-mainnet'] }))
-      .toBe('{\n  "network": "ethereum-mainnet",\n  "asset": ""\n}')
+      .toBe('{\n  "network": "ethereum-mainnet"\n}')
     expect(serviceInputTemplate({ input_schema: { properties: { mint: null, record: { type: 'object' } } } })).toBe('{}')
     expect(validateServiceInput(service.input_schema, '{}')).toContain('mint')
     expect(validateServiceInput(service.input_schema, '{"mint":""}')).toContain('required format')
     expect(validateServiceInput(service.input_schema, '{"mint":"not-an-address"}')).toContain('required format')
     expect(validateServiceInput(service.input_schema, '{"mint":"So11111111111111111111111111111111111111112"}')).toBeUndefined()
+    expect(validateServiceInput(service.input_schema, '{"network":"solana-mainnet-beta"}')).toContain('at least one non-empty field')
     expect(validateServiceInput(service.input_schema, '{"record":{}}')).toContain('at least 1 field')
     expect(validateServiceInput({ ...service.input_schema,
       properties: { mint: service.input_schema.properties.mint, asset: service.input_schema.properties.asset },
       anyOf: [{ required: ['mint'] }, { required: ['asset'] }],
     }, '{"record":{"claim":"sample"}}')).toContain('not an input field')
     expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
+  })
+
+  it('shows a plain-language prompt for an untouched verification form', () => {
+    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', 'Enter at least one non-empty field: “mint”, “asset”.'))
+      .toBe('Enter a token or contract address to continue.')
+    expect(serviceInputMessage('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.'))
+      .toBe('Check the address and selected network, then try again.')
+    expect(serviceInputMessage('risk.score', '{}', 'The wallet field is required.'))
+      .toBe('Review the requested information and try again.')
   })
 
   it('rejects malformed JSON and values with the wrong declared type', () => {

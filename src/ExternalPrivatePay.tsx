@@ -159,10 +159,10 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
   const seller = selection?.rail === 'exchange' ? selection : undefined
   const canPrepare = payment?.observation.status === 'created' && !payment.observation.signature && !payment.dispatched && payment.observation.expiresAt > Date.now()
   return <section className="payment-form card-surface" aria-label="External service payment">
-    <h3>Pay a merchant link</h3>
+    <h3>Pay a merchant</h3>
     <form onSubmit={event => { event.preventDefault(); inspect(link) }}>
       <label>Merchant payment link<input type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={500} value={link}
-        onChange={event => reset(event.target.value)} placeholder="Paste a MagicBlock, Agent Exchange or WalletConnect Pay link" /></label>
+        onChange={event => reset(event.target.value)} placeholder="Paste a payment link" /></label>
       <button type="submit" className="button-secondary" disabled={busy || !link}>Review link</button>
     </form>
     {purchases.length > 0 && <label>Original MagicBlock checkouts<select value="" disabled={busy} onChange={event => {
@@ -171,7 +171,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
     }}>
       <option value="">Select a payment ID</option>{purchases.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}
     </select></label>}
-    {selection?.rail === 'walletconnect' && <button type="button" className="button-primary" onClick={() => onOpenWalletConnect(selection.url)}>Continue in WalletConnect Pay</button>}
+    {selection?.rail === 'walletconnect' && <button type="button" className="button-primary" onClick={() => onOpenWalletConnect(selection.url)}>Continue to payment</button>}
     {merchant && <>
       <h4>MagicBlock merchant offer</h4>{merchant.description && <p><bdi>{merchant.description}</bdi></p>}
       {merchant.resource && <p>Service resource · <bdi>{merchant.resource}</bdi></p>}

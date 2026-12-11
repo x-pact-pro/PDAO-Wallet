@@ -207,7 +207,7 @@ const hasSignature = (signature: Uint8Array) => signature.some(byte => byte !== 
 
 export async function signWithExternalSolanaWallet(
   connected: SolanaConnection,
-  prepared: { transactionBase64: string; version: 'legacy' | 'v0'; requiredSigners: readonly string[] },
+  prepared: { transactionBase64: string; version: 'legacy' | 'v0'; requiredSigners: readonly string[]; allowWalletTransactionChanges?: boolean },
 ): Promise<string> {
   const { wallet } = connected
   const feature = wallet.features[SolanaSignTransaction] as SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined
@@ -251,12 +251,24 @@ export async function signWithExternalSolanaWallet(
     if (extra || !(signed?.signedTransaction instanceof Uint8Array)) throw new Error(`${connected.name} did not return one signed transaction.`)
     const signedWire = signed.signedTransaction.slice()
     const result = readTransaction(signedWire, version)
-    if (!sameBytes(original.message, result.message)) throw new Error('The wallet changed the transaction after it was prepared.')
+    const messageChanged = !sameBytes(original.message, result.message)
+    if (messageChanged && !prepared.allowWalletTransactionChanges) throw new Error('The wallet changed the transaction after it was prepared.')
+    if (result.signers.length !== original.signers.length || result.signers.some((key, index) => !key.equals(original.signers[index]))) {
+      throw new Error('The wallet changed the transaction signer set.')
+    }
     if (original.signatures.some((signature, index) => index !== signerIndex && !sameBytes(signature, result.signatures[index]))) {
       throw new Error('The wallet changed another signer’s signature slot.')
     }
     const signature = result.signatures[signerIndex]
-    if (!hasSignature(signature) || !await verify(signature, signerIndex)) throw new Error('The wallet returned an invalid signature for the selected account.')
+    if (!hasSignature(signature) || !await verifyAsync(signature, result.message, result.signers[signerIndex].toBytes(), { zip215: false })) {
+      throw new Error('The wallet returned an invalid signature for the selected account.')
+    }
+    for (const [index, resultSignature] of result.signatures.entries()) {
+      if (index !== signerIndex && hasSignature(resultSignature) &&
+          !await verifyAsync(resultSignature, result.message, result.signers[index].toBytes(), { zip215: false })) {
+        throw new Error('The wallet changed another signer’s signature for the transaction.')
+      }
+    }
     if (authorizationChanged || !checkAccount(accountsOnChain(wallet.accounts, wallet.chains, chain).find(candidate => candidate.address === connected.address))) {
       throw new Error('The selected Solana account or network changed during signing.')
     }

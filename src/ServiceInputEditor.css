@@ -1,0 +1,28 @@
+/* Generated using AppDeploy UI skill */
+.service-input-editor { display: grid; gap: 12px; }
+.service-input-fields { display: grid; gap: 12px; }
+.service-input-field { display: grid; gap: 6px; color: var(--text, #e9e7eb); font-size: 13px; }
+.service-input-field > span { display: flex; align-items: baseline; gap: 4px; }
+.service-input-field > span i { color: #ff8c98; font-style: normal; }
+.service-input-field > input:not([type='checkbox']),
+.service-input-field > select,
+.service-input-advanced textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-bright, rgba(255,255,255,.16));
+  border-radius: 10px;
+  background: rgba(8, 8, 12, .38);
+  color: var(--text, #f4eff2);
+  font: inherit;
+}
+.service-input-field > input[type='checkbox'] { width: 20px; height: 20px; accent-color: #e74f68; }
+.service-input-field > small,
+.service-input-advanced > small,
+.service-input-hint { color: var(--muted, #aaa1a8); font-size: 12px; line-height: 1.5; }
+.service-input-advanced { border-top: 1px solid var(--line, rgba(255,255,255,.1)); padding-top: 9px; }
+.service-input-advanced summary { min-height: 38px; display: flex; align-items: center; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; }
+.service-input-advanced textarea { min-height: 116px; resize: vertical; font-family: ui-monospace, monospace; }
+.service-input-advanced label { display: grid; gap: 6px; color: var(--text, #e9e7eb); font-size: 12px; }
+.service-input-advanced > small { display: block; margin-top: 6px; }

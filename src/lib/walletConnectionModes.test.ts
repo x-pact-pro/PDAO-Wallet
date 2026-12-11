@@ -2,7 +2,7 @@ import type { SolanaMobileWalletAdapterWalletConfig } from '@solana-mobile/walle
 import type { Wallet } from '@wallet-standard/base'
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
-import { hostedWalletConnectionsUrl, isBrowserWalletImportIntent, parseWatchedWalletAddress } from './walletConnectionModes'
+import { hostedWalletConnectionsUrl, isBrowserWalletImportIntent, parseWatchedWalletAddress, supportsWebMobileWalletAdapter } from './walletConnectionModes'
 
 const {
   LocalSolanaMobileWalletAdapterWallet, registerMwa, registered, getPlatform,
@@ -53,7 +53,10 @@ it.each([
   expect(registerMwa).not.toHaveBeenCalled()
 })
 
-it.each(['Android Chrome', 'Android Chrome Solana Mobile Web Shell'])('registers local mainnet MWA once in %s', async userAgent => {
+it.each([
+  'Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 14; Solana Mobile Web Shell) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+])('registers local mainnet MWA once in %s', async userAgent => {
   const { initializeMobileWalletAdapter } = await import('./walletConnectionModes')
   registerMwa.mockImplementation(() => { registered.push(new LocalSolanaMobileWalletAdapterWallet()) })
   vi.stubGlobal('window', { isSecureContext: true })
@@ -70,8 +73,28 @@ it.each(['Android Chrome', 'Android Chrome Solana Mobile Web Shell'])('registers
 it('reports unavailable when the SDK does not register a wallet', async () => {
   const { initializeMobileWalletAdapter } = await import('./walletConnectionModes')
   vi.stubGlobal('window', { isSecureContext: true })
-  vi.stubGlobal('navigator', { userAgent: 'Android WebView' })
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36' })
   await expect(initializeMobileWalletAdapter()).resolves.toBe('unavailable')
+})
+
+it.each([
+  ['Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', true],
+  ['Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36', true],
+  ['Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 (KHTML, like Gecko; wv) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36', false],
+  ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 EdgA/131.0.0.0 Mobile Safari/537.36', false],
+  ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 OPR/90.0.0.0 Mobile Safari/537.36', false],
+  ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 SamsungBrowser/27.0 Mobile Safari/537.36', false],
+  ['Mozilla/5.0 (Linux; Android 14) Gecko/131.0 Firefox/131.0', false],
+] as const)('detects whether this browser supports web MWA: %s', (userAgent, expected) => {
+  expect(supportsWebMobileWalletAdapter(userAgent)).toBe(expected)
+})
+
+it('does not register a web MWA provider in unsupported Android browsers', async () => {
+  const { initializeMobileWalletAdapter } = await import('./walletConnectionModes')
+  vi.stubGlobal('window', { isSecureContext: true })
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 EdgA/131.0 Mobile Safari/537.36' })
+  await expect(initializeMobileWalletAdapter()).resolves.toBe('unsupported-browser')
+  expect(registerMwa).not.toHaveBeenCalled()
 })
 
 it('keeps each installed native wallet stable and removes a wallet no longer visible in this profile', async () => {

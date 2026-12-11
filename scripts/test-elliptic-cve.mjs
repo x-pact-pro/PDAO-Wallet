@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { realpathSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -8,12 +9,14 @@ const consumers = ['@phala/dcap-qvl', 'ripple-keypairs', 'tiny-secp256k1']
 const expectedEntry = fileURLToPath(new URL('../vendor/elliptic/lib/elliptic.js', import.meta.url))
 const expectedVersion = JSON.parse(readFileSync(new URL('../vendor/elliptic/package.json', import.meta.url))).version
 assert.equal(expectedVersion, '6.6.2')
+const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+const expectedHash = sha256(expectedEntry)
 
 const resolvedEntries = consumers.map((consumer) => {
   const consumerRequire = createRequire(require.resolve(consumer))
   return realpathSync(consumerRequire.resolve('elliptic'))
 })
-assert.deepEqual(resolvedEntries, consumers.map(() => realpathSync(expectedEntry)),
+assert.deepEqual(resolvedEntries.map(sha256), consumers.map(() => expectedHash),
   'all production transitive elliptic consumers must resolve to the patched vendor copy')
 
 const consumerRequire = createRequire(require.resolve(consumers[0]))

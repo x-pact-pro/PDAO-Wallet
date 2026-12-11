@@ -1,14 +1,19 @@
 import react from '@vitejs/plugin-react'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import { localVoiceDevPlugin } from './scripts/voice-local-dev.ts'
 import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.PDAO_GITHUB_PAGES === '1' ? '/PDAO-Wallet-Experience/' : '/',
+  server: {
+    // Git worktrees share the canonical node_modules directory through a symlink.
+    // Allow that resolved directory so Vite can serve imported font assets in dev.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), realpathSync(new URL('./node_modules', import.meta.url))] },
+  },
   resolve: {
     alias: [
       { find: /^@lightprotocol\/hasher\.rs$/, replacement: '@lightprotocol/hasher.rs/slim' },

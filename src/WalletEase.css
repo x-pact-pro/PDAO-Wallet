@@ -1,0 +1,251 @@
+/* Generated using AppDeploy UI skill */
+.payment-service-details {
+  margin-top: 4px;
+  color: var(--muted, #aaa1a8);
+  font-size: 12px;
+}
+.payment-service-details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; }
+.payment-service-details p { margin: 0 0 10px; line-height: 1.55; }
+.payment-rail .rail-status { font-size: 10px; letter-spacing: .06em; }
+.swap-user-error > p { margin: 0; font-size: 13px; line-height: 1.5; }
+.swap-user-error > details { margin-top: 8px; }
+.swap-user-error > details summary { min-height: 32px; width: fit-content; cursor: pointer; font-size: 11px; }
+.swap-user-error > details code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; }
+.service-detail-advanced { margin-block: 12px; }
+.service-input-notice { margin: 8px 0; font-size: 12px; line-height: 1.5; }
+.service-input-notice.is-guidance { color: var(--muted, #aaa1a8); }
+.service-input-notice.is-invalid { color: #ff9aa5; }
+.service-detail-advanced > summary { min-height: 40px; display: flex; align-items: center; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; }
+.service-card-details > summary { min-height: 36px; display: flex; align-items: center; color: var(--muted, #aaa1a8); font-size: 11px; cursor: pointer; }
+.service-card-details .service-card-networks { display: grid; gap: 5px; padding: 0 12px 10px; }
+.service-card-details .service-card-networks > span { overflow-wrap: anywhere; }
+
+/* A checkout should read as one short task, with provider internals kept optional. */
+.payments-workspace .page-heading { margin-bottom: 14px; }
+.payments-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 920px; }
+.payment-intro { padding: 0; }
+.payment-rail { max-width: none; margin-top: 0; padding: 10px 13px; }
+.payment-rail .rail-status { min-width: 62px; justify-content: center; font-size: 10px; }
+.payment-rail b { font-size: 14px; }
+.payment-rail > svg { color: var(--aqua, #77ddca); }
+.payment-form { padding: 20px; container: payment-panel / inline-size; min-width: 0; }
+.payment-form-head { margin-bottom: 12px; }
+.payment-form-title { color: var(--text, #f3eef1); font-size: 17px; font-weight: 600; }
+.payment-form > label { gap: 7px; margin: 10px 0; color: var(--text, #f3eef1); font-size: 13px; }
+.payment-form > label > select { min-height: 46px; font-family: inherit; font-size: 14px; line-height: 1.35; }
+.payment-form .payer-address { margin-top: -5px; }
+.payment-selected-wallet { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; margin: 12px 0; padding: 11px 13px; border: 1px solid var(--line-bright, rgba(255,255,255,.16)); border-radius: 10px; background: rgba(8,8,12,.22); font-size: 13px; }
+.payment-selected-wallet > span { color: var(--muted, #aaa1a8); }
+.payment-selected-wallet > b { color: var(--text, #f3eef1); font-weight: 500; }
+.payment-selected-wallet > small { grid-column: 2; color: var(--muted, #aaa1a8); font-size: 12px; font-variant-numeric: tabular-nums; }
+.payment-connect-wallet { width: 100%; min-height: 46px; margin: 12px 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; }
+.payment-form > .privatepay-balance-panel { margin: 8px 0 14px; padding: 6px 12px; }
+.payment-form > .privatepay-balance-panel > summary { min-height: 38px; }
+.payment-method-details { margin: 14px 0; }
+.payment-method-details > summary { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; list-style: none; }
+.payment-method-details > summary::-webkit-details-marker,
+.payment-other-options > summary::-webkit-details-marker { display: none; }
+.payment-method-details > summary > svg,
+.payment-other-options > summary > svg { flex: none; transition: transform .16s ease; }
+.payment-method-details[open] > summary > svg,
+.payment-other-options[open] > summary > svg { transform: rotate(180deg); }
+.payment-method-details[open] > summary { margin-bottom: 8px; }
+.payment-method-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0; padding: 0; border: 0; }
+.payment-method-switch legend { margin-bottom: 7px; color: var(--text, #f3eef1); font-size: 13px; }
+.payment-method-switch label { min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid var(--line-bright, rgba(255,255,255,.16)); border-radius: 10px; background: rgba(8,8,12,.3); color: var(--muted, #aaa1a8); cursor: pointer; }
+.payment-method-switch label:has(input:checked) { border-color: rgba(231,79,104,.68); background: rgba(231,79,104,.12); color: var(--text, #f3eef1); }
+.payment-method-switch input { width: 17px; height: 17px; margin: 0; accent-color: #e74f68; }
+.payment-other-options { padding: 0 14px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 12px; background: rgba(255,255,255,.025); }
+.payment-other-options > summary { min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted, #aaa1a8); font-size: 13px; font-weight: 500; cursor: pointer; list-style: none; }
+.payment-other-options[open] { padding-bottom: 12px; }
+.payment-other-options-content { display: grid; gap: 12px; }
+.merchant-pay-option { min-width: 0; }
+.merchant-pay-option > h3 { margin: 4px 0 8px; color: var(--text, #f3eef1); font-size: 14px; font-weight: 500; }
+.payment-user-error > p { margin: 0; font-size: 13px; line-height: 1.5; }
+.payment-user-error > details { margin-top: 8px; }
+.payment-user-error summary { min-height: 34px; width: fit-content; cursor: pointer; font-size: 11px; }
+.payment-user-error code { display: block; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; }
+.service-purchase-details { margin: 8px 0; }
+.service-purchase-details > summary { min-height: 38px; display: flex; align-items: center; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; }
+.service-purchase-details > code { display: block; max-width: 100%; overflow-wrap: anywhere; color: var(--muted, #aaa1a8); font: 11px/1.5 ui-monospace, monospace; }
+
+/* Keep everyday payment and transfer steps readable; full technical detail stays available on request. */
+.payment-form > label,
+.payment-step > label,
+.send-field { font-size: 13px; }
+.payment-form input,
+.payment-form select,
+.send-field input,
+.send-field select,
+.payment-step input:not([type='checkbox']) { min-height: 46px; font-size: 14px; line-height: 1.4; font-family: inherit; }
+.payment-form select,
+.send-field select { cursor: pointer; }
+.payment-rail b { font-size: 13px; }
+.payment-rail small,
+.payment-disclosure { font-size: 12px; }
+.payment-step { padding: 16px; }
+.payment-step > summary { min-height: 40px; display: flex; align-items: center; color: var(--text, #f3eef1); font-size: 13px; cursor: pointer; }
+.payment-step > p { font-size: 12px; }
+.payment-step > h3 { margin: 0 0 10px; font-size: 16px; }
+.payment-intro > p { font-size: 14px; line-height: 1.65; }
+.payment-rail small { font-size: 12px; }
+.payment-disclosure { font-size: 13px; line-height: 1.55; }
+.privatepay-balance-panel > summary { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text, #f3eef1); font-size: 15px; font-weight: 600; cursor: pointer; }
+.privatepay-balance-panel > summary small { color: var(--muted, #aaa1a8); font-size: 12px; font-weight: 400; text-align: end; }
+.privatepay-balance-panel[open] > summary { margin-bottom: 10px; }
+.privatepay-balance-panel > h3 { margin: 0 0 10px; font-size: 16px; }
+.payment-funding-help { margin-top: 9px; color: var(--muted, #aaa1a8); font-size: 12px; }
+.payment-funding-help summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; }
+.privatepay-balance-help { margin-top: 10px; color: var(--muted, #aaa1a8); font-size: 12px; }
+.privatepay-balance-help > summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; }
+.privatepay-balance-help > p { line-height: 1.55; }
+.privatepay-user-error p { margin: 0; font-size: 13px; line-height: 1.5; }
+.privatepay-user-error details { margin-top: 7px; }
+.privatepay-user-error summary,
+.send-error summary { min-height: 34px; width: fit-content; cursor: pointer; font-size: 11px; }
+.privatepay-user-error code,
+.send-error code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; }
+.send-review { gap: 11px; font-size: 13px; }
+.send-review-title { color: var(--text, #f3eef1); font-size: 16px; }
+.send-review details { border-top: 1px solid var(--line, rgba(255,255,255,.1)); }
+.send-address-details summary { min-height: 40px; display: flex; align-items: center; color: var(--muted, #aaa1a8); cursor: pointer; }
+.send-address-details > span { display: flex; justify-content: space-between; gap: 12px; margin: 7px 0; }
+.send-address-details code { max-width: 72%; direction: ltr; text-align: right; }
+.send-error p { margin: 0; }
+.send-success > b { font-size: 14px; }
+.swap-result > b { font-size: 14px; }
+.swap-result > details summary { min-height: 36px; cursor: pointer; color: var(--muted, #aaa1a8); font-size: 11px; }
+.swap-result > details small { display: block; overflow-wrap: anywhere; }
+.swap-wallet-required { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px; }
+.swap-setup-copy { min-width: 0; }
+.swap-setup-copy > b { color: var(--text, #f3eef1); font-size: 15px; font-weight: 600; }
+.swap-setup-copy > p { margin-top: 5px; font-size: 13px; line-height: 1.45; }
+.swap-setup-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; min-width: 150px; }
+.swap-setup-actions > button { width: 100%; min-height: 46px; white-space: nowrap; }
+.swap-setup-actions > button:only-child { grid-column: 1 / -1; }
+
+/* Keep the wallet usable in browser side panels and narrow split-screen views. */
+.app-shell,
+.app-shell .main-area,
+.app-shell .content-wrap,
+.app-shell .swap-workspace { min-width: 0; }
+.app-shell .content-wrap { box-sizing: border-box; width: 100%; container: wallet-content / inline-size; }
+.app-shell .swap-workspace { box-sizing: border-box; }
+.swap-recovery-history,
+.swap-recovery-history li { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.swap-recovery-reference code {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--muted, #aaa1a8);
+  font: 11px/1.5 ui-monospace, monospace;
+}
+.pump-advanced-review { margin-top: 10px; border-top: 1px solid var(--line, rgba(255,255,255,.1)); }
+.pump-advanced-review > summary { min-height: 38px; display: flex; align-items: center; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; }
+.pump-advanced-review code,
+.pump-receipt-reference code { display: block; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; }
+.pump-receipt-reference > summary { min-height: 36px; color: var(--muted, #aaa1a8); font-size: 12px; cursor: pointer; }
+@media (max-width: 1120px) {
+  .app-shell .payments-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 920px; }
+  .app-shell .payment-intro { padding: 4px 0 0; }
+  .app-shell .payment-form { width: 100%; box-sizing: border-box; }
+  .app-shell .service-run-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-run-grid > *,
+  .app-shell .service-job-status { min-width: 0; }
+  .market-ticker { gap: 12px; }
+  .ticker-coin:nth-of-type(n+4) { display: none; }
+  .ticker-coin small { display: none; }
+  .ticker-refresh { font-size: 0; gap: 0; }
+}
+@media (min-width: 621px) {
+  .payment-intro { max-width: 760px; }
+}
+@media (max-width: 980px) {
+  .app-shell .trade-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1020px) and (min-width: 851px) {
+  /* Browser wallet side panels leave a narrower page viewport than a normal desktop tab. */
+  .app-shell .sidebar {
+    width: 240px;
+    transform: translateX(-102%);
+    transition: transform .25s ease;
+    box-shadow: 20px 0 50px rgb(0 0 0 / 30%);
+  }
+  .app-shell .sidebar.sidebar-open { transform: translateX(0); }
+  .app-shell .sidebar-close { display: grid; margin-inline-start: auto; }
+  .app-shell .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    border: 0;
+    background: rgb(0 0 0 / 50%);
+    backdrop-filter: blur(2px);
+  }
+  .app-shell .main-area { width: 100%; margin-inline-start: 0; }
+  .app-shell .topbar { min-height: 62px; padding-inline: 20px; }
+  .app-shell .mobile-menu { display: grid; }
+  .app-shell .content-wrap { padding: 25px 20px 90px; }
+  .app-shell .mobile-tabs {
+    height: 64px;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    padding: 4px 10px max(4px, env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--line-bright);
+    background: rgb(9 17 27 / 94%);
+    backdrop-filter: blur(20px);
+  }
+  .app-shell .mobile-tabs button {
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: #8192a4;
+    font-size: 9px;
+    cursor: pointer;
+  }
+  .app-shell .mobile-tabs button.selected { color: var(--gold-soft); }
+  .app-shell .shortcut-trigger { display: none; }
+}
+
+/* Wallet sidebars can narrow a card even when the browser window stays wide. */
+@container payment-panel (max-width: 780px) {
+  .app-shell .verification-input-fields { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-job-status,
+  .app-shell .service-job-status > *,
+  .app-shell .service-job-status label,
+  .app-shell .service-job-status .mandate-terms { min-width: 0; max-width: 100%; }
+  .app-shell .service-job-status label { display: grid; width: 100%; }
+  .app-shell .service-job-status select { box-sizing: border-box; width: 100%; }
+  .app-shell .service-job-status .mandate-terms dl { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container wallet-content (max-width: 900px) {
+  .app-shell .service-run-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .service-run-grid > *,
+  .app-shell .service-run-side,
+  .app-shell .service-job-status { min-width: 0; }
+}
+@media (max-width: 620px) {
+  .payments-workspace .page-heading { margin-top: 2px; margin-bottom: 10px; }
+  .payments-layout { gap: 8px; }
+  .payment-form { padding: 15px; }
+  .payment-form-title { font-size: 15px; }
+  .payment-method-switch { grid-template-columns: minmax(0, 1fr); }
+  .market-ticker { gap: 8px; }
+  .ticker-coin img { display: none; }
+  .ticker-coin span { font-size: 8px; }
+  .ticker-coin b { font-size: 9px; }
+  .mobile-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mobile-tabs button { min-width: 0; font-size: 9px; }
+  .swap-wallet-required { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .swap-setup-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+  .swap-setup-actions > button { padding-inline: 8px; font-size: 13px; }
+}

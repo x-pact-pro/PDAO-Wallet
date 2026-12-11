@@ -1,4 +1,4 @@
-import { getPublicKeyAsync, signAsync } from '@noble/ed25519'
+import { getPublicKeyAsync, signAsync, verifyAsync } from '@noble/ed25519'
 import { SolanaSignTransaction, type SolanaSignTransactionMethod, type SolanaTransactionVersion } from '@solana/wallet-standard-features'
 import { PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction, type Blockhash } from '@solana/web3.js'
 import { getWallets } from '@wallet-standard/app'
@@ -421,6 +421,22 @@ describe.each(['legacy', 'v0'] as const)('%s transaction signing', version => {
     await expect(signWithExternalSolanaWallet(connected, (await transactionFixture(version)).prepared)).rejects.toThrow('no longer authorized')
     expect(sign).not.toHaveBeenCalled()
   })
+})
+
+it('allows a caller-approved transaction modification while preserving signer identity and verifying the returned signature', async () => {
+  const { user, prepared } = await transactionFixture('legacy', 'empty')
+  const fixture = standardFixture([user], { sign: async ({ transaction }) => {
+    const wire = VersionedTransaction.deserialize(transaction)
+    wire.message.recentBlockhash = bs58.encode(new Uint8Array(32).fill(88)) as Blockhash
+    wire.signatures[1] = await signAsync(wire.message.serialize(), seed(2))
+    return [{ signedTransaction: wire.serialize() }]
+  } })
+  const connected = await connectSolanaWallet(fixture.wallet)
+  await expect(signWithExternalSolanaWallet(connected, prepared)).rejects.toThrow('changed the transaction')
+  const signed = await signWithExternalSolanaWallet(connected, { ...prepared, allowWalletTransactionChanges: true })
+  const wire = VersionedTransaction.deserialize(toBytes(signed))
+  expect(wire.message.recentBlockhash).toBe(bs58.encode(new Uint8Array(32).fill(88)))
+  expect(await verifyAsync(wire.signatures[1], new Uint8Array(wire.message.serialize()), new Uint8Array(user.publicKey), { zip215: false })).toBe(true)
 })
 
 it('enforces wallet version negotiation and detects revocation during the approval prompt', async () => {

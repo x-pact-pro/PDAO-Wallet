@@ -18,6 +18,7 @@ import { createJupiterTradeRpc, type JupiterTradeRpc } from './lib/jupiterTradeR
 import { createPumpTradeAdapter, describePumpPriceReview, withPumpTradeLock } from './lib/pumpTrade'
 import { DEFAULT_SWAP_SLIPPAGE_BPS } from './lib/swapAmounts'
 import { tradePriceSummary } from './lib/executionPrice'
+import { tradeUserMessage } from './lib/tradeUserMessage'
 import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import './PumpTradeDesk.css'
 
@@ -65,12 +66,12 @@ function formatAmount({ units, decimals, asset }: Amount) {
 }
 
 const chainLabel: Record<JupiterChainState, string> = {
-  pending: 'Waiting for Solana confirmation',
-  confirmed: 'Confirmed on Solana',
-  finalized: 'Finalized on Solana',
-  failed: 'Solana finalized the transaction with an error',
-  expired: 'Blockhash expired · original swap outcome unknown',
-  unavailable: 'Solana status unavailable. The transaction may still land.',
+  pending: 'Waiting for confirmation',
+  confirmed: 'Swap confirmed',
+  finalized: 'Swap complete',
+  failed: 'Swap failed. Network fees may still apply.',
+  expired: 'Swap outcome is unconfirmed. Check activity before trying again.',
+  unavailable: 'Could not check the swap yet',
 }
 
 const isTerminal = (status: JupiterChainState) => ['finalized', 'failed', 'expired'].includes(status)
@@ -94,21 +95,23 @@ export function PumpTradeQuoteDetails({ quote, expired }: { quote: PumpDeskQuote
     <h3>Review transaction</h3>
     {expired && <p role="alert">This quote expired. Request a fresh quote.</p>}
     <dl>
-      <dt>Route</dt><dd>{quote.route}</dd>
-      <dt>Token mint</dt><dd><code dir="ltr">{quote.selection.mint}</code></dd>
-      <dt>Signing wallet</dt><dd><code dir="ltr">{quote.selection.payer}</code></dd>
       <dt>{quote.selection.side === 'buy' ? 'SOL spend budget' : 'Tokens to sell'}</dt><dd>{formatAmount(quote.input)}</dd>
       <dt>Expected output</dt><dd>{formatAmount(quote.output)}</dd>
       <dt>Minimum received</dt><dd>{formatAmount(quote.minimum)}</dd>
-      <dt>Estimated curve price impact</dt><dd>{(quote.priceImpactBps / 100).toFixed(2)}%</dd>
-      <dt>Expected execution rate</dt><dd><bdi dir="ltr">{price.quoted} {price.direction}</bdi></dd>
-      <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{price.minimum} {price.direction}</bdi></dd>
-      <dt>Slippage limit</dt><dd>{quote.selection.slippageMode === 'auto'
-        ? `${(quote.slippageBps / 100).toFixed(2)}% · PDAO Auto policy`
-        : `${(quote.slippageBps / 100).toFixed(2)}% · Custom`}</dd>
+      <dt>Price impact</dt><dd>{(quote.priceImpactBps / 100).toFixed(2)}%</dd>
       {quote.fees.map(fee => <Fee key={fee.label} fee={fee} />)}
-      <dt>Quote expires</dt><dd><time dateTime={new Date(quote.expiresAt).toISOString()}>{new Date(quote.expiresAt).toLocaleTimeString()}</time></dd>
     </dl>
+    <details className="pump-advanced-review"><summary>More swap details</summary><dl>
+      <dt>Route</dt><dd>{quote.route}</dd>
+      <dt>Token address</dt><dd><code dir="ltr">{quote.selection.mint}</code></dd>
+      <dt>Wallet address</dt><dd><code dir="ltr">{quote.selection.payer}</code></dd>
+      <dt>Expected price</dt><dd><bdi dir="ltr">{price.quoted} {price.direction}</bdi></dd>
+      <dt>Minimum price</dt><dd><bdi dir="ltr">{price.minimum} {price.direction}</bdi></dd>
+      <dt>Price protection</dt><dd>{quote.selection.slippageMode === 'auto'
+        ? `${(quote.slippageBps / 100).toFixed(2)}% · Automatic`
+        : `${(quote.slippageBps / 100).toFixed(2)}% · Custom`}</dd>
+      <dt>Quote expires</dt><dd><time dateTime={new Date(quote.expiresAt).toISOString()}>{new Date(quote.expiresAt).toLocaleTimeString()}</time></dd>
+    </dl></details>
   </>
 }
 
@@ -463,7 +466,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
           <output aria-label="Estimated amount">{approvedReview ? formatAmount(approvedReview.output) : '—'}</output>{pickerButton('receive')}
         </div></div>
       </div>
-      {pickedToken && <p className="swap-mint">Selected mint <bdi>{pickedToken.address}</bdi></p>}
+      {pickedToken && <details className="pump-advanced-review"><summary>Selected token details</summary><code dir="ltr">{pickedToken.address}</code></details>}
       <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span>
         <small>{slippageMode === 'auto' ? 'Auto · PDAO policy' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
         <fieldset className="pump-trade-wide pump-slippage-control" disabled={inputsLocked}>
@@ -497,7 +500,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
         {wallet
           ? <button type="submit" className="button-secondary" disabled={Boolean(busy || pending || !receiptReady || authenticated === false)}>Get quote</button>
           : null}
-        {!localWallets.length && !pending && !review && <LocalWalletSetup onConnect={onOpenWallets} onSaved={record => {
+        {!localWallets.length && !pending && !review && <LocalWalletSetup compact summary="Create, restore, or import a wallet" onConnect={onOpenWallets} onSaved={record => {
           edit()
           setLocalWallets(records => [...records, record])
           setWalletId(`local:${record.id}`)
@@ -510,7 +513,9 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       </div>
     </form>
     {busy && <p role="status">{busy === 'quote' ? 'Fetching and inspecting quote…' : 'Checking the quote and waiting for wallet approval…'}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <div className="form-error swap-user-error" role="alert">
+      <p>{tradeUserMessage(error)}</p><details><summary>More information</summary><code>{error}</code></details>
+    </div>}
     {approvedReview && <section className="pump-trade-summary" aria-label="Trade review">
       <PumpTradeQuoteDetails quote={approvedReview} expired={expired} />
       {wallet?.local && !expired && !localWalletUnlocked && <div className="pump-wallet-unlock">
@@ -538,8 +543,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     </section>}
     {observation && receipt && <section className="pump-trade-summary" role="status">
       <h3>{chainLabel[observation.status]}</h3>
-      <a href={`https://solscan.io/tx/${encodeURIComponent(receipt.signature)}`} target="_blank" rel="noopener noreferrer">View transaction on Solscan</a>
-      <code dir="ltr">{receipt.signature}</code>
+      <a href={`https://solscan.io/tx/${encodeURIComponent(receipt.signature)}`} target="_blank" rel="noopener noreferrer">View swap details</a>
+      <details className="pump-receipt-reference"><summary>Transaction reference</summary><code dir="ltr">{receipt.signature}</code></details>
       {observation.status === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === receipt.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { edit(); setAcknowledgedSignature(receipt.signature) }} />}

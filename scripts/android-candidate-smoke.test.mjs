@@ -216,9 +216,19 @@ test('focus diagnostics expose counts and original owner checks without revealin
 function guestControl(selector, textContent, properties = {}) {
   return {
     selector, textContent, value: '', labels: [], disabled: false, visibility: 'visible',
-    getClientRects: () => [{}], closest: () => null,
+    getClientRects: () => [{}],
+    closest(selector) {
+      if (selector !== 'details:not([open])') return null
+      if (this.selector.startsWith('details') && !this.open) return this
+      return this.hiddenParent && !this.hiddenParent.open ? this.hiddenParent : null
+    },
     getAttribute(name) { return name === 'aria-label' ? this.ariaLabel : null },
-    matches(query) { return query.split(', ').includes(this.selector) || (this.disabled && query.includes(':disabled')) },
+    matches(query) {
+      return query.split(', ').includes(this.selector)
+        || (query === 'details' && this.selector.startsWith('details'))
+        || (query === 'summary' && this.selector === 'summary')
+        || (this.disabled && query.includes(':disabled'))
+    },
     ...properties,
   }
 }
@@ -228,69 +238,69 @@ function guestField(tag, label, properties) {
 }
 
 function privatePayGuestFixture() {
-  const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }] })
-  const service = guestField('select', 'Marketplace service', { options: [{ value: '' }, { value: 'verify.basic' }] })
-  const openWallets = guestControl('button', 'Open wallets')
-  const notice = { textContent: 'Connect or select a Solana wallet to pay.' }
-  openWallets.closest = selector => selector === '.wallet-needed' ? { querySelector: () => notice } : null
-  const rail = { textContent: 'PrivatePAY status unavailable' }
-  const retry = guestControl('button', 'Retry PrivatePAY rail status')
-  const setup = guestControl('summary', 'Set up or add shielded USDC')
-  const challenge = guestControl('button', 'Request protected balance challenge', { disabled: true })
-  const originalFunding = guestField('input', 'Original funding signature')
-  const checkFunding = guestControl('button', 'Check original funding transaction', { disabled: true })
-  const balance = [challenge, setup, guestField('input', 'Amount to shield (USDC)'), originalFunding, checkFunding]
+  const service = guestField('select', 'Choose what to pay for', { options: [{ value: '' }] })
+  const walletTools = guestControl('details.payment-wallet-tools', '', { open: false })
+  const payer = guestField('select', 'Paying wallet', { options: [{ value: '' }], hiddenParent: walletTools })
+  const protectedBalance = guestControl('details[aria-label="PrivatePAY protected USDC"]', '', { hiddenParent: walletTools, parentElement: walletTools })
+  const rail = { textContent: 'Payments are temporarily unavailable' }
+  const retry = guestControl('button', 'Check again')
   const link = guestField('input', 'Merchant payment link')
   const reviewLink = guestControl('button', 'Review link', { disabled: true })
-  const merchant = [link, reviewLink]
-  const checkout = [service, payer, openWallets, guestControl('button', 'Refresh services')]
-  const controls = () => [...merchant, ...checkout, ...balance, retry]
+  const merchantOptions = guestControl('details.payment-other-options', '', { open: false })
+  const merchantSummary = guestControl('summary', 'Other ways to pay', { hiddenParent: merchantOptions, parentElement: merchantOptions })
+  link.hiddenParent = merchantOptions
+  const merchant = guestControl('section[aria-label="Pay a merchant link"]', '', { hiddenParent: merchantOptions })
+  const merchantControls = [link, reviewLink]
+  merchant.querySelectorAll = selector => merchantControls.filter(control => control.matches(selector))
+  merchantOptions.querySelector = selector => selector === ':scope > summary' ? merchantSummary
+    : selector === 'section[aria-label="Pay a merchant link"]' ? merchant : null
+  const paymentForm = guestControl('section.payment-form')
+  paymentForm.querySelector = selector => selector === 'details.payment-wallet-tools' ? walletTools
+    : selector === 'details[aria-label="PrivatePAY protected USDC"]' ? protectedBalance : null
+  const checkout = [service, payer]
+  paymentForm.querySelectorAll = selector => checkout.filter(control => control.matches(selector))
+  const controls = () => [merchantOptions, merchant, merchantSummary, ...merchantControls, paymentForm,
+    ...checkout, protectedBalance, walletTools, ...(walletTools.children ?? []), retry]
   const scope = nodes => ({ querySelectorAll: selector => nodes().filter(control => control.matches(selector)) })
   const elements = {
-    'section[aria-label="PrivatePAY protected USDC"]': scope(() => balance),
-    'section[aria-label="External service payment"]': scope(() => merchant),
+    'section.payment-form': paymentForm,
+    'details.payment-other-options': merchantOptions,
     '.payment-rail [role="status"]': rail,
   }
   const panel = {
     ...scope(controls),
-    querySelector: selector => elements[selector] ?? controls().find(control => control.matches(selector)),
+    querySelector: selector => Object.hasOwn(elements, selector) ? elements[selector] : controls().find(control => control.matches(selector)),
   }
   const root = {
     querySelector: selector => selector === '.payments-layout' ? panel : null,
     defaultView: { getComputedStyle: control => ({ visibility: control.visibility }) },
   }
-  return { root, payer, service, openWallets, notice, rail, retry, setup, challenge, originalFunding, checkFunding,
-    link, reviewLink, checkout, balance, merchant, elements }
+  return { root, service, walletTools, rail, retry, link, reviewLink, merchantOptions, merchantSummary,
+    merchant: merchantControls, merchantSection: merchant, paymentForm, payer, protectedBalance, checkout, elements }
 }
 
-test('offline guests can discover services and merchant links and open shielded funding setup without a signer', () => {
+test('offline guests can choose a service or review a merchant link without exposing a signer or payment action', () => {
   const view = privatePayGuestFixture()
+  assert.ok(Object.values(offlinePrivatePayGuestGate(view.root, true)).every(Boolean))
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
   view.service.options = [{ value: '' }]
-  view.checkout.push(guestControl('a[href]', 'Browse services'))
   assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  view.merchantOptions.open = true
+  assert.equal(offlinePrivatePayGuestGate(view.root), true)
+  view.merchantOptions.open = false
   for (const mutate of [
-    v => { v.rail.textContent = 'Checking PrivatePAY rail…' },
-    v => { v.notice.textContent = '' },
-    v => { v.payer.value = 'external:fixture' },
-    v => { v.payer.options.push({ value: 'local:fixture' }) },
-    v => { v.service.labels = v.payer.labels },
+    v => { v.rail.textContent = 'Checking payment availability…' },
+    v => { v.service.value = 'verify.basic' },
+    v => { v.payer.hiddenParent = null },
     v => { v.service.options = [] },
-    v => { v.openWallets.textContent = 'Sign payment' },
-    v => { v.openWallets.disabled = true },
-    v => { v.openWallets.getClientRects = () => [] },
-    v => { v.openWallets.visibility = 'hidden' },
-    v => { v.openWallets.closest = () => ({ inert: true }) },
     v => { v.retry.disabled = true },
-    v => { v.checkout.push(v.merchant.shift()) }, // A link field outside the merchant section.
     v => { v.link.value = 'previous offer' },
     v => { v.link.readOnly = true },
     v => { v.reviewLink.disabled = false },
-    v => { v.challenge.disabled = false },
-    v => { v.setup.getClientRects = () => [] },
-    v => { v.originalFunding.value = 'previous signature' },
-    v => { v.checkFunding.disabled = false },
-    v => { delete v.elements['section[aria-label="PrivatePAY protected USDC"]'] },
+    v => { v.merchantOptions.open = true; v.link.value = 'previous merchant link' },
+    v => { v.walletTools.open = true },
+    v => { v.elements['section.payment-form'] = undefined },
+    v => { v.elements['details.payment-other-options'] = undefined },
   ]) {
     const changed = privatePayGuestFixture()
     mutate(changed)
@@ -303,13 +313,14 @@ test('guest discovery rejects payer actions and checkout state even when control
     ['checkout', guestControl('button', 'Request exact quote', { disabled: true })],
     ['checkout', guestControl('input[type="password"]', '')],
     ['checkout', guestControl('button', 'Sign & verify payment')],
+    ['checkout', guestControl('button', 'Sign message and read balance')],
+    ['checkout', guestControl('button', 'Sign message and read balance', { ariaLabel: 'Continue' })],
+    ['walletTools', guestControl('button', 'Sign message and read balance')],
     ['checkout', guestControl('button', 'Confirm payment & settle')],
     ['checkout', guestControl('button', 'Sign to check payment status')],
     ['checkout', guestControl('button', 'Start a new payment')],
     ['checkout', guestControl('.quote-result', '')],
     ['checkout', guestControl('[role="alert"]', '')],
-    ['balance', guestControl('button', 'Sign message and read balance')],
-    ['balance', guestControl('button', 'Sign message and read balance', { ariaLabel: 'Continue' })],
     ['merchant', guestControl('button', 'Review merchant payment', { disabled: true })],
     ['merchant', guestControl('[role="button"]', '', { ariaLabel: 'Sign reviewed payment', visibility: 'hidden' })],
     ['merchant', guestControl('input[type="submit"]', '', { value: 'Confirm and submit merchant payment' })],
@@ -317,7 +328,8 @@ test('guest discovery rejects payer actions and checkout state even when control
     ['merchant', guestControl('.quote-reference', 'Original MagicBlock payment')],
   ]) {
     const view = privatePayGuestFixture()
-    view[area].push(extra)
+    if (area === 'walletTools') view.walletTools.children = [extra]
+    else view[area].push(extra)
     assert.equal(offlinePrivatePayGuestGate(view.root), false, `${area}: ${extra.selector} ${extra.textContent}`)
   }
 })
