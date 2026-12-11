@@ -188,11 +188,11 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
       !original.buyerPricing && !original.submitted && !original.recovery && !original.observeOnly)
     if (inputError && !canRecoverOriginal) { setMessage(inputError); return }
     void run(async signal => {
-      await client.capability(service, signal)
-      const saved = loadPrivatePayJobs(localStorage, accountScope, service)
-      const original = saved.find(unresolvedPrivatePayJob)
-      if (original && (original.payer !== payer || original.buyerPricing || original.submitted || original.recovery || original.observeOnly)) throw new Error('Open the original PrivatePAY purchase and select its payer.')
-      const item = original ?? save(undefined, newPrivatePayJob(service, payer, inputText))
+      const activeOriginal = loadPrivatePayJobs(localStorage, accountScope, service).find(unresolvedPrivatePayJob)
+      if (activeOriginal && (activeOriginal.payer !== payer || activeOriginal.buyerPricing || activeOriginal.submitted || activeOriginal.recovery || activeOriginal.observeOnly)) throw new Error('Open the original PrivatePAY purchase and select its payer.')
+      if (inputError && !activeOriginal) throw new Error(inputError)
+      const selectedOrigin = await client.capability(service, signal, activeOriginal)
+      const item = activeOriginal ?? save(undefined, newPrivatePayJob(service, payer, inputText, selectedOrigin))
       const next = await client.start(service, item, inputText, signal)
       signal.throwIfAborted(); save(item, next); setActive(next.token)
       if (next.paymentId && !next.buyerPricing && unresolvedPrivatePayJob(next) && !next.observeOnly && !next.recovery) {
@@ -204,7 +204,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
     if (!job || !originalPayer || !oneSigner || !matchesOriginalInput) return
     void run(async signal => {
       const latest = current(job)
-      await client.capability(service, signal)
+      await client.capability(service, signal, latest)
       if ((await observe(latest, signal)).status !== 'awaiting_payment') throw new Error('Exchange is no longer awaiting payment for this job.')
       let inspected: JobReview | undefined
       try { inspected = await client.review(latest, accountScope, signal) }
@@ -245,7 +245,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
     void run(async signal => {
       let latest = current(job)
       if (latest.recovery || latest.quote?.hash !== review.hash || latest.submitted !== knownPending) throw new Error('Check the original job before continuing.')
-      await client.capability(service, signal)
+      await client.capability(service, signal, latest)
       if ((await observe(latest, signal)).status !== 'awaiting_payment') { setKnownPending(false); setProof(undefined); return }
       if (!latest.submitted) {
         if (Date.now() >= review.payment.expiresAt) { setProof(undefined); setReview(undefined) }

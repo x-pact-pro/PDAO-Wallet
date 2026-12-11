@@ -79,9 +79,9 @@ function validateBuyerPricing(job: JobPurchase, value: unknown): BuyerPricing {
 }
 
 export const jobInputHash = (inputText: string) => digest(exchangeInput(inputText))
-export function newPrivatePayJob(service: JobService, payer: string, inputText: string): JobPurchase {
+export function newPrivatePayJob(service: JobService, payer: string, inputText: string, origin: PrivatePayOrigin = PRIVATEPAY_ORIGIN): JobPurchase {
   createPath(service)
-  return { origin: PRIVATEPAY_ORIGIN, token: crypto.randomUUID(), serviceId: service.id, seller: !!service.seller, inputHash: jobInputHash(inputText),
+  return { origin, token: crypto.randomUUID(), serviceId: service.id, seller: !!service.seller, inputHash: jobInputHash(inputText),
     payer: address(payer), createdAt: Date.now(), submitted: false }
 }
 const storageKey = (scope: string, serviceId: string) => `pdao-exchange-privatepay:1:${encodeURIComponent(scope)}:${encodeURIComponent(serviceId)}`
@@ -244,7 +244,7 @@ export async function inspectJobChallenge(job: JobPurchase, merchant: string, re
 }
 
 export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
-  let transportOrigin: PrivatePayOrigin = PRIVATEPAY_ORIGIN
+  let preferredOrigin: PrivatePayOrigin = PRIVATEPAY_ORIGIN
   async function requestAt(origin: PrivatePayOrigin, path: string, signal: AbortSignal,
     post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }, timeoutMs = 30_000): Promise<JobResponse> {
     const headers = new Headers({ accept: 'application/json' })
@@ -259,17 +259,16 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     signal.throwIfAborted()
     return { status: response.status, data: object(data), required: response.headers.get('PAYMENT-REQUIRED') }
   }
-  const request = (path: string, signal: AbortSignal, post?: { body?: object; proof?: PaymentProof; readAuthorization?: string; idempotencyKey?: string }) =>
-    requestAt(transportOrigin, path, signal, post)
   const privatePayAt = (origin: PrivatePayOrigin) => createPrivatePayClient(fetcher, undefined, 6_000, origin)
-  async function capability(service: JobService, signal: AbortSignal) {
+  async function capability(service: JobService, signal: AbortSignal, pinnedJob?: Pick<JobPurchase, 'origin'>) {
     const path = createPath(service)
     if (path !== 'jobs') {
       if (!await privatePayAt(PRIVATEPAY_ORIGIN).railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
       throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
     }
     let lastStatus = 0
-    for (const origin of PRIVATEPAY_ORIGINS) {
+    const candidates = pinnedJob ? [privatePayRecordOrigin(pinnedJob.origin)] : PRIVATEPAY_ORIGINS
+    for (const origin of candidates) {
       signal.throwIfAborted()
       try {
         const [railReady, keyed] = await Promise.all([
@@ -279,7 +278,7 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
         lastStatus = keyed.status
         if (railReady && keyed.status === 200 && keyed.data.version === 1 && keyed.data.scope === 'privatepay' &&
           keyed.data.idempotency_key_format === 'uuidv4' && keyed.data.payer_scoped === true) {
-          transportOrigin = origin
+          preferredOrigin = origin
           return origin
         }
       } catch {
@@ -290,12 +289,13 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     const suffix = lastStatus ? ` (HTTP ${lastStatus})` : ''
     throw new Error(`PrivatePAY checkout is temporarily unreachable on its configured service endpoints. Retry the availability check${suffix}.`)
   }
-  return { capability, merchant: (signal: AbortSignal) => privatePayAt(transportOrigin).route(signal),
+  return { capability, merchant: (signal: AbortSignal, origin: PrivatePayOrigin = preferredOrigin) => privatePayAt(origin).route(signal),
     async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal) {
       const input = exchangeInput(inputText)
       if (digest(input) !== job.inputHash || job.serviceId !== service.id || job.seller !== !!service.seller || job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Restore the original service input to recover this purchase.')
       const path = createPath(service)
-      const result = await request(path, signal, { body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay' },
+      const origin = privatePayRecordOrigin(job.origin)
+      const result = await requestAt(origin, path, signal, { body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay' },
         ...(path === 'jobs' ? { idempotencyKey: field(job.token, uuid) } : {}) })
       // A validation rejection before checkout has no persisted request or payment challenge. Keep the reservation for ambiguous provider errors.
       if (!job.jobId && result.status === 400 && result.data.error === 'request_failed' && typeof result.data.message === 'string' &&
@@ -323,9 +323,10 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     async review(job: JobPurchase, scope: string, signal: AbortSignal) {
       if (job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Check the original job before taking any payment action.')
       if (!job.buyerPricing) throw new Error(missingPricing)
-      const merchant = await privatePayAt(transportOrigin).route(signal)
+      const origin = privatePayRecordOrigin(job.origin)
+      const merchant = await privatePayAt(origin).route(signal)
       const requestedAt = Date.now()
-      const result = await request(`${jobPath(job)}/privatepay/challenge`, signal, {})
+      const result = await requestAt(origin, `${jobPath(job)}/privatepay/challenge`, signal, {})
       if (result.status === 410 && result.data.code === 'JOB_QUOTE_EXPIRED' && result.data.job_id === job.jobId && result.data.request_id === job.requestId) throw new ExpiredPrivateJobQuote()
       if (result.status === 202 && result.data.status === 'pending' && result.data.job_id === job.jobId &&
         (!result.data.request_id || result.data.request_id === job.requestId) && (!result.data.payment_id || result.data.payment_id === job.paymentId)) return
@@ -335,7 +336,8 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
       return review
     },
     async observe(job: JobPurchase, signal: AbortSignal): Promise<JobObservation> {
-      const result = await request(jobPath(job), signal)
+      const origin = privatePayRecordOrigin(job.origin)
+      const result = await requestAt(origin, jobPath(job), signal)
       if (result.status !== 200) responseError(result)
       const data = result.data, status = data.status
       if (data.id !== job.jobId || data.payment_mode !== 'privatepay' ||
@@ -344,7 +346,7 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
       if (status !== 'completed' || !data.receipt_id) return { status, paymentVerified: data.payment_status === 'verified' }
       const receiptId = field(data.receipt_id, receiptPattern)
       if (job.receiptId && receiptId !== job.receiptId) throw new Error(sameJobError)
-      const receipt = await request(`receipts/${receiptId}`, signal)
+      const receipt = await requestAt(origin, `receipts/${receiptId}`, signal)
       if (receipt.status !== 200 || receipt.data.receipt_id !== receiptId || receipt.data.payment_mode !== 'privatepay' ||
         receipt.data.status !== 'VERIFIED' || receipt.data.service !== 'privatepay.x402' || receipt.data.job_id !== null ||
         receipt.data.privacy_boundary !== 'payment_and_purchase_metadata_redacted_from_public_receipt') {
@@ -366,7 +368,7 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
         throw new Error('The service result signature does not match the original buyer.')
       }
       signal.throwIfAborted()
-      const { status, data } = await request(`${jobPath(job)}/privatepay/delivery`, signal, {
+      const { status, data } = await requestAt(privatePayRecordOrigin(job.origin), `${jobPath(job)}/privatepay/delivery`, signal, {
         body: { request_id: proof.requestId, payment_id: proof.paymentId, receipt_id: receiptId },
         readAuthorization: `PrivatePAY-Delivery ${proof.payer}.${proof.issuedAt}.${encodeBase64(signature)}`,
       })
@@ -385,7 +387,7 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
         proof.x402Version !== 2 || digest({ x402Version: proof.x402Version, resource: proof.resource, accepted: proof.accepted }) !== job.quote.proofTermsHash) throw new Error(sameJobError)
       if (!job.buyerPricing || validateBuyerPricing(job, job.buyerPricing).pricing_digest !== job.quote.pricingDigest ||
         job.quote.hash !== job.buyerPricing.challenge_hash || proof.accepted.amount !== job.buyerPricing.total_base_units || proof.accepted.payTo !== job.buyerPricing.pay_to) throw new Error(sameJobError)
-      const result = await request(`${jobPath(job)}/privatepay`, signal, { proof, body: { payer: job.payer } })
+      const result = await requestAt(privatePayRecordOrigin(job.origin), `${jobPath(job)}/privatepay`, signal, { proof, body: { payer: job.payer } })
       if (result.data.job_id !== job.jobId) responseError(result)
       if (result.status === 202 && result.data.status === 'pending') return 'pending' as const
       if ((result.status === 200 && result.data.status === 'completed') || result.data.status === 'recovery_required') return 'observe' as const

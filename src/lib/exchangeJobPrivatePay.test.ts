@@ -16,7 +16,7 @@ const signal = new AbortController().signal
 const jobId = 'job_Fixture-01', paymentId = 'a'.repeat(64)
 const resource = `${PRIVATEPAY_ORIGIN}/api/jobs/${jobId}/privatepay`
 const requestId = `pp_${createHash('sha256').update(canonical({ resource, providerId: service.id, amount: '550000', nonce: null })).digest('hex').slice(0, 32)}`
-const reserved = () => newPrivatePayJob(service, payer, '{"fixture":true}')
+const reserved = (origin: PrivatePayOrigin = PRIVATEPAY_ORIGIN) => newPrivatePayJob(service, payer, '{"fixture":true}', origin)
 const bound = (): JobPurchase => ({ ...reserved(), jobId, requestId, paymentId })
 const header = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64')
 const hash = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex')
@@ -91,7 +91,7 @@ describe('job-specific PrivatePAY', () => {
     expect(review.attempt.intent.resource).toBe(`${LEGACY_PRIVATEPAY_ORIGIN}/api/jobs/${jobId}/privatepay`)
     expect(() => storePrivatePayJob(store, 'guest', service, saved, { ...saved!, origin: PRIVATEPAY_ORIGIN })).toThrow()
     const read = vi.fn(async (url: RequestInfo | URL) => {
-      expect(String(url)).toBe(`${resource}/delivery`)
+      expect(String(url)).toBe(`${LEGACY_PRIVATEPAY_ORIGIN}/api/jobs/${jobId}/privatepay/delivery`)
       return Response.json(deliveryBody(saved!, 'original result'))
     })
     await expect(createJobPrivatePayClient(read).delivery(saved!, receiptId, proof => {
@@ -279,9 +279,11 @@ describe('job-specific PrivatePAY', () => {
       throw new Error(`Unexpected PrivatePAY request: ${value}`)
     })
     const client = createJobPrivatePayClient(fetcher)
-    await expect(client.capability(service, signal)).resolves.toBe(PREVIOUS_PRIVATEPAY_ORIGIN)
-    const rejected = await client.start(service, reserved(), '{"fixture":true}', signal)
+    const route = await client.capability(service, signal)
+    expect(route).toBe(PREVIOUS_PRIVATEPAY_ORIGIN)
+    const rejected = await client.start(service, reserved(route), '{"fixture":true}', signal)
     expect(rejected.rejected).toBe(true)
+    expect(rejected.origin).toBe(PREVIOUS_PRIVATEPAY_ORIGIN)
     expect(fetcher.mock.calls.some(([url, init]) => String(url) === `${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs` && init?.method === 'POST')).toBe(true)
     expect(fetcher.mock.calls.some(([url, init]) => String(url) === `${PRIVATEPAY_ORIGIN}/api/jobs` && init?.method === 'POST')).toBe(false)
   })
@@ -299,11 +301,35 @@ describe('job-specific PrivatePAY', () => {
       throw new Error(`Unexpected PrivatePAY request: ${value}`)
     })
     const client = createJobPrivatePayClient(fetcher)
-    await client.capability(service, signal)
-    await expect(client.start(service, reserved(), '{"fixture":true}', signal)).rejects.toThrow('network outcome is ambiguous')
+    const route = await client.capability(service, signal)
+    await expect(client.start(service, reserved(route), '{"fixture":true}', signal)).rejects.toThrow('network outcome is ambiguous')
     const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
     expect(writes).toHaveLength(1)
     expect(String(writes[0]?.[0])).toBe(`${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs`)
+  })
+  it('keeps saved jobs pinned to their original endpoint when another capability check selects a different endpoint', async () => {
+    const status = { status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
+      privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK] }
+    const keyed = { version: 1, scope: 'privatepay', idempotency_key_format: 'uuidv4', payer_scoped: true }
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      const value = String(url)
+      if (value.endsWith('/api/privatepay/status')) return Response.json(status)
+      if (value.endsWith('/api/jobs/privatepay/idempotency')) return Response.json(keyed)
+      if (value === `${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs/${jobId}`)
+        return Response.json({ id: jobId, payment_mode: 'privatepay', status: 'awaiting_payment' })
+      throw new Error(`Unexpected PrivatePAY request: ${value}`)
+    })
+    const client = createJobPrivatePayClient(fetcher)
+    const saved: JobPurchase = { ...bound(), origin: PREVIOUS_PRIVATEPAY_ORIGIN }
+    await expect(client.capability(service, signal, saved)).resolves.toBe(PREVIOUS_PRIVATEPAY_ORIGIN)
+    await expect(client.capability(service, signal)).resolves.toBe(PRIVATEPAY_ORIGIN)
+    await expect(client.observe(saved, signal)).resolves.toEqual({ status: 'awaiting_payment', paymentVerified: false })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/api/jobs/privatepay/idempotency'))
+      .map(([url]) => String(url))).toEqual([
+      `${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`,
+      `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`,
+    ])
+    expect(String(fetcher.mock.calls.at(-1)?.[0])).toBe(`${PREVIOUS_PRIVATEPAY_ORIGIN}/api/jobs/${jobId}`)
   })
   it('fails closed after every allowlisted host misses keyed v1 and reports the final status', async () => {
     const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/api/privatepay/status')
