@@ -17,6 +17,8 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
   const [accounts, setAccounts] = useState<ImportedExchangeRecord[]>([])
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState('')
+  const [dappBusy, setDappBusy] = useState(false)
+  const [dappNotice, setDappNotice] = useState('')
 
   function release() {
     generation.current++
@@ -115,8 +117,54 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
       reset(); setNotice('Public address saved under watched addresses.'); onToast('Public address imported.')
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save the address.') }
   }
+
+  async function enableDappProvider() {
+    if (dappBusy) return
+    setDappBusy(true); setDappNotice('')
+    try {
+      const origins = [
+        'https://ethereum-rpc.publicnode.com/*',
+        'https://base-rpc.publicnode.com/*',
+        'https://arbitrum-one-rpc.publicnode.com/*',
+        'https://rpc.mainnet.chain.robinhood.com/*',
+      ]
+      const granted = await chrome.permissions.request({ permissions: ['scripting'], origins })
+      if (!granted) throw new Error('Allow PDAO Wallet to add its provider and read supported EVM networks, then try again.')
+      const current = await chrome.tabs.getCurrent()
+      const tab = current?.id !== undefined ? current : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+      if (tab?.id === undefined) throw new Error('Open the dApp you want to connect, then try again.')
+      let pageUrl: URL
+      try { pageUrl = new URL(tab.url ?? '') } catch { throw new Error('Open a dApp in the active tab first.') }
+      if (!['http:', 'https:'].includes(pageUrl.protocol) || pageUrl.hostname === 'pdaowallet.com' || pageUrl.hostname.endsWith('.pdaowallet.com')) {
+        throw new Error('Open the external dApp you want to connect, then try again.')
+      }
+      if (typeof chrome.scripting?.executeScript !== 'function') throw new Error('This browser cannot add a dApp wallet provider.')
+      const [activeDocument] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] }, world: 'MAIN', func: () => location.origin,
+      })
+      if (activeDocument?.result !== pageUrl.origin || !activeDocument.documentId) {
+        throw new Error('The active page changed while enabling the PDAO provider. Retry on the dApp tab.')
+      }
+      const target = { tabId: tab.id, documentIds: [activeDocument.documentId] }
+      await chrome.scripting.executeScript({ target, files: ['dapp-provider-content.js'] })
+      await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['dapp-provider-main.js'] })
+      setDappNotice(`PDAO Wallet is available to ${pageUrl.origin}. Choose it in the dApp wallet list; no account or signing access is granted until you approve in PDAO.`)
+      onToast('PDAO provider added to the active dApp.')
+    } catch (error) {
+      setDappNotice(error instanceof Error ? error.message : 'Could not add the PDAO dApp provider.')
+    } finally { setDappBusy(false) }
+  }
+
   return <div className="chrome-wallet-import wallet-provider-context">
     <p>Find a wallet already enabled on the active dApp or website, then save its public address in PDAO for watching.</p>
+    <div className="chrome-dapp-provider">
+      <b>Connect PDAO Wallet to a dApp</b>
+      <p>Adds PDAO to the active site’s wallet choices. Each site connection and native transfer requires a separate approval in PDAO.</p>
+      <button type="button" className="button-secondary" onClick={() => void enableDappProvider()} disabled={dappBusy}>
+        {dappBusy ? 'Adding provider…' : 'Add PDAO to active dApp'}
+      </button>
+      <p aria-live="polite">{dappNotice}</p>
+    </div>
     {!accounts.length && <button type="button" className="button-secondary" onClick={() => void search()} disabled={busy}>Find browser wallets</button>}
     {providers.map(p => <button type="button" className="button-secondary" key={`${p.network}:${p.id}`} disabled={busy} onClick={() => void connect(p)}>
       {p.name} · {p.network === 'solana-mainnet' ? 'Solana' : 'Ethereum'}</button>)}

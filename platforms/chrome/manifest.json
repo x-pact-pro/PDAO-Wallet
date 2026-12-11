@@ -7,7 +7,13 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnOjtqR7IV3S6CRbEfiEKG/vwOQs4tnSUasQZAYFqiznhfZxHy6wSEflu0dntjhNN+HNxyzxkqmdH8+QFYogQWZaF0ux8FMscvcbBhDv7BssXns0lqb8e+YD4UaGmKEQ2f+1hnoXF5uTQdPOlJQXSUjjSPU+Z1XyS1QTEO9uQYo0SEJx5oachq3PmWCsPxBV8KqBvZM0pq+oV4W+RnXIEwzetfDvRbrg2FpTkJ9WVUByMVWFeFoxa/p+mnOFI/BO14xWWsLO49ecQVZmUg2b8Z9p4kcAUn6Y0QiAWe4jkCyo5oR3eWjWZM8Yw5XKAn5zzBCn3TRjESvCFM5gQBDyKBwIDAQAB",
   "permissions": ["identity", "sidePanel", "activeTab"],
   "optional_permissions": ["scripting"],
-  "optional_host_permissions": ["https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*"],
+  "optional_host_permissions": [
+    "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*",
+    "https://ethereum-rpc.publicnode.com/*",
+    "https://base-rpc.publicnode.com/*",
+    "https://arbitrum-one-rpc.publicnode.com/*",
+    "https://rpc.mainnet.chain.robinhood.com/*"
+  ],
   "icons": {
     "16": "icons/pdao-16.png",
     "32": "icons/pdao-32.png",
@@ -25,7 +31,7 @@
   "side_panel": {
     "default_path": "index.html"
   },
-  "background": { "service_worker": "open-wallet.js" },
+  "background": { "service_worker": "open-wallet.js", "type": "module" },
   "sandbox": { "pages": ["spr-prover/sandbox.html"] },
   "content_security_policy": {
     "sandbox": "sandbox allow-scripts; default-src 'none'; connect-src 'none'; script-src 'sha256-9SqZX1SjVRZZWNzH4EcOvZ3wMVnqbVIBo1O0V1wtk9k=' 'wasm-unsafe-eval'; worker-src blob:; child-src 'none'; base-uri 'none'; form-action 'none'",
