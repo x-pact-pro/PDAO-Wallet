@@ -13,7 +13,7 @@
     "typecheck": "tsc -b --pretty false",
     "pretest": "npm run provider:gate",
     "test": "node --experimental-strip-types scripts/test-auth-callback.mjs && node --experimental-strip-types scripts/test-price-format.mjs && node --experimental-strip-types scripts/test-onboarding-boundary.mjs && node scripts/test-security-boundary.mjs && node scripts/test-elliptic-cve.mjs && node --experimental-strip-types scripts/test-jupiter-inspection.mjs && node scripts/test-ai-origins.mjs && node scripts/test-privatepay.mjs && npm run test:web && npm run test:backend",
-    "test:web": "vitest run src/EvmTokenPicker.test.tsx src/lib/lifiEvm.test.ts src/lib/walletConnectSigner.test.ts src/lib/portfolio.test.ts src/lib/jupiterApi.test.ts src/Trade.test.tsx src/ServiceInputEditor.test.tsx src/VerificationInputEditor.test.tsx src/lib/privatePayBalance.test.ts src/ExchangeJobPrivatePay.test.tsx src/PumpTradeDesk.test.tsx src/lib/jupiterBuild.test.ts src/lib/tradeUserMessage.test.ts",
+    "test:web": "vitest run src/EvmTokenPicker.test.tsx src/lib/lifiEvm.test.ts src/lib/walletConnectSigner.test.ts src/lib/portfolio.test.ts src/lib/jupiterApi.test.ts src/Trade.test.tsx src/ServiceInputEditor.test.tsx src/VerificationInputEditor.test.tsx src/lib/privatePayBalance.test.ts src/ExchangeJobPrivatePay.test.tsx src/PumpTradeDesk.test.tsx src/lib/jupiterBuild.test.ts src/lib/tradeUserMessage.test.ts platforms/chrome/dapp-protocol.test.mjs",
     "test:backend": "vitest run backend/ai backend/wallet",
     "prebuild": "npm run provider:gate -- --surface web && node scripts/spr-prover/verify.mjs && npm run assets:icons",
     "build": "tsc -b && vite build",

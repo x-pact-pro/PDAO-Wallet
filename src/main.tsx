@@ -12,6 +12,7 @@ import { webAuthRedirectUri } from './lib/authCallback'
 import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
 import { applyInterfacePreferences, readInterfacePreferences } from './lib/interfacePreferences'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
+import { ChromeDappApproval } from './platform/ChromeDappApproval'
 
 applyInterfacePreferences(readInterfacePreferences())
 
@@ -38,9 +39,11 @@ function NativeAuthRedirectHandler() {
   return null
 }
 
+const dappApprovalRoute = extensionRuntime && window.location.hash.split('?')[0] === '#dapp-approval'
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Auth0Provider
+    {dappApprovalRoute ? <ChromeDappApproval /> : <Auth0Provider
       domain={auth0.domain}
       clientId={nativeRuntime ? auth0.nativeClientId : auth0.clientId}
       cacheLocation="memory"
@@ -54,6 +57,6 @@ createRoot(document.getElementById('root')!).render(
     >
       <NativeAuthRedirectHandler />
       <App />
-    </Auth0Provider>
+    </Auth0Provider>}
   </StrictMode>,
 )
