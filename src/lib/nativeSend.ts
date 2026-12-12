@@ -145,10 +145,12 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     return endpoints.evmByNetwork?.[network] ?? (network === 'ethereum' ? endpoints.evm : [])
   }
 
-  async function call(endpoint: string, method: string, params: unknown[]): Promise<unknown> {
+  async function call(endpoint: string, method: string, params: unknown[], signal?: AbortSignal): Promise<unknown> {
+    const timeout = AbortSignal.timeout(12_000)
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
     const response = await request(endpoint, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(12_000),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: requestSignal,
     })
     if (!response.ok) throw new Error(`Network RPC returned HTTP ${response.status}.`)
     const body = object(parseRpcResponse(await response.text()))
@@ -168,23 +170,27 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     return body.result
   }
 
-  async function requireSolanaMainnet(endpoint: string) {
-    if (await call(endpoint, 'getGenesisHash', []) !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') {
+  async function requireSolanaMainnet(endpoint: string, signal?: AbortSignal) {
+    if (await call(endpoint, 'getGenesisHash', [], signal) !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') {
       throw new Error('The Solana RPC is not on Mainnet.')
     }
   }
 
-  async function read<T>(chain: NativeChain, method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false, checkSolana = false, network: EvmNetwork = 'ethereum'): Promise<T> {
+  async function read<T>(chain: NativeChain, method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false, checkSolana = false, network: EvmNetwork = 'ethereum', signal?: AbortSignal): Promise<T> {
     let failure: unknown = new Error('Network RPC unavailable.')
     let missing: { result: T } | undefined
     for (const endpoint of endpointList(chain, network)) {
       try {
-        if (chain === 'evm') requireEvmNetwork(await call(endpoint, 'eth_chainId', []), network)
-        else if (checkSolana) await requireSolanaMainnet(endpoint)
-        const result = decode(await call(endpoint, method, params))
+        signal?.throwIfAborted()
+        if (chain === 'evm') requireEvmNetwork(await call(endpoint, 'eth_chainId', [], signal), network)
+        else if (checkSolana) await requireSolanaMainnet(endpoint, signal)
+        const result = decode(await call(endpoint, method, params, signal))
         if (!tryOtherNodesOnNull || result !== null) return result
         missing = { result }
-      } catch (error) { failure = error }
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason ?? error
+        failure = error
+      }
     }
     if (missing) return missing.result
     throw failure

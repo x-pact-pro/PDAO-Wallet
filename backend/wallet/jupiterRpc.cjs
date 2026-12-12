@@ -21,7 +21,9 @@ function transactionSignatures(encoded, { allPresent = false, exactlyOneMissing 
   const messageOffset = 1 + 64 * bytes[0]
   if (messageOffset >= bytes.length) return false
   const first = bytes[messageOffset]
-  const versioned = first === 0x80
+  const versioned = (first & 0x80) !== 0
+  const version = first & 0x7f
+  if (versioned && (version > 1 || messageOffset + 1 >= bytes.length)) return false
   const requiredSignatures = versioned ? bytes[messageOffset + 1] : first
   if (requiredSignatures !== bytes[0]) return false
   let present = 0, missing = 0
@@ -55,14 +57,14 @@ function validParams(method, p = []) {
     case 'getGenesisHash': return p.length === 0
     case 'getSlot': return p.length <= 1 && config(v)
     case 'getBlockTime': return p.length === 1 && Number.isSafeInteger(v) && v >= 0
-    case 'getBlockHeight': return p.length <= 1 && config(v)
+    case 'getBlockHeight': return p.length <= 1 && config(v, ['minContextSlot']) && slot(v?.minContextSlot)
     case 'getLatestBlockhash': return p.length <= 1 && config(v, ['minContextSlot']) && slot(v?.minContextSlot)
     case 'getFeeForMessage': return p.length === 2 && typeof v === 'string' && v.length > 0 && v.length <= 1644 &&
       Buffer.from(v, 'base64').toString('base64') === v && config(c, ['minContextSlot']) && slot(c.minContextSlot)
-    case 'getBalance': case 'isBlockhashValid': return p.length <= 2 && pubkey(v) && config(c)
+    case 'getBalance': case 'isBlockhashValid': return p.length <= 2 && pubkey(v) && config(c, ['minContextSlot']) && slot(c.minContextSlot)
     case 'getMinimumBalanceForRentExemption': return p.length <= 2 && [0, 9, 137, 165, 166, 170, 428].includes(v) && config(c)
     case 'getMultipleAccounts': return p.length === 2 && Array.isArray(v) && v.length > 0 && v.length <= 10 && v.every(pubkey) &&
-      config(c, ['encoding']) && c.encoding === 'base64'
+      config(c, ['encoding', 'minContextSlot']) && c.encoding === 'base64' && slot(c.minContextSlot)
     case 'getProgramAccounts': return p.length === 2 && sprAssetRegistryQuery(v, c)
     case 'getAccountInfo': return p.length === 2 && pubkey(v) && config(c, ['encoding', 'minContextSlot']) &&
       ['base64', 'jsonParsed'].includes(c.encoding) &&
@@ -71,10 +73,13 @@ function validParams(method, p = []) {
       SIGNATURE.test(v[0]) && fields(c, ['searchTransactionHistory']) && c.searchTransactionHistory === true
     case 'getTransaction': return p.length === 2 && typeof v === 'string' && SIGNATURE.test(v) && config(c, ['maxSupportedTransactionVersion', 'encoding']) &&
       c.commitment !== 'confirmed' && [0, 1].includes(c.maxSupportedTransactionVersion) && (c.encoding === undefined || ['json', 'base64'].includes(c.encoding))
-    case 'simulateTransaction': return p.length === 2 && config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash', 'minContextSlot']) &&
-      c.commitment === 'confirmed' && c.encoding === 'base64' && [true, undefined].includes(c.innerInstructions) &&
-      [false, undefined].includes(c.replaceRecentBlockhash) && slot(c.minContextSlot) &&
-      (c.sigVerify === true ? signedTransaction(v) : (unsignedV0(v) || partiallySignedTransaction(v)) && [false, undefined].includes(c.sigVerify))
+    case 'simulateTransaction': {
+      if (p.length !== 2 || !config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash', 'minContextSlot']) ||
+          c.encoding !== 'base64' || ![true, undefined].includes(c.innerInstructions) ||
+          ![false, undefined].includes(c.replaceRecentBlockhash) || !slot(c.minContextSlot)) return false
+      if (c.sigVerify === true) return ['confirmed', 'finalized'].includes(c.commitment) && signedTransaction(v)
+      return c.commitment === 'confirmed' && (unsignedV0(v) || partiallySignedTransaction(v)) && [false, undefined].includes(c.sigVerify)
+    }
     case 'sendTransaction': return p.length === 2 && signedTransaction(v) &&
       fields(c, ['encoding', 'skipPreflight', 'preflightCommitment', 'maxRetries', 'minContextSlot']) &&
       c.encoding === 'base64' && c.skipPreflight === false &&

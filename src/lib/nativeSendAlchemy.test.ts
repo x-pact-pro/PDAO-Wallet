@@ -74,4 +74,22 @@ describe('Alchemy-first native RPC routing', () => {
     expect(chrome.permissions.contains).toHaveBeenCalledOnce()
     expect(request).toHaveBeenCalledTimes(2)
   })
+
+  it('cancels an in-flight protected Solana request without falling back to a public RPC', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: {
+      origin: BILLING_API_ORIGIN, alchemyEvmTradeRpc: true, jupiterTradeRpc: true,
+    }, publicRpc: {} } })
+    const request = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    }))
+    const rpc = createAlchemyFirstNativeRpc(vi.fn(async () => 'signed-session-token'), request)
+    const controller = new AbortController()
+    const pending = rpc.read('solana', 'getGenesisHash', [], value => value, false, false, undefined, controller.signal)
+
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    controller.abort(new DOMException('Stopped by caller.', 'AbortError'))
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(request).toHaveBeenCalledOnce()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
 })

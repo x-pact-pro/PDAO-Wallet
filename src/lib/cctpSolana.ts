@@ -210,7 +210,7 @@ function from64(s: unknown) {
 async function rpc(method: string, params: unknown[], signal?: AbortSignal, rpcClient?: NativeRpc) {
   if (rpcClient) {
     signal?.throwIfAborted()
-    return rpcClient.read('solana', method, params, value => value, false, false)
+    return rpcClient.read('solana', method, params, value => value, false, false, undefined, signal)
   }
   const timeout = AbortSignal.timeout(14_000),
     requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout

@@ -143,6 +143,35 @@ describe('Wallet Jupiter Trade RPC', () => {
     }])))).statusCode).toBe(200)
     expect(p.upstream).toHaveBeenCalledTimes(3)
   })
+  it('supports Alchemy-backed SPR min-context reads and signed v1 simulation and submission', async () => {
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      const result = request.method === 'getBlockHeight' ? 9
+        : request.method === 'getMultipleAccounts' ? { context: { slot: 8 }, value: [null] }
+          : request.method === 'getBalance' ? { context: { slot: 8 }, value: 1000 }
+            : request.method === 'isBlockhashValid' ? { context: { slot: 8 }, value: true }
+              : request.method === 'simulateTransaction' ? { context: { slot: 9 }, value: { err: null, fee: 5000 } }
+                : '5'.repeat(64)
+      return ok(request.id, result)
+    }))
+    const ui = browser(p)
+    const context = { commitment: 'finalized', minContextSlot: 8 }
+    expect(await ui.client.request('getMultipleAccounts', [[genesis], { ...context, encoding: 'base64' }])).toMatchObject({ context: { slot: 8 } })
+    expect(await ui.client.request('getBalance', [genesis, context])).toMatchObject({ value: 1000 })
+    expect(await ui.client.request('isBlockhashValid', ['7'.repeat(32), context])).toMatchObject({ value: true })
+    expect(await ui.client.request('getBlockHeight', [context])).toBe(9)
+
+    // One fully signed transaction with the v1 version prefix (0x81).
+    const versionOne = Buffer.concat([Buffer.from([1]), Buffer.alloc(64, 1), Buffer.from([0x81, 1, 0, 0])]).toString('base64')
+    expect(await ui.client.request('simulateTransaction', [versionOne, {
+      commitment: 'finalized', encoding: 'base64', sigVerify: true, replaceRecentBlockhash: false, minContextSlot: 8,
+    }])).toMatchObject({ context: { slot: 9 }, value: { err: null, fee: 5000 } })
+    expect(await ui.client.request('sendTransaction', [versionOne, {
+      encoding: 'base64', skipPreflight: false, preflightCommitment: 'finalized', minContextSlot: 9, maxRetries: 0,
+    }])).toBe('5'.repeat(64))
+    expect(p.upstream).toHaveBeenCalledTimes(6)
+    expect(ui.http).toHaveBeenCalledTimes(6)
+  })
   it('fails closed on missing bindings, keys or secret access', async () => {
     for (const invalid of ['', 'arn:aws:secretsmanager:us-east-1:000000000000:secret:other/test-ABC123']) {
       const p = packaged(undefined, { JUPITER_TRADE_RPC_SECRET_ARN: invalid })
