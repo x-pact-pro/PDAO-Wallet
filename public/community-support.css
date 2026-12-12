@@ -175,6 +175,8 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
   .info-footer nav { gap: 12px; }
 }
 
+@media (max-width: 760px) { body { padding-bottom: 6rem; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }

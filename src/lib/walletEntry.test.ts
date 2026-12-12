@@ -84,4 +84,8 @@ describe('native send and payment fragments', () => {
     for (const hash of ['#trade', '#wallet', '#payments', '#privatepay', '#markets']) expect(readWalletEntry(hash)).toBeUndefined()
     expect(sectionFromHash('#privatepay')).toBe('payments')
   })
+  it.each(['#help', '#help?support', '#help?privacy', '#help?terms'])('routes the in-app resource link %s without an action intent', hash => {
+    expect(readWalletEntry(hash)).toBeUndefined()
+    expect(sectionFromHash(hash)).toBe('help')
+  })
 })

@@ -81,6 +81,7 @@ import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
+import { HelpCenter } from './HelpCenter'
 import { readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, signInTradeVenue, type SignInSection } from './lib/signInDestination'
@@ -141,6 +142,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'identity', label: 'Identity', icon: Fingerprint, group: 'Account' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
+  { id: 'help', label: 'Help & support', icon: LifeBuoy },
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
@@ -155,6 +157,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   cards: { eyebrow: 'EARLY ACCESS', title: 'PDAO Wallet card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
   settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Protected quotes require sign-in; transactions still need your wallet’s approval.' },
+  help: { eyebrow: 'PDAO WALLET', title: 'Help & support.', subtitle: 'Product guidance, privacy information, and terms in one place.' },
   ask: { eyebrow: '', title: 'PDAO Agent', subtitle: '' },
 }
 
@@ -197,7 +200,7 @@ function App() {
   const section = sectionFromHash(routeHash)
   const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent)
+  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -733,6 +736,7 @@ function App() {
       onCreateWallet={() => enterOnDeviceWallets('create')}
       onRestoreWallet={() => enterOnDeviceWallets('restore')}
       onConnectWeb3={() => enter('wallet')}
+      onOpenHelp={(topic) => { setWelcome(false); window.location.hash = `help?${topic}`; setRouteHash(`#help?${topic}`) }}
     />
   }
 
@@ -899,6 +903,7 @@ function App() {
             else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
           }}
         />}
+        {section === 'help' && <HelpCenter />}
         <div hidden={section !== 'ask' && !(canFloatAsk && askOpen)}
           className={section === 'ask' ? 'ask-full' : 'ask-popover'}
           id="pdao-assistant" aria-label="PDAO Agent">
@@ -911,7 +916,7 @@ function App() {
         </div>
         <EcosystemResources detailsRef={ecosystemResources} />
         </div>
-        <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a> <span className="footer-dot">·</span> <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a></span></footer>
+        <footer className="page-footer"><span>PDAO Wallet <span className="footer-dot">·</span> Private by design <span className="footer-dot">·</span> <a href="#help?terms">Terms</a> <span className="footer-dot">·</span> <a href="#help?privacy">Privacy</a></span></footer>
       </div>
     </main>
     <nav className="mobile-tabs" aria-label="Quick navigation" inert={mobileNav}>
@@ -964,7 +969,7 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
   </div>
 }
 
-function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3 }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void }) {
+function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3, onOpenHelp }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void; onOpenHelp: (topic: 'privacy' | 'terms') => void }) {
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
@@ -1002,7 +1007,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </section>
     <footer className="pdao-entry-footer">
       <span><b>PDAO WALLET</b><i /> SELF-CUSTODY ACROSS CHAINS</span>
-      <span><a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a><a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a></span>
+      <span><a href="#help?privacy" onClick={event => { event.preventDefault(); onOpenHelp('privacy') }}>Privacy</a><a href="#help?terms" onClick={event => { event.preventDefault(); onOpenHelp('terms') }}>Terms</a></span>
     </footer>
   </main>
 }
@@ -2280,12 +2285,12 @@ function EcosystemResources({ detailsRef }: {
     <summary><Mark size={22} /> Community &amp; support <ChevronDown size={16} aria-hidden="true" /></summary>
     <nav className="ecosystem-links ecosystem-primary-links" aria-label="Community and support">
       <a href={`${import.meta.env.BASE_URL}community.html`}><UsersRound size={16} aria-hidden="true" /> Community</a>
-      <a href={`${import.meta.env.BASE_URL}support.html`}><LifeBuoy size={16} aria-hidden="true" /> Support center</a>
+      <a href="#help?support"><LifeBuoy size={16} aria-hidden="true" /> Support center</a>
     </nav>
     <nav className="ecosystem-links" aria-label="PDAO Wallet resources">
       <a href={`${import.meta.env.BASE_URL}llms.txt`} target="_blank" rel="noopener noreferrer"><BookOpen size={16} aria-hidden="true" /> Wallet guide</a>
-      <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noopener noreferrer"><ShieldCheck size={16} aria-hidden="true" /> Privacy</a>
-      <a href={`${import.meta.env.BASE_URL}terms.html`} target="_blank" rel="noopener noreferrer"><BookOpen size={16} aria-hidden="true" /> Terms</a>
+      <a href="#help?privacy"><ShieldCheck size={16} aria-hidden="true" /> Privacy</a>
+      <a href="#help?terms"><BookOpen size={16} aria-hidden="true" /> Terms</a>
     </nav>
     <nav className="ecosystem-links" aria-label="Agent Exchange">
       {ecosystemAgentLinks.map(({ label, href, icon: Icon }) => <a key={href} href={href} target="_blank" rel="noopener noreferrer"><Icon size={16} aria-hidden="true" /> {label}</a>)}
