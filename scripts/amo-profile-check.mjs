@@ -15,7 +15,7 @@ export function createAMOProfileJwt(apiKey, apiSecret, issuedAt = Math.floor(Dat
   if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) throw new Error('issuedAt must be a positive integer timestamp')
   if (typeof jwtId !== 'string' || jwtId.length === 0) throw new Error('JWT ID must be a non-empty string')
 
-  const header = encodeBase64Url(JSON.stringify({ alg: 'HS256' }))
+  const header = encodeBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
   const payload = encodeBase64Url(JSON.stringify({
     iss: apiKey,
     iat: issuedAt,

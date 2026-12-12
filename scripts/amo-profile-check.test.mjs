@@ -15,7 +15,7 @@ test('AMO profile JWT includes a unique ID and signs the HS256 issuer and five-m
   const [encodedHeader, encodedPayload, encodedSignature] = token.split('.')
   const payload = decodePart(encodedPayload)
 
-  assert.deepEqual(decodePart(encodedHeader), { alg: 'HS256' })
+  assert.deepEqual(decodePart(encodedHeader), { alg: 'HS256', typ: 'JWT' })
   assert.deepEqual(payload, { iss: key, iat: issuedAt, exp: issuedAt + 300, jti: payload.jti })
   assert.match(payload.jti, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
   assert.notEqual(decodePart(createAMOProfileJwt(key, secret, issuedAt).split('.')[1]).jti, payload.jti)
