@@ -48,6 +48,17 @@ function storageFixture() {
 }
 
 describe('customer Exchange checkout', () => {
+  it('routes authenticated payment status through the protected Alchemy RPC adapter', async () => {
+    const request = vi.fn(async (method: string, params: unknown[]) => {
+      expect(method).toBe('getSignatureStatuses')
+      expect(params).toEqual([[bs58.encode(new Uint8Array(64).fill(7))], { searchTransactionHistory: true }])
+      return { value: [{ confirmationStatus: 'finalized', err: null }] }
+    })
+    const rpc = createExchangePaymentRpc(fetch, { request } as never)
+    await expect(rpc.status(bs58.encode(new Uint8Array(64).fill(7)), signal)).resolves.toBe('finalized')
+    expect(request).toHaveBeenCalledOnce()
+  })
+
   it('saves one request before a dropped quote and replays the same payer, input and key in the same account', async () => {
     const f = await fixture()
     const storage = storageFixture()

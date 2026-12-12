@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import {
   clearSettledSprDeposit, observeSprDeposit, parseSprDepositAmount, prepareSprDeposit, readSprDepositPending,
   SPR_DEPOSIT_PENDING_KEY, SPR_DEPOSIT_PROGRAM, SPR_DEPOSIT_TREE, SPR_SOL_MINT, sprDepositAmountLabel,
   submitSprDeposit, type SprDepositPending, type SprDepositQuote, type SprDepositStatus,
 } from './lib/sprDeposit'
+import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import type { WalletRecord } from './lib/walletVault'
 
 export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
+  const { getAccessTokenSilently } = useAuth0()
+  const rpc = createAlchemyFirstNativeRpc(getAccessTokenSilently)
   const solanaRecords = records.filter(item => item.solanaAddress)
   const [selected, setSelected] = useState('')
   const [amount, setAmount] = useState('')
@@ -53,7 +57,7 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
     const password = passphrase
     setPassphrase('')
     try {
-      const next = await prepareSprDeposit(record, password, amount, controller.signal)
+      const next = await prepareSprDeposit(record, password, amount, controller.signal, rpc)
       if (active.current === controller) { setQuote(next); setAccepted(false) }
     } catch (reason) {
       if (active.current === controller && !controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not prepare the deposit.')
@@ -70,7 +74,7 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
     const password = passphrase
     setPassphrase('')
     try {
-      await submitSprDeposit({ quote, record, passphrase: password, signal: controller.signal, storage: localStorage,
+      await submitSprDeposit({ quote, record, passphrase: password, signal: controller.signal, storage: localStorage, rpc,
         onPending: value => {
           if (active.current === controller) { setPending(value); setQuote(undefined); setAccepted(false); setStatus('pending') }
         } })
@@ -87,7 +91,7 @@ export function SprDeposit({ records }: { records: readonly WalletRecord[] }) {
   async function checkStatus() {
     if (!pending || busy) return
     setBusy(true); setError('')
-    try { setStatus(await observeSprDeposit(pending)) }
+    try { setStatus(await observeSprDeposit(pending, rpc)) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'The deposit status is unavailable.') }
     finally { setBusy(false) }
   }

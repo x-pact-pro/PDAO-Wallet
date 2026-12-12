@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './lib/assistantBilling'
 import { nativeAmountLabel } from './lib/nativeSend'
 import {
-  getHumanSprTransferCapability, getHumanSprWithdrawalCapability, parseHumanTransferLamports,
+  createHumanSprRpc, getHumanSprTransferCapability, getHumanSprWithdrawalCapability, parseHumanTransferLamports,
   prepareHumanSprTransfer, prepareHumanSprWithdrawal, readHumanSprSubmission, recoverHumanSprSubmission,
   type HumanSprReceipt, type HumanSprRecovery, type HumanSprSubmission,
 } from './lib/sprHumanTransfer'
@@ -194,7 +194,10 @@ function SpendSession({ record, signedIn }: { record: WalletRecord; signedIn: bo
         setObserved(undefined)
         readJournal()
       } else if (step === 'recover') {
-        const recovered = await recoverHumanSprSubmission(record.solanaAddress, signal)
+        const token = await getAccessTokenSilently({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+        signal.throwIfAborted()
+        if (!token) throw new Error('Sign in to authorize the wallet API.')
+        const recovered = await recoverHumanSprSubmission(record.solanaAddress, signal, createHumanSprRpc(token))
         signal.throwIfAborted()
         if (recovered?.receipt.signature !== saved?.signature) {
           readJournal()

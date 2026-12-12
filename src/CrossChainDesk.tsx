@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import { readExchangeImports, type ImportedExchangeRecord } from './lib/exchangeAccountImport'
 import { listWallets, type WalletRecord } from './lib/walletVault'
@@ -41,6 +42,7 @@ async function checkCurrentCircleFee(intent: CctpIntent, signal: AbortSignal) {
 export default function CrossChainDesk({ connectedWallets, onOpenWallets, accountScope }: {
   connectedWallets: ConnectedExternalWallet[]; onOpenWallets: () => void; accountScope: string
 }) {
+  const { getAccessTokenSilently } = useAuth0()
   const [records, setRecords] = useState<WalletRecord[]>([])
   const [imports, setImports] = useState<ImportedExchangeRecord[]>([])
   const [chain, setChain] = useState<CctpNetwork>('ethereum')
@@ -173,8 +175,8 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       }
       const step = saved?.phase === 'receive' ? 'receive' : 'source'
       const [destFees, result] = await Promise.all([
-        step === 'source' ? checkBridgeDestination(intent, destPayer, signal) : [],
-        prepareBridgeStep(step, intent, activePayer, saved, signal),
+        step === 'source' ? checkBridgeDestination(intent, destPayer, signal, getAccessTokenSilently) : [],
+        prepareBridgeStep(step, intent, activePayer, saved, signal, getAccessTokenSilently),
       ])
       if (step === 'source' && Date.now() >= quoteExpiry) await checkCurrentCircleFee(intent, signal)
       signal.throwIfAborted()
@@ -210,14 +212,14 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       }
       valid()
       if (original.review.phase !== 'receive') {
-        await checkBridgeDestination(original.intent, original.destinationPayer, signal)
+        await checkBridgeDestination(original.intent, original.destinationPayer, signal, getAccessTokenSilently)
         const quote = await checkCurrentCircleFee(original.intent, signal)
         feeExpiry = quote.expiresAt
         valid()
       }
       if (original.review.phase === 'receive' && original.review.network === 'solana') {
         if (!existing) throw new Error('The original burn is required before signing a receive transaction.')
-        const fresh = await freshBridgeAttestation(existing, signal)
+        const fresh = await freshBridgeAttestation(existing, signal, getAccessTokenSilently)
         const reviewed = original.review.attestation
         if (!fresh || !reviewed || fresh.sourceTransaction !== reviewed.sourceTransaction || fresh.message !== reviewed.message ||
             fresh.attestation !== reviewed.attestation || fresh.nonce !== reviewed.nonce) throw new Error('Circle’s attestation changed. Review the destination receive again.')
@@ -239,7 +241,7 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
           }
           setLocalWalletUnlocked(true)
         }
-        await submitBridgeStep(original.review, original.intent, original.payer, undefined, persist, valid, signal)
+        await submitBridgeStep(original.review, original.intent, original.payer, undefined, persist, valid, signal, getAccessTokenSilently)
       } catch (reason) {
         if (definitelyNotSubmitted(reason) && journalRef.current?.submission) {
           save({ ...base, phase: original.review.phase, submission: undefined })
@@ -270,20 +272,20 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       const saved = current(journal?.revision ?? 0)
       if (!saved) return
       if (saved.phase === 'delivered' && saved.destinationReference) {
-        const result = await verifyExternalBridgeDelivery(saved, saved.destinationReference, signal)
+        const result = await verifyExternalBridgeDelivery(saved, saved.destinationReference, signal, getAccessTokenSilently)
         if (!result.reference || result.reference !== saved.destinationReference) throw new Error('The recorded destination receipt could not be verified.')
         save({ ...saved, deliveredReceipt: result })
         setVerifiedDelivery(result.reference)
         return
       }
       if (saved.phase === 'attestation') {
-        const proof = await freshBridgeAttestation(saved, signal)
+        const proof = await freshBridgeAttestation(saved, signal, getAccessTokenSilently)
         if (proof) { save({ ...saved, phase: 'receive' }); setNotice(`Attested net amount ${usdcDisplay(proof.receiveUnits)}.`) }
         else setNotice('Circle is still processing the original burn. Check again later.')
         return
       }
       if (!saved.submission) return
-      const observation = await observeBridgeStep(saved, signal)
+      const observation = await observeBridgeStep(saved, signal, getAccessTokenSilently)
       if (observation.status === 'pending') { setNotice('Waiting for finalized chain evidence.'); return }
       if (observation.status === 'failed') {
         save({ ...saved, submission: undefined })
@@ -294,7 +296,7 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
       else if (saved.phase === 'burn' && observation.sourceMessage) save({ ...saved, phase: 'attestation', sourceMessage: observation.sourceMessage,
         sourceReference: observation.reference, submission: undefined })
       else if (saved.phase === 'receive') {
-        const delivery = await verifyExternalBridgeDelivery(saved, observation.reference, signal)
+        const delivery = await verifyExternalBridgeDelivery(saved, observation.reference, signal, getAccessTokenSilently)
         if (delivery.reference !== observation.reference) throw new Error('The original destination reference changed.')
         save({ ...saved, destinationReference: observation.reference, phase: 'delivered', deliveredReceipt: delivery, submission: undefined })
         setVerifiedDelivery(observation.reference)
@@ -307,7 +309,7 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
     void run(async signal => lockBridge(accountScope, async () => {
       const saved = current(journal?.revision ?? 0)
       if (!saved?.submission) throw new Error('No wallet handoff is waiting for a transaction hash.')
-      const submission = await recoverBridgeStep(saved, recoverHash.trim(), signal)
+      const submission = await recoverBridgeStep(saved, recoverHash.trim(), signal, getAccessTokenSilently)
       save({ ...saved, submission })
       setRecoverHash('')
       setNotice('The original transaction hash is saved. Check its status.')
@@ -319,7 +321,7 @@ export default function CrossChainDesk({ connectedWallets, onOpenWallets, accoun
     void run(async signal => lockBridge(accountScope, async () => {
       const saved = current(journal?.revision ?? 0)
       if (!saved || !['attestation', 'receive'].includes(saved.phase)) throw new Error('Recover the original finalized source burn first.')
-      const delivery = await verifyExternalBridgeDelivery(saved, externalReceipt.trim(), signal)
+      const delivery = await verifyExternalBridgeDelivery(saved, externalReceipt.trim(), signal, getAccessTokenSilently)
       if (!delivery.reference) throw new Error('Missing finalized destination reference.')
       save({ ...saved, destinationReference: delivery.reference, deliveredReceipt: delivery, submission: undefined, phase: 'delivered' })
       setVerifiedDelivery(delivery.reference)

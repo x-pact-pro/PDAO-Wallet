@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import qrcode from 'qrcode-generator'
-import { createNativeRpc } from './lib/nativeSend'
+import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import {
   isNativeWalletConnectHandoffAvailable, listNativeWalletConnectWallets, openNativeWalletConnectWallet,
 } from './lib/nativeWalletConnectHandoff'
@@ -43,6 +44,7 @@ export default function WalletConnectSigning({ projectId, accountScope, onSessio
 }
 
 function SigningChooser({ projectId, onSession }: { projectId: string; onSession: Props['onSession'] }) {
+  const { getAccessTokenSilently } = useAuth0()
   const current = useRef<Attempt | null>(null)
   const [phase, setPhase] = useState<'idle' | 'pairing' | 'handoff'>('idle')
   const [qr, setQr] = useState('')
@@ -100,15 +102,10 @@ function SigningChooser({ projectId, onSession }: { projectId: string; onSession
     let launchFailed = false
     let approved: WalletConnectSignerHandle | undefined
     try {
-      const rpc = createNativeRpc({ solana: [], evm: [
-        window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com',
-      ], evmByNetwork: {
-        ethereum: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
-        base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
-        arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
-        robinhood: ['https://rpc.mainnet.chain.robinhood.com'],
-        arc: [window.PDAO_CONFIG.publicRpc.arcRpc],
-      } })
+      const rpc = createAlchemyFirstNativeRpc(getAccessTokenSilently, (url, init) => fetch(url, {
+        ...init, signal: AbortSignal.any([signal, init?.signal ?? AbortSignal.timeout(12_000)]),
+        credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      }))
       approved = await connectWalletConnectSigner({
         projectId, appOrigin, network, signal,
         readEthereum: (method, params) => rpc.read('evm', method, params, value => value, false, false, network),

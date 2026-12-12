@@ -1,9 +1,11 @@
+import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useRef, useState } from 'react'
 import { sprDepositAmountLabel } from './lib/sprDeposit'
 import {
   clearRetryableRegistration, readRegistrationReceipt, reconcileRegistration, registrationStorageKey,
   reviewSprRegistration, submitSprRegistration, type RegistrationReceipt, type RegistrationReview, type RegistrationStatus,
 } from './lib/sprRegistration'
+import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import type { WalletRecord } from './lib/walletVault'
 
 const statusText: Record<RegistrationStatus, string> = {
@@ -16,6 +18,8 @@ const statusText: Record<RegistrationStatus, string> = {
 }
 
 function RegistrationForm({ record }: { record: WalletRecord }) {
+  const { getAccessTokenSilently } = useAuth0()
+  const rpc = createAlchemyFirstNativeRpc(getAccessTokenSilently)
   const [receipt, setReceipt] = useState<RegistrationReceipt | null>(null)
   const [ready, setReady] = useState(false)
   const [review, setReview] = useState<RegistrationReview>()
@@ -59,20 +63,20 @@ function RegistrationForm({ record }: { record: WalletRecord }) {
     setPassword(''); setBusy(true); setError('')
     try {
       if (action === 'review' && passphrase && !receipt) {
-        const next = await reviewSprRegistration(record, passphrase, controller.signal)
+        const next = await reviewSprRegistration(record, passphrase, controller.signal, rpc)
         controller.signal.throwIfAborted()
         setAccepted(false)
         if (next.kind === 'already-registered') setExisting(true)
         else setReview(next)
       } else if (action === 'sign' && review && accepted && passphrase && !receipt) {
-        const original = await submitSprRegistration({ quote: review, passphrase, signal: controller.signal, storage: localStorage })
+        const original = await submitSprRegistration({ quote: review, passphrase, signal: controller.signal, storage: localStorage, rpc })
         controller.signal.throwIfAborted()
         setReview(undefined); setAccepted(false); setReceipt(original); setStatus('pending'); setError('')
       } else if (action === 'status' && receipt) {
-        const checked = await reconcileRegistration(receipt)
+        const checked = await reconcileRegistration(receipt, rpc)
         controller.signal.throwIfAborted(); setStatus(checked)
       } else if (action === 'retry' && receipt) {
-        await clearRetryableRegistration(receipt, localStorage)
+        await clearRetryableRegistration(receipt, localStorage, rpc)
         controller.signal.throwIfAborted(); setReceipt(null); setStatus('pending')
       }
     } catch (reason) {

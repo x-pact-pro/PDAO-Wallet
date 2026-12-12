@@ -1,5 +1,5 @@
 import { formatUnits } from 'ethers'
-import { createNativeRpc, solanaBalanceValue } from './nativeSend'
+import { createAlchemyFirstNativeRpc, createNativeRpc, solanaBalanceValue, type WalletRpcTokenGetter } from './nativeSend'
 import { parseWatchedWalletAddress } from './walletConnectionModes'
 
 export type PublicChain = 'solana' | 'evm'
@@ -79,14 +79,17 @@ export function explainPublicBalance(observation: AgentPublicBalance, modelAnswe
 }
 
 export async function readAgentPublicBalance(chain: PublicChain, input: string, signal: AbortSignal,
-  request: typeof fetch = fetch, clock = Date.now): Promise<AgentPublicBalance> {
+  request: typeof fetch = fetch, clock = Date.now, getToken?: WalletRpcTokenGetter): Promise<AgentPublicBalance> {
   if (chain !== 'solana' && chain !== 'evm') throw new Error('Select Solana or Ethereum mainnet.')
   const address = parseWatchedWalletAddress(chain, input)
   signal.throwIfAborted()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
-  const rpc = createNativeRpc({ solana: [endpoints.solana], evm: [endpoints.evm] }, (url, init) => request(url, {
+  const fetchNode: typeof fetch = (url, init) => request(url, {
     ...init, signal: deadline, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-  }))
+  })
+  const rpc = getToken
+    ? createAlchemyFirstNativeRpc(getToken, fetchNode)
+    : createNativeRpc({ solana: [endpoints.solana], evm: [endpoints.evm] }, fetchNode)
   let rawUnits: bigint, height: string, blockTime: number
   try {
     if (chain === 'solana') {
@@ -120,7 +123,8 @@ export async function readAgentPublicBalance(chain: PublicChain, input: string, 
   }
   deadline.throwIfAborted()
   const observedAt = clock()
-  const result = { chain, rawUnits, height, blockTime, observedAt, source: new URL(endpoints[chain]).hostname }
+  const result = { chain, rawUnits, height, blockTime, observedAt,
+    source: getToken ? 'Alchemy-first Wallet API' : new URL(endpoints[chain]).hostname }
   checkFreshness(result, observedAt)
   return result
 }

@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ExternalLink } from 'lucide-react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import { serviceInputMessage, validateServiceInput } from './lib/exchangeCatalog'
@@ -10,6 +11,7 @@ import {
   finishExchangeCreate, readExchangeCreate, readExchangePurchases, reserveExchangeCreate, saveExchangePurchase, SellerCheckoutUnavailable,
   withExchangePaymentLock, type ExchangeJob, type ExchangeReceipt, type ExchangeTransactionReview, type Purchase, type SellerSettlement,
 } from './lib/exchangePurchase'
+import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import type { WalletRecord } from './lib/walletVault'
 import { solanaFeeLabel } from './lib/solanaFeeLabel'
 
@@ -56,6 +58,10 @@ function serviceDisplayName(serviceId: string, current?: Props['service']) {
 }
 
 export default function ExchangePurchases({ service, inputText, accountScope, connectedWallets, onOpenWallets, selectedPayerId, paymentMethod }: Props) {
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+  const paymentRpc = useMemo(() => createExchangePaymentRpc(fetch, isAuthenticated
+    ? createJupiterTradeRpc(options => getAccessTokenSilently(options), globalThis.window?.PDAO_CONFIG?.walletApi, true)
+    : undefined), [isAuthenticated, getAccessTokenSilently])
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [activeId, setActiveId] = useState('')
   const [observations, setObservations] = useState<Record<string, Observation>>({})
@@ -226,7 +232,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         await observeDelivery(item, job, signal)
       }
       if (item.payment && job.status !== 'completed') {
-        const chain = await createExchangePaymentRpc().status(item.payment.signature, signal)
+        const chain = await paymentRpc.status(item.payment.signature, signal)
         observe(item.jobId, { chain })
         if (chain === 'finalized' && item.payment.stage === 'proof-unknown' && job.status === 'awaiting_payment' &&
             !job.started && !job.paymentVerified) {
@@ -241,7 +247,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     const quote = purchase.quote
     void run('review', async signal => {
       const transaction = await createExchangePurchaseClient().build(quote, payer, signal)
-      setReview(await createExchangePaymentRpc().review(transaction, signal))
+      setReview(await paymentRpc.review(transaction, signal))
     })
   }
 
@@ -250,7 +256,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     void run('approve', async signal => withExchangePaymentLock(purchase.jobId, async () => {
       const latest = readExchangePurchases(window.localStorage, accountScope).find(item => item.jobId === purchase.jobId)
       if (!latest || latest.payment) throw new Error('Check the original job before trying another payment.')
-      const rpc = createExchangePaymentRpc()
+      const rpc = paymentRpc
       const exchange = createExchangePurchaseClient()
       const job = await exchange.status(latest, signal)
       if (job.status !== 'awaiting_payment' || job.started || job.paymentVerified) {
@@ -311,7 +317,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
       else if (latest.payment.stage === 'proof-unknown' && !await exchange.idempotency(signal)) {
         throw new Error('This Exchange service could not verify support for resubmitting proof. Continue checking the original job.')
       }
-      if (await createExchangePaymentRpc().status(latest.payment.signature, signal) !== 'finalized') {
+      if (await paymentRpc.status(latest.payment.signature, signal) !== 'finalized') {
         throw new Error('The original transaction is still awaiting finality on Solana.')
       }
       const uncertain = { ...latest, payment: { ...latest.payment, stage: 'proof-unknown' as const } }

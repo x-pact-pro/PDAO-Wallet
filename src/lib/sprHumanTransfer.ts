@@ -6,12 +6,14 @@ import { bytesToBigInt, addressBytes, hashBytesBigInt, signedField, emptyCachedI
 import { getNullifierPdaAddress } from '@heliuslabs/spr/addresses'
 import { approveIntent, intentHash } from '@heliuslabs/spr/wallet'
 import { SprClient, type ProverInputs, type ProofService } from '@heliuslabs/spr/client'
-import { AccountRole, address, assertIsTransactionWithBlockhashLifetime, assertIsTransactionWithinSizeLimit, createSolanaRpc, decompileTransactionMessage, getBase58Decoder,
+import { AccountRole, address, assertIsTransactionWithBlockhashLifetime, assertIsTransactionWithinSizeLimit, decompileTransactionMessage, getBase58Decoder,
   getBase64Decoder, getBase64EncodedWireTransaction, getCompiledTransactionMessageDecoder, getSignatureFromTransaction,
   signature, type Transaction, type TransactionMessageBytesBase64 } from '@solana/kit'
 import { deriveLocalReadAuthority, listWallets, type WalletRecord } from './walletVault'
-import { defaultTree, humanBank, humanIndexer, humanRpcUrl, inspectSpendPath, requireState, sha, type HumanRpc } from './sprHumanState'
+import { defaultTree, humanBank, humanIndexer, inspectSpendPath, requireState, sha, type HumanRpc } from './sprHumanState'
 import { assertNoPendingHumanSubmission, journalHumanBroadcast, recoverHumanSprSubmission, type HumanSprSubmission } from './sprHumanSubmission'
+import { createJupiterTradeRpc } from './jupiterTradeRpc'
+import { BILLING_API_ORIGIN } from './assistantBilling'
 export { readHumanSprSubmission, recoverHumanSprSubmission, type HumanSprRecovery, type HumanSprSubmission } from './sprHumanSubmission'
 import { verifyLocalHumanProof } from './sprHumanProof'
 import { hasNativeSol1x2, enableNativeSol1x2, hasNativeSolWithdrawal1x2, enableNativeSolWithdrawal1x2 } from './sprLocalProver'
@@ -26,12 +28,12 @@ export function getHumanSprWithdrawalCapability() {
   const canSimulateSigned = hasNativeSolWithdrawal1x2()
   return { action: 'default-ring-private-sol-self-withdrawal', canSimulateSigned, reason: canSimulateSigned ? null : 'LOCAL_PROVER_UNAVAILABLE' } as const
 }
-export async function prepareHumanSprWithdrawal(input: HumanSprWithdrawalInput): Promise<Awaited<ReturnType<typeof prepareSelfWithdrawalWithLocalHumanProver>>> {
+export async function prepareHumanSprWithdrawal(input: HumanSprWithdrawalInput, rpc: HumanRpc = createHumanSprRpc(input.token)): Promise<Awaited<ReturnType<typeof prepareSelfWithdrawalWithLocalHumanProver>>> {
   input.signal.throwIfAborted()
   const { reason } = getHumanSprWithdrawalCapability()
   if (reason) throw Object.assign(new Error('The Default Ring self-withdrawal prover is unavailable on this device.'), { code: reason })
   const local = await enableNativeSolWithdrawal1x2(input.signal)
-  try { return await prepareSelfWithdrawalWithLocalHumanProver(input, local.prove) }
+  try { return await prepareSelfWithdrawalWithLocalHumanProver(input, local.prove, rpc) }
   finally { local.close() }
 }
 export type HumanSprReceipt = Readonly<{ state: 'simulated'; signature: string; messageSha256: string; simulatedSlot: string; submitted: false }>
@@ -40,6 +42,9 @@ const U64_MAX = (1n << 64n) - 1n
 const computeLimit = 450_000
 const matchesRecord = (r: WalletRecord) => JSON.stringify([r.id, r.solanaAddress, r.format, r.salt, r.iv, r.ciphertext])
 const noOtherAction = () => { throw new Error('This action requires one Default Ring SOL input.') }
+export function createHumanSprRpc(token: string): HumanRpc {
+  return createJupiterTradeRpc(() => Promise.resolve(token), { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true }, true).rpc
+}
 export function parseHumanTransferLamports(text: string) {
   requireState(typeof text === 'string' && /^[1-9]\d{0,19}$/.test(text) && BigInt(text) <= U64_MAX, 'Enter positive exact SOL base units.')
   return BigInt(text)
@@ -63,22 +68,22 @@ async function scanHumanNotes(wallet: Wallet, keys: LocalKeys, rpc: HumanRpc, in
  }
 
 /** Explicit user preparation initializes the on-device worker before taking the bank snapshot. */
-export async function prepareHumanSprTransfer(input: HumanSprInput): Promise<Awaited<ReturnType<typeof prepareWithLocalHumanProver>>> {
+export async function prepareHumanSprTransfer(input: HumanSprInput, rpc: HumanRpc = createHumanSprRpc(input.token)): Promise<Awaited<ReturnType<typeof prepareWithLocalHumanProver>>> {
   input.signal.throwIfAborted()
   const { reason } = getHumanSprTransferCapability()
   if (reason) throw Object.assign(new Error('The Default Ring transfer prover is unavailable on this device.'), { code: reason })
   const local = await enableNativeSol1x2(input.signal)
-  try { return await prepareWithLocalHumanProver(input, local.prove) }
+  try { return await prepareWithLocalHumanProver(input, local.prove, rpc) }
   finally { local.close() }
 }
 
 /** Trusted local worker/native integration seam. A prover receives spend secrets and must run on device. */
 export function prepareWithLocalHumanProver(input: HumanSprInput, localProve: LocalHumanProver,
-  rpc: HumanRpc = createSolanaRpc(humanRpcUrl), send: typeof fetch = fetch) {
+  rpc: HumanRpc, send: typeof fetch = fetch) {
   return prepareSpend({ ...input, kind: 'transfer' }, localProve, rpc, send)
 }
 export function prepareSelfWithdrawalWithLocalHumanProver(input: HumanSprWithdrawalInput, localProve: LocalHumanProver,
-  rpc: HumanRpc = createSolanaRpc(humanRpcUrl), send: typeof fetch = fetch) {
+  rpc: HumanRpc, send: typeof fetch = fetch) {
   return prepareSpend({ ...input, kind: 'self-withdrawal' }, localProve, rpc, send)
 }
 async function prepareSpend(input: (HumanSprInput & {kind: 'transfer'}) | (HumanSprWithdrawalInput & {kind: 'self-withdrawal'}),
@@ -281,7 +286,7 @@ async function prepareSpend(input: (HumanSprInput & {kind: 'transfer'}) | (Human
 }
 
 /** A read of the original outer signature cannot attest to private recipient credit. */
-export async function observeHumanSprReceipt(receipt: HumanSprReceipt, signal: AbortSignal, rpc = createSolanaRpc(humanRpcUrl)) {
+export async function observeHumanSprReceipt(receipt: HumanSprReceipt, signal: AbortSignal, rpc: HumanRpc) {
   requireState(receipt.state === 'simulated' && receipt.submitted === false, 'Expected an original simulation receipt.')
   const opts = { abortSignal: signal }
   requireState(await rpc.getGenesisHash().send(opts) === '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', 'Unexpected status network.')
@@ -297,7 +302,7 @@ export async function observeHumanSprReceipt(receipt: HumanSprReceipt, signal: A
 /** Call only in the recipient’s separately unlocked local wallet. The original transfer commitment,
  * confirmed transaction row and anchored Default Ring leaf must agree before credit is reported. */
 export async function observeHumanSprRecipientCredit(sourceOwner: string,
-  receiver: Pick<HumanSprInput,'record'|'passphrase'|'token'|'signal'>, rpc: HumanRpc = createSolanaRpc(humanRpcUrl), send: typeof fetch = fetch) {
+  receiver: Pick<HumanSprInput,'record'|'passphrase'|'token'|'signal'>, rpc: HumanRpc = createHumanSprRpc(receiver.token), send: typeof fetch = fetch) {
   const recovered = await recoverHumanSprSubmission(sourceOwner, receiver.signal, rpc)
   if (!recovered || recovered.outerStatus !== 'finalized' || recovered.receipt.action !== 'default-ring-private-sol-transfer' ||
     recovered.receipt.recipient !== receiver.record.solanaAddress || !recovered.receipt.recipientCommitment || !recovered.slot) return {state:'unverified' as const}

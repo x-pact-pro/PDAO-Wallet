@@ -1,7 +1,7 @@
 import { verifyAsync } from '@noble/ed25519'
-import { address, createSolanaRpc, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder, getSignatureFromTransaction, signature } from '@solana/kit'
+import { address, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder, getSignatureFromTransaction, signature } from '@solana/kit'
 import { addressBytes } from '@heliuslabs/spr/internal'
-import { humanRpcUrl, requireState, sha, type HumanRpc } from './sprHumanState'
+import { requireState, sha, type HumanRpc } from './sprHumanState'
 
 export type HumanSprAction = 'default-ring-private-sol-transfer' | 'default-ring-private-sol-self-withdrawal'
 export type HumanSprSubmission = Readonly<{
@@ -57,7 +57,7 @@ export function journalHumanBroadcast(receipt: HumanSprSubmission, check: () => 
     return receipt
   })
 }
-export async function recoverHumanSprSubmission(owner: string, signal: AbortSignal, rpc: HumanRpc = createSolanaRpc(humanRpcUrl)): Promise<HumanSprRecovery | null> {
+export async function recoverHumanSprSubmission(owner: string, signal: AbortSignal, rpc: HumanRpc): Promise<HumanSprRecovery | null> {
   if (!readHumanSprSubmission(owner)) return null
   return locked(owner, async () => {
     const receipt = readHumanSprSubmission(owner)

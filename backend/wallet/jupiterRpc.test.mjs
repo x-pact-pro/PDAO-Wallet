@@ -83,11 +83,94 @@ describe('Wallet Jupiter Trade RPC', () => {
     const signed = Buffer.from(encoded, 'base64'); signed[1] = 1
     const bad = [envelope('sendTransaction', [encoded]), envelope('requestAirdrop'), [envelope('getBalance')],
       envelope('getProgramAccounts'), envelope('getMinimumBalanceForRentExemption', [2048]),
-      envelope('getMultipleAccounts', [Array(5).fill(genesis), { encoding: 'base64' }]),
+      envelope('getMultipleAccounts', [Array(11).fill(genesis), { encoding: 'base64' }]),
       envelope('simulateTransaction', [signed.toString('base64'), simConfig]), envelope('simulateTransaction', [encoded, { ...simConfig, sigVerify: true }]),
       envelope('simulateTransaction', [encoded, { ...simConfig, replaceRecentBlockhash: true }]), { ...envelope('getGenesisHash'), endpoint: 'elsewhere' }]
     for (const r of bad) expect((await p.call(event(r))).statusCode).toBe(400)
     expect(p.secret).not.toHaveBeenCalled(); expect(p.upstream).not.toHaveBeenCalled()
+  })
+  it('allows finalized slot reads and only the bounded SPR asset registry scan', async () => {
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: request.method === 'getSlot' ? 7 : [] })
+    }))
+    const registry = 'ring1GaLCuJnkUMVkX2JeZLTTX17wKsV4fZmPVzXANW'
+    const query = { commitment: 'finalized', encoding: 'base64', filters: [
+      { dataSize: 48 }, { memcmp: { offset: 0, encoding: 'base64', bytes: 'BQ==' } },
+    ] }
+    expect((await p.call(event(envelope('getSlot', [{ commitment: 'finalized' }])))).statusCode).toBe(200)
+    expect((await p.call(event(envelope('getProgramAccounts', [registry, query])))).statusCode).toBe(200)
+    for (const request of [
+      envelope('getBlockTime', [-1]),
+      envelope('getProgramAccounts', [registry, { ...query, filters: [] }]),
+      envelope('getProgramAccounts', ['11111111111111111111111111111111', query]),
+      envelope('getProgramAccounts', [registry, { ...query, filters: [{ dataSize: 48 },
+        { memcmp: { offset: 0, encoding: 'base64', bytes: 'AA==' } }] }]),
+    ]) expect((await p.call(event(request))).statusCode).toBe(400)
+    expect(p.upstream).toHaveBeenCalledTimes(2)
+  })
+  it('allows CCTP-sized bounded account reads and validates signed transaction simulation', async () => {
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: request.method === 'getMultipleAccounts'
+        ? { context: { slot: 8 }, value: Array(request.params[0].length).fill(null) } : { context: { slot: 8 }, value: { err: null } } })
+    }))
+    const accounts = Array(8).fill(genesis)
+    expect((await p.call(event(envelope('getMultipleAccounts', [accounts, { commitment: 'finalized', encoding: 'base64' }])))).statusCode).toBe(200)
+    const signed = Buffer.from(fixture.order.transaction, 'base64'); signed[1] = 1
+    expect((await p.call(event(envelope('simulateTransaction', [signed.toString('base64'), {
+      commitment: 'confirmed', encoding: 'base64', sigVerify: true, replaceRecentBlockhash: false,
+    }])))).statusCode).toBe(200)
+    expect(p.upstream).toHaveBeenCalledTimes(2)
+  })
+  it('supports the two-signer partially signed CCTP review and broadcast packet shape', async () => {
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return Response.json({ jsonrpc: '2.0', id: request.id,
+        result: request.method === 'simulateTransaction' ? { context: { slot: 8 }, value: { err: null } } : '4'.repeat(64) })
+    }))
+    const legacyMessage = Buffer.from([2, 0, 0, 1])
+    const partial = Buffer.concat([Buffer.from([2]), Buffer.alloc(64), Buffer.alloc(64, 1), legacyMessage]).toString('base64')
+    const signed = Buffer.concat([Buffer.from([2]), Buffer.alloc(64, 2), Buffer.alloc(64, 1), legacyMessage]).toString('base64')
+    expect((await p.call(event(envelope('simulateTransaction', [partial, {
+      commitment: 'confirmed', encoding: 'base64', sigVerify: false, replaceRecentBlockhash: false,
+    }])))).statusCode).toBe(200)
+    expect((await p.call(event(envelope('simulateTransaction', [signed, {
+      commitment: 'confirmed', encoding: 'base64', sigVerify: true, replaceRecentBlockhash: false,
+    }])))).statusCode).toBe(200)
+    expect((await p.call(event(envelope('sendTransaction', [signed, {
+      encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0,
+    }])))).statusCode).toBe(200)
+    expect(p.upstream).toHaveBeenCalledTimes(3)
+  })
+  it('supports Alchemy-backed SPR min-context reads and signed v1 simulation and submission', async () => {
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      const result = request.method === 'getBlockHeight' ? 9
+        : request.method === 'getMultipleAccounts' ? { context: { slot: 8 }, value: [null] }
+          : request.method === 'getBalance' ? { context: { slot: 8 }, value: 1000 }
+            : request.method === 'isBlockhashValid' ? { context: { slot: 8 }, value: true }
+              : request.method === 'simulateTransaction' ? { context: { slot: 9 }, value: { err: null, fee: 5000 } }
+                : '5'.repeat(64)
+      return ok(request.id, result)
+    }))
+    const ui = browser(p)
+    const context = { commitment: 'finalized', minContextSlot: 8 }
+    expect(await ui.client.request('getMultipleAccounts', [[genesis], { ...context, encoding: 'base64' }])).toMatchObject({ context: { slot: 8 } })
+    expect(await ui.client.request('getBalance', [genesis, context])).toMatchObject({ value: 1000 })
+    expect(await ui.client.request('isBlockhashValid', ['7'.repeat(32), context])).toMatchObject({ value: true })
+    expect(await ui.client.request('getBlockHeight', [context])).toBe(9)
+
+    // One fully signed transaction with the v1 version prefix (0x81).
+    const versionOne = Buffer.concat([Buffer.from([1]), Buffer.alloc(64, 1), Buffer.from([0x81, 1, 0, 0])]).toString('base64')
+    expect(await ui.client.request('simulateTransaction', [versionOne, {
+      commitment: 'finalized', encoding: 'base64', sigVerify: true, replaceRecentBlockhash: false, minContextSlot: 8,
+    }])).toMatchObject({ context: { slot: 9 }, value: { err: null, fee: 5000 } })
+    expect(await ui.client.request('sendTransaction', [versionOne, {
+      encoding: 'base64', skipPreflight: false, preflightCommitment: 'finalized', minContextSlot: 9, maxRetries: 0,
+    }])).toBe('5'.repeat(64))
+    expect(p.upstream).toHaveBeenCalledTimes(6)
+    expect(ui.http).toHaveBeenCalledTimes(6)
   })
   it('fails closed on missing bindings, keys or secret access', async () => {
     for (const invalid of ['', 'arn:aws:secretsmanager:us-east-1:000000000000:secret:other/test-ABC123']) {
@@ -188,6 +271,7 @@ describe('Wallet Jupiter Trade RPC', () => {
   })
   it('accepts SDK blockhash, finalized history, mint and balance requests through the actual gateway', async () => {
     const results = {
+      getGenesisHash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
       getBlockHeight: 7, isBlockhashValid: { context: { slot: 8 }, value: true },
       getSignatureStatuses: { context: { slot: 8 }, value: [null] }, getTransaction: null,
       getAccountInfo: { context: { slot: 8 }, value: null }, getMultipleAccounts: { context: { slot: 8 }, value: [null] },
@@ -206,16 +290,18 @@ describe('Wallet Jupiter Trade RPC', () => {
     }))
     const { client } = browser(p), connection = client.connection(), signature = '1'.repeat(64)
     const blockhash = decodeJupiterTransaction(fixture.order.transaction).message.recentBlockhash
+    expect(await client.request('getGenesisHash', [])).toBe(results.getGenesisHash)
     expect(await connection.getBlockHeight('confirmed')).toBe(7n)
     expect((await connection.isBlockhashValid(blockhash, { commitment: 'confirmed' })).value).toBe(true)
     expect((await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })).value).toEqual([null])
     expect(await connection.getTransaction(signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })).toBeNull()
+    expect(await connection.getTransaction(signature, { commitment: 'finalized', maxSupportedTransactionVersion: 1 })).toBeNull()
     expect(await connection.getAccountInfo(new PublicKey(fixture.order.outputMint), 'confirmed')).toBeNull()
     const parsed = await connection.getParsedAccountInfo(new PublicKey(fixture.order.outputMint), 'finalized')
     expect(parsed.value?.data).toMatchObject({ program: 'spl-token', parsed: { type: 'mint', info: { decimals: 6 } } })
     expect((await client.balances.getMultipleAccounts([address(fixture.order.taker)], { commitment: 'confirmed', encoding: 'base64' }).send()).value).toEqual([null])
     expect(await client.balances.getMinimumBalanceForRentExemption(170n, { commitment: 'confirmed' }).send()).toBe(100n)
-    expect(p.upstream).toHaveBeenCalledTimes(8)
+    expect(p.upstream).toHaveBeenCalledTimes(10)
   })
   it('preserves raw u64 values across the packaged gateway and Solana Kit', async () => {
     const p = packaged(vi.fn(async (_u, init) => new Response(`{"jsonrpc":"2.0","id":${JSON.stringify(JSON.parse(init.body).id)},"result":{"context":{"slot":1},"value":18446744073709551615}}`, { headers: { 'content-type': 'application/json' } })))

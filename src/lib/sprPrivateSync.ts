@@ -2,18 +2,23 @@ import { bytes32, SigningKey } from '@heliuslabs/spr/keypair'
 import { SprApi, SprIndexer } from '@heliuslabs/spr/internal'
 import { Wallet } from '@heliuslabs/spr/transaction'
 import { initializePoseidon, getPrivateTokenBalances, getPrivateTransactions, LocalShieldedKeys, syncWallet, WalletError } from '@heliuslabs/spr/wallet'
-import { address, createSolanaRpc } from '@solana/kit'
+import { address, type Rpc, type SolanaRpcApi } from '@solana/kit'
 import { deriveLocalReadAuthority, type WalletRecord } from './walletVault'
 import { createSprReadGateway, PrivateReadError, sprEndpoint, type PrivateSnapshot } from './sprReadGateway'
+import { createJupiterTradeRpc } from './jupiterTradeRpc'
+import { BILLING_API_ORIGIN } from './assistantBilling'
 
-const finalizedRpc = () => createSolanaRpc('https://solana-rpc.publicnode.com')
+const finalizedRpc = (token: string) => createJupiterTradeRpc(() => Promise.resolve(token), {
+  origin: BILLING_API_ORIGIN, jupiterTradeRpc: true,
+}, true).rpc
 const equalBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index])
 
 export type PrivateReadInput = { record: WalletRecord; passphrase: string; token: string }
 
 export async function readPrivateSnapshot(
-  input: PrivateReadInput, signal: AbortSignal, rpc = finalizedRpc(), send: typeof fetch = fetch,
+  input: PrivateReadInput, signal: AbortSignal, rpc: Rpc<SolanaRpcApi> | undefined = undefined, send: typeof fetch = fetch,
 ): Promise<PrivateSnapshot> {
+  const activeRpc = rpc ?? finalizedRpc(input.token)
   signal.throwIfAborted()
   await initializePoseidon().catch(() => { throw new PrivateReadError('runtime') })
   const { record } = input
@@ -30,7 +35,7 @@ export async function readPrivateSnapshot(
   }).catch(() => { signal.throwIfAborted(); throw new PrivateReadError('unlock') })
   try {
     signal.throwIfAborted()
-    const finalized = await rpc.getSlot({ commitment: 'finalized' }).send({ abortSignal: signal })
+    const finalized = await activeRpc.getSlot({ commitment: 'finalized' }).send({ abortSignal: signal })
       .catch(() => { throw new PrivateReadError('unavailable') })
     const slot = Number(finalized)
     if (!Number.isSafeInteger(slot) || slot <= 0) throw new PrivateReadError('invalid')
@@ -47,7 +52,7 @@ export async function readPrivateSnapshot(
       const report = await syncWallet({
         wallet, keys,
         client: {
-          solanaRpc: rpc, commitment: 'finalized',
+          solanaRpc: activeRpc, commitment: 'finalized',
           getEncryptedUtxosByTags: indexer.getEncryptedUtxosByTags.bind(indexer),
           getShieldedTransactionsByTags: indexer.getShieldedTransactionsByTags.bind(indexer),
           getShieldedTransactionsByNullifiers: indexer.getShieldedTransactionsByNullifiers.bind(indexer),

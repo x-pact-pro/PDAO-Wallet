@@ -27,7 +27,7 @@ import {
   type CctpAttestation,
   type CctpIntent,
 } from './cctpStatus'
-import { createNativeRpc, bytesToNativeBase64, checkNativeWallet } from './nativeSend'
+import { createNativeRpc, bytesToNativeBase64, checkNativeWallet, type NativeRpc } from './nativeSend'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './externalWallets'
 import { signPreparedSolanaTransaction, type WalletRecord } from './walletVault'
 import { solanaMainnetRpcUrl } from './solanaMainnet'
@@ -207,7 +207,11 @@ function from64(s: unknown) {
   requireValue(bytesToNativeBase64(b) === s, 'Invalid base64 account.')
   return b
 }
-async function rpc(method: string, params: unknown[], signal?: AbortSignal) {
+async function rpc(method: string, params: unknown[], signal?: AbortSignal, rpcClient?: NativeRpc) {
+  if (rpcClient) {
+    signal?.throwIfAborted()
+    return rpcClient.read('solana', method, params, value => value, false, false, undefined, signal)
+  }
   const timeout = AbortSignal.timeout(14_000),
     requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(solanaMainnetRpcUrl, {
@@ -228,15 +232,16 @@ async function rpc(method: string, params: unknown[], signal?: AbortSignal) {
   )
   return body.result
 }
-async function mainnet(signal?: AbortSignal) {
-  requireValue((await rpc('getGenesisHash', [], signal)) === GENESIS, 'Bridge requires Solana mainnet.')
+async function mainnet(signal?: AbortSignal, rpcClient?: NativeRpc) {
+  requireValue((await rpc('getGenesisHash', [], signal, rpcClient)) === GENESIS, 'Bridge requires Solana mainnet.')
 }
-async function accounts(keys: PublicKey[], signal?: AbortSignal) {
+async function accounts(keys: PublicKey[], signal?: AbortSignal, rpcClient?: NativeRpc) {
   const result = record(
     await rpc(
       'getMultipleAccounts',
       [keys.map((k) => k.toBase58()), { commitment: 'finalized', encoding: 'base64' }],
       signal,
+      rpcClient,
     ),
   )
   requireValue(
@@ -275,10 +280,10 @@ function lamports(value: unknown) {
   )
   return BigInt(value)
 }
-async function rent(size: number, signal?: AbortSignal) {
-  return lamports(await rpc('getMinimumBalanceForRentExemption', [size, { commitment: 'finalized' }], signal))
+async function rent(size: number, signal?: AbortSignal, rpcClient?: NativeRpc) {
+  return lamports(await rpc('getMinimumBalanceForRentExemption', [size, { commitment: 'finalized' }], signal, rpcClient))
 }
-async function simulate(wire: Uint8Array, verify: boolean, signal?: AbortSignal) {
+async function simulate(wire: Uint8Array, verify: boolean, signal?: AbortSignal, rpcClient?: NativeRpc) {
   const result = record(
     record(
       await rpc(
@@ -288,6 +293,7 @@ async function simulate(wire: Uint8Array, verify: boolean, signal?: AbortSignal)
           { encoding: 'base64', sigVerify: verify, commitment: 'confirmed', replaceRecentBlockhash: false },
         ],
         signal,
+        rpcClient,
       ),
     ).value,
   )
@@ -331,7 +337,7 @@ function ethereumRpc(signal?: AbortSignal) {
       }),
   )
 }
-async function deployment(signal?: AbortSignal) {
+async function deployment(signal?: AbortSignal, rpcClient?: NativeRpc) {
   const [
     messengerProgram,
     transmitterProgram,
@@ -341,7 +347,7 @@ async function deployment(signal?: AbortSignal) {
     localToken,
     mintAccount,
     minterAccount,
-  ] = await accounts([tm, mt, tmState, mtState, remote, local, mint, minter], signal)
+  ] = await accounts([tm, mt, tmState, mtState, remote, local, mint, minter], signal, rpcClient)
   requireValue(
     [messengerProgram, transmitterProgram].every((p) => p?.executable === true && p.owner === loader),
     'Circle programs unavailable.',
@@ -401,6 +407,7 @@ async function receiveAccounts(
   a: Pick<CctpAttestation, 'message' | 'attestation' | 'nonce'>,
   tmData: Uint8Array,
   signal?: AbortSignal,
+  rpcClient?: NativeRpc,
 ) {
   const instructions: TransactionInstruction[] = [],
     rentSizes: number[] = []
@@ -410,6 +417,7 @@ async function receiveAccounts(
   const [receiverAccount, feeAccount, used, pairAccount, lookup, custodyAccount, ownerAccount] = await accounts(
     [ata(receiver), feeAta, pda(mt, 'used_nonce', getBytes(a.nonce)), pair, altKey, custody, receiver],
     signal,
+    rpcClient,
   )
   requireValue(
     PublicKey.isOnCurve(receiver.toBytes()) && (!ownerAccount || data(ownerAccount, system).length === 0),
@@ -449,9 +457,10 @@ async function preparePacket(
   rentSizes: number[],
   event?: Keypair,
   signal?: AbortSignal,
+  rpcClient?: NativeRpc,
 ) {
   const payerAddress = payer.toBase58()
-  const block = record(record(await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }], signal)).value)
+  const block = record(record(await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }], signal, rpcClient)).value)
   requireValue(
     typeof block.blockhash === 'string' && Number.isSafeInteger(block.lastValidBlockHeight),
     'Missing Solana blockhash.',
@@ -475,13 +484,14 @@ async function preparePacket(
         'getFeeForMessage',
         [bytesToNativeBase64(message.serialize()), { commitment: 'confirmed' }],
         signal,
+        rpcClient,
       ),
     ).value,
   )
-  const rents = await Promise.all(rentSizes.map((size) => rent(size, signal)))
+  const rents = await Promise.all(rentSizes.map((size) => rent(size, signal, rpcClient)))
   const rentLamports = rents.reduce((sum, n) => sum + n, 0n)
   requireValue(
-    lamports(record(await rpc('getBalance', [payerAddress, { commitment: 'confirmed' }], signal)).value) >=
+    lamports(record(await rpc('getBalance', [payerAddress, { commitment: 'confirmed' }], signal, rpcClient)).value) >=
       feeLamports + rentLamports,
     'Insufficient SOL for network fees and rent.',
   )
@@ -491,12 +501,13 @@ export async function readCctpSolanaDestinationReadiness(
   intent: CctpIntent,
   payerAddress: string,
   signal?: AbortSignal,
+  rpcClient?: NativeRpc,
 ) {
   assertCctpIntent(intent)
   requireValue(intent.destinationNetwork === 'solana', 'Expected a Solana destination.')
   const payer = assertPayer(payerAddress)
-  await mainnet(signal)
-  const { tmData, mtData } = await deployment(signal)
+  await mainnet(signal, rpcClient)
+  const { tmData, mtData } = await deployment(signal, rpcClient)
   const { threshold } = attesterTrust(mtData)
   // Before burning, estimate the exact packet length for this route and the current signature threshold.
   // These size-only bytes never reach simulation, signing or submission.
@@ -505,7 +516,7 @@ export async function readCctpSolanaDestinationReadiness(
     attestation: '0x' + '00'.repeat(65 * threshold),
     nonce: '0x' + '00'.repeat(32),
   }
-  const { instructions, rentSizes, table } = await receiveAccounts(intent, payer, sizing, tmData, signal)
+  const { instructions, rentSizes, table } = await receiveAccounts(intent, payer, sizing, tmData, signal, rpcClient)
   const { feeLamports, rentLamports } = await preparePacket(
     payer,
     instructions,
@@ -513,6 +524,7 @@ export async function readCctpSolanaDestinationReadiness(
     rentSizes,
     undefined,
     signal,
+    rpcClient,
   )
   return { feeLamports: String(feeLamports), rentLamports: String(rentLamports) }
 }
@@ -522,6 +534,8 @@ async function prepare(
   a?: CctpAttestation,
   original?: string,
   signal?: AbortSignal,
+  ethereumReadRpc?: NativeRpc,
+  solanaRpcClient?: NativeRpc,
 ) {
   assertCctpIntent(intent)
   const payer = assertPayer(payerAddress),
@@ -532,17 +546,17 @@ async function prepare(
       : intent.sourceNetwork === 'solana' && intent.sourceOwner === payerAddress,
     'Selected bridge signer or direction changed.',
   )
-  await mainnet(signal)
+  await mainnet(signal, solanaRpcClient)
   if (a) {
     requireValue(original, 'Missing finalized source message.')
-    const finalized = await readCctpEthereumBurn(intent, a.sourceTransaction, ethereumRpc(signal))
+    const finalized = await readCctpEthereumBurn(intent, a.sourceTransaction, ethereumReadRpc ?? ethereumRpc(signal))
     requireValue(
       finalized.sourceMessage.toLowerCase() === original.toLowerCase(),
       'Ethereum source evidence changed.',
     )
     validateCctpAttestation(intent, original, a)
   }
-  const { localData, tmData, mtData } = await deployment(signal)
+  const { localData, tmData, mtData } = await deployment(signal, solanaRpcClient)
   const instructions: TransactionInstruction[] = [],
     rentSizes: number[] = [],
     tables: AddressLookupTableAccount[] = []
@@ -551,6 +565,7 @@ async function prepare(
     const [burnAccount, denied] = await accounts(
       [ata(payer), pda(tm, 'denylist_account', payer.toBytes())],
       signal,
+      solanaRpcClient,
     )
     requireValue(
       !denied &&
@@ -564,7 +579,7 @@ async function prepare(
   } else {
     const trust = attesterTrust(mtData)
     verifyCctpAttestation(a.message, a.attestation, trust)
-    const destination = await receiveAccounts(intent, payer, a, tmData, signal)
+    const destination = await receiveAccounts(intent, payer, a, tmData, signal, solanaRpcClient)
     instructions.push(...destination.instructions)
     rentSizes.push(...destination.rentSizes)
     tables.push(destination.table)
@@ -576,8 +591,9 @@ async function prepare(
     rentSizes,
     event,
     signal,
+    solanaRpcClient,
   )
-  await simulate(wire, false, signal)
+  await simulate(wire, false, signal, solanaRpcClient)
   const review: CctpSolanaReview = Object.freeze({
     phase,
     intent: Object.freeze({ ...intent }),
@@ -598,8 +614,8 @@ async function prepare(
   })
   return review
 }
-export function prepareCctpSolanaBurn(intent: CctpIntent, payer: string, signal?: AbortSignal) {
-  return prepare(intent, payer, undefined, undefined, signal)
+export function prepareCctpSolanaBurn(intent: CctpIntent, payer: string, signal?: AbortSignal, solanaRpcClient?: NativeRpc) {
+  return prepare(intent, payer, undefined, undefined, signal, undefined, solanaRpcClient)
 }
 export function prepareCctpSolanaReceive(
   intent: CctpIntent,
@@ -607,8 +623,10 @@ export function prepareCctpSolanaReceive(
   attestation: CctpAttestation,
   sourceMessage: string,
   signal?: AbortSignal,
+  ethereumReadRpc?: NativeRpc,
+  solanaRpcClient?: NativeRpc,
 ) {
-  return prepare(intent, payer, attestation, sourceMessage, signal)
+  return prepare(intent, payer, attestation, sourceMessage, signal, ethereumReadRpc, solanaRpcClient)
 }
 
 export async function submitCctpSolana(
@@ -620,6 +638,7 @@ export async function submitCctpSolana(
     external?: ConnectedExternalWallet
     passphrase?: string
     signal?: AbortSignal
+    rpc?: NativeRpc
     assertCurrent: () => void
     onReference: (pending: CctpSolanaPending) => void | Promise<void>
   },
@@ -641,7 +660,7 @@ export async function submitCctpSolana(
   }
   check()
   const signal = options.signal
-  await mainnet(signal)
+  await mainnet(signal, options.rpc)
   const unsigned = VersionedTransaction.deserialize(session.wire),
     prepared = {
       transactionBase64: bytesToNativeBase64(session.wire),
@@ -649,7 +668,7 @@ export async function submitCctpSolana(
       requiredSigners: session.keys,
     }
   const ensureFees = async () => {
-    const block = await rpc('getBlockHeight', [{ commitment: 'confirmed' }], signal)
+    const block = await rpc('getBlockHeight', [{ commitment: 'confirmed' }], signal, options.rpc)
     requireValue(lamports(block) <= BigInt(session.lastHeight), 'Bridge blockhash expired.')
     const fee = lamports(
       record(
@@ -657,17 +676,18 @@ export async function submitCctpSolana(
           'getFeeForMessage',
           [bytesToNativeBase64(unsigned.message.serialize()), { commitment: 'confirmed' }],
           signal,
+          options.rpc,
         ),
       ).value,
     )
-    const rents = await Promise.all(session.rentSizes.map((n) => rent(n, signal)))
+    const rents = await Promise.all(session.rentSizes.map((n) => rent(n, signal, options.rpc)))
     requireValue(
       String(fee) === review.feeLamports && String(rents.reduce((s, n) => s + n, 0n)) === review.rentLamports,
       'Bridge fees changed. Refresh the review.',
     )
   }
   await ensureFees()
-  await simulate(session.wire, false, signal)
+  await simulate(session.wire, false, signal, options.rpc)
   check()
   const wallet = options.external
   requireValue(Boolean(wallet) !== Boolean(options.local), 'Select exactly one Solana signer.')
@@ -695,7 +715,7 @@ export async function submitCctpSolana(
       'Invalid bridge signature.',
     )
   await ensureFees()
-  await simulate(signed.serialize(), true, signal)
+  await simulate(signed.serialize(), true, signal, options.rpc)
   check()
   if (wallet) await checkNativeWallet(wallet, review.payer)
   check()
@@ -718,21 +738,23 @@ export async function submitCctpSolana(
     'sendTransaction',
     [encoded, { encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0 }],
     signal,
+    options.rpc,
   )
   requireValue(signature === pending.signature, 'Unexpected RPC signature. Check the saved original.')
   return pending
 }
 
-async function finalizedWire(signature: string, signal?: AbortSignal) {
+async function finalizedWire(signature: string, signal?: AbortSignal, rpcClient?: NativeRpc) {
   requireValue(
     typeof signature === 'string' && bs58.decode(signature).length === 64,
     'Invalid original Solana signature.',
   )
-  await mainnet(signal)
+  await mainnet(signal, rpcClient)
   const result = await rpc(
     'getTransaction',
     [signature, { encoding: 'base64', commitment: 'finalized', maxSupportedTransactionVersion: 0 }],
     signal,
+    rpcClient,
   )
   if (result === null) return null
   const row = record(result),
@@ -766,7 +788,7 @@ async function finalizedWire(signature: string, signal?: AbortSignal) {
     'Unexpected finalized lookup addresses.',
   )
   if (dynamic) {
-    const [account] = await accounts([altKey], signal)
+    const [account] = await accounts([altKey], signal, rpcClient)
     const resolved = AddressLookupTableAccount.deserialize(data(account, altProgram)).addresses
     const lookup = message.addressTableLookups[0]
     requireValue(
@@ -894,22 +916,23 @@ function originalBurn(intent: CctpIntent, f: Finalized) {
   checkOriginal(intent, sourceMessage)
   return { sourceMessage, sourceTransaction: f.signature, slot: f.slot }
 }
-export async function readCctpSolanaBurn(intent: CctpIntent, sourceTransaction: string, signal?: AbortSignal) {
-  const f = await finalizedWire(sourceTransaction, signal)
+export async function readCctpSolanaBurn(intent: CctpIntent, sourceTransaction: string, signal?: AbortSignal, rpcClient?: NativeRpc) {
+  const f = await finalizedWire(sourceTransaction, signal, rpcClient)
   requireValue(f, 'The original Solana burn is not finalized.')
   return originalBurn(intent, f)
 }
 export async function readCctpSolanaStatus(
   pending: CctpSolanaPending,
   signal?: AbortSignal,
+  rpcClient?: NativeRpc,
 ): Promise<{ state: 'pending' | 'failed' | 'finalized'; slot?: number; sourceMessage?: string }> {
   assertCctpIntent(pending.intent)
-  const f = await finalizedWire(pending.signature, signal)
+  const f = await finalizedWire(pending.signature, signal, rpcClient)
   if (!f) {
     if (
       pending.lifetime &&
       Number.isSafeInteger(pending.lifetime.lastValidBlockHeight) &&
-      lamports(await rpc('getBlockHeight', [{ commitment: 'finalized' }], signal)) >
+      lamports(await rpc('getBlockHeight', [{ commitment: 'finalized' }], signal, rpcClient)) >
         BigInt(pending.lifetime.lastValidBlockHeight)
     ) {
       throw new Error(
@@ -992,7 +1015,7 @@ export async function readCctpSolanaStatus(
     ).length === 1,
     'Finalized Circle mint event differs from this transfer.',
   )
-  const [nonceAccount] = await accounts([pda(mt, 'used_nonce', getBytes(a.nonce))], signal)
+  const [nonceAccount] = await accounts([pda(mt, 'used_nonce', getBytes(a.nonce))], signal, rpcClient)
   const nonceBytes = data(nonceAccount, mt, [212, 222, 157, 252, 130, 71, 179, 238])
   requireValue(nonceBytes.length === 9 && nonceBytes[8] === 1, 'The finalized Circle nonce is not marked used.')
   return { state: 'finalized', slot: f.slot }
@@ -1004,8 +1027,9 @@ export async function verifyCctpSolanaDestination(
   sourceMessage: string,
   reference: string,
   signal?: AbortSignal,
+  rpcClient?: NativeRpc,
 ): Promise<CctpSolanaPending> {
-  const f = await finalizedWire(reference, signal)
+  const f = await finalizedWire(reference, signal, rpcClient)
   requireValue(f && f.meta.err === null, 'No finalized Solana receive at this reference.')
   const pending: CctpSolanaPending = {
     phase: 'receive',
@@ -1015,7 +1039,7 @@ export async function verifyCctpSolanaDestination(
     signature: reference,
     payer: f.payer.toBase58(),
   }
-  const observed = await readCctpSolanaStatus(pending, signal)
+  const observed = await readCctpSolanaStatus(pending, signal, rpcClient)
   requireValue(observed.state === 'finalized', 'Destination credit is not finalized.')
   return pending
 }
