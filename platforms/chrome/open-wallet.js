@@ -1,7 +1,18 @@
 import {
-  CHAIN_CONFIG, createScopedApprovalQueue, extensionRpcEndpoint, isReadMethod, normalizeChainId, pageScope,
+  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, isReadMethod, normalizeChainId, pageScope,
   parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall,
 } from './dapp-protocol.mjs'
+
+const walletApiOrigin = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
+const relayReadRpc = createDappRpcRelay({
+  apiOrigin: walletApiOrigin,
+  async getToken() {
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'PDAO_DAPP_GET_RPC_TOKEN' })
+      return response?.ok === true ? response.token : undefined
+    } catch { return undefined }
+  },
+})
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
@@ -96,30 +107,7 @@ async function enqueue(scope, request, sendResponse, details) {
 function activeSession(scope) { return sessions.get(scopeKey(scope)) }
 
 async function relayRpc(chainId, request) {
-  const endpoint = extensionRpcEndpoint(chainId)
-  if (!endpoint) throw new Error('This network is not enabled in PDAO Wallet.')
-  const response = await fetch(endpoint, {
-    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: request.method, params: request.params }),
-    cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(12_000),
-  })
-  if (!response.ok) throw new Error('The selected EVM network could not answer the request.')
-  const contentLength = Number(response.headers.get('content-length') ?? 0)
-  if (Number.isFinite(contentLength) && contentLength > 1_048_576) throw new Error('The selected EVM network returned an oversized response.')
-  const text = await response.text()
-  if (new TextEncoder().encode(text).byteLength > 1_048_576) throw new Error('The selected EVM network returned an oversized response.')
-  let result
-  try { result = JSON.parse(text) } catch { throw new Error('PDAO could not verify the EVM RPC response.') }
-  if (!result || result.jsonrpc !== '2.0' || result.id !== 1 ||
-      Object.hasOwn(result, 'result') === Object.hasOwn(result, 'error')) throw new Error('PDAO could not verify the EVM RPC response.')
-  if (result.error) {
-    const error = result.error
-    if (Number.isInteger(error.code) && typeof error.message === 'string' && error.message.length <= 240)
-      throw providerError(error.code, error.message)
-    throw new Error('The selected EVM network rejected the read request.')
-  }
-  return result.result
+  return relayReadRpc(chainId, request)
 }
 
 async function handlePageRequest(message, sender, sendResponse) {

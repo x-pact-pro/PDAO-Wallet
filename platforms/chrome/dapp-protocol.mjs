@@ -24,6 +24,133 @@ export function extensionRpcEndpoint(chainId) {
   return CHAIN_CONFIG[String(chainId).toLowerCase()]?.rpc
 }
 
+export function createDappRpcRelay({ fetchImpl = fetch, getToken, apiOrigin, timeoutMs = 12_000 }) {
+  let api
+  try { api = new URL(apiOrigin) } catch { /* validated below */ }
+  if (typeof fetchImpl !== 'function' || typeof getToken !== 'function' ||
+      typeof apiOrigin !== 'string' || api?.protocol !== 'https:' || api.origin !== apiOrigin ||
+      api.username || api.password || api.pathname !== '/' || api.search || api.hash) {
+    throw new TypeError('A wallet API RPC relay requires fetch, a token provider, and an API origin.')
+  }
+  let cachedToken
+  let tokenExpiresAt = 0
+  let tokenRequest
+
+  async function currentToken() {
+    if (cachedToken && tokenExpiresAt > Date.now()) return cachedToken
+    if (tokenRequest) return tokenRequest
+    tokenRequest = Promise.resolve().then(getToken).then((token) => {
+      if (typeof token === 'string' && token.length <= 8192 && /^[A-Za-z0-9._~-]+$/.test(token)) {
+        cachedToken = token
+        tokenExpiresAt = Date.now() + 60_000
+        return token
+      }
+      return undefined
+    }).catch(() => undefined).finally(() => { tokenRequest = undefined })
+    return tokenRequest
+  }
+
+  return async (chainId, request) => {
+    const endpoint = extensionRpcEndpoint(chainId)
+    if (!endpoint) throw new Error('This network is not enabled in PDAO Wallet.')
+    const id = 1
+    const body = JSON.stringify({ jsonrpc: '2.0', id, method: request.method, params: request.params })
+    const signal = AbortSignal.timeout(timeoutMs)
+
+    try {
+      const token = await currentToken()
+      if (typeof token === 'string' && token && !/\s/.test(token)) {
+        const response = await fetchImpl(`${apiOrigin}/v1/trade/evm-rpc`, {
+          method: 'POST',
+          headers: {
+            accept: 'application/json', 'content-type': 'application/json',
+            authorization: `Bearer ${token}`, 'x-pdao-chain-id': String(CHAIN_CONFIG[String(chainId).toLowerCase()].id),
+          },
+          body, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+        })
+        if (response.ok) {
+          const raw = await readBoundedText(response)
+          const result = JSON.parse(raw)
+          if (!result || result.jsonrpc !== '2.0' || result.id !== id ||
+              Object.hasOwn(result, 'result') === Object.hasOwn(result, 'error')) {
+            throw new Error('PDAO could not verify the Alchemy RPC response.')
+          }
+          if (Object.hasOwn(result, 'error')) {
+            const rpcError = result.error
+            const error = new Error(Number.isInteger(rpcError?.code) && typeof rpcError?.message === 'string'
+              ? rpcError.message.slice(0, 240) : 'The selected EVM network rejected the read request.')
+            if (Number.isInteger(rpcError?.code)) error.code = rpcError.code
+            error.providerRpcError = true
+            throw error
+          }
+          if (request.method === 'eth_chainId' && result.result !== chainId) {
+            throw new Error('The Alchemy RPC network did not match the selected chain.')
+          }
+          return result.result
+        }
+      }
+    } catch (error) {
+      if (error?.providerRpcError === true) throw error
+      // Authentication, API availability, and unsupported-method errors use the
+      // same constrained read-only fallback as an Alchemy transport failure.
+    }
+
+    const response = await fetchImpl(endpoint, {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!response.ok) throw new Error('The selected EVM network could not answer the request.')
+    const result = JSON.parse(await readBoundedText(response))
+    if (!result || result.jsonrpc !== '2.0' || result.id !== id ||
+        Object.hasOwn(result, 'result') === Object.hasOwn(result, 'error')) {
+      throw new Error('PDAO could not verify the EVM RPC response.')
+    }
+    if (Object.hasOwn(result, 'error')) {
+      const rpcError = result.error
+      if (Number.isInteger(rpcError?.code) && typeof rpcError?.message === 'string' && rpcError.message.length <= 240) {
+        const error = new Error(rpcError.message)
+        error.code = rpcError.code
+        error.providerRpcError = true
+        throw error
+      }
+      throw new Error('The selected EVM network rejected the read request.')
+    }
+    if (request.method === 'eth_chainId' && result.result !== chainId) {
+      throw new Error('The selected EVM network did not match the selected chain.')
+    }
+    return result.result
+  }
+}
+
+async function readBoundedText(response) {
+  const declared = Number(response.headers.get('content-length') ?? 0)
+  if (Number.isFinite(declared) && declared > 1_048_576) {
+    await response.body?.cancel()
+    throw new Error('The selected EVM network returned an oversized response.')
+  }
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const chunks = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > 1_048_576) {
+        await reader.cancel()
+        throw new Error('The selected EVM network returned an oversized response.')
+      }
+      chunks.push(value)
+    }
+  } finally { reader.releaseLock() }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  return new TextDecoder().decode(bytes)
+}
+
 export function pageScope(sender, extensionId) {
   if (!sender || sender.id !== extensionId || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
       typeof sender.documentId !== 'string' || !sender.documentId || typeof sender.url !== 'string') return undefined

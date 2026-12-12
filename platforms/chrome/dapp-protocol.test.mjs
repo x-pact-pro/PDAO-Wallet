@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CHAIN_CONFIG, createScopedApprovalQueue, extensionRpcEndpoint, isPdaoHost, normalizeChainId,
+  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, extensionRpcEndpoint, isPdaoHost, normalizeChainId,
   pageScope, parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall,
 } from './dapp-protocol.mjs'
 
@@ -75,5 +75,61 @@ describe('Chrome dApp provider boundary', () => {
     expect(validateRpcCall('eth_call', ['x'.repeat(65_537)])).toBe(false)
     expect(parsePageRequest({ method: 'eth_accounts', params: [] })).toEqual({ method: 'eth_accounts', params: [] })
     expect(parsePageRequest({ method: 'eth_sendRawTransaction', params: [], extra: true })).toBeUndefined()
+  })
+
+  it('uses the authenticated Alchemy Wallet API before the public read-only fallback', async () => {
+    let tokenRequests = 0
+    const fetchImpl = async (input, init) => {
+      expect(String(input)).toBe('https://wallet-api.example/v1/trade/evm-rpc')
+      expect(init.headers.authorization).toBe('Bearer extension-session-token')
+      expect(init.headers['x-pdao-chain-id']).toBe('1')
+      expect(JSON.parse(init.body)).toEqual({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] })
+      return Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' })
+    }
+    const relay = createDappRpcRelay({ fetchImpl, getToken: async () => { tokenRequests++; return 'extension-session-token' }, apiOrigin: 'https://wallet-api.example' })
+
+    await expect(relay('0x1', { method: 'eth_chainId', params: [] })).resolves.toBe('0x1')
+    await expect(relay('0x1', { method: 'eth_chainId', params: [] })).resolves.toBe('0x1')
+    expect(tokenRequests).toBe(1)
+  })
+
+  it('falls back to the configured public endpoint when no wallet session token is available', async () => {
+    const calls = []
+    const relay = createDappRpcRelay({
+      getToken: async () => undefined,
+      apiOrigin: 'https://wallet-api.example',
+      fetchImpl: async (input, init) => {
+        calls.push([String(input), JSON.parse(init.body)])
+        return Response.json({ jsonrpc: '2.0', id: 1, result: '0x2105' })
+      },
+    })
+
+    await expect(relay('0x2105', { method: 'eth_chainId', params: [] })).resolves.toBe('0x2105')
+    expect(calls).toEqual([['https://base-rpc.publicnode.com', {
+      jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [],
+    }]])
+  })
+
+  it('falls back on Wallet API outages, rejects unsafe API origins, and preserves RPC errors', async () => {
+    const calls = []
+    const relay = createDappRpcRelay({
+      getToken: async () => 'extension-session-token',
+      apiOrigin: 'https://wallet-api.example',
+      fetchImpl: async (input) => {
+        calls.push(String(input))
+        return calls.length === 1
+          ? new Response('unavailable', { status: 503 })
+          : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' })
+      },
+    })
+    await expect(relay('0x1', { method: 'eth_chainId', params: [] })).resolves.toBe('0x1')
+    expect(calls).toEqual(['https://wallet-api.example/v1/trade/evm-rpc', 'https://ethereum-rpc.publicnode.com'])
+    expect(() => createDappRpcRelay({ getToken: async () => undefined, apiOrigin: 'https://user:pass@evil.example' })).toThrow()
+
+    const providerError = createDappRpcRelay({
+      getToken: async () => 'extension-session-token', apiOrigin: 'https://wallet-api.example',
+      fetchImpl: async () => Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Rejected' } }),
+    })
+    await expect(providerError('0x1', { method: 'eth_call', params: [] })).rejects.toMatchObject({ code: -32000, message: 'Rejected' })
   })
 })

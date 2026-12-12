@@ -43,7 +43,7 @@ const dappApprovalRoute = extensionRuntime && window.location.hash.split('?')[0]
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {dappApprovalRoute ? <ChromeDappApproval /> : <Auth0Provider
+    <Auth0Provider
       domain={auth0.domain}
       clientId={nativeRuntime ? auth0.nativeClientId : auth0.clientId}
       cacheLocation="memory"
@@ -55,8 +55,10 @@ createRoot(document.getElementById('root')!).render(
       authorizationParams={{ redirect_uri: callbackUri, scope: 'openid profile email' }}
       onRedirectCallback={finishWalletSignIn}
     >
-      <NativeAuthRedirectHandler />
-      <App />
-    </Auth0Provider>}
+      {dappApprovalRoute ? <ChromeDappApproval /> : <>
+        <NativeAuthRedirectHandler />
+        <App />
+      </>}
+    </Auth0Provider>
   </StrictMode>,
 )

@@ -1,11 +1,14 @@
 /// <reference types="chrome" />
 import { useEffect, useMemo, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { formatUnits } from 'ethers'
 import {
-  createNativeRpc, nativeIntent, nativeMaximumDebitLabel, nativeAmountLabel,
+  createAlchemyFirstNativeRpc, nativeIntent, nativeMaximumDebitLabel, nativeAmountLabel,
   prepareNativeReview, reviewedEvmReference, reviewedEvmTransfer, submitNativeTransfer,
   type EvmNetwork, type NativeReview,
 } from '../lib/nativeSend'
+import { BILLING_API_AUDIENCE } from '../lib/assistantBilling'
+import { ChromeWalletApiAccess } from './ChromeAskAccess'
 import { evmFeeTransactionFields } from '../lib/evmFees'
 import { isWalletSessionUnlocked, listWallets, signNativeEvmTransaction, type WalletRecord } from '../lib/walletVault'
 
@@ -33,18 +36,6 @@ function itemNetwork(item: QueueItem) {
 
 function displayAddress(value: string) { return `${value.slice(0, 8)}…${value.slice(-6)}` }
 
-function evmRpc() {
-  const config = window.PDAO_CONFIG.publicRpc
-  const endpoints: Record<EvmNetwork, string[]> = {
-    ethereum: [config.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
-    base: ['https://base-rpc.publicnode.com'],
-    arbitrum: ['https://arbitrum-one-rpc.publicnode.com'],
-    robinhood: [config.robinhoodRpc],
-    arc: [config.arcRpc],
-  }
-  return createNativeRpc({ solana: [], evm: endpoints.ethereum, evmByNetwork: endpoints })
-}
-
 async function getQueue(): Promise<QueueItem[]> {
   const response = await chrome.runtime.sendMessage({ type: 'PDAO_DAPP_GET_QUEUE' })
   if (!response?.ok || !Array.isArray(response.items)) throw new Error('Could not read the dApp approval queue.')
@@ -57,6 +48,7 @@ async function decide(message: Record<string, unknown>) {
 }
 
 export function ChromeDappApproval() {
+  const { getAccessTokenSilently } = useAuth0()
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [wallets, setWallets] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
@@ -67,6 +59,20 @@ export function ChromeDappApproval() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const item = queue[0]
+  const rpc = useMemo(() => createAlchemyFirstNativeRpc(getAccessTokenSilently), [getAccessTokenSilently])
+
+  useEffect(() => {
+    const approvalUrl = `${chrome.runtime.getURL('index.html')}#dapp-approval`
+    const listener = (message: { type?: string }, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => {
+      if (message?.type !== 'PDAO_DAPP_GET_RPC_TOKEN' || sender.id !== chrome.runtime.id || sender.url !== approvalUrl) return
+      void getAccessTokenSilently({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+        .then((token) => sendResponse(typeof token === 'string' ? { ok: true, token } : { ok: false }))
+        .catch(() => sendResponse({ ok: false }))
+      return true
+    }
+    chrome.runtime.onMessage.addListener(listener)
+    return () => chrome.runtime.onMessage.removeListener(listener)
+  }, [getAccessTokenSilently])
 
   const availableWallets = useMemo(() => wallets.filter((wallet) => wallet.evmAddress), [wallets])
   const selectedWallet = item?.kind === 'transaction' && item.account
@@ -127,7 +133,7 @@ export function ChromeDappApproval() {
       const value = BigInt(String(tx.value))
       const amount = formatUnits(value, 18)
       const intent = nativeIntent(`dapp:${item.id}`, 'evm', item.account, String(tx.to), amount, network.id)
-      const prepared = await prepareNativeReview(evmRpc(), intent)
+      const prepared = await prepareNativeReview(rpc, intent)
       setReview(prepared)
       setNotice('Review the destination, amount, network, and estimated fee before approving.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not prepare a safe transfer review.') }
@@ -148,7 +154,7 @@ export function ChromeDappApproval() {
         nonce: prepared.nonce,
       })
       const pending = await submitNativeTransfer({
-        rpc: evmRpc(), review: prepared, storage: window.localStorage,
+        rpc, review: prepared, storage: window.localStorage,
         async assertCurrent() {
           if (!(await getQueue()).some((candidate) => candidate.id === item.id)) throw new Error('This dApp request expired before submission.')
         },
@@ -168,6 +174,7 @@ export function ChromeDappApproval() {
 
   return <main className="dapp-approval-page">
     <header><span className="dapp-approval-mark">P</span><div><p>EXTERNAL APP REQUEST</p><h1>PDAO Wallet review</h1></div></header>
+    <ChromeWalletApiAccess />
     {!item ? <section className="dapp-approval-card"><h2>No pending requests</h2><p>When a dApp asks to connect or send a native transfer, review it here.</p></section> : <>
       <section className="dapp-approval-card">
         <p className="dapp-approval-eyebrow">{item.kind === 'connect' ? 'Connection request' : 'Transaction request'}</p>
