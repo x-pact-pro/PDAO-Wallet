@@ -10,6 +10,7 @@ platforms/android/app/src/main/assets/
 platforms/android/local.properties
 *.log
 *.tsbuildinfo
+release-linux/
 node_modules/
 dist/
 .env
