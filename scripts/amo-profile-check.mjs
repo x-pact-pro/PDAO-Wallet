@@ -30,7 +30,11 @@ export function createAMOProfileJwt(apiKey, apiSecret, issuedAt = Math.floor(Dat
 
 function safeDetail(value) {
   if (typeof value !== 'string') return ''
-  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+  const visible = Array.from(value, character => character.codePointAt(0))
+    .filter(codePoint => codePoint > 0x1f && (codePoint < 0x7f || codePoint > 0x9f))
+    .map(codePoint => String.fromCodePoint(codePoint))
+    .join('')
+  return visible.replace(/\s+/g, ' ').trim().slice(0, 120)
 }
 
 export async function checkAMOProfile({ apiKey, apiSecret, fetchImpl = fetch, issuedAt }) {

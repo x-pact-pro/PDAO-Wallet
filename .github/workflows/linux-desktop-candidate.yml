@@ -1,6 +1,7 @@
 name: PDAO Wallet Linux Desktop candidate
 
 on:
+  pull_request:
   push:
     branches: [release/linux-desktop-candidate]
   workflow_dispatch:
@@ -30,6 +31,11 @@ jobs:
           node --test desktop/electron/*.test.cjs
           npm test
           npm audit --omit=dev --audit-level=critical
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned artwork generator
+        run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
       - name: Build wallet assets
         run: |
           npm run build
