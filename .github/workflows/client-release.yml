@@ -347,7 +347,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Verify AMO profile and add-on access before submission
+      - name: Verify AMO profile, author access, and listing state before signing
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}

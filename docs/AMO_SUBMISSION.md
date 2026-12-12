@@ -47,14 +47,16 @@ restriction through its review or appeal process before another release
 attempt; do not create a duplicate listing to work around it.
 
 On 12 December 2026, a newly generated AMO API credential authenticated to the
-read-only profile endpoint (HTTP 200), but a read-only request for this Gecko
-add-on returned HTTP 403, “You do not have permission to perform this action.”
-The `amo-profile-check` workflow now verifies both endpoints before declaring
-release access ready, and the client-release workflow repeats that check before
-the Firefox signing step. Keep `AMO_NETWORK_BLOCK_CLEARED=false` until the AMO
-account that owns this listing can access it and Mozilla confirms the listing
-restriction is cleared. Rotate credentials exposed in screenshots before the
-next publication attempt; never use Google backup codes as AMO API credentials.
+read-only profile endpoint (HTTP 200), but a direct read of this Gecko add-on
+returned HTTP 403, “You do not have permission to perform this action.” The
+preflight checks the authenticated account's author-only add-on collection,
+then verifies the listing identity and enabled public state. A generally
+readable add-on detail page cannot satisfy the author-access gate. The
+client-release workflow repeats these checks before Firefox signing. Keep
+`AMO_NETWORK_BLOCK_CLEARED=false` until the AMO account that owns this listing
+is confirmed and Mozilla clears the listing restriction. Rotate credentials
+exposed in screenshots before the next publication attempt; never use Google
+backup codes as AMO API credentials.
 
 ## Listing details
 
