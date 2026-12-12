@@ -31,3 +31,4 @@ ul { padding-inline-start: 1.35rem; }
 a { color: var(--highlight); text-underline-offset: .2em; }
 a:focus-visible { outline: 2px solid var(--highlight); outline-offset: 4px; }
 footer { margin-top: 2rem; padding-top: 1.15rem; border-top: 1px solid var(--line); }
+@media (max-width: 760px) { body { padding-bottom: 6rem; } }
