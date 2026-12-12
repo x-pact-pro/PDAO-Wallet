@@ -44,6 +44,13 @@ describe('inbound WalletConnect permissions', () => {
     }, { evmAddress: evm })).toThrow('unsupported network (eip155:11155111)')
   })
 
+  it('requires an explicit chain instead of silently sharing Ethereum mainnet', () => {
+    expect(() => buildPdaoWalletKitNamespaces({
+      requiredNamespaces: { eip155: { methods: ['eth_accounts'], events: [] } },
+      optionalNamespaces: {},
+    }, { evmAddress: evm })).toThrow('must name the network')
+  })
+
   it('does not advertise Solana methods until an inbound approval handler exists', () => {
     expect(() => buildPdaoWalletKitNamespaces({
       requiredNamespaces: { solana: {
@@ -78,6 +85,15 @@ describe('inbound WalletConnect permissions', () => {
     }, { evmAddress: evm }, ['eip155'])
 
     expect(namespaces.eip155?.methods).toEqual(['eth_accounts'])
+  })
+
+  it('does not widen an optional signing permission onto another read-only chain', () => {
+    const proposal = {
+      requiredNamespaces: { eip155: { chains: ['eip155:1', 'eip155:8453'], methods: ['eth_accounts'], events: [] } },
+      optionalNamespaces: { 'eip155:1': { methods: ['personal_sign'], events: [] } },
+    }
+    expect(() => buildPdaoWalletKitNamespaces(proposal, { evmAddress: evm }, ['eip155:1']))
+      .toThrow('extend an action to a network that did not request it')
   })
 
   it('drops optional Solana scopes because PDAO has no inbound Solana handler yet', () => {

@@ -111,13 +111,13 @@ function installWalletSessionListeners() {
   }, 30_000)
 }
 
-function walletSessionKey(id: string) {
+function walletSessionKey(id: string, refreshIdleTimer = true) {
   const session = unlockedWalletKeys.get(id)
   if (!session || Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
     unlockedWalletKeys.delete(id)
     return
   }
-  session.lastUsedAt = Date.now()
+  if (refreshIdleTimer) session.lastUsedAt = Date.now()
   return session.key
 }
 
@@ -129,7 +129,8 @@ function walletConnectStorageAad(walletId: string, storageKey: string) {
 export async function encryptWalletSessionValue(
   walletId: string, storageKey: string, value: unknown,
 ): Promise<EncryptedWalletSessionValue> {
-  const key = walletSessionKey(walletId)
+  // SDK persistence traffic is not user activity and must not keep the vault unlocked.
+  const key = walletSessionKey(walletId, false)
   if (!key) throw new Error('Unlock this wallet before restoring its app connections.')
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const plaintext = encoder.encode(safeJsonStringify(value))
@@ -142,7 +143,8 @@ export async function encryptWalletSessionValue(
 export async function decryptWalletSessionValue<T = unknown>(
   walletId: string, storageKey: string, value: EncryptedWalletSessionValue,
 ): Promise<T> {
-  const key = walletSessionKey(walletId)
+  // Restoring relay state is not user activity and must not keep the vault unlocked.
+  const key = walletSessionKey(walletId, false)
   if (!key) throw new Error('Unlock this wallet before restoring its app connections.')
   if (value?.version !== 1 || typeof value.iv !== 'string' || typeof value.ciphertext !== 'string') {
     throw new Error('Saved app connection data is invalid. Remove the saved connection and pair again.')
@@ -153,8 +155,7 @@ export async function decryptWalletSessionValue<T = unknown>(
   }, key, copyToArrayBuffer(base64ToBytes(value.ciphertext))))
   try {
     const parsed = safeJsonParse<T>(decoder.decode(plaintext))
-    if (typeof parsed === 'string') throw new Error('Saved app connection data is invalid.')
-    return parsed
+    return parsed as T
   } finally { plaintext.fill(0) }
 }
 

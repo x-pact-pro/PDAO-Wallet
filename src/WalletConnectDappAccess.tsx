@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
-import { getBytes, type TypedDataField } from 'ethers'
+import type { TypedDataField } from 'ethers'
 import type { WalletKitTypes } from '@reown/walletkit'
 import type { WalletRecord } from './lib/walletVault'
+import { walletConnectApprovalKey, resolveWalletConnectApproval, type PendingWalletConnectApproval } from './lib/walletConnectApprovalQueue'
+import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/walletConnectMessage'
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
 import './WalletConnectDappAccess.css'
 
 type WalletKitClient = Awaited<ReturnType<typeof import('./lib/walletConnectWalletKitClient').createPdaoWalletKitClient>>
 type SessionProposal = WalletKitTypes.SessionProposal
 type SessionRequest = WalletKitTypes.SessionRequest
-type PendingApproval = { kind: 'proposal'; value: SessionProposal } | { kind: 'request'; value: SessionRequest }
+type PendingApproval = PendingWalletConnectApproval
 
 const clients = new Map<string, Promise<WalletKitClient>>()
 
@@ -27,11 +29,6 @@ function requestChain(value: unknown) {
 
 function displayRequestChain(value: unknown) {
   try { return requestChain(value) } catch { return 'Unsupported network' }
-}
-
-function messageBytes(value: string): Uint8Array {
-  if (value.length > 32_768) throw new Error('This message is too long to approve safely.')
-  return /^0x(?:[0-9a-fA-F]{2})*$/.test(value) ? getBytes(value) : new TextEncoder().encode(value)
 }
 
 function readTypedData(value: unknown, chain: string) {
@@ -89,6 +86,8 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
   const [kitWalletId, setKitWalletId] = useState('')
   const [pairingUri, setPairingUri] = useState('')
   const [approvalQueue, setApprovalQueue] = useState<PendingApproval[]>([])
+  const [processingApprovalKey, setProcessingApprovalKey] = useState('')
+  const processingApprovalRef = useRef('')
   const [selectedOptionalScopes, setSelectedOptionalScopes] = useState<string[]>([])
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -112,7 +111,7 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
   }, [pendingMethod, pendingParams, selectedAddress])
   const personalMessageValid = useMemo(() => {
     if (personalMessage === undefined) return false
-    try { messageBytes(personalMessage); return true } catch { return false }
+    try { walletConnectMessageBytes(personalMessage); return true } catch { return false }
   }, [personalMessage])
 
   const enqueueApproval = (item: PendingApproval) => setApprovalQueue(queue => {
@@ -121,7 +120,27 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
       : current.kind === 'proposal' && item.kind === 'proposal' && current.value.id === item.value.id))
     return duplicate ? queue : [...queue, item]
   })
-  const resolveApproval = () => setApprovalQueue(queue => queue.slice(1))
+  const resolveApproval = (item: PendingApproval) => {
+    setApprovalQueue(queue => resolveWalletConnectApproval(queue, item))
+  }
+  const runApproval = async (item: PendingApproval, action: () => Promise<void>, failure: (reason: unknown) => string) => {
+    const key = walletConnectApprovalKey(item)
+    if (processingApprovalRef.current) return
+    processingApprovalRef.current = key
+    setProcessingApprovalKey(key)
+    setError('')
+    try {
+      await action()
+      resolveApproval(item)
+    } catch (reason) {
+      setError(failure(reason))
+    } finally {
+      if (processingApprovalRef.current === key) {
+        processingApprovalRef.current = ''
+        setProcessingApprovalKey('')
+      }
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -263,14 +282,13 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
 
   const approveProposal = async () => {
     if (!kit || !pendingProposal || !selected) return
-    setError('')
-    try {
+    const item: PendingApproval = { kind: 'proposal', value: pendingProposal }
+    await runApproval(item, async () => {
       if (!selectedAddress) throw new Error('Choose an EVM wallet before approving this app.')
       const { isWalletSessionUnlocked } = await import('./lib/walletVault')
       if (!isWalletSessionUnlocked(selected.id)) throw new Error('Unlock this wallet again before approving the app connection.')
       const namespaces = buildPdaoWalletKitNamespaces(pendingProposal.params, { evmAddress: selectedAddress }, selectedOptionalScopes)
       await kit.approveSession({ id: pendingProposal.id, namespaces })
-      resolveApproval()
       setStatus('The app connection is active. Signing requests still need separate approval.')
       onToast?.('App connected. Review each signing request before approving it.')
       setSessions(() => {
@@ -281,21 +299,22 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
         }
         return next
       })
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'This app requested permissions PDAO cannot approve.') }
+    }, reason => reason instanceof Error ? reason.message : 'This app requested permissions PDAO cannot approve.')
   }
 
   const rejectProposal = async () => {
     if (!kit || !pendingProposal) return
-    try {
+    const item: PendingApproval = { kind: 'proposal', value: pendingProposal }
+    await runApproval(item, async () => {
       await kit.rejectSession({ id: pendingProposal.id, reason: (await import('@walletconnect/utils')).getSdkError('USER_REJECTED_METHODS') })
-      resolveApproval(); setStatus('The app connection was declined.')
-    } catch { setError('Could not decline the connection request. It may have expired; wait a moment and try again.') }
+      setStatus('The app connection was declined.')
+    }, () => 'Could not decline the connection request. It may have expired; wait a moment and try again.')
   }
 
   const signRequest = async () => {
     if (!kit || !pendingRequest || !selected) return
-    setError('')
-    try {
+    const item: PendingApproval = { kind: 'request', value: pendingRequest }
+    await runApproval(item, async () => {
       const { method, params } = walletKitRequestDetails(pendingRequest.params.request)
       const chain = requestChain(pendingRequest.params.chainId)
       const authorized = sessionAddresses(kit, pendingRequest.topic, chain)
@@ -304,25 +323,24 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
       const vault = await import('./lib/walletVault')
       if (method === 'personal_sign') {
         if (personalMessage === undefined) throw new Error('The message request names a different wallet address or contains invalid data.')
-        result = await vault.signNativeEvmMessage(selected, messageBytes(personalMessage))
+        result = await vault.signNativeEvmMessage(selected, walletConnectMessageBytes(personalMessage))
       } else if (method === 'eth_signTypedData_v4') {
         if (params.length !== 2 || typeof params[0] !== 'string' || params[0].toLowerCase() !== selected.evmAddress.toLowerCase()) throw new Error('The typed-data request names a different wallet address.')
         const typed = readTypedData(params[1], chain)
         result = await vault.signNativeEvmTypedData(selected, undefined, typed.domain, typed.types, typed.value)
       } else throw new Error('This wallet only approves reviewed message-signing requests from connected apps.')
       await kit.respondSessionRequest({ topic: pendingRequest.topic, response: { id: pendingRequest.id, jsonrpc: '2.0', result } })
-      resolveApproval(); setStatus('The reviewed message was signed and returned to the connected app.')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not approve this app request.')
-    }
+      setStatus('The reviewed message was signed and returned to the connected app.')
+    }, reason => reason instanceof Error ? reason.message : 'Could not approve this app request.')
   }
 
   const rejectSigningRequest = async () => {
     if (!kit || !pendingRequest) return
-    try {
+    const item: PendingApproval = { kind: 'request', value: pendingRequest }
+    await runApproval(item, async () => {
       await rejectRequest(kit, pendingRequest, 4001, 'User rejected the request.')
-      resolveApproval(); setStatus('The app request was declined.')
-    } catch { setError('Could not decline the app request. It may have expired; wait a moment and try again.') }
+      setStatus('The app request was declined.')
+    }, () => 'Could not decline the app request. It may have expired; wait a moment and try again.')
   }
 
   const disconnect = async (topic: string) => {
@@ -361,13 +379,13 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
     </section>
 
     {pendingProposal && <div className="wc-dapp-overlay" role="presentation"><section className="wc-dapp-dialog" role="dialog" aria-modal="true" aria-labelledby="wc-proposal-title">
-      <button className="wc-dapp-close" type="button" aria-label="Close connection request" onClick={() => void rejectProposal()}><X size={17} /></button>
+      <button className="wc-dapp-close" type="button" aria-label="Close connection request" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectProposal()}><X size={17} /></button>
       <span className="wc-dapp-dialog-icon"><Link2 size={20} /></span><h2 id="wc-proposal-title">Review app connection</h2>
       <p><b>{pendingProposal.params.proposer.metadata.name || 'Web3 app'}</b><br />{safeOrigin(pendingProposal.params.proposer.metadata.url) ? <a href={safeOrigin(pendingProposal.params.proposer.metadata.url)} target="_blank" rel="noopener noreferrer">{safeOrigin(pendingProposal.params.proposer.metadata.url)}</a> : 'Website address not provided'}</p>
       <p>This connection can read the selected address and request message signatures. PDAO does not approve transactions or token transfers through this connection.</p>
       <div className="wc-dapp-permissions">
         <b>Required access</b>
-        <span>{Object.entries(pendingProposal.params.requiredNamespaces).map(([name, scope]) => `${name}: ${(scope.chains ?? []).join(', ')}`).join(' · ') || 'No required access'}</span>
+        <span>{Object.entries(pendingProposal.params.requiredNamespaces).map(([name, scope]) => `${name}: ${(scope.chains ?? []).join(', ') || 'network not specified'}`).join(' · ') || 'No required access'}</span>
         <span>{Object.values(pendingProposal.params.requiredNamespaces).flatMap(scope => scope.methods).join(', ') || 'None'}</span>
         {listPdaoWalletKitOptionalScopes(pendingProposal).length > 0 && <>
           <b>Optional access (off unless selected)</b>
@@ -377,20 +395,20 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
           </label>)}
         </>}
       </div>
-      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" onClick={() => void rejectProposal()}>Decline</button><button type="button" className="button-primary" onClick={() => void approveProposal()}><Check size={15} /> Approve connection</button></div>
+      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectProposal()}>Decline</button><button type="button" className="button-primary" disabled={Boolean(processingApprovalKey) || !selected} onClick={() => void approveProposal()}><Check size={15} /> Approve connection</button></div>
       {error && <p className="wc-dapp-error" role="alert">{error}</p>}
     </section></div>}
 
     {pendingRequest && <div className="wc-dapp-overlay" role="presentation"><section className="wc-dapp-dialog" role="dialog" aria-modal="true" aria-labelledby="wc-request-title">
-      <button className="wc-dapp-close" type="button" aria-label="Close signing request" onClick={() => void rejectSigningRequest()}><X size={17} /></button>
+      <button className="wc-dapp-close" type="button" aria-label="Close signing request" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}><X size={17} /></button>
       <span className="wc-dapp-dialog-icon"><ShieldCheck size={20} /></span><h2 id="wc-request-title">Review signing request</h2>
       <p><b>{sessions[pendingRequest.topic]?.name ?? 'Connected app'}</b><br /><span>{sessions[pendingRequest.topic]?.url ?? 'Website address not provided'}</span></p>
       <p>Network: {displayRequestChain(pendingRequest.params.chainId)}<br />Wallet: <bdi>{selectedAddress}</bdi></p>
       {!walletUnlocked && <div className="wc-dapp-modal-unlock"><label>Unlock this wallet to review the request<input type="password" value={passphrase} autoComplete="current-password" onChange={event => setPassphrase(event.target.value)} /></label><button type="button" className="button-secondary" disabled={!passphrase} onClick={() => void unlockAndEnable()}><LockKeyhole size={15} /> Unlock wallet</button></div>}
-      {pendingMethod === 'personal_sign' && <pre className="wc-dapp-message">{personalMessage === undefined ? 'The request names a different wallet address or contains invalid data.' : previewMessage(personalMessage)}</pre>}
+      {pendingMethod === 'personal_sign' && <pre className="wc-dapp-message">{personalMessage === undefined ? 'The request names a different wallet address or contains invalid data.' : previewWalletConnectMessage(personalMessage)}</pre>}
       {pendingMethod === 'eth_signTypedData_v4' && <pre className="wc-dapp-message">{typedData.preview}</pre>}
       {!['personal_sign', 'eth_signTypedData_v4'].includes(pendingMethod) && <p className="wc-dapp-error">PDAO cannot approve this request method.</p>}
-      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={!walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || !['personal_sign', 'eth_signTypedData_v4'].includes(pendingMethod)}><Check size={15} /> Approve signature</button></div>
+      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={Boolean(processingApprovalKey) || !walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || !['personal_sign', 'eth_signTypedData_v4'].includes(pendingMethod)}><Check size={15} /> Approve signature</button></div>
       {error && <p className="wc-dapp-error" role="alert">{error}</p>}
     </section></div>}
   </>
@@ -411,16 +429,6 @@ function sessionAddresses(client: WalletKitClient, topic: string, chain: string)
 
 async function rejectRequest(client: WalletKitClient, event: SessionRequest, code: number, message: string) {
   await client.respondSessionRequest({ topic: event.topic, response: { id: event.id, jsonrpc: '2.0', error: { code, message } } })
-}
-
-function previewMessage(value: string) {
-  try {
-    const bytes = messageBytes(value)
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return text || '(empty message)'
-  } catch {
-    return value.slice(0, 1024) + (value.length > 1024 ? '…' : '')
-  }
 }
 
 function personalMessageValue(params: unknown[], address: string) {
