@@ -73,9 +73,10 @@ function readTypedData(value: unknown, chain: string) {
   return { domain, types: cleanTypes, value: message, preview: JSON.stringify(parsed, null, 2) }
 }
 
-export function WalletConnectDappAccess({ visible, projectId, onToast }: {
+export function WalletConnectDappAccess({ visible, projectId, initialUri, onToast }: {
   visible: boolean
   projectId?: string
+  initialUri?: string
   onToast?: (message: string) => void
 }) {
   const [records, setRecords] = useState<WalletRecord[]>([])
@@ -84,7 +85,7 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
   const [walletUnlocked, setWalletUnlocked] = useState(false)
   const [kit, setKit] = useState<WalletKitClient>()
   const [kitWalletId, setKitWalletId] = useState('')
-  const [pairingUri, setPairingUri] = useState('')
+  const [pairingUri, setPairingUri] = useState(initialUri ?? '')
   const [approvalQueue, setApprovalQueue] = useState<PendingApproval[]>([])
   const [processingApprovalKey, setProcessingApprovalKey] = useState('')
   const processingApprovalRef = useRef('')
@@ -113,6 +114,8 @@ export function WalletConnectDappAccess({ visible, projectId, onToast }: {
     if (personalMessage === undefined) return false
     try { walletConnectMessageBytes(personalMessage); return true } catch { return false }
   }, [personalMessage])
+
+  useEffect(() => { if (initialUri) setPairingUri(initialUri) }, [initialUri])
 
   const enqueueApproval = (item: PendingApproval) => setApprovalQueue(queue => {
     const duplicate = queue.some(current => current.kind === item.kind && (current.kind === 'request' && item.kind === 'request'
