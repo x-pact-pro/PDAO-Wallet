@@ -175,7 +175,7 @@ test('author-list pagination cannot redirect authenticated requests outside the 
     apiKey: 'issuer-for-test',
     apiSecret: 'secret-for-test',
     issuedAt: 1_800_000_000,
-    fetchImpl: async url => {
+    fetchImpl: async _url => {
       requestCount += 1
       if (requestCount === 1) return jsonResponse(200, {})
       return jsonResponse(200, { results: [], next: 'https://attacker.example/collect' })
