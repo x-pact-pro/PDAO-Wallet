@@ -8,6 +8,7 @@ type WalletEntry =
   | { kind: 'jupiter'; mint: string; side: 'buy' | 'sell'; amount: string }
   | { kind: 'ethereum'; direction: 'ETH to USDC' | 'USDC to ETH'; amount: string }
   | { kind: 'send'; draft: NativeSendDraft }
+  | { kind: 'walletconnect-pairing'; uri: string }
   | { kind: 'payment'; intent: PaymentEntryIntent }
   | { kind: 'invalid'; reason: string }
 
@@ -22,6 +23,13 @@ export function readWalletEntry(hash: string): WalletEntry | undefined {
   const exactFields = (...names: string[]) => params.size === names.length && names.every(name => params.has(name))
 
   if (match[1] === 'wallet') {
+    const walletConnectUri = params.get('wc_uri')
+    if (walletConnectUri !== null) {
+      if (!exactFields('wc_uri') || walletConnectUri.length > 1024 || !/^wc:[a-f0-9]{64}@2\?/i.test(walletConnectUri)) {
+        return invalid('Use a valid WalletConnect app link to start pairing.')
+      }
+      return { kind: 'walletconnect-pairing', uri: walletConnectUri }
+    }
     const draft = parseNativeSendDraft(hash)
     if (draft?.to === '0x0000000000000000000000000000000000000000' || draft?.to === '11111111111111111111111111111111')
       return invalid('Choose a recipient other than the all-zero address.')

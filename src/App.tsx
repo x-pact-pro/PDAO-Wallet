@@ -801,7 +801,8 @@ function App() {
       </header>
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
-        <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId} onToast={setToast} />
+        <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId}
+          initialUri={entry?.kind === 'walletconnect-pairing' ? entry.uri : undefined} onToast={setToast} />
         <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         <div className={`workspace-stage workspace-stage-${section}`}>
