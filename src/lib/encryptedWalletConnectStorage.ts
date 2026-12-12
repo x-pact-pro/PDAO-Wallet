@@ -2,6 +2,7 @@ import KeyValueStorage, { type IKeyValueStorage } from '@walletconnect/keyvalues
 import {
   decryptWalletSessionValue,
   encryptWalletSessionValue,
+  InvalidEncryptedWalletSessionValueError,
   type EncryptedWalletSessionValue,
 } from './walletVault'
 
@@ -28,17 +29,29 @@ export class EncryptedWalletConnectStorage implements IKeyValueStorage {
   async getEntries<T = unknown>(): Promise<[string, T][]> {
     const entries = await this.backend.getEntries<EncryptedValue>()
     const scoped = entries.filter(([key]) => key.startsWith(this.prefix))
-    return Promise.all(scoped.map(async ([key, value]) => [
-      key.slice(this.prefix.length),
-      await decryptWalletSessionValue<T>(this.walletId, key, value),
-    ]))
+    const restored = await Promise.all(scoped.map(async ([key, value]) => {
+      try {
+        return [key.slice(this.prefix.length), await decryptWalletSessionValue<T>(this.walletId, key, value)] as [string, T]
+      } catch (error) {
+        if (!(error instanceof InvalidEncryptedWalletSessionValueError)) throw error
+        await this.backend.removeItem(key)
+        return undefined
+      }
+    }))
+    return restored.filter((entry): entry is [string, T] => entry !== undefined)
   }
 
   async getItem<T = unknown>(key: string): Promise<T | undefined> {
     const storageKey = `${this.prefix}${key}`
     const value = await this.backend.getItem<EncryptedValue>(storageKey)
     if (value === undefined) return undefined
-    return decryptWalletSessionValue<T>(this.walletId, storageKey, value)
+    try {
+      return await decryptWalletSessionValue<T>(this.walletId, storageKey, value)
+    } catch (error) {
+      if (!(error instanceof InvalidEncryptedWalletSessionValueError)) throw error
+      await this.backend.removeItem(storageKey)
+      return undefined
+    }
   }
 
   async setItem<T = unknown>(key: string, value: T): Promise<void> {
