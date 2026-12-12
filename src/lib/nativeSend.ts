@@ -7,6 +7,8 @@ import type { ConnectedExternalWallet } from './externalWallets'
 import {
   evmFeeRpcFields, maxEvmFeePerGas, reviewEvmFees, type EvmFeeReview,
 } from './evmFees'
+import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
+import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermission'
 
 export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc'
 export type NativeChain = 'solana' | 'evm'
@@ -14,6 +16,7 @@ export type NativeNetwork = 'solana' | EvmNetwork
 export type NativeSendDraft = Readonly<{ network: NativeNetwork; to: string; amount: string }>
 type Decoder<T> = (result: unknown) => T
 export type NativeRpc = ReturnType<typeof createNativeRpc>
+export type WalletRpcTokenGetter = (options: { authorizationParams: { audience: string } }) => Promise<string | undefined>
 const maxU64 = (1n << 64n) - 1n
 const maxWord = (1n << 256n) - 1n
 const confirmed = { commitment: 'confirmed' }
@@ -210,6 +213,63 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     return read('solana', method, params, decode, tryOtherNodesOnNull, true)
   }
   return { read, readSolanaTransfer, broadcaster }
+}
+
+/** Prefer the server-held Alchemy credential when a Wallet API session is available.
+ *  The public nodes remain a read/send fallback for signed-out users; no provider key is sent to the browser.
+ */
+export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, request: typeof fetch = fetch): NativeRpc {
+  const routedRequest: typeof fetch = async (input, init) => {
+    const endpoint = String(input)
+    if (!endpoint.startsWith('pdao-alchemy://')) return request(input, init)
+
+    const route = new URL(endpoint)
+    const isSolana = route.hostname === 'solana' && route.pathname === '/mainnet'
+    const chainId = route.hostname === 'evm' ? Number(route.pathname.slice(1)) : 0
+    if (!isSolana && ![1, 8453, 42161, 4663, 5042].includes(chainId)) throw new Error('Alchemy network route is invalid.')
+    const config = globalThis.window?.PDAO_CONFIG?.walletApi
+    if (config?.origin !== BILLING_API_ORIGIN ||
+        (isSolana ? config.jupiterTradeRpc !== true : config.alchemyEvmTradeRpc !== true)) {
+      throw new Error('The Alchemy Wallet API is not available in this release.')
+    }
+
+    const signal = init?.signal ?? AbortSignal.timeout(15_000)
+    if (isChromeAskPage() && !await abortable(hasChromeAskAccess(), signal)) {
+      throw new Error('Allow Wallet API access from the banner at the top of this extension, then try again.')
+    }
+    let token: string | undefined
+    try { token = await abortable(getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } }), signal) }
+    catch { signal.throwIfAborted(); throw new Error('Sign in to use the protected Alchemy network route.') }
+    if (typeof token !== 'string' || !token || /\s/.test(token)) throw new Error('Sign in to use the protected Alchemy network route.')
+
+    const headers = new Headers(init?.headers)
+    headers.set('Authorization', `Bearer ${token}`)
+    headers.set('Accept', 'application/json')
+    if (!isSolana) headers.set('x-pdao-chain-id', String(chainId))
+    const path = isSolana ? '/v1/trade/solana-rpc' : '/v1/trade/evm-rpc'
+    return request(`${BILLING_API_ORIGIN}${path}`, {
+      ...init, headers, signal, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    })
+  }
+
+  const evmFallbacks = {
+    ethereum: [globalThis.window?.PDAO_CONFIG?.publicRpc.ethereumRpc ?? 'https://ethereum-rpc.publicnode.com', 'https://ethereum-rpc.publicnode.com'],
+    base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
+    arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+    robinhood: [globalThis.window?.PDAO_CONFIG?.publicRpc.robinhoodRpc ?? 'https://rpc.mainnet.chain.robinhood.com', 'https://rpc.mainnet.chain.robinhood.com'],
+    arc: [globalThis.window?.PDAO_CONFIG?.publicRpc.arcRpc ?? 'https://rpc.mainnet.arc.io'],
+  } as const
+  return createNativeRpc({
+    solana: ['pdao-alchemy://solana/mainnet', 'https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
+    evm: ['pdao-alchemy://evm/1', ...evmFallbacks.ethereum],
+    evmByNetwork: {
+      ethereum: ['pdao-alchemy://evm/1', ...evmFallbacks.ethereum],
+      base: ['pdao-alchemy://evm/8453', ...evmFallbacks.base],
+      arbitrum: ['pdao-alchemy://evm/42161', ...evmFallbacks.arbitrum],
+      robinhood: ['pdao-alchemy://evm/4663', ...evmFallbacks.robinhood],
+      arc: ['pdao-alchemy://evm/5042', ...evmFallbacks.arc],
+    },
+  }, routedRequest)
 }
 
 export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint }>

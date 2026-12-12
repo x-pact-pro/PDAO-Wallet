@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { explainPublicBalance, publicBalanceAnalysisPrompt, publicBalanceFact, readAgentPublicBalance } from './agentPublicBalance'
+import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 
 const now = 1_795_363_200_000
 const solana = '11111111111111111111111111111111'
@@ -11,6 +12,7 @@ const defaults: Record<string, unknown> = {
   getGenesisHash: genesis, getBalance: { value: 0, context: { slot: 7 } }, getBlockTime: now / 1000 - 3,
   eth_chainId: '0x1', eth_getBlockByNumber: block, eth_getBalance: '0x1',
 }
+afterEach(() => vi.unstubAllGlobals())
 function fixture(overrides: Record<string, unknown> = {}) {
   const replies = { ...defaults, ...overrides }
   const calls: { method: string; params: unknown[] }[] = []
@@ -51,6 +53,27 @@ describe('PDAO Agent public balance', () => {
     expect(publicBalanceFact(snapshot)).toBe('Ethereum mainnet native balance at finalized block 42: 0.000000000000000001 ETH (1 wei).')
     expect(publicBalanceAnalysisPrompt(snapshot, now)).toContain(publicBalanceFact(snapshot))
     expect(publicBalanceAnalysisPrompt(snapshot, now)).not.toContain(ethereum)
+  })
+  it('prefers the authenticated Alchemy-backed Solana route for signed-in balance reads', async () => {
+    vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true }, publicRpc: {} } })
+    const calls: string[] = []
+    const request = vi.fn<typeof fetch>(async (url, options) => {
+      expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/solana-rpc`)
+      expect(new Headers(options?.headers).get('authorization')).toBe('Bearer session-token')
+      const { id, method } = JSON.parse(String(options?.body))
+      calls.push(method)
+      const result = method === 'getGenesisHash' ? genesis : method === 'getBalance'
+        ? { value: 25, context: { slot: 7 } } : now / 1000 - 3
+      return Response.json({ jsonrpc: '2.0', id, result })
+    })
+    const getToken = vi.fn(async (options: { authorizationParams: { audience: string } }) => {
+      expect(options.authorizationParams.audience).toBe(BILLING_API_AUDIENCE)
+      return 'session-token'
+    })
+    const result = await readAgentPublicBalance('solana', solana, new AbortController().signal, request, () => now, getToken)
+    expect(result.rawUnits).toBe(25n)
+    expect(calls).toEqual(['getGenesisHash', 'getBalance', 'getBlockTime'])
+    expect(request).toHaveBeenCalledTimes(3)
   })
   it('preserves an observed zero and closes the share path when the snapshot ages', async () => {
     const value = await fixture().readSol()

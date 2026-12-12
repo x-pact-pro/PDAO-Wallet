@@ -6,9 +6,9 @@ import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermis
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 const gateway = `${BILLING_API_ORIGIN}/v1/trade/solana-rpc`
-const reads = new Set(['getGenesisHash', 'getBlockHeight', 'getLatestBlockhash', 'getFeeForMessage', 'getBalance',
+const reads = new Set(['getGenesisHash', 'getSlot', 'getBlockTime', 'getBlockHeight', 'getLatestBlockhash', 'getFeeForMessage', 'getBalance',
   'isBlockhashValid', 'getMinimumBalanceForRentExemption', 'getMultipleAccounts', 'getAccountInfo',
-  'getSignatureStatuses', 'getTransaction'])
+  'getProgramAccounts', 'getSignatureStatuses', 'getTransaction'])
 type GetToken = (options: BillingTokenOptions) => Promise<string | undefined>
 type TradeConnection = Pick<Connection, 'getGenesisHash' | 'getBlockHeight' | 'isBlockhashValid' | 'getMinimumBalanceForRentExemption' |
   'getAddressLookupTable' | 'getAccountInfo' | 'getParsedAccountInfo' | 'getSignatureStatuses' | 'getTransaction' |
@@ -78,9 +78,22 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
     if (!response.ok) throw Error('Could not complete the trade request. Refresh the quote and try again.')
     return parseJsonWithBigInts(await response.text()) as T
   }
+  async function request(method: string, params: unknown[], signal?: AbortSignal): Promise<unknown> {
+    const response = await post(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal)
+    if (!response.ok) throw Error('Could not complete the trade request. Refresh the quote and try again.')
+    const value: unknown = JSON.parse(await response.text())
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Solana returned an invalid trade response.')
+    const result = value as Record<string, unknown>
+    if (result.jsonrpc !== '2.0' || result.id !== 1 || Object.hasOwn(result, 'error') || !Object.hasOwn(result, 'result')) {
+      throw Error('Solana could not confirm this trade request.')
+    }
+    return result.result
+  }
   const rpc = createSolanaRpcFromTransport(transport)
   const balances: Pick<typeof rpc, 'getBalance' | 'getMultipleAccounts' | 'getMinimumBalanceForRentExemption'> = rpc
   return {
+    rpc,
+    request,
     balances,
     connection(signal?: AbortSignal, commitment: Commitment = 'confirmed'): TradeConnection {
       return new Connection(endpoint, { commitment, disableRetryOnRateLimit: true, fetch: (url, init) => {

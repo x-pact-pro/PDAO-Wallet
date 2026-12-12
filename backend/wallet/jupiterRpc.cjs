@@ -5,6 +5,7 @@ const { getAlchemyApiKey } = require('./providerSecrets.cjs')
 
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const SPR_POOL_PROGRAM = 'ring1GaLCuJnkUMVkX2JeZLTTX17wKsV4fZmPVzXANW'
 const LIMIT = 512 * 1024
 function fields(value, allowed) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(k => allowed.includes(k))
@@ -13,53 +14,67 @@ function config(value = {}, extra = []) {
   return fields(value, ['commitment', ...extra]) && [undefined, 'confirmed', 'finalized'].includes(value.commitment)
 }
 function pubkey(key) { return typeof key === 'string' && PUBKEY.test(key) }
-function unsignedV0(encoded) {
+function transactionSignatures(encoded, { allPresent = false, exactlyOneMissing = false } = {}) {
   if (typeof encoded !== 'string' || encoded.length > 1644) return false
   const bytes = Buffer.from(encoded, 'base64')
-  // The Trade inspector accepts exactly one unsigned signer slot on a v0 message.
-  return bytes.toString('base64') === encoded && bytes.length >= 136 && bytes.length <= 1232 &&
-    bytes[0] === 1 && bytes.subarray(1, 65).every(byte => byte === 0) && bytes[65] === 0x80 && bytes[66] === 1
-}
-function signedTransaction(encoded) {
-  if (typeof encoded !== 'string' || encoded.length > 1644) return false
-  const bytes = Buffer.from(encoded, 'base64')
-  if (bytes.toString('base64') !== encoded || bytes.length < 67 || bytes.length > 1232 || bytes[0] !== 1) return false
+  if (bytes.toString('base64') !== encoded || bytes.length > 1232 || !Number.isInteger(bytes[0]) || bytes[0] < 1 || bytes[0] > 2) return false
   const messageOffset = 1 + 64 * bytes[0]
   if (messageOffset >= bytes.length) return false
-  for (let offset = 1; offset < messageOffset; offset += 64) {
-    if (bytes.subarray(offset, offset + 64).every(byte => byte === 0)) return false
-  }
   const first = bytes[messageOffset]
-  const requiredSignatures = first === 0x80 ? bytes[messageOffset + 1] : first
-  return requiredSignatures === 1
+  const versioned = first === 0x80
+  const requiredSignatures = versioned ? bytes[messageOffset + 1] : first
+  if (requiredSignatures !== bytes[0]) return false
+  let present = 0, missing = 0
+  for (let offset = 1; offset < messageOffset; offset += 64) {
+    if (bytes.subarray(offset, offset + 64).every(byte => byte === 0)) missing++
+    else present++
+  }
+  if (allPresent) return missing === 0
+  if (exactlyOneMissing) return missing === 1 && present > 0
+  return missing === bytes[0]
 }
+const unsignedV0 = encoded => transactionSignatures(encoded) && Buffer.from(encoded, 'base64')[65] === 0x80 && Buffer.from(encoded, 'base64')[0] === 1
+const signedTransaction = encoded => transactionSignatures(encoded, { allPresent: true })
+const partiallySignedTransaction = encoded => transactionSignatures(encoded, { exactlyOneMissing: true })
 function slot(value) {
   return value === undefined || (Number.isSafeInteger(value) && value >= 0)
+}
+function sprAssetRegistryQuery(program, options) {
+  if (program !== SPR_POOL_PROGRAM || !fields(options, ['commitment', 'encoding', 'filters']) ||
+      !['confirmed', 'finalized'].includes(options.commitment) || options.encoding !== 'base64' ||
+      !Array.isArray(options.filters) || options.filters.length !== 2) return false
+  const [size, discriminator] = options.filters
+  return fields(size, ['dataSize']) && size.dataSize === 48 &&
+    fields(discriminator, ['memcmp']) && fields(discriminator.memcmp, ['offset', 'encoding', 'bytes']) &&
+    discriminator.memcmp.offset === 0 && discriminator.memcmp.encoding === 'base64' && discriminator.memcmp.bytes === 'BQ=='
 }
 function validParams(method, p = []) {
   if (!Array.isArray(p)) return false
   const [v, c] = p
   switch (method) {
     case 'getGenesisHash': return p.length === 0
+    case 'getSlot': return p.length <= 1 && config(v)
+    case 'getBlockTime': return p.length === 1 && Number.isSafeInteger(v) && v >= 0
     case 'getBlockHeight': return p.length <= 1 && config(v)
     case 'getLatestBlockhash': return p.length <= 1 && config(v, ['minContextSlot']) && slot(v?.minContextSlot)
     case 'getFeeForMessage': return p.length === 2 && typeof v === 'string' && v.length > 0 && v.length <= 1644 &&
       Buffer.from(v, 'base64').toString('base64') === v && config(c, ['minContextSlot']) && slot(c.minContextSlot)
     case 'getBalance': case 'isBlockhashValid': return p.length <= 2 && pubkey(v) && config(c)
-    case 'getMinimumBalanceForRentExemption': return p.length <= 2 && [0, 137, 165, 166, 170].includes(v) && config(c)
-    case 'getMultipleAccounts': return p.length === 2 && Array.isArray(v) && v.length > 0 && v.length <= 4 && v.every(pubkey) &&
+    case 'getMinimumBalanceForRentExemption': return p.length <= 2 && [0, 9, 137, 165, 166, 170, 428].includes(v) && config(c)
+    case 'getMultipleAccounts': return p.length === 2 && Array.isArray(v) && v.length > 0 && v.length <= 10 && v.every(pubkey) &&
       config(c, ['encoding']) && c.encoding === 'base64'
+    case 'getProgramAccounts': return p.length === 2 && sprAssetRegistryQuery(v, c)
     case 'getAccountInfo': return p.length === 2 && pubkey(v) && config(c, ['encoding', 'minContextSlot']) &&
       ['base64', 'jsonParsed'].includes(c.encoding) &&
       (c.minContextSlot === undefined || (Number.isSafeInteger(c.minContextSlot) && c.minContextSlot >= 0))
     case 'getSignatureStatuses': return p.length === 2 && Array.isArray(v) && v.length === 1 && typeof v[0] === 'string' &&
       SIGNATURE.test(v[0]) && fields(c, ['searchTransactionHistory']) && c.searchTransactionHistory === true
     case 'getTransaction': return p.length === 2 && typeof v === 'string' && SIGNATURE.test(v) && config(c, ['maxSupportedTransactionVersion', 'encoding']) &&
-      c.commitment !== 'confirmed' && c.maxSupportedTransactionVersion === 0 && (c.encoding === undefined || c.encoding === 'json')
-    case 'simulateTransaction': return p.length === 2 && unsignedV0(v) && config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash', 'minContextSlot']) &&
+      c.commitment !== 'confirmed' && [0, 1].includes(c.maxSupportedTransactionVersion) && (c.encoding === undefined || ['json', 'base64'].includes(c.encoding))
+    case 'simulateTransaction': return p.length === 2 && config(c, ['encoding', 'innerInstructions', 'sigVerify', 'replaceRecentBlockhash', 'minContextSlot']) &&
       c.commitment === 'confirmed' && c.encoding === 'base64' && [true, undefined].includes(c.innerInstructions) &&
-      [false, undefined].includes(c.sigVerify) && [false, undefined].includes(c.replaceRecentBlockhash) &&
-      slot(c.minContextSlot)
+      [false, undefined].includes(c.replaceRecentBlockhash) && slot(c.minContextSlot) &&
+      (c.sigVerify === true ? signedTransaction(v) : (unsignedV0(v) || partiallySignedTransaction(v)) && [false, undefined].includes(c.sigVerify))
     case 'sendTransaction': return p.length === 2 && signedTransaction(v) &&
       fields(c, ['encoding', 'skipPreflight', 'preflightCommitment', 'maxRetries', 'minContextSlot']) &&
       c.encoding === 'base64' && c.skipPreflight === false &&

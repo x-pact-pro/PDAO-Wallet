@@ -38,6 +38,11 @@ function fields(value, allowed) {
     Object.keys(value).every(key => allowed.includes(key))
 }
 
+function blockReference(value) {
+  return (typeof value === 'string' && BLOCK.test(value)) ||
+    (fields(value, ['blockHash', 'requireCanonical']) && HASH.test(value.blockHash) && value.requireCanonical === true)
+}
+
 function validTransaction(value, requireFrom = false) {
   if (!fields(value, ['from', 'to', 'gas', 'gasPrice', 'value', 'data', 'input',
     'maxFeePerGas', 'maxPriorityFeePerGas', 'type', 'accessList'])) return false
@@ -68,19 +73,19 @@ function validRequest(request) {
       return params.length === 0
     case 'eth_call':
       return (params.length === 1 || params.length === 2) && validTransaction(params[0]) &&
-        (params[1] === undefined || (typeof params[1] === 'string' && BLOCK.test(params[1])))
+        (params[1] === undefined || blockReference(params[1]))
     case 'eth_estimateGas':
       return (params.length === 1 || params.length === 2) && validTransaction(params[0], true) &&
         (params[1] === undefined || (typeof params[1] === 'string' && BLOCK.test(params[1])))
     case 'eth_getCode':
       return params.length === 2 && typeof params[0] === 'string' && ADDRESS.test(params[0]) &&
-        typeof params[1] === 'string' && BLOCK.test(params[1])
+        blockReference(params[1])
     case 'eth_getBlockByNumber':
       return params.length === 2 && typeof params[0] === 'string' && BLOCK.test(params[0]) && params[1] === false
     case 'eth_getTransactionCount':
     case 'eth_getBalance':
       return params.length === 2 && typeof params[0] === 'string' && ADDRESS.test(params[0]) &&
-        typeof params[1] === 'string' && BLOCK.test(params[1])
+        blockReference(params[1])
     case 'eth_sendRawTransaction':
       return params.length === 1 && typeof params[0] === 'string' &&
         params[0].length >= 4 && params[0].length <= MAX_BODY_BYTES && /^0x(?:[0-9a-fA-F]{2})+$/.test(params[0])

@@ -5,7 +5,7 @@ import type { BillingTokenOptions } from './assistantBilling'
 import { CLASSIC_TOKEN_PROGRAM, SOL_MINT } from './jupiterOrder'
 import { createJupiterTradeRpc } from './jupiterTradeRpc'
 import { parseLaunchTokenInput } from './launchTokenInput'
-import { createNativeRpc, type NativeRpc } from './nativeSend'
+import { createAlchemyFirstNativeRpc, createNativeRpc, type NativeRpc } from './nativeSend'
 import { parseWatchedWalletAddress } from './walletConnectionModes'
 
 export type DiscoveryNetwork = 'solana' | 'ethereum'
@@ -110,14 +110,15 @@ export async function readTokenIdentity(network: DiscoveryNetwork, input: string
   request: typeof fetch = fetch, getToken?: GetToken): Promise<TokenIdentity> {
   const address = network === 'solana' ? parseLaunchTokenInput(input)?.mint : parseWatchedWalletAddress('evm', input)
   if (!address) throw new Error('Enter a Solana mint address or a supported Solana token link.')
-  const rpc = createNativeRpc({
-    solana: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
-    evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
-  }, (url, init) => {
+  const requestNode: typeof fetch = (url, init) => {
     signal.throwIfAborted()
     return request(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
       credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
-  })
+  }
+  const rpc = getToken ? createAlchemyFirstNativeRpc(getToken, requestNode) : createNativeRpc({
+    solana: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+    evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
+  }, requestNode)
   if (network === 'solana') {
     if (getToken) {
       const connection = createJupiterTradeRpc(getToken).connection(signal, 'finalized')

@@ -1977,7 +1977,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         </button>}
       </div>
     </div>}
-    <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} />
+    <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} tradeRpc={tradeRpc} />
     {!order && !pending && !selectedLocal && <LocalWalletSetup compact onSaved={record => {
       operation.current?.abort()
       clearQuote()
@@ -2806,6 +2806,7 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
 }
 
 function AskPublicBalance({ disabled, onShare }: { disabled: boolean; onShare: (balance: AgentPublicBalance, signal: AbortSignal) => Promise<void> }) {
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const [chain, setChain] = useState<PublicChain>('solana')
   const [target, setTarget] = useState('')
   const [addressError, setAddressError] = useState('')
@@ -2835,7 +2836,8 @@ function AskPublicBalance({ disabled, onShare }: { disabled: boolean; onShare: (
     operation.current = controller
     setResult(null); setError(''); setReading(true)
     try {
-      const balance = await readAgentPublicBalance(chain, target, controller.signal)
+      const balance = await readAgentPublicBalance(chain, target, controller.signal, fetch, Date.now,
+        isAuthenticated ? options => getAccessTokenSilently(options) : undefined)
       if (!controller.signal.aborted) setResult(balance)
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Public balance unavailable.')

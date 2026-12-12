@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { readSwapArchive } from './lib/swapReceiptHistory'
 import type { JupiterReceipt } from './lib/jupiterOrder'
+import type { JupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
 
-export function SwapRecoveryHistory({ storageKey, currentSignature }: { storageKey: string; currentSignature?: string }) {
+export function SwapRecoveryHistory({ storageKey, currentSignature, tradeRpc }: { storageKey: string; currentSignature?: string; tradeRpc?: JupiterTradeRpc }) {
   const [history, setHistory] = useState<JupiterReceipt[]>([])
   const [unreadable, setUnreadable] = useState(false)
   useEffect(() => {
@@ -23,7 +24,7 @@ export function SwapRecoveryHistory({ storageKey, currentSignature }: { storageK
     <ul>{previous.map(receipt => <li key={receipt.signature}>
       <a href={`https://solscan.io/tx/${receipt.signature}`} target="_blank" rel="noopener noreferrer">Check previous swap</a>
       <details className="swap-recovery-reference"><summary>Transaction reference</summary><code>{receipt.signature}</code></details>
-      <SwapReceiptDetails receipt={receipt} />
+      <SwapReceiptDetails receipt={receipt} tradeRpc={tradeRpc} />
     </li>)}</ul></details>
 }
 

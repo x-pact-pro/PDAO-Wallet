@@ -548,8 +548,8 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       {observation.status === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === receipt.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { edit(); setAcknowledgedSignature(receipt.signature) }} />}
-      {(observation.status === 'finalized' || observation.status === 'failed') && <SwapReceiptDetails key={receipt.signature} receipt={receipt} />}
+      {(observation.status === 'finalized' || observation.status === 'failed') && <SwapReceiptDetails key={receipt.signature} receipt={receipt} tradeRpc={tradeRpc} />}
     </section>}
-    <SwapRecoveryHistory storageKey={pumpReceiptKey} currentSignature={receipt?.signature} />
+    <SwapRecoveryHistory storageKey={pumpReceiptKey} currentSignature={receipt?.signature} tradeRpc={tradeRpc} />
   </section>
 }
