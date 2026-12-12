@@ -1,6 +1,7 @@
 import {
   CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, isReadMethod, normalizeChainId, pageScope,
-  parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall,
+  parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall, validateSolanaMessageResult,
+  validateSolanaSignedTransaction, validateSolanaWalletRequest, isSolanaAddress,
 } from './dapp-protocol.mjs'
 
 const walletApiOrigin = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
@@ -23,6 +24,7 @@ chrome.runtime.onStartup.addListener(() => {
 })
 
 const sessions = new Map()
+const solanaSessions = new Map()
 const maxPending = 12
 const pending = createScopedApprovalQueue(maxPending)
 const approvalTimeouts = new Map()
@@ -51,6 +53,7 @@ function queueSnapshot() {
     params: item.request.params,
     kind: item.kind,
     chainId: item.chainId,
+    chain: item.chain,
     account: item.account,
     createdAt: item.createdAt,
   })).sort((a, b) => a.createdAt - b.createdAt)
@@ -117,6 +120,31 @@ async function handlePageRequest(message, sender, sendResponse) {
   if (!request) return pageFailure(sendResponse, -32600, 'PDAO received an invalid provider request.')
   const session = activeSession(scope)
   const chainId = session?.chainId ?? '0x1'
+  if (request.method.startsWith('pdao_solana_')) {
+    const solanaRequest = validateSolanaWalletRequest(request.method, request.params)
+    if (!solanaRequest) return pageFailure(sendResponse, -32602, 'PDAO received an invalid Solana wallet request.')
+    const key = scopeKey(scope)
+    const solanaSession = solanaSessions.get(key)
+    if (request.method === 'pdao_solana_connect') {
+      if (solanaSession) return pageReply(sendResponse, { address: solanaSession.account })
+      return enqueue(scope, solanaRequest, sendResponse, { kind: 'solana-connect', chain: 'solana:mainnet' })
+    }
+    if (request.method === 'pdao_solana_disconnect') {
+      solanaSessions.delete(key)
+      for (const queued of pending.values()) {
+        if (scopeKey(queued.scope) !== key || !queued.kind.startsWith('solana-')) continue
+        const cancelled = clearPending(queued.id)
+        rejectPending(cancelled, 4900, 'The Solana connection was closed before approval.')
+      }
+      return pageReply(sendResponse, { disconnected: true })
+    }
+    if (!solanaSession) return pageFailure(sendResponse, 4100, 'Connect PDAO Wallet before requesting a Solana signature.')
+    if (solanaRequest.params[0] !== solanaSession.account) {
+      return pageFailure(sendResponse, 4100, 'The requested Solana account is not connected to this page.')
+    }
+    const kind = request.method === 'pdao_solana_sign_message' ? 'solana-message' : 'solana-transaction'
+    return enqueue(scope, solanaRequest, sendResponse, { kind, account: solanaSession.account, chain: 'solana:mainnet' })
+  }
   if (request.method === 'eth_chainId') {
     if (request.params.length) return pageFailure(sendResponse, -32602, 'eth_chainId does not accept parameters.')
     return pageReply(sendResponse, chainId)
@@ -167,6 +195,7 @@ function disconnectPage(sender) {
   if (!scope) return
   const key = scopeKey(scope)
   sessions.delete(key)
+  solanaSessions.delete(key)
   for (const item of pending.cancelScope(scope)) {
     const timer = approvalTimeouts.get(item.id)
     if (timer !== undefined) clearTimeout(timer)
@@ -198,6 +227,26 @@ function resolveFromExtension(message, sender, sendResponse) {
     const approved = clearPending(item.id)
     sessions.set(scopeKey(item.scope), Object.freeze({ account, chainId, tabId: item.scope.tabId }))
     respond(approved.sendResponse, { ok: true, result: [account], chainId })
+    return respond(sendResponse, { ok: true })
+  }
+  if (item.kind === 'solana-connect' && message.action === 'approve' && isSolanaAddress(message.account)) {
+    const approved = clearPending(item.id)
+    solanaSessions.set(scopeKey(item.scope), Object.freeze({ account: message.account, chain: 'solana:mainnet', tabId: item.scope.tabId }))
+    respond(approved.sendResponse, { ok: true, result: { address: message.account } })
+    return respond(sendResponse, { ok: true })
+  }
+  if (item.kind === 'solana-message' && message.action === 'approve' &&
+      validateSolanaMessageResult(message.result, item.request.params[1]) &&
+      solanaSessions.get(scopeKey(item.scope))?.account === item.account) {
+    const approved = clearPending(item.id)
+    respond(approved.sendResponse, { ok: true, result: message.result })
+    return respond(sendResponse, { ok: true })
+  }
+  if (item.kind === 'solana-transaction' && message.action === 'approve' &&
+      validateSolanaSignedTransaction(message.result, item.request.params[2]) &&
+      solanaSessions.get(scopeKey(item.scope))?.account === item.account) {
+    const approved = clearPending(item.id)
+    respond(approved.sendResponse, { ok: true, result: { signedTransaction: message.result } })
     return respond(sendResponse, { ok: true })
   }
   if (item.kind === 'transaction' && message.action === 'approve' &&
@@ -233,6 +282,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   for (const [key, session] of sessions) if (session.tabId === tabId) sessions.delete(key)
+  for (const [key, session] of solanaSessions) if (session.tabId === tabId) solanaSessions.delete(key)
   for (const item of pending.cancelTab(tabId)) {
     const timer = approvalTimeouts.get(item.id)
     if (timer !== undefined) clearTimeout(timer)

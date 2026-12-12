@@ -15,6 +15,9 @@ const readMethods = new Set([
 ])
 
 const providerMethods = new Set(['eth_accounts', 'eth_chainId', 'eth_requestAccounts', 'net_version', 'eth_sendTransaction'])
+const solanaWalletMethods = new Set(['pdao_solana_connect', 'pdao_solana_disconnect', 'pdao_solana_sign_message', 'pdao_solana_sign_transaction'])
+export const MAX_SOLANA_TRANSACTION_BYTES = 1232
+export const MAX_SOLANA_MESSAGE_BYTES = 16_384
 
 export function rpcError(code, message) {
   return { code, message }
@@ -219,6 +222,73 @@ export function validateRpcCall(method, params) {
     const text = JSON.stringify(params)
     return typeof text === 'string' && text.length <= 65_536
   } catch { return false }
+}
+
+export function decodeCanonicalBase64(value, maxBytes) {
+  if (typeof value !== 'string' || !value || value.length > Math.ceil(maxBytes / 3) * 4 + 4 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return undefined
+  try {
+    const binary = atob(value)
+    if (!binary.length || binary.length > maxBytes) return undefined
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0))
+    if (btoa(binary) !== value) return undefined
+    return bytes
+  } catch { return undefined }
+}
+
+export function validateSolanaWalletRequest(method, params) {
+  if (!solanaWalletMethods.has(method) || !Array.isArray(params)) return undefined
+  if (method === 'pdao_solana_connect' || method === 'pdao_solana_disconnect') {
+    return params.length === 0 ? Object.freeze({ method, params: [] }) : undefined
+  }
+  if (method === 'pdao_solana_sign_message') {
+    if (params.length !== 2 || !isSolanaAddress(params[0]) || !decodeCanonicalBase64(params[1], MAX_SOLANA_MESSAGE_BYTES)) return undefined
+    return Object.freeze({ method, params: [params[0], params[1]] })
+  }
+  if (params.length !== 3 || !isSolanaAddress(params[0]) || params[1] !== 'solana:mainnet' ||
+      !decodeCanonicalBase64(params[2], MAX_SOLANA_TRANSACTION_BYTES)) return undefined
+  return Object.freeze({ method, params: [params[0], params[1], params[2]] })
+}
+
+export function isSolanaAddress(value) {
+  return typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)
+}
+
+export function validateSolanaMessageResult(result, requestedMessage) {
+  if (!result || Object.getPrototypeOf(result) !== Object.prototype || Object.keys(result).some(key => !['signedMessage', 'signature'].includes(key)) ||
+      result.signedMessage !== requestedMessage || !decodeCanonicalBase64(result.signature, 64)?.length) return false
+  return decodeCanonicalBase64(result.signature, 64)?.length === 64
+}
+
+function signedTransactionParts(value) {
+  const wire = decodeCanonicalBase64(value, MAX_SOLANA_TRANSACTION_BYTES)
+  if (!wire || wire.length < 66) return undefined
+  let signatureCount = 0
+  let shift = 0
+  let cursor = 0
+  for (; cursor < 3 && cursor < wire.length; cursor++) {
+    const byte = wire[cursor]
+    signatureCount |= (byte & 0x7f) << shift
+    if ((byte & 0x80) === 0) { cursor++; break }
+    shift += 7
+  }
+  if (!signatureCount || signatureCount > 32 || cursor >= wire.length || cursor + signatureCount * 64 >= wire.length) return undefined
+  let nonZeroSignatures = 0
+  for (let index = 0; index < signatureCount; index++) {
+    const start = cursor + index * 64
+    if (wire.subarray(start, start + 64).some(byte => byte !== 0)) nonZeroSignatures++
+  }
+  if (!nonZeroSignatures) return undefined
+  return { wire, signatureCount, messageOffset: cursor + signatureCount * 64 }
+}
+
+export function validateSolanaSignedTransaction(value, requestedTransaction) {
+  const signed = signedTransactionParts(value)
+  const requested = signedTransactionParts(requestedTransaction)
+  if (!signed || !requested || signed.signatureCount !== requested.signatureCount) return false
+  const signedMessage = signed.wire.subarray(signed.messageOffset)
+  const requestedMessage = requested.wire.subarray(requested.messageOffset)
+  return signedMessage.length === requestedMessage.length && signedMessage.every((byte, index) => byte === requestedMessage[index])
 }
 
 export function createScopedApprovalQueue(limit = 12) {

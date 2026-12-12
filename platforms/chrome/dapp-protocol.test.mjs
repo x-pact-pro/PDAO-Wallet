@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, extensionRpcEndpoint, isPdaoHost, normalizeChainId,
-  pageScope, parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall,
+  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, decodeCanonicalBase64, extensionRpcEndpoint, isPdaoHost, normalizeChainId,
+  pageScope, parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall, validateSolanaMessageResult,
+  validateSolanaSignedTransaction, validateSolanaWalletRequest,
 } from './dapp-protocol.mjs'
 
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
@@ -12,6 +13,41 @@ const sender = (overrides = {}) => ({
 })
 
 describe('Chrome dApp provider boundary', () => {
+  it('accepts only bounded canonical Solana Wallet Standard connect, message, and transaction requests', () => {
+    const address = '11111111111111111111111111111111'
+    const message = btoa('Sign in to pump.fun')
+    const transaction = btoa(String.fromCharCode(...new Uint8Array(128).fill(7)))
+    expect(validateSolanaWalletRequest('pdao_solana_connect', [])).toEqual({ method: 'pdao_solana_connect', params: [] })
+    expect(validateSolanaWalletRequest('pdao_solana_sign_message', [address, message])).toMatchObject({ method: 'pdao_solana_sign_message' })
+    expect(validateSolanaWalletRequest('pdao_solana_sign_transaction', [address, 'solana:mainnet', transaction]))
+      .toMatchObject({ method: 'pdao_solana_sign_transaction' })
+    expect(validateSolanaWalletRequest('pdao_solana_sign_transaction', [address, 'solana:devnet', transaction])).toBeUndefined()
+    expect(validateSolanaWalletRequest('pdao_solana_sign_message', [address, 'not base64'])).toBeUndefined()
+    expect(validateSolanaWalletRequest('pdao_solana_sign_transaction', [address, 'solana:mainnet', btoa('x'.repeat(1233))])).toBeUndefined()
+    expect(validateSolanaWalletRequest('solana_signTransaction', [transaction])).toBeUndefined()
+    expect(decodeCanonicalBase64('YQ==', 8)).toEqual(new Uint8Array([97]))
+    expect(decodeCanonicalBase64('YQ', 8)).toBeUndefined()
+  })
+
+  it('validates returned Solana signatures against the exact message and transaction size', () => {
+    const signedMessage = btoa('exact requested message')
+    const signature = btoa(String.fromCharCode(...new Uint8Array(64).fill(4)))
+    expect(validateSolanaMessageResult({ signedMessage, signature }, signedMessage)).toBe(true)
+    expect(validateSolanaMessageResult({ signedMessage: btoa('different'), signature }, signedMessage)).toBe(false)
+    expect(validateSolanaMessageResult({ signedMessage, signature: btoa('short') }, signedMessage)).toBe(false)
+    const requested = new Uint8Array(68)
+    requested.set([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3])
+    const signed = requested.slice()
+    signed.fill(7, 1, 65)
+    const changedMessage = signed.slice()
+    changedMessage[67] = 4
+    const oversized = new Uint8Array(1233).fill(1)
+    expect(validateSolanaSignedTransaction(btoa(String.fromCharCode(...signed)), btoa(String.fromCharCode(...requested)))).toBe(true)
+    expect(validateSolanaSignedTransaction(btoa(String.fromCharCode(...changedMessage)), btoa(String.fromCharCode(...requested)))).toBe(false)
+    expect(validateSolanaSignedTransaction(btoa(String.fromCharCode(...signed)), btoa(String.fromCharCode(...new Uint8Array(67))))).toBe(false)
+    expect(validateSolanaSignedTransaction(btoa(String.fromCharCode(...oversized)), btoa(String.fromCharCode(...requested)))).toBe(false)
+  })
+
   it('binds approvals to the sender origin, top frame, tab, and document', () => {
     expect(pageScope(sender(), extensionId)).toEqual(scope(17, 'document-a'))
     expect(pageScope(sender({ url: 'https://other.example/app' }), extensionId)).toEqual(scope(17, 'document-a', 'https://other.example'))

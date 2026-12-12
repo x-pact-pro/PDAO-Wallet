@@ -130,6 +130,13 @@ a { color: inherit; }
 .dapp-approval-review { padding: 16px; border: 1px solid rgb(120 214 191 / 24%); border-radius: 12px; background: rgb(120 214 191 / 5%); }
 .dapp-approval-review h3 { margin: 0; font-size: 1rem; }
 .dapp-approval-review p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.dapp-approval-message { max-height: 220px; overflow: auto; margin: 0; padding: 12px; border-radius: 8px; background: rgb(0 0 0 / 18%); white-space: pre-wrap; overflow-wrap: anywhere; font: .82rem/1.5 var(--mono); }
+.dapp-solana-instructions { display: grid; gap: 10px; margin: 10px 0; padding-left: 22px; }
+.dapp-solana-instructions > li { display: grid; gap: 6px; min-width: 0; }
+.dapp-solana-instructions code { overflow-wrap: anywhere; font: .76rem var(--mono); }
+.dapp-solana-instructions details > ul { display: grid; gap: 4px; margin: 8px 0; padding-left: 18px; }
+.dapp-approval-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: var(--text); font-size: .86rem; }
+.dapp-approval-check input { margin-top: 3px; accent-color: var(--accent); }
 .dapp-approval-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .dapp-approval-queue, .dapp-approval-status, .dapp-approval-error { color: var(--muted); text-align: center; }
 .dapp-approval-error { color: var(--red); }

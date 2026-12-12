@@ -398,6 +398,22 @@ export async function deriveLocalReadAuthority<T>(
   } finally { seed.fill(0) }
 }
 
+export async function signSolanaMessage(
+  record: WalletRecord,
+  passphrase: string | undefined,
+  message: Uint8Array,
+  expectedAddress: string,
+): Promise<Uint8Array> {
+  if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
+  if (!(message instanceof Uint8Array) || message.byteLength > 16_384) throw new Error('The requested message is too large to sign.')
+  if (expectedAddress !== record.solanaAddress) throw new Error('Select the connected Solana account to sign this message.')
+  const seed = await deriveSolanaSigningSeed(record, passphrase)
+  try {
+    if (bs58.encode(await getPublicKeyAsync(seed)) !== expectedAddress) throw new Error('The unlocked wallet does not match the connected account.')
+    return await signAsync(message.slice(), seed)
+  } finally { seed.fill(0) }
+}
+
 export async function signPrivatePayStatus(record: WalletRecord, passphrase: string, proof: PrivatePayStatusProof, signal: AbortSignal): Promise<Uint8Array> {
   return signPayerReadMessage(record, passphrase, proof.payer, privatePayStatusMessage(proof), signal)
 }
