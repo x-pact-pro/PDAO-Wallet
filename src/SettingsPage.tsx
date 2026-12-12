@@ -48,12 +48,12 @@ export function SettingsPage({
     <section className="settings-page" aria-label="PDAO Wallet settings">
       <header className="settings-hero">
         <div className="settings-hero-copy">
-          <span className="settings-kicker"><SlidersHorizontal size={13} /> WALLET CONTROL CENTER</span>
-          <h2>Make this workspace yours.</h2>
-          <p>Manage the interface, local wallet access, account sign-in, and connected wallet sessions.</p>
+          <span className="settings-kicker"><SlidersHorizontal size={13} /> WALLET SETTINGS</span>
+          <h2>Your wallet, your choices.</h2>
+          <p>Set your display preferences, protect wallets on this device, and manage your account and connections.</p>
           <div className="settings-status-row" aria-label="Wallet status">
-            <span><i className="settings-status-dot" /> {authenticated ? 'PDAO account connected' : 'Private browsing available'}</span>
-            <span><i className="settings-status-dot" /> {connectedWalletCount ? `${connectedWalletCount} external wallet${connectedWalletCount === 1 ? '' : 's'} connected` : 'No external wallets connected'}</span>
+            <span><i className="settings-status-dot" /> {authenticated ? 'Account signed in' : 'Wallet available without sign-in'}</span>
+            <span><i className="settings-status-dot" /> {connectedWalletCount ? `${connectedWalletCount} connected wallet${connectedWalletCount === 1 ? '' : 's'}` : 'No connected wallets'}</span>
           </div>
         </div>
         <div className="settings-hero-visual" aria-hidden="true">
@@ -113,18 +113,18 @@ export function SettingsPage({
         <section className="settings-card">
           <div className="settings-card-heading">
             <span className="settings-icon"><LockKeyhole size={18} aria-hidden="true" /></span>
-            <div><h3>On-device security</h3><p>Your self-custody vault is encrypted on this device.</p></div>
+            <div><h3>Wallet security</h3><p>Your self-custody wallets are encrypted on this device.</p></div>
           </div>
           <div className="settings-security-panel">
             <ShieldCheck size={17} aria-hidden="true" />
-            <p>Transactions require your explicit wallet approval. PDAO sign-in never replaces a wallet signature.</p>
+            <p>Every transaction needs your approval. Signing in to your PDAO account does not approve wallet activity.</p>
           </div>
           <div className="settings-action-stack">
             <button type="button" className="settings-action" onClick={() => onNavigate('wallet')}>
-              <span><b>Manage local wallets</b><small>Import, restore, back up, or remove a wallet.</small></span><ArrowRight size={16} />
+              <span><b>Manage your wallets</b><small>Import, restore, back up, or remove a wallet.</small></span><ArrowRight size={16} />
             </button>
             <button type="button" className="settings-action" onClick={() => void lockWallets()}>
-              <span><b>{vaultLocked ? 'Wallet sessions locked' : 'Lock wallet sessions'}</b><small>{vaultLocked ? 'Unlock again before the next signing action.' : 'Clear decrypted signing sessions in this wallet window.'}</small></span>
+              <span><b>{vaultLocked ? 'Wallets locked' : 'Lock your wallets'}</b><small>{vaultLocked ? 'Unlock a wallet before signing again.' : 'Lock wallets on this device and unlock again before signing.'}</small></span>
               {vaultLocked ? <Check size={16} /> : <LockKeyhole size={15} />}
             </button>
           </div>
@@ -133,9 +133,9 @@ export function SettingsPage({
         <section className="settings-card">
           <div className="settings-card-heading">
             <span className="settings-icon"><Wallet size={18} aria-hidden="true" /></span>
-            <div><h3>Wallet connections</h3><p>{connectedWalletCount
-              ? `${connectedWalletCount} external wallet connection${connectedWalletCount === 1 ? '' : 's'} active in this session.`
-              : 'Connect an external wallet to view and use its public account.'}</p></div>
+            <div><h3>Connected wallets</h3><p>{connectedWalletCount
+              ? `${connectedWalletCount} wallet connection${connectedWalletCount === 1 ? '' : 's'} active for this session.`
+              : 'Connect another wallet to view and use its public account.'}</p></div>
           </div>
           <div className="settings-security-panel">
             <Fingerprint size={17} aria-hidden="true" />
@@ -155,7 +155,7 @@ export function SettingsPage({
           </div>
           <div className="settings-security-panel">
             <ShieldCheck size={17} aria-hidden="true" />
-            <p>Provider credentials stay server-side. Your recovery phrase and private keys remain in the local vault.</p>
+            <p>Your recovery phrase and private keys stay in your local vault. Your PDAO account and wallet approvals are separate.</p>
           </div>
           <div className="settings-account-actions">
             <button type="button" className="settings-primary-action" onClick={onAccountAction}>
