@@ -51,6 +51,13 @@ export type EncryptedWalletSessionValue = Readonly<{
   ciphertext: string
 }>
 
+export class InvalidEncryptedWalletSessionValueError extends Error {
+  constructor() {
+    super('Saved app connection data is invalid. Remove the saved connection and pair again.')
+    this.name = 'InvalidEncryptedWalletSessionValueError'
+  }
+}
+
 export type PreparedSolanaTransaction = {
   transactionBase64: string
   version: 'legacy' | 'v0'
@@ -147,15 +154,28 @@ export async function decryptWalletSessionValue<T = unknown>(
   const key = walletSessionKey(walletId, false)
   if (!key) throw new Error('Unlock this wallet before restoring its app connections.')
   if (value?.version !== 1 || typeof value.iv !== 'string' || typeof value.ciphertext !== 'string') {
-    throw new Error('Saved app connection data is invalid. Remove the saved connection and pair again.')
+    throw new InvalidEncryptedWalletSessionValueError()
   }
+  let iv: Uint8Array
+  let ciphertext: Uint8Array
+  try {
+    iv = base64ToBytes(value.iv)
+    ciphertext = base64ToBytes(value.ciphertext)
+  } catch {
+    throw new InvalidEncryptedWalletSessionValueError()
+  }
+  if (iv.byteLength !== 12 || ciphertext.byteLength < 16) throw new InvalidEncryptedWalletSessionValueError()
+  // Keep AES-GCM authentication failures visible: silently deleting a record with
+  // a mismatched storage key or modified ciphertext could hide tampering/data loss.
   const plaintext = new Uint8Array(await crypto.subtle.decrypt({
-    name: 'AES-GCM', iv: copyToArrayBuffer(base64ToBytes(value.iv)),
+    name: 'AES-GCM', iv: copyToArrayBuffer(iv),
     additionalData: copyToArrayBuffer(walletConnectStorageAad(walletId, storageKey)),
-  }, key, copyToArrayBuffer(base64ToBytes(value.ciphertext))))
+  }, key, copyToArrayBuffer(ciphertext)))
   try {
     const parsed = safeJsonParse<T>(decoder.decode(plaintext))
     return parsed as T
+  } catch {
+    throw new InvalidEncryptedWalletSessionValueError()
   } finally { plaintext.fill(0) }
 }
 

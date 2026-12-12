@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Wallet } from 'ethers'
 import type { IKeyValueStorage } from '@walletconnect/keyvaluestorage'
 import { createEncryptedWalletConnectStorage } from './encryptedWalletConnectStorage'
-import { isWalletSessionUnlocked, lockWalletSession, unlockWallet, type WalletRecord } from './walletVault'
+import { isWalletSessionUnlocked, lockWalletSession, unlockWallet, type EncryptedWalletSessionValue, type WalletRecord } from './walletVault'
 
 class MemoryStorage implements IKeyValueStorage {
   readonly values = new Map<string, unknown>()
@@ -85,7 +85,24 @@ describe('encrypted WalletConnect storage', () => {
 
     lockWalletSession(first.id)
     await expect(firstStorage.getItem('session')).rejects.toThrow('Unlock this wallet')
+    await expect(firstStorage.getEntries()).rejects.toThrow('Unlock this wallet')
+    expect(backend.values.size).toBe(2)
     await expect(secondStorage.getItem('session')).resolves.toEqual({ owner: second.id })
+  })
+
+  it('removes an unreadable session record without blocking healthy connections', async () => {
+    const wallet = await unlockedWallet('wallet-corrupt')
+    const backend = new MemoryStorage()
+    const storage = await createEncryptedWalletConnectStorage(wallet.id, backend)
+    await storage.setItem('healthy', { topic: 'healthy-topic' })
+    await storage.setItem('corrupt', { topic: 'corrupt-topic' })
+    const corruptKey = (await backend.getKeys()).find(key => key.endsWith('.corrupt'))!
+    const corruptValue = await backend.getItem<EncryptedWalletSessionValue>(corruptKey)
+    await backend.setItem(corruptKey, { ...corruptValue!, ciphertext: 'not-base64-ciphertext' })
+
+    await expect(storage.getEntries()).resolves.toEqual([['healthy', { topic: 'healthy-topic' }]])
+    await expect(storage.getItem('corrupt')).resolves.toBeUndefined()
+    expect(await backend.getItem(corruptKey)).toBeUndefined()
   })
 
   it('binds ciphertext to its storage key so entries cannot be swapped', async () => {
