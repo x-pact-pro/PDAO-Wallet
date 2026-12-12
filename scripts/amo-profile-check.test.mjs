@@ -7,15 +7,18 @@ function decodePart(part) {
   return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
 }
 
-test('AMO profile JWT matches web-ext HS256 issuer, UTF-8 secret, and five-minute timestamps', () => {
+test('AMO profile JWT includes a unique ID and signs the HS256 issuer and five-minute timestamps', () => {
   const key = 'issuer-for-test'
   const secret = 'secret-for-test'
   const issuedAt = 1_800_000_000
   const token = createAMOProfileJwt(key, secret, issuedAt)
   const [encodedHeader, encodedPayload, encodedSignature] = token.split('.')
+  const payload = decodePart(encodedPayload)
 
-  assert.deepEqual(decodePart(encodedHeader), { alg: 'HS256' })
-  assert.deepEqual(decodePart(encodedPayload), { iss: key, iat: issuedAt, exp: issuedAt + 300 })
+  assert.deepEqual(decodePart(encodedHeader), { alg: 'HS256', typ: 'JWT' })
+  assert.deepEqual(payload, { iss: key, iat: issuedAt, exp: issuedAt + 300, jti: payload.jti })
+  assert.match(payload.jti, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  assert.notEqual(decodePart(createAMOProfileJwt(key, secret, issuedAt).split('.')[1]).jti, payload.jti)
   const expectedSignature = createHmac('sha256', Buffer.from(secret, 'utf8'))
     .update(`${encodedHeader}.${encodedPayload}`)
     .digest('base64url')
@@ -59,4 +62,5 @@ test('AMO profile check returns only a bounded provider error detail on rejectio
 test('AMO profile JWT rejects missing credentials', () => {
   assert.throws(() => createAMOProfileJwt('', 'secret', 1_800_000_000), /AMO_API_KEY is required/)
   assert.throws(() => createAMOProfileJwt('issuer', '', 1_800_000_000), /AMO_API_SECRET is required/)
+  assert.throws(() => createAMOProfileJwt('issuer', 'secret', 1_800_000_000, ''), /JWT ID must be a non-empty string/)
 })

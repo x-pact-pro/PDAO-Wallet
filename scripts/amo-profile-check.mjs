@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 
@@ -9,16 +9,18 @@ function encodeBase64Url(value) {
   return Buffer.from(value).toString('base64url')
 }
 
-export function createAMOProfileJwt(apiKey, apiSecret, issuedAt = Math.floor(Date.now() / 1000)) {
+export function createAMOProfileJwt(apiKey, apiSecret, issuedAt = Math.floor(Date.now() / 1000), jwtId = randomUUID()) {
   if (typeof apiKey !== 'string' || apiKey.length === 0) throw new Error('AMO_API_KEY is required')
   if (typeof apiSecret !== 'string' || apiSecret.length === 0) throw new Error('AMO_API_SECRET is required')
   if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) throw new Error('issuedAt must be a positive integer timestamp')
+  if (typeof jwtId !== 'string' || jwtId.length === 0) throw new Error('JWT ID must be a non-empty string')
 
-  const header = encodeBase64Url(JSON.stringify({ alg: 'HS256' }))
+  const header = encodeBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
   const payload = encodeBase64Url(JSON.stringify({
     iss: apiKey,
     iat: issuedAt,
     exp: issuedAt + JWT_LIFETIME_SECONDS,
+    jti: jwtId,
   }))
   const signingInput = `${header}.${payload}`
   const signature = createHmac('sha256', Buffer.from(apiSecret, 'utf8'))
