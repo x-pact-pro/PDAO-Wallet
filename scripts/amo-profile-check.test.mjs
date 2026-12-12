@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
-import { checkAMOProfile, createAMOProfileJwt } from './amo-profile-check.mjs'
+import { checkAMOReleaseAccess, createAMOProfileJwt } from './amo-profile-check.mjs'
+
+const addonId = 'pdaowallet-firefox-v2@pdaowallet.com'
 
 function decodePart(part) {
   return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
+}
+
+function jsonResponse(status, body) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body }
 }
 
 test('AMO profile JWT includes a unique ID and signs the HS256 issuer and five-minute timestamps', () => {
@@ -25,41 +31,167 @@ test('AMO profile JWT includes a unique ID and signs the HS256 issuer and five-m
   assert.equal(encodedSignature, expectedSignature)
 })
 
-test('AMO credential check uses a read-only profile request and never returns profile fields', async () => {
-  let request
-  const result = await checkAMOProfile({
+test('release-access check requires author-list membership and an enabled public listing', async () => {
+  const requests = []
+  const result = await checkAMOReleaseAccess({
     apiKey: 'issuer-for-test',
     apiSecret: 'secret-for-test',
     issuedAt: 1_800_000_000,
     fetchImpl: async (url, options) => {
-      request = { url, options }
-      return { ok: true, status: 200 }
+      requests.push({ url, options })
+      if (url.endsWith('/accounts/profile/')) return jsonResponse(200, {})
+      if (url.endsWith('/addons/addon/?size=100')) {
+        return jsonResponse(200, { results: [{ guid: addonId }], next: null })
+      }
+      return jsonResponse(200, {
+        guid: addonId,
+        status: 'public',
+        is_disabled: false,
+        is_disabled_by_mozilla: false,
+        is_disabled_by_developer: false,
+      })
     },
   })
 
-  assert.equal(request.url, 'https://addons.mozilla.org/api/v5/accounts/profile/')
-  assert.equal(request.options.method, 'GET')
-  assert.match(request.options.headers.Authorization, /^JWT [^.]+\.[^.]+\.[^.]+$/)
-  assert.deepEqual(result, { ok: true, status: 200 })
+  assert.deepEqual(requests.map(request => request.url), [
+    'https://addons.mozilla.org/api/v5/accounts/profile/',
+    'https://addons.mozilla.org/api/v5/addons/addon/?size=100',
+    'https://addons.mozilla.org/api/v5/addons/addon/pdaowallet-firefox-v2%40pdaowallet.com/',
+  ])
+  for (const request of requests) {
+    assert.equal(request.options.method, 'GET')
+    assert.match(request.options.headers.Authorization, /^JWT [^.]+\.[^.]+\.[^.]+$/)
+  }
+  assert.equal(new Set(requests.map(request => request.options.headers.Authorization)).size, 3)
+  assert.deepEqual(result, {
+    ok: true,
+    profileStatus: 200,
+    authorListStatus: 200,
+    addonStatus: 200,
+    addonId,
+    addonState: 'public',
+    isDisabled: false,
+    isDisabledByMozilla: false,
+    isDisabledByDeveloper: false,
+  })
 })
 
-test('AMO profile check returns only a bounded provider error detail on rejection', async () => {
-  const result = await checkAMOProfile({
+test('a readable add-on is not considered release-authorized when it is absent from the author list', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
     apiKey: 'issuer-for-test',
     apiSecret: 'secret-for-test',
     issuedAt: 1_800_000_000,
-    fetchImpl: async () => ({
-      ok: false,
-      status: 401,
-      json: async () => ({ detail: 'Error\u0000 decoding\u007f signature', username: 'must-not-be-returned' }),
-    }),
+    fetchImpl: async () => {
+      requestCount += 1
+      return jsonResponse(200, requestCount === 1 ? {} : { results: [{ guid: 'some-other-addon' }], next: null })
+    },
   })
 
-  assert.deepEqual(result, { ok: false, status: 401, detail: 'Error decoding signature' })
+  assert.equal(requestCount, 2)
+  assert.deepEqual(result, {
+    ok: false,
+    stage: 'author',
+    status: 200,
+    detail: `The authenticated AMO account is not listed as a developer of ${addonId}.`,
+    addonId,
+  })
+})
+
+test('author-list permission failures stop before add-on detail access and omit account data', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
+    apiKey: 'issuer-for-test',
+    apiSecret: 'secret-for-test',
+    issuedAt: 1_800_000_000,
+    fetchImpl: async () => {
+      requestCount += 1
+      if (requestCount === 1) return jsonResponse(200, {})
+      return jsonResponse(403, { detail: 'Permission denied', username: 'must-not-be-returned' })
+    },
+  })
+
+  assert.equal(requestCount, 2)
+  assert.deepEqual(result, {
+    ok: false,
+    stage: 'author',
+    status: 403,
+    detail: 'Permission denied',
+    addonId,
+  })
   assert.equal(JSON.stringify(result).includes('username'), false)
 })
 
-test('AMO profile JWT rejects missing credentials', () => {
+test('release-access check rejects a Mozilla-disabled or non-public listing', async () => {
+  const result = await checkAMOReleaseAccess({
+    apiKey: 'issuer-for-test',
+    apiSecret: 'secret-for-test',
+    issuedAt: 1_800_000_000,
+    fetchImpl: async url => {
+      if (url.endsWith('/accounts/profile/')) return jsonResponse(200, {})
+      if (url.endsWith('/addons/addon/?size=100')) return jsonResponse(200, { results: [{ guid: addonId }], next: null })
+      return jsonResponse(200, {
+        guid: addonId,
+        status: 'disabled',
+        is_disabled: true,
+        is_disabled_by_mozilla: true,
+        is_disabled_by_developer: false,
+      })
+    },
+  })
+
+  assert.deepEqual(result, {
+    ok: false,
+    stage: 'state',
+    status: 200,
+    detail: 'The AMO listing is not in an enabled public state.',
+    addonId,
+    addonState: 'disabled',
+    isDisabled: true,
+    isDisabledByMozilla: true,
+    isDisabledByDeveloper: false,
+  })
+})
+
+test('AMO profile authentication failure stops before author access', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
+    apiKey: 'issuer-for-test',
+    apiSecret: 'secret-for-test',
+    issuedAt: 1_800_000_000,
+    fetchImpl: async () => {
+      requestCount += 1
+      return jsonResponse(401, { detail: 'Error\u0000 decoding\u007f signature' })
+    },
+  })
+
+  assert.equal(requestCount, 1)
+  assert.deepEqual(result, { ok: false, stage: 'profile', status: 401, detail: 'Error decoding signature' })
+})
+
+test('author-list pagination cannot redirect authenticated requests outside the AMO API', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
+    apiKey: 'issuer-for-test',
+    apiSecret: 'secret-for-test',
+    issuedAt: 1_800_000_000,
+    fetchImpl: async url => {
+      requestCount += 1
+      if (requestCount === 1) return jsonResponse(200, {})
+      return jsonResponse(200, { results: [], next: 'https://attacker.example/collect' })
+    },
+  })
+
+  assert.equal(requestCount, 2)
+  assert.deepEqual(result, {
+    ok: false,
+    stage: 'author',
+    status: 200,
+    detail: 'AMO returned an invalid author-list page.',
+  })
+})
+
+test('AMO JWT rejects missing credentials', () => {
   assert.throws(() => createAMOProfileJwt('', 'secret', 1_800_000_000), /AMO_API_KEY is required/)
   assert.throws(() => createAMOProfileJwt('issuer', '', 1_800_000_000), /AMO_API_SECRET is required/)
   assert.throws(() => createAMOProfileJwt('issuer', 'secret', 1_800_000_000, ''), /JWT ID must be a non-empty string/)

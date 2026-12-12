@@ -1,4 +1,4 @@
-name: AMO credential check
+name: AMO release access check
 
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ jobs:
           node-version: 24
       - name: Verify JWT generation locally with synthetic credentials
         run: node --test scripts/amo-profile-check.test.mjs
-      - name: Authenticate to the read-only AMO profile endpoint
+      - name: Verify AMO profile, author access, and listing state
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
