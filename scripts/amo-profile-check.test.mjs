@@ -48,7 +48,7 @@ test('AMO profile check returns only a bounded provider error detail on rejectio
     fetchImpl: async () => ({
       ok: false,
       status: 401,
-      json: async () => ({ detail: 'Error decoding signature', username: 'must-not-be-returned' }),
+      json: async () => ({ detail: 'Error\u0000 decoding\u007f signature', username: 'must-not-be-returned' }),
     }),
   })
 

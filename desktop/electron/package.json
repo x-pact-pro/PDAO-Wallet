@@ -1,0 +1,44 @@
+{
+  "name": "pdao-wallet-linux",
+  "productName": "PDAO Wallet",
+  "desktopName": "pdao-wallet",
+  "version": "0.1.2",
+  "private": true,
+  "description": "PDAO Wallet Linux Desktop Beta — secure window for the production web wallet",
+  "homepage": "https://pdaowallet.com",
+  "main": "main.cjs",
+  "author": {
+    "name": "PrivateDAO",
+    "email": "hello@privatedao.org"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1"
+  },
+  "overrides": {
+    "tar": "^8.1.7"
+  },
+  "build": {
+    "appId": "org.privatedao.wallet",
+    "productName": "PDAO Wallet",
+    "directories": {
+      "output": "../../release-linux"
+    },
+    "files": [
+      "main.cjs",
+      "navigation-policy.cjs"
+    ],
+    "linux": {
+      "syncDesktopName": true,
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Finance",
+      "icon": "../../public/icons/pdao-512.png",
+      "maintainer": "PrivateDAO <hello@privatedao.org>",
+      "artifactName": "PDAO-Wallet-Linux-0.1.2-${arch}.${ext}"
+    }
+  }
+}
