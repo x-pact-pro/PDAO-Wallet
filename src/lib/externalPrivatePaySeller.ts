@@ -7,7 +7,8 @@ import { createJobPrivatePayClient, inspectJobChallenge, loadPrivatePayJobs, new
   type JobPurchase, type JobService } from './exchangeJobPrivatePay'
 
 export type SellerOffer = SellerLink & { title: string; payout: string; owner: string; ata: string; hash: string; target: string;
-  proceeds: string; platform: string; processing: string; privatePayFee: string; total: string; inputFields: string[]; source: Record<string, unknown> }
+  proceeds: string; platform: string; processing: string; privatePayFee: string; total: string;
+  inputSchema: Record<string, unknown>; source: Record<string, unknown> }
 
 export async function readSellerOffer(link: SellerLink, treasury: string, signal: AbortSignal, fetcher = fetch): Promise<SellerOffer> {
   const original = parseExternalLink(link.url)
@@ -41,9 +42,9 @@ async function validateSellerOffer(parsed: SellerLink, treasury: string, data: R
   const [ata] = await PublicKey.findProgramAddress([new PublicKey(address(treasury)).toBytes(), new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA').toBytes(),
     new PublicKey(PRIVATEPAY_USDC).toBytes()], new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'))
   if (ata.toBase58() !== receiver.token_account) throw new Error('The quoted treasury account does not belong to the configured treasury.')
-  const fields = object(data.input_schema).properties
+  const inputSchema = object(data.input_schema)
   return { ...parsed, title: data.title, payout: seller.payout_address, owner: treasury, ata: receiver.token_account, hash: data.terms_hash, target: data.target_network,
-    proceeds, platform, processing, privatePayFee, total, inputFields: fields ? Object.keys(object(fields)) : [], source: data }
+    proceeds, platform, processing, privatePayFee, total, inputSchema, source: data }
 }
 
 function sellerKey(scope: string, serviceId: string, payer: string) {
