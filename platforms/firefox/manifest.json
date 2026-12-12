@@ -9,8 +9,6 @@
     "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*",
     "https://agent.pdaowallet.com/*",
     "https://api.coingecko.com/*",
-    "https://api.exchange.coinbase.com/*",
-    "https://api.kraken.com/*",
     "https://api.jup.ag/*",
     "https://api.pay.walletconnect.com/*",
     "https://relay.walletconnect.org/*",

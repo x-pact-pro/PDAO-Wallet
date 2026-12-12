@@ -52,6 +52,8 @@ assert.equal(createHash('sha1').update(firefoxManifest.browser_specific_settings
   '704ca187eca8e2f38b2f77f9e55aaa295e52d542')
 assert.equal(firefoxManifest.background.scripts.includes('open-wallet.js'), true)
 assert.equal('service_worker' in firefoxManifest.background, false)
+assert.ok(!firefoxManifest.host_permissions.some(origin => /api\.(?:exchange\.coinbase|kraken)\.com/.test(origin)),
+  'Firefox must not request unused direct Coinbase or Kraken API access')
 assert.match(firefoxRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
 assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.com/)
 assert.match(firefoxRegistration, /createHash\('sha1'\)\.update\(firefoxId\)\.digest\('hex'\)/)
