@@ -389,8 +389,10 @@
 .settings-footer > span img { object-fit: contain; filter: drop-shadow(0 0 9px rgb(237 83 104 / 30%)); }
 .settings-footer small { color: #8e7f84; font-size: 9px; }
 .settings-footer nav { flex-wrap: wrap; }
-.settings-footer a { min-height: 36px; display: inline-flex; align-items: center; color: #bfaeb2; font-size: 9px; text-underline-offset: 3px; }
-.settings-footer a:hover { color: #f08b98; }
+.settings-footer .settings-legal-link { min-height: 36px; padding: 0 10px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgb(225 147 158 / 12%); border-radius: 9px; background: rgb(255 255 255 / 2%); color: #cbbcc0; font-size: 9px; text-decoration: none; transition: border-color .18s, color .18s, background .18s; }
+.settings-footer .settings-legal-link svg { color: #e88190; }
+.settings-footer .settings-legal-link:hover { border-color: rgb(237 83 104 / 32%); background: rgb(237 83 104 / 7%); color: #fff0f2; }
+.settings-footer .settings-legal-link:focus-visible { outline: 2px solid #f08b98; outline-offset: 3px; }
 
 @keyframes settings-orbit { to { transform: rotateX(62deg) rotate(334deg); } }
 @keyframes settings-orbit-reverse { to { transform: rotateX(68deg) rotate(-312deg); } }

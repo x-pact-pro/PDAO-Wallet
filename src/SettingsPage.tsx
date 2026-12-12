@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowRight, Check, Fingerprint, Gauge, LockKeyhole, Monitor, RotateCcw,
-  ShieldCheck, SlidersHorizontal, Sparkles, Wallet,
+  ArrowRight, Check, FileText, Fingerprint, Gauge, LifeBuoy, LockKeyhole,
+  Monitor, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Wallet,
 } from 'lucide-react'
 import {
   applyInterfacePreferences,
@@ -171,9 +171,9 @@ export function SettingsPage({
       <footer className="settings-footer">
         <span><img src={`${import.meta.env.BASE_URL}assets/pdao-mark.png`} width="22" height="22" alt="" /> PDAO Wallet <small>Self-custody, on your terms.</small></span>
         <nav aria-label="Legal and support">
-          <a href="#help?privacy">Privacy</a>
-          <a href="#help?terms">Terms</a>
-          <a href="#help?support">Support</a>
+          <a className="settings-legal-link" href="#help?privacy"><ShieldCheck size={14} aria-hidden="true" /> Privacy</a>
+          <a className="settings-legal-link" href="#help?terms"><FileText size={14} aria-hidden="true" /> Terms</a>
+          <a className="settings-legal-link" href="#help?support"><LifeBuoy size={14} aria-hidden="true" /> Support</a>
         </nav>
       </footer>
     </section>
