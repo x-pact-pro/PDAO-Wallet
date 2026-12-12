@@ -171,9 +171,9 @@ export function SettingsPage({
       <footer className="settings-footer">
         <span><img src={`${import.meta.env.BASE_URL}assets/pdao-mark.png`} width="22" height="22" alt="" /> PDAO Wallet <small>Self-custody, on your terms.</small></span>
         <nav aria-label="Legal and support">
-          <a href={`${import.meta.env.BASE_URL}privacy.html`}>Privacy</a>
-          <a href={`${import.meta.env.BASE_URL}terms.html`}>Terms</a>
-          <a href={`${import.meta.env.BASE_URL}support`}>Support</a>
+          <a href="#help?privacy">Privacy</a>
+          <a href="#help?terms">Terms</a>
+          <a href="#help?support">Support</a>
         </nav>
       </footer>
     </section>
