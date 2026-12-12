@@ -2,17 +2,22 @@
 
 This application builds the wallet UI into the extension package. Wallet storage
 belongs to the extension origin, separate from website storage. The “Find browser
-wallets” action inspects the active dApp after the user opens the extension and
-approves the optional script permission. It reads public addresses only; it does
-not import private keys or use the dApp to sign transactions.
+wallets” action inspects the active dApp and reads public addresses only. The “Add
+PDAO to active dApp” action injects an EIP-6963 / EIP-1193 provider into the
+selected top-level document after the user grants optional script and RPC-host
+access. Site connection is approved in an extension-owned screen; each direct
+native EVM transfer has its own review and signature. Contract calls, message
+signing, chain switching, and Solana provider injection are not supported by this
+provider slice.
 
 Build: `npm run typecheck && npm run build:chrome`.
 Load `dist-chrome` using Chrome's Load unpacked button. The toolbar action opens
-the wallet in Chrome's Side Panel alongside the active website. PDAO does not yet
-inject a signing provider into third-party dApps, so they cannot initiate PDAO
-transactions. Browser-wallet discovery uses Chrome's temporary `activeTab`
-grant plus the optional `scripting` permission; it does not retain access to
-the inspected site after the tab is closed.
+the wallet in Chrome's Side Panel alongside the active website. Provider access is
+limited to the active tab/document and supported EVM RPC hosts. Requests are
+discarded on page navigation or tab closure; a service-worker restart also
+discards pending approvals. No site receives wallet keys or recovery material.
+Browser-wallet discovery still uses Chrome's temporary `activeTab` grant plus
+optional scripting permission.
 
 ## Identity configuration
 

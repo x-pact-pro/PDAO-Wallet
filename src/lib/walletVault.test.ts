@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { verifyAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { Wallet } from 'ethers'
 import { Keypair } from '@solana/web3.js'
@@ -8,6 +9,7 @@ import {
   lockWalletSession,
   saveWallet,
   saveWalletPrivateKey,
+  signSolanaMessage,
   type WalletRecord,
 } from './walletVault'
 
@@ -149,5 +151,20 @@ describe('local wallet import and export helpers', () => {
       .rejects.toThrow('passphrase did not unlock')
     await expect(saveWallet('not a valid recovery phrase', vaultPassphrase))
       .rejects.toThrow('recovery phrase is not valid')
+  })
+
+  it('signs only the connected Solana wallet message and returns a verifiable Ed25519 signature', async () => {
+    const fixture = await Keypair.generate()
+    const record = await saveWalletPrivateKey('solana', bs58.encode(fixture.secretKey), vaultPassphrase)
+    const message = new TextEncoder().encode('Sign in to the reviewed dApp origin.')
+    const signature = await signSolanaMessage(record, vaultPassphrase, message, fixture.publicKey.toBase58())
+
+    expect(await verifyAsync(signature, message, fixture.publicKey.toBytes())).toBe(true)
+    const otherWallet = await Keypair.generate()
+    await expect(signSolanaMessage(record, vaultPassphrase, message, otherWallet.publicKey.toBase58()))
+      .rejects.toThrow('connected Solana account')
+    await expect(signSolanaMessage(record, vaultPassphrase, new Uint8Array(16_385), fixture.publicKey.toBase58()))
+      .rejects.toThrow('too large')
+    lockWalletSession()
   })
 })
