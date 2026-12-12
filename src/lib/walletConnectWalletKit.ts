@@ -31,6 +31,7 @@ function optionalScopeIsSupported(scope: ReturnType<typeof requestedScope>): boo
   const chains = [...scope.chains, ...(scope.namespace === 'eip155'
     ? (/^eip155:\d+$/.test(scope.key) ? [scope.key] : [])
     : (scope.key === 'solana' || scope.key === PDAO_WALLETKIT_CHAINS.solana ? [PDAO_WALLETKIT_CHAINS.solana] : []))]
+  if (!chains.length) return false
   if (scope.namespace === 'eip155') {
     return scope.methods.every(method => evmMethods.has(method)) && scope.events.every(event => evmEvents.has(event)) &&
       chains.every(chain => (PDAO_WALLETKIT_CHAINS.eip155 as readonly string[]).includes(chain))
@@ -80,11 +81,12 @@ function buildNamespace(
 
   if (first.namespace === 'eip155') {
     if (!evmAddress || !/^0x[0-9a-fA-F]{40}$/.test(evmAddress)) return
-    const requestedChains = scopes.flatMap(scope => [
+    const scopeChains = scopes.map(scope => [...new Set([
       ...scope.chains,
       ...(scope.key === 'eip155' || scope.key === 'solana' ? [] : [scope.key]),
-    ])
-    const chains = [...new Set(requestedChains.length ? requestedChains : ['eip155:1'])]
+    ])])
+    if (scopeChains.some(chains => !chains.length)) throw new Error('This app must name the network before PDAO can approve access.')
+    const chains = [...new Set(scopeChains.flat())]
     const unsupportedChain = chains.find(chain => !(PDAO_WALLETKIT_CHAINS.eip155 as readonly string[]).includes(chain))
     if (unsupportedChain) throw new Error(`This app requested an unsupported network (${unsupportedChain}).`)
     const methods = [...new Set(scopes.flatMap(scope => scope.methods))]
@@ -93,6 +95,14 @@ function buildNamespace(
     const events = [...new Set(scopes.flatMap(scope => scope.events))]
     const unsupportedEvent = events.find(event => !evmEvents.has(event))
     if (unsupportedEvent) throw new Error(`This app requires an unsupported connection event (${unsupportedEvent}).`)
+    const overbroadMethods = chains.flatMap(chain => methods.filter(method =>
+      !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.methods.includes(method)),
+    ))
+    if (overbroadMethods.length) throw new Error('These permissions would extend an action to a network that did not request it. Decline the optional access or review the app request again.')
+    const overbroadEvents = chains.flatMap(chain => events.filter(event =>
+      !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.events.includes(event)),
+    ))
+    if (overbroadEvents.length) throw new Error('These permissions would extend an event to a network that did not request it. Decline the optional access or review the app request again.')
     return {
       chains,
       accounts: chains.map(chain => `${chain}:${evmAddress}`),
@@ -102,11 +112,12 @@ function buildNamespace(
   }
 
   if (!solanaAddress || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(solanaAddress)) return
-  const requiredChains = scopes.flatMap(scope => [
+  const scopeChains = scopes.map(scope => [...new Set([
     ...scope.chains,
     ...(scope.key === 'solana' || scope.key === PDAO_WALLETKIT_CHAINS.solana ? [PDAO_WALLETKIT_CHAINS.solana] : []),
-  ])
-  const chains = [...new Set(requiredChains.length ? requiredChains : [PDAO_WALLETKIT_CHAINS.solana])]
+  ])])
+  if (scopeChains.some(chains => !chains.length)) throw new Error('This app must name the Solana network before PDAO can approve access.')
+  const chains = [...new Set(scopeChains.flat())]
   const unsupportedChain = chains.find(chain => chain !== PDAO_WALLETKIT_CHAINS.solana)
   if (unsupportedChain) throw new Error(`This app requested an unsupported Solana network (${unsupportedChain}).`)
   const methods = [...new Set(scopes.flatMap(scope => scope.methods))]
@@ -115,6 +126,14 @@ function buildNamespace(
   const events = [...new Set(scopes.flatMap(scope => scope.events))]
   const unsupportedEvent = events.find(event => !solanaEvents.has(event))
   if (unsupportedEvent) throw new Error(`This app requires an unsupported Solana event (${unsupportedEvent}).`)
+  const overbroadMethods = chains.flatMap(chain => methods.filter(method =>
+    !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.methods.includes(method)),
+  ))
+  if (overbroadMethods.length) throw new Error('These Solana permissions extend beyond the requested network scope.')
+  const overbroadEvents = chains.flatMap(chain => events.filter(event =>
+    !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.events.includes(event)),
+  ))
+  if (overbroadEvents.length) throw new Error('These Solana events extend beyond the requested network scope.')
   return { chains, accounts: chains.map(chain => `${chain}:${solanaAddress}`), methods, events }
 }
 

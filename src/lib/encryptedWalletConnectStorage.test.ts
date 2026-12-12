@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Wallet } from 'ethers'
 import type { IKeyValueStorage } from '@walletconnect/keyvaluestorage'
 import { createEncryptedWalletConnectStorage } from './encryptedWalletConnectStorage'
-import { lockWalletSession, unlockWallet, type WalletRecord } from './walletVault'
+import { isWalletSessionUnlocked, lockWalletSession, unlockWallet, type WalletRecord } from './walletVault'
 
 class MemoryStorage implements IKeyValueStorage {
   readonly values = new Map<string, unknown>()
@@ -43,13 +43,32 @@ describe('encrypted WalletConnect storage', () => {
     const secretValue = { topic: 'private-topic-marker', symKey: 'private-symmetric-key-marker', nested: [1, true] }
 
     await storage.setItem('session', secretValue)
+    await storage.setItem('relay-seed', 'walletconnect-relay-seed')
     expect(JSON.stringify([...backend.values])).not.toContain('private-topic-marker')
     expect(JSON.stringify([...backend.values])).not.toContain('private-symmetric-key-marker')
 
     const restored = await createEncryptedWalletConnectStorage(wallet.id, backend)
     await expect(restored.getItem('session')).resolves.toEqual(secretValue)
-    await expect(restored.getKeys()).resolves.toEqual(['session'])
-    await expect(restored.getEntries()).resolves.toEqual([['session', secretValue]])
+    await expect(restored.getItem('relay-seed')).resolves.toBe('walletconnect-relay-seed')
+    await expect(restored.getKeys()).resolves.toEqual(['session', 'relay-seed'])
+    await expect(restored.getEntries()).resolves.toEqual([['session', secretValue], ['relay-seed', 'walletconnect-relay-seed']])
+  })
+
+  it('does not treat SDK persistence traffic as user activity for the vault idle lock', async () => {
+    const wallet = await unlockedWallet('wallet-idle')
+    const backend = new MemoryStorage()
+    const storage = await createEncryptedWalletConnectStorage(wallet.id, backend)
+    const lastUserActivity = Date.now()
+    const now = vi.spyOn(Date, 'now')
+
+    try {
+      now.mockReturnValue(lastUserActivity + 4 * 60_000)
+      await storage.setItem('relay-seed', 'persistent-value')
+      now.mockReturnValue(lastUserActivity + 4 * 60_000 + 30_000)
+      await storage.getItem('relay-seed')
+      now.mockReturnValue(lastUserActivity + 5 * 60_000)
+      expect(isWalletSessionUnlocked(wallet.id)).toBe(false)
+    } finally { now.mockRestore() }
   })
 
   it('scopes session keys to one wallet and refuses to decrypt after the vault locks', async () => {
