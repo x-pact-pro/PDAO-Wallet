@@ -105,15 +105,17 @@ describe('encrypted WalletConnect storage', () => {
     expect(await backend.getItem(corruptKey)).toBeUndefined()
   })
 
-  it('binds ciphertext to its storage key so entries cannot be swapped', async () => {
+  it('binds ciphertext to its storage key and preserves authentication failures', async () => {
     const wallet = await unlockedWallet('wallet-c')
     const backend = new MemoryStorage()
     const storage = await createEncryptedWalletConnectStorage(wallet.id, backend)
     await storage.setItem('session-a', { value: 'a' })
     const key = (await backend.getKeys())[0]
     const envelope = await backend.getItem(key)
-    await backend.setItem(`${key.slice(0, key.lastIndexOf('.') + 1)}session-b`, envelope)
+    const swappedKey = `${key.slice(0, key.lastIndexOf('.') + 1)}session-b`
+    await backend.setItem(swappedKey, envelope)
 
     await expect(storage.getItem('session-b')).rejects.toThrow()
+    await expect(backend.getItem(swappedKey)).resolves.toEqual(envelope)
   })
 })
