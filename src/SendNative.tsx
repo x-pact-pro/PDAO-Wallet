@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { Transaction } from '@solana/web3.js'
 import { StandardEvents, type StandardEventsFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
@@ -8,7 +9,7 @@ import type { PreparedSolanaTransaction, WalletRecord } from './lib/walletVault'
 import { evmFeeTransactionFields } from './lib/evmFees'
 import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './lib/walletConnectSigner'
 import {
-  bytesToNativeBase64, checkNativeWallet, clearNativePending, createNativeRpc, nativeAmountLabel, nativeFeeLabel,
+  bytesToNativeBase64, checkNativeWallet, clearNativePending, createAlchemyFirstNativeRpc, nativeAmountLabel, nativeFeeLabel,
   nativeIntent, nativeMaximumDebitLabel, nativePendingKey,
   observeNativeTransfer, persistNativeObservation, readNativePending, recordWalletHandoff, reviewedEvmReference, reviewedEvmTransfer,
   sameNativeIntent, submitNativeTransfer, supportsNativeSend, type ExternalEvmRead, type NativeChain, type NativeNetwork,
@@ -92,6 +93,7 @@ function sendUserError(message: string) {
 export function SendNative({ records, connectedWallets, initialDraft }: {
   records: WalletRecord[]; connectedWallets: ConnectedExternalWallet[]; initialDraft?: NativeSendDraft
 }) {
+  const { getAccessTokenSilently } = useAuth0()
   const draftChain = initialDraft && (initialDraft.network === 'solana' ? 'solana' : 'evm')
   const [network, setNetwork] = useState<NativeNetwork>(initialDraft?.network ?? 'solana')
   const accounts = useMemo(() => {
@@ -114,17 +116,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
     ]
     return available.filter(account => account.network === network && (!draftChain || account.chain === draftChain))
   }, [records, connectedWallets, draftChain, network])
-  const rpc = useMemo(() => createNativeRpc({
-    solana: ['https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
-    evm: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
-    evmByNetwork: {
-      ethereum: [window.PDAO_CONFIG.publicRpc.ethereumRpc, 'https://ethereum-rpc.publicnode.com'],
-      base: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
-      arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
-      robinhood: ['https://rpc.mainnet.chain.robinhood.com'],
-      arc: [window.PDAO_CONFIG.publicRpc.arcRpc],
-    },
-  }), [])
+  const rpc = useMemo(() => createAlchemyFirstNativeRpc(getAccessTokenSilently), [getAccessTokenSilently])
   const [accountId, setAccountId] = useState('')
   const [recipient, setRecipient] = useState('')
   const [amount, setAmount] = useState('')

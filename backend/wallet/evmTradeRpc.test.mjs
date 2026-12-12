@@ -91,6 +91,26 @@ describe('Wallet Alchemy EVM Trade RPC', () => {
     expect(p.upstream).toHaveBeenCalledOnce()
   })
 
+  it('supports hash-pinned EIP-1898 reads while requiring canonical block hashes', async () => {
+    const blockHash = `0x${'ab'.repeat(32)}`
+    const blockRef = { blockHash, requireCanonical: true }
+    const p = packaged(vi.fn(async (_url, init) => {
+      const body = JSON.parse(init.body)
+      return Response.json({ jsonrpc: '2.0', id: body.id, result: '0x1234' })
+    }))
+    for (const body of [
+      request('eth_getCode', [`0x${'11'.repeat(20)}`, blockRef]),
+      request('eth_call', [{ to: `0x${'11'.repeat(20)}`, data: '0x70a08231' }, blockRef]),
+      request('eth_getBalance', [`0x${'11'.repeat(20)}`, blockRef]),
+    ]) {
+      expect((await p.call(event(1, body))).statusCode).toBe(200)
+      expect(JSON.parse(p.upstream.mock.calls.at(-1)[1].body)).toEqual(body)
+    }
+    expect((await p.call(event(1, request('eth_getBalance', [`0x${'11'.repeat(20)}`, {
+      blockHash, requireCanonical: false,
+    }])))).statusCode).toBe(400)
+  })
+
   it('rejects untrusted identities, unapproved methods, malformed params, and unknown networks before upstream I/O', async () => {
     const p = packaged()
     expect((await p.call(event(1, request('eth_chainId'), { ...human, azp: 'foreign' }))).statusCode).toBe(401)

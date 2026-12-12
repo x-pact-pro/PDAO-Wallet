@@ -183,7 +183,7 @@ describe('human Default Ring 1×2 SOL',()=>{
     const s = await scenario(withdrawal), close=vi.fn()
     vi.spyOn(local,withdrawal?'hasNativeSolWithdrawal1x2':'hasNativeSol1x2').mockReturnValue(true)
     vi.spyOn(local,withdrawal?'enableNativeSolWithdrawal1x2':'enableNativeSol1x2').mockResolvedValue({close,prove:s.localProve})
-    const prepared = await (withdrawal ? prepareHumanSprWithdrawal(s.input) : prepareHumanSprTransfer({...s.input,recipient:recipient.solanaAddress()}))
+    const prepared = await (withdrawal ? prepareHumanSprWithdrawal(s.input, s.rpc) : prepareHumanSprTransfer({...s.input,recipient:recipient.solanaAddress()}, s.rpc))
     expect(close).toHaveBeenCalledOnce()
     expect(prepared.review).toMatchObject({owner:history.owner,amountLamports:'25',privateChangeLamports:'17',treeFeeLamports:'12',networkFeeLamports:'5000',totalFeeLamports:'5012'})
     if(withdrawal) { expect(prepared.review).toMatchObject({action:'default-ring-private-sol-self-withdrawal',publicRecipient:history.owner,publicAmountLamports:'25'}); expect(prepared.review).not.toHaveProperty('shieldedRecipient') }
