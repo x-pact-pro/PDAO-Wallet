@@ -220,3 +220,17 @@
 .finalized-swap-details dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
 .agent-access-state { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid rgba(201,183,135,.18); border-radius: 8px; background: rgba(201,183,135,.055); color: #d9c894; font: 8px var(--mono); white-space: nowrap; }
 .agent-access-state i { width: 6px; height: 6px; border-radius: 50%; background: #c6ae72; box-shadow: 0 0 8px rgba(198,174,114,.36); }
+.bot-trade-start { max-width: 900px; min-height: 280px; padding: clamp(20px, 4vw, 38px); background: radial-gradient(ellipse at 90% 0, rgba(119,221,202,.09), transparent 36%), linear-gradient(145deg, rgba(18,32,47,.96), rgba(9,17,27,.98)); }
+.bot-trade-heading { max-width: 620px; }
+.bot-trade-heading h3 { margin: 8px 0 7px; color: #edf3f6; font: clamp(22px, 3vw, 30px) var(--serif); font-weight: 400; }
+.bot-trade-heading p { max-width: 580px; color: #9aabba; font-size: 12px; line-height: 1.65; }
+.bot-trade-steps { display: flex; align-items: center; gap: 11px; margin: 23px 0 12px; color: #a8b8c5; font-size: 10px; }
+.bot-trade-steps span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.bot-trade-steps b { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid rgba(119,221,202,.22); border-radius: 50%; background: rgba(119,221,202,.07); color: #a4e5d5; font: 10px var(--mono); }
+.bot-trade-steps i { width: min(8vw, 48px); height: 1px; background: linear-gradient(90deg, rgba(119,221,202,.3), rgba(188,204,222,.08)); }
+.bot-trade-start .trade-venue-options { margin: 16px 0 0; }
+.bot-trade-start .trade-venue-options button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-color: rgba(119,221,202,.22); background: linear-gradient(120deg, rgba(32,71,83,.72), rgba(18,36,51,.9)); }
+.bot-trade-unavailable { max-width: 620px; margin-top: 18px; padding: 14px; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(201,183,135,.16); border-radius: 11px; background: rgba(201,183,135,.045); color: #d9c894; }
+.bot-trade-unavailable p { flex: 1; color: #b1bec5; font-size: 11px; line-height: 1.55; }
+.bot-trade-unavailable .button-secondary { min-height: 38px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 620px) { .bot-trade-start { min-height: 0; padding: 18px; } .bot-trade-steps { gap: 7px; font-size: 9px; } .bot-trade-steps i { width: 5vw; } .bot-trade-unavailable { align-items: flex-start; flex-wrap: wrap; } .bot-trade-unavailable p { flex-basis: calc(100% - 32px); } .bot-trade-unavailable .button-secondary { margin-inline-start: 27px; } }

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { getWalletProviderId, signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import { exchangeInput, withExchangePaymentLock } from './lib/exchangePurchase'
+import ServiceInputEditor from './ServiceInputEditor'
 import { formatUsdc, PRIVATEPAY_RESOURCE } from './lib/privatepay'
 import type { WalletRecord } from './lib/walletVault'
 import { merchantRecordKey, merchantStatus, openMerchantCheckout, parseExternalLink, prepareMerchantPayment, readMerchantOffer,
@@ -221,8 +222,8 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
         const base = seller.url.split('?')[0]
         inspect(event.target.value === 'privatepay' ? `${base}?payment_mode=privatepay` : base)
       }}><option value="direct">Direct USDC</option><option value="privatepay">Job-specific PrivatePAY</option></select></label>
-        <label>Service input (JSON)<textarea value={input} onChange={e => setInput(e.target.value)} disabled={busy} /></label>
-        {seller.inputFields.length > 0 && <p>Published fields: {seller.inputFields.join(', ')}</p>}
+        <ServiceInputEditor service={{ id: seller.serviceId, title: seller.title, input_schema: seller.inputSchema }}
+          value={input} onChange={setInput} />
         <button type="button" className="button-secondary" disabled={busy || !payer || !scope} onClick={sellerCheckout}>Create or recover original seller quote</button></>}
       {jobId && <p role="status">{seller.mode === 'privatepay' ? 'Open this seller service in Agent exchange, choose Job-specific PrivatePAY and restore the original input to review' : 'Open Agent exchange → Saved Exchange jobs and select'} <code>{jobId}</code>.</p>}
       {onOpenExchange && <button type="button" className="text-action" onClick={onOpenExchange}>Open Agent exchange</button>}
