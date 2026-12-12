@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { withSolanaRpcFixture } from "./solana-rpc-fixture.mjs";
+
+process.env.NODE_ENV = "test";
+process.env.AGENT_EXCHANGE_TEST_MODE = "true";
+process.env.AGENT_EXCHANGE_ALLOW_TEST_STORAGE = "true";
+process.env.AGENT_EXCHANGE_MCP_FETCH_FIXTURE = "true";
+process.env.AGENT_EXCHANGE_RPC_FIXTURE = "true";
+const { handler, resetForTests } = await import("../src/handler.mjs");
+
+const request = (path, method = "GET", body, headers = {}) => handler({
+  requestContext: { http: { method, path } },
+  headers,
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+test("direct first-party capability replays the same quote and rejects changed terms", async () => {
+  resetForTests();
+  const capability = await request("/api/jobs/idempotency");
+  assert.equal(capability.statusCode, 200);
+  assert.deepEqual(JSON.parse(capability.body), {
+    version: 1,
+    scope: "direct",
+    idempotency_key_format: "uuidv4",
+    payer_binding: "included_when_supplied",
+    replay: "original_quote_or_status",
+  });
+
+  const key = "550e8400-e29b-41d4-a716-446655440000";
+  const headers = { "Idempotency-Key": key };
+  const body = {
+    service_id: "verify.deep",
+    input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
+    payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+  };
+  const first = await withSolanaRpcFixture(() => request("/api/jobs", "POST", body, headers));
+  assert.equal(first.statusCode, 402);
+  const firstQuote = JSON.parse(first.body).payment_intent;
+  const replay = await request("/api/jobs", "POST", body, headers);
+  assert.equal(replay.statusCode, 402);
+  const replayQuote = JSON.parse(replay.body).payment_intent;
+  assert.equal(replayQuote.jobId, firstQuote.jobId);
+  assert.equal(replayQuote.quoteId, firstQuote.quoteId);
+  assert.equal(replayQuote.paymentReference, firstQuote.paymentReference);
+  assert.equal(replayQuote.amountBaseUnits, firstQuote.amountBaseUnits);
+
+  const conflict = await request("/api/jobs", "POST", {
+    ...body,
+    input: { network: "solana-mainnet-beta", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+  }, headers);
+  assert.equal(conflict.statusCode, 409);
+  assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
+
+  const invalidKey = await request("/api/jobs", "POST", body, { "Idempotency-Key": "not-a-uuid" });
+  assert.equal(invalidKey.statusCode, 400);
+  assert.equal(JSON.parse(invalidKey.body).code, "JOB_INVALID_IDEMPOTENCY_KEY");
+});
+
+test("direct first-party free requests replay their completed job", async () => {
+  resetForTests();
+  const key = "6ba7b810-9dad-41d1-80b4-00c04fd430c8";
+  const headers = { "Idempotency-Key": key };
+  const body = { service_id: "verify.basic", input: { record: { claim: "idempotency-fixture" } } };
+  const first = await request("/api/jobs", "POST", body, headers);
+  assert.equal(first.statusCode, 200);
+  const original = JSON.parse(first.body);
+  const replay = await request("/api/jobs", "POST", body, headers);
+  assert.equal(replay.statusCode, 200);
+  const replayed = JSON.parse(replay.body);
+  assert.equal(replayed.id ?? replayed.job_id, original.id ?? original.job_id);
+  assert.equal(replayed.receipt_id ?? replayed.receipt?.receipt_id, original.receipt_id ?? original.receipt?.receipt_id);
+  assert.deepEqual(replayed.result, original.result);
+});

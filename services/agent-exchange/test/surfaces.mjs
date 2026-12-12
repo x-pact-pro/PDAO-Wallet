@@ -1165,6 +1165,40 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     const profile = JSON.parse((await request(`/api/registry/agents/${registeredBody.id}`)).body);
     assert.equal(profile.acceptedAssets[0], "USDC");
     assert.equal(profile.payout.address, treasury);
+    const sellerIdempotency = await request("/api/external/jobs/idempotency");
+    assert.equal(sellerIdempotency.statusCode, 200);
+    assert.deepEqual(JSON.parse(sellerIdempotency.body), {
+      version: 1,
+      scope: "external_direct",
+      idempotency_key_format: "uuidv4",
+      payer_binding: "required_for_paid_checkout",
+      replay: "original_quote_or_status",
+    });
+    const sellerCreateKey = "6ba7b811-9dad-41d1-80b4-00c04fd430c8";
+    const sellerCreateHeaders = { "Idempotency-Key": sellerCreateKey };
+    const sellerCreateBody = { service_id: service.id, input: { subject: "recoverable seller fixture" }, payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6" };
+    const sellerCreated = await request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders);
+    assert.equal(sellerCreated.statusCode, 201);
+    const sellerCreatedBody = JSON.parse(sellerCreated.body);
+    const sellerIntent = sellerCreatedBody.payment_intent;
+    assert.equal(sellerIntent.asset, "USDC");
+    assert.equal(sellerIntent.decimals, 6);
+    assert.equal(sellerIntent.recipient, treasury);
+    assert.equal(sellerIntent.seller_agent_id, registeredBody.id);
+    assert.equal(sellerIntent.seller_payout.address, treasury);
+    assert.equal(sellerIntent.expiresAtEpochMs, Date.parse(sellerIntent.expiresAtUtc));
+    const sellerReplay = await request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders);
+    assert.equal(sellerReplay.statusCode, 201);
+    const sellerReplayBody = JSON.parse(sellerReplay.body);
+    assert.equal(sellerReplayBody.job_id, sellerCreatedBody.job_id);
+    assert.equal(sellerReplayBody.payment_intent.quoteId, sellerIntent.quoteId);
+    assert.equal(sellerReplayBody.payment_intent.paymentReference, sellerIntent.paymentReference);
+    const sellerConflict = await request("/api/external/jobs", "POST", {
+      ...sellerCreateBody,
+      input: { subject: "different seller terms" },
+    }, sellerCreateHeaders);
+    assert.equal(sellerConflict.statusCode, 409);
+    assert.equal(JSON.parse(sellerConflict.body).code, "JOB_CREATE_CONFLICT");
     const directPaidInvoke = await request("/api/agents/invoke", "POST", { agentId: registeredBody.id, tool: "read", arguments: { subject: "bypass-attempt" } });
     assert.equal(directPaidInvoke.statusCode, 402);
     assert.match(directPaidInvoke.body, /quote and finalized payment/);
