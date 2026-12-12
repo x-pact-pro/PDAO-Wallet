@@ -46,6 +46,16 @@ versions cannot be submitted while AMO keeps this state. Resolve the existing
 restriction through its review or appeal process before another release
 attempt; do not create a duplicate listing to work around it.
 
+On 12 December 2026, a newly generated AMO API credential authenticated to the
+read-only profile endpoint (HTTP 200), but a read-only request for this Gecko
+add-on returned HTTP 403, “You do not have permission to perform this action.”
+The `amo-profile-check` workflow now verifies both endpoints before declaring
+release access ready, and the client-release workflow repeats that check before
+the Firefox signing step. Keep `AMO_NETWORK_BLOCK_CLEARED=false` until the AMO
+account that owns this listing can access it and Mozilla confirms the listing
+restriction is cleared. Rotate credentials exposed in screenshots before the
+next publication attempt; never use Google backup codes as AMO API credentials.
+
 ## Listing details
 
 - Name: **PDAO Wallet**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
-import { checkAMOProfile, createAMOProfileJwt } from './amo-profile-check.mjs'
+import { checkAMOReleaseAccess, createAMOProfileJwt } from './amo-profile-check.mjs'
 
 function decodePart(part) {
   return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
@@ -25,38 +25,80 @@ test('AMO profile JWT includes a unique ID and signs the HS256 issuer and five-m
   assert.equal(encodedSignature, expectedSignature)
 })
 
-test('AMO credential check uses a read-only profile request and never returns profile fields', async () => {
-  let request
-  const result = await checkAMOProfile({
+test('AMO release-access check verifies the profile and configured add-on without returning account data', async () => {
+  const requests = []
+  const result = await checkAMOReleaseAccess({
     apiKey: 'issuer-for-test',
     apiSecret: 'secret-for-test',
     issuedAt: 1_800_000_000,
     fetchImpl: async (url, options) => {
-      request = { url, options }
+      requests.push({ url, options })
       return { ok: true, status: 200 }
     },
   })
 
-  assert.equal(request.url, 'https://addons.mozilla.org/api/v5/accounts/profile/')
-  assert.equal(request.options.method, 'GET')
-  assert.match(request.options.headers.Authorization, /^JWT [^.]+\.[^.]+\.[^.]+$/)
-  assert.deepEqual(result, { ok: true, status: 200 })
+  assert.deepEqual(requests.map(request => request.url), [
+    'https://addons.mozilla.org/api/v5/accounts/profile/',
+    'https://addons.mozilla.org/api/v5/addons/addon/pdaowallet-firefox-v2%40pdaowallet.com/',
+  ])
+  for (const request of requests) {
+    assert.equal(request.options.method, 'GET')
+    assert.match(request.options.headers.Authorization, /^JWT [^.]+\.[^.]+\.[^.]+$/)
+  }
+  assert.notEqual(requests[0].options.headers.Authorization, requests[1].options.headers.Authorization)
+  assert.deepEqual(result, {
+    ok: true,
+    profileStatus: 200,
+    addonStatus: 200,
+    addonId: 'pdaowallet-firefox-v2@pdaowallet.com',
+  })
 })
 
-test('AMO profile check returns only a bounded provider error detail on rejection', async () => {
-  const result = await checkAMOProfile({
+test('AMO release-access check identifies missing add-on permission without returning account data', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
     apiKey: 'issuer-for-test',
     apiSecret: 'secret-for-test',
     issuedAt: 1_800_000_000,
-    fetchImpl: async () => ({
-      ok: false,
-      status: 401,
-      json: async () => ({ detail: 'Error\u0000 decoding\u007f signature', username: 'must-not-be-returned' }),
-    }),
+    fetchImpl: async () => {
+      requestCount += 1
+      if (requestCount === 1) return { ok: true, status: 200 }
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ detail: 'Permission denied', username: 'must-not-be-returned' }),
+      }
+    },
   })
 
-  assert.deepEqual(result, { ok: false, status: 401, detail: 'Error decoding signature' })
+  assert.deepEqual(result, {
+    ok: false,
+    stage: 'addon',
+    status: 403,
+    detail: 'Permission denied',
+    addonId: 'pdaowallet-firefox-v2@pdaowallet.com',
+  })
   assert.equal(JSON.stringify(result).includes('username'), false)
+})
+
+test('AMO release-access check stops before the add-on request when profile authentication fails', async () => {
+  let requestCount = 0
+  const result = await checkAMOReleaseAccess({
+    apiKey: 'issuer-for-test',
+    apiSecret: 'secret-for-test',
+    issuedAt: 1_800_000_000,
+    fetchImpl: async () => {
+      requestCount += 1
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: 'Error\u0000 decoding\u007f signature' }),
+      }
+    },
+  })
+
+  assert.equal(requestCount, 1)
+  assert.deepEqual(result, { ok: false, stage: 'profile', status: 401, detail: 'Error decoding signature' })
 })
 
 test('AMO profile JWT rejects missing credentials', () => {
