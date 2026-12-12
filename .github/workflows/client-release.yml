@@ -40,27 +40,45 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api "repos/$REPOSITORY/actions/runs?head_sha=$RELEASE_SHA&per_page=100" > "$RUNNER_TEMP/source-runs.json"
           python3 - <<'PY'
           import json, os
-          from pathlib import Path
-          rows = json.loads(Path(os.environ["RUNNER_TEMP"] + "/source-runs.json").read_text()).get("workflow_runs", [])
-          candidates = [
-              run for run in rows
-              if run.get("head_sha") == os.environ["RELEASE_SHA"]
-              and run.get("name") == "PDAO Wallet CI"
-              and run.get("head_branch") == "main"
-              and run.get("event") == "push"
-              and run.get("status") == "completed"
-              and run.get("conclusion") == "success"
-              and (run.get("head_repository") or {}).get("full_name") == os.environ["REPOSITORY"]
-          ]
-          if not candidates:
-              raise SystemExit("No successful CI run exists for this exact production commit.")
-          run = max(candidates, key=lambda item: item.get("run_number", 0))
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"run_id={run['id']}\n")
-              output.write(f"run_number={run['run_number']}\n")
+          import subprocess
+          import time
+
+          sha = os.environ["RELEASE_SHA"]
+          repository = os.environ["REPOSITORY"]
+          deadline = time.monotonic() + 600
+          while True:
+              response = subprocess.run(
+                  ["gh", "api", f"repos/{repository}/actions/runs?head_sha={sha}&per_page=100"],
+                  check=True, capture_output=True, text=True,
+              )
+              rows = json.loads(response.stdout).get("workflow_runs", [])
+              candidates = [
+                  run for run in rows
+                  if run.get("head_sha") == sha
+                  and run.get("name") == "PDAO Wallet CI"
+                  and run.get("head_branch") == "main"
+                  and run.get("event") == "push"
+                  and (run.get("head_repository") or {}).get("full_name") == repository
+              ]
+              if candidates:
+                  run = max(candidates, key=lambda item: (item.get("run_number", 0), item.get("run_attempt", 0)))
+                  if run.get("status") == "completed":
+                      if run.get("conclusion") != "success":
+                          raise SystemExit(f"Source CI for {sha} completed with {run.get('conclusion')}.")
+                      with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                          output.write(f"run_id={run['id']}\n")
+                          output.write(f"run_number={run['run_number']}\n")
+                      print(f"Using successful source CI run {run['id']} for {sha}.")
+                      break
+                  print(f"Waiting for source CI run {run['id']} for {sha} to finish.", flush=True)
+              else:
+                  print(f"Waiting for the source CI run for {sha} to appear.", flush=True)
+
+              if time.monotonic() >= deadline:
+                  raise SystemExit(f"Timed out waiting for source CI for {sha}.")
+              time.sleep(10)
           PY
 
       - name: Check out the exact production commit
