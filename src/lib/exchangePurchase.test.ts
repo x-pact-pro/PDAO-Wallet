@@ -105,6 +105,47 @@ describe('customer Exchange checkout', () => {
     for (const bad of ['[]', '1', 'null', '{']) expect(() => exchangeInput(bad)).toThrow('JSON object')
   })
 
+  it('accepts the published seller recovery capability and validates the complete quote before saving it', async () => {
+    const { payment_intent } = await fixture()
+    const sellerService = 'external.agent_12345678.read'
+    const sellerAgent = 'agent_12345678'
+    const payout = (await Keypair.fromSeed(new Uint8Array(32).fill(61))).publicKey.toBase58()
+    const keyToken = '6ba7b812-9dad-41d1-80b4-00c04fd430c8'
+    const paymentIntent = {
+      ...payment_intent,
+      quoteId: 'q_6ba7b812-9dad-41d1-80b4-00c04fd430c8',
+      asset: 'USDC', decimals: 6, recipient: payment_intent.treasuryOwner,
+      settlement_route: 'solana-direct', seller_agent_id: sellerAgent,
+      seller_payout: { address: payout, asset: 'USDC', network },
+      commerce_pricing: {
+        currency: 'USDC', decimals: 6,
+        service_base: { base_units: '300000' }, platform_fee: { base_units: '30000' },
+        processing_fee: { base_units: '15678' }, total: { base_units: payment_intent.amountBaseUnits },
+        private_dao_commission: { base_units: '0' }, magicblock_fee: { base_units: '0' },
+      },
+      expiresAtEpochMs: payment_intent.expiresAtEpochMs,
+    }
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (url === `${exchange}/external/jobs/idempotency`) {
+        return Response.json({ version: 1, scope: 'external_direct', idempotency_key_format: 'uuidv4' })
+      }
+      expect(url).toBe(`${exchange}/external/jobs`)
+      expect(new Headers(init?.headers).get('idempotency-key')).toBe(keyToken)
+      expect(JSON.parse(String(init?.body))).toEqual({
+        service_id: sellerService, input: { subject: 'reviewed seller input' }, payment_mode: 'direct', payer: payment_intent.payer,
+      })
+      return Response.json({ job_id: payment_intent.jobId, status: 'awaiting_payment',
+        seller: { agent_id: sellerAgent, name: 'Fixture seller' }, payment_intent: paymentIntent }, { status: 201 })
+    })
+    const api = createExchangePurchaseClient(fetcher)
+    expect(await api.idempotency(signal, true)).toBe(true)
+    const result = await api.start(sellerService, { subject: 'reviewed seller input' }, true,
+      { token: keyToken, inputHash: '0'.repeat(64), payer: payment_intent.payer, idempotent: true }, signal)
+    expect(result.purchase).toMatchObject({ serviceId: sellerService, jobId: payment_intent.jobId,
+      quote: { units: payment_intent.amountBaseUnits, seller: { agentId: sellerAgent, proceeds: '300000', platformFee: '30000', processingFee: '15678', payoutAddress: payout } } })
+    expect(result.job.status).toBe('awaiting_payment')
+  })
+
   it('tracks an in-progress or expired original job and refuses an unrelated USDC recipient', async () => {
     const { payment_intent, build } = await fixture()
     const { attempt } = reserveExchangeCreate(storageFixture(), 'guest', service, {}, true, payment_intent.payer)

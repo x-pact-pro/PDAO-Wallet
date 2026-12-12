@@ -1,52 +1,112 @@
 name: Firefox AMO candidate
+
 on:
-  push:
+  workflow_run:
+    workflows: ["PDAO Wallet One-Source Client Release"]
+    types: [completed]
     branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+
 permissions:
+  actions: read
   contents: read
+
 jobs:
   firefox:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the exact production source
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.23.0'
-          cache: npm
-      - name: Set up Python for the canonical artwork generator
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install the pinned artwork generator
-        run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
-      - run: npm ci --no-audit
-      - run: npm run typecheck && npm run lint && npm run provider:gate -- --surface firefox
-      - run: npm test && npm audit --omit=dev --audit-level=critical
-      - name: Build and validate
+
+      - name: Download the verified one-source client release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          npm run build
-          npm run build:firefox
-          node scripts/spr-prover/verify.mjs dist-firefox dist-firefox/manifest.json
-          mkdir -p "$RUNNER_TEMP/amo"
-          npx --yes --package=web-ext@10.8.0 web-ext lint --source-dir dist-firefox | tee "$RUNNER_TEMP/amo/lint.log"
-          python3 scripts/package-firefox.py "$RUNNER_TEMP/amo/firefox-mv3.xpi"
-          unzip -t "$RUNNER_TEMP/amo/firefox-mv3.xpi"
-          test "$(stat -c%s "$RUNNER_TEMP/amo/firefox-mv3.xpi")" -le 200000000
-          # Source archive requires separate review for secrets and Mozilla submission scope.
-          git archive --format=zip --output="$RUNNER_TEMP/amo/source-review-private.zip" HEAD
-          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/amo/commit.txt"
-          cd "$RUNNER_TEMP/amo"
-          sha256sum *.xpi *.zip > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          gh run download "$RELEASE_RUN_ID" \
+            --repo "$REPOSITORY" \
+            --name "pdao-client-release-$RELEASE_SHA" \
+            --dir "$RUNNER_TEMP/pdao-client-release"
+
+      - name: Verify source, version, and Firefox package
+        id: verify_release
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/pdao-client-release"
+          release_version="$(python3 - "$bundle/release-manifest.json" "$RELEASE_SHA" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if manifest.get("commit") != sys.argv[2]:
+              raise SystemExit("Client artifact source does not match the production commit.")
+          version = manifest.get("releaseVersion")
+          if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              raise SystemExit("Client artifact does not contain a valid canonical release version.")
+          print(version)
+          PY
+          )"
+
+          python3 scripts/verify-client-release.py "$bundle" "$RELEASE_SHA" "$release_version"
+
+          xpi="$bundle/firefox-mv3.xpi"
+          unzip -t "$xpi"
+          python3 - "$xpi" "$release_version" <<'PY'
+          import json
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1]) as archive:
+              manifest = json.loads(archive.read("manifest.json"))
+          if manifest.get("manifest_version") != 3 or manifest.get("version") != sys.argv[2]:
+              raise SystemExit("Firefox XPI version does not match the canonical release version.")
+          if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "pdaowallet-firefox-v2@pdaowallet.com":
+              raise SystemExit("Firefox XPI has an unexpected add-on ID.")
+          if "key" in manifest:
+              raise SystemExit("Firefox XPI must not include a Chrome signing key.")
+          PY
+
+          output="$RUNNER_TEMP/firefox-amo-review"
+          mkdir -p "$output"
+          cp "$xpi" "$output/PDAO-Wallet-Firefox-$release_version.xpi"
+          cp "$bundle/release-manifest.json" "$output/source-release-manifest.json"
+          printf '%s\n' "$RELEASE_SHA" > "$output/source-commit.txt"
+          cat > "$output/README.md" <<EOF
+          # Firefox AMO candidate $release_version
+
+          - Source commit: \`$RELEASE_SHA\`.
+          - Built from the exact verified one-source client release.
+          - The XPI is unsigned by Mozilla and has not been uploaded or submitted.
+          - Do not upload it while AMO authentication or the Mozilla account gate is unresolved.
+          EOF
+          (cd "$output" && sha256sum "PDAO-Wallet-Firefox-$release_version.xpi" source-release-manifest.json source-commit.txt README.md > SHA256SUMS)
+          echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
+
+          {
+            echo '### Firefox AMO review candidate'
+            echo "Source commit: \`$RELEASE_SHA\`."
+            echo "Canonical package version: \`$release_version\`."
+            echo 'The package is unsigned and has not been submitted to Mozilla.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain the source-matched Firefox candidate
+        uses: actions/upload-artifact@v4
         with:
-          name: firefox-amo-review
-          path: ${{ runner.temp }}/amo/
-          retention-days: 7
+          name: firefox-amo-review-${{ steps.verify_release.outputs.release_version }}-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/firefox-amo-review/
           if-no-files-found: error
+          retention-days: 30
