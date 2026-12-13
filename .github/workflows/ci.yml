@@ -226,6 +226,9 @@ jobs:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      PDAO_ANDROID_QA_INSTALL: 'true'
+      PDAO_ANDROID_QA_PACKAGE: com.pdaowallet.qa
     outputs:
       apk_sha256: ${{ steps.package_apk.outputs.sha256 }}
       artifact_available: ${{ steps.upload_review_apk.outcome == 'success' }}
@@ -285,7 +288,7 @@ jobs:
             echo '### Android debug APK for physical QA'
             echo "Source: \`$GITHUB_SHA\`"
             echo "Debug APK SHA-256: \`$apk_sha256\`"
-            echo "Package ID, release version $PDAO_RELEASE_VERSION ($PDAO_ANDROID_VERSION_CODE), and bundled assets verified. Emulator results are reported by android-candidate-smoke."
+            echo "QA package ID com.pdaowallet.qa, release version $PDAO_RELEASE_VERSION ($PDAO_ANDROID_VERSION_CODE), and bundled assets verified. Emulator results are reported by android-candidate-smoke."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload package-verified debug APK to private Actions
         id: upload_review_apk
@@ -308,6 +311,8 @@ jobs:
     needs: android-candidate-apk
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      PDAO_ANDROID_QA_PACKAGE: com.pdaowallet.qa
     steps:
       - name: Checkout candidate SHA
         uses: actions/checkout@v4
