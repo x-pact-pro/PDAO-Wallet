@@ -55,7 +55,7 @@ import {
   assertJupiterReviewCurrent, decodeJupiterTransaction, describeJupiterPriceReview, jupiterSwapToken, jupiterReceiptKey,
   readJupiterChainStatus, readJupiterIntent, readJupiterReceipt, readJupiterSwapMint,
   SOL_MINT, USDC_MINT,
-  type JupiterChainState, type JupiterIntent, type JupiterProviderResult, type JupiterReceipt,
+  type JupiterChainState, type JupiterIntent, type JupiterReceipt,
 } from './lib/jupiterOrder'
 import { executeJupiterSwap } from './lib/jupiterExecution'
 import { SwapReceiptDetails } from './SwapReceiptDetails'
@@ -1508,7 +1508,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     slippageMode === 'manual' ? slippageBps : undefined, tradeRpc, tradeApi)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
-  const [providerResult, setProviderResult] = useState<JupiterProviderResult | null>(null)
   const [chainState, setChainState] = useState<JupiterChainState>('pending')
   const [receiptCheck, setReceiptCheck] = useState(0)
   const [acknowledgedSignature, setAcknowledgedSignature] = useState<string>()
@@ -1601,7 +1600,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       const saved = readJupiterReceipt()
       if (saved && saved.signature !== execution?.signature) {
         setChainState('pending')
-        setProviderResult(null)
         setExecution(saved)
       }
     }
@@ -1799,7 +1797,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         assertJupiterReviewCurrent(order, selection)
       }
       const connection = tradeRpc.connection(request.signal)
-      const result = await executeJupiterSwap({
+      await executeJupiterSwap({
         order, inspection, connection, storage: localStorage, assertCurrent: current,
         acknowledgedSignature: acknowledgedSignature === execution?.signature ? acknowledgedSignature : undefined,
         reinspect: transaction => inspectJupiterSwap({ connection, transaction, intent: order }),
@@ -1822,10 +1820,9 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         },
         onReceipt(receipt) {
           if (!mounted.current) return
-          setChainState('pending'); setExecution(receipt); setProviderResult(null); setPassphrase(''); clearQuote()
+          setChainState('pending'); setExecution(receipt); setPassphrase(''); clearQuote()
         },
       })
-      if (mounted.current) setProviderResult(result)
     } catch (reason) {
       if (operation.current === request && mounted.current && !request.signal.aborted) {
         if (!(reason instanceof Error && reason.message === 'The passphrase did not unlock this wallet.' && Date.now() < order.expiresAt)) clearQuote()
@@ -1953,7 +1950,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     </div>}
     {error && <div className="form-error swap-user-error" role="alert">
       <p>{tradeUserMessage(error instanceof Error ? error.message : error)}</p>
-      <details><summary>More information</summary><code>{error instanceof Error ? error.message : error}</code></details>
     </div>}
     {isAuthenticated && error === JUPITER_AUTH_REQUIRED && onAuthorizeTrade && <button type="button" className="button-secondary"
       onClick={onAuthorizeTrade}>Sign in with Google to trade</button>}
@@ -1965,7 +1961,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     }}>Change price tolerance</button>}
     {alternateRequest && !quoteRejected && !pending && !order && <button type="button" className="button-secondary" disabled={Boolean(busy)}
       onClick={() => void getQuote(alternateRequest)}>Try another route</button>}
-    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View swap <ExternalLink size={13} /></a>{pending && providerResult && <details><summary>More information</summary><small>{providerResult.detail}</small></details>}
+    {execution && <div role="status" className={`swap-result ${chainState === 'finalized' || chainState === 'confirmed' ? 'success' : chainState === 'failed' ? 'failed' : ''}`}><b>{receiptLabel[chainState]}</b><a href={`https://solscan.io/tx/${execution.signature}`} target="_blank" rel="noreferrer">View swap <ExternalLink size={13} /></a>
       {chainState === 'expired' && <UnresolvedSwapChoice acknowledged={acknowledgedSignature === execution.signature}
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
