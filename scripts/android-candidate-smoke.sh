@@ -70,7 +70,8 @@ case "${1:-}" in
     adb shell wm dismiss-keyguard
     echo 'Installing the isolated QA wallet package'
     adb install "$apk"
-    adb shell pm path "$package" | grep -q '^package:'
+    installed_paths="$(adb shell pm path "$package" | tr -d '\r')"
+    grep -q '^package:' <<<"$installed_paths" || { echo 'Android did not report an installed QA package path' >&2; exit 1; }
     echo 'QA package is installed'
     adb logcat -b crash -c
     adb shell am force-stop "$package"
