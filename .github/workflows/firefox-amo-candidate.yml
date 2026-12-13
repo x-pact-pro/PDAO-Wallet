@@ -38,6 +38,11 @@ jobs:
             --name "pdao-client-release-$RELEASE_SHA" \
             --dir "$RUNNER_TEMP/pdao-client-release"
 
+      - name: Set up Node.js for the Mozilla Add-ons linter
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.23.0'
+
       - name: Verify source, version, and Firefox package
         id: verify_release
         env:
@@ -65,6 +70,10 @@ jobs:
 
           xpi="$bundle/firefox-mv3.xpi"
           unzip -t "$xpi"
+          # Firefox's data-consent manifest key is still feature-gated in
+          # addons-linter. Enable its current validator instead of treating
+          # the correctly declared key as a reserved-property error.
+          npx --yes addons-linter@7.18.0 --enable-data-collection-permissions "$xpi"
           python3 - "$xpi" "$release_version" <<'PY'
           import json
           import sys
