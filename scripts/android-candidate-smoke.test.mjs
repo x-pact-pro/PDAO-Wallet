@@ -125,26 +125,42 @@ test('classifies blank and malformed hierarchies without including the hierarchy
 })
 
 test('failure diagnostics distinguish an unmounted document and visible guest UI using only fixed labels', () => {
-  const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
+  const button = { textContent: 'private content', getBoundingClientRect: () => ({
+    left: 10, top: 20, right: 92, bottom: 44, width: 82, height: 24,
+  }) }
+  let selectedGuestButton = false
   const document = {
     readyState: 'complete', visibilityState: 'visible',
     querySelector: () => null, getElementById: () => ({ childElementCount: 0 }),
   }
   const globals = {
     document, location: { origin: 'https://localhost', pathname: '/', hash: '#unrecognized-private-content' },
-    window: { Capacitor: { getPlatform: () => 'android' }, PDAO_CONFIG: { secret: 'private' }, getComputedStyle: () => ({ visibility: 'visible' }) },
+    window: { innerWidth: 400, innerHeight: 800, Capacitor: { getPlatform: () => 'android' },
+      PDAO_CONFIG: { secret: 'private' }, getComputedStyle: () => ({ visibility: 'visible' }) },
   }
   const read = () => JSON.parse(JSON.stringify(runInNewContext(`(${guestViewState})()`, globals)))
+  const select = selector => {
+    assert.equal(selector, '.welcome-screen')
+    return selectedGuestButton ? {
+      querySelector(buttonSelector) {
+        assert.equal(buttonSelector, 'button.pdao-entry-guest')
+        return button
+      },
+    } : null
+  }
+  document.querySelector = select
   assert.deepEqual(read(), {
     bundled: true, route: 'other', state: 'complete', visible: true, android: true,
     configLoaded: true, mounted: false, welcome: false, guestButton: false, guestButtonVisible: false,
+    guestButtonOnscreen: false,
   })
-  document.querySelector = () => ({ querySelector: () => button })
+  selectedGuestButton = true
   document.getElementById = () => ({ childElementCount: 2 })
   globals.location.hash = ''
   assert.deepEqual(read(), {
     bundled: true, route: 'initial', state: 'complete', visible: true, android: true,
     configLoaded: true, mounted: true, welcome: true, guestButton: true, guestButtonVisible: true,
+    guestButtonOnscreen: true,
   })
 })
 

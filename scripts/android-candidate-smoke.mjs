@@ -308,63 +308,9 @@ export function guestDumpStage({ error, status, stdout, stderr }, path) {
 }
 
 async function nativeGuestTap(appPid, readTarget) {
-  const path = `/data/local/tmp/pdao-smoke-window-${process.pid}.xml`
-  const deadline = performance.now() + nativeGuestTimeout
-  const budget = cap => Math.max(1, Math.min(cap, Math.ceil(deadline - performance.now())))
-  const readAdb = (...args) => runAdb(args, budget(5_000))
-  let probes = 0
-  let lastStage
-
-  async function readPoint() {
-    requireOriginalPid(appPid, 'native guest', readAdb)
-    const focus = currentWalletWindow(readAdb)
-    // The workflow already starts the wallet and verifies focus before this
-    // probe. Keep this observation read-only: re-launching the activity here
-    // can obscure a startup/focus regression by creating a new activity or PID.
-    // Wait for the original activity to receive focus instead.
-    if (!focus) return { stage: 'wallet-not-focused' }
-    const target = await readTarget(readAdb, budget(1500))
-    if (!target) return { stage: 'bundled-webview-pending' }
-    const frame = nativeWebViewBounds(target, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus, appPid)
-    if (!frame) return { stage: 'wallet-window-owner-or-geometry-pending' }
-    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
-    readAdb('shell', 'rm', '-f', path)
-    const dump = spawnSync('adb', ['shell', 'uiautomator', 'dump', path], { encoding: 'utf8', timeout: budget(15_000) })
-    const stage = guestDumpStage(dump, path)
-    if (stage !== 'written') return { stage }
-    const xml = readAdb('exec-out', 'cat', path)
-    const guest = guestHierarchy(xml, frame, budget(5_000))
-    if (!guest.point) return guest
-    const current = await readTarget(readAdb, budget(1500))
-    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
-    const currentFrame = nativeWebViewBounds(current, readAdb('shell', 'dumpsys', 'window', '-a', 'windows'), focus, appPid)
-    const finalStage = guestMeasurementStage(target, current, frame, currentFrame)
-    if (finalStage !== 'ready') return { stage: finalStage }
-    requireOriginalPid(appPid, 'before native guest tap', readAdb)
-    if (currentWalletWindow(readAdb) !== focus) return { stage: 'wallet-focus-changed-during-guest-measurement' }
-    return { ...guest, target: current }
-  }
-
-  try {
-    console.log('Checking visible guest button in Android accessibility hierarchy')
-    while (performance.now() < deadline) {
-      const { stage, point, target } = await readPoint().catch(error => {
-        if (error.code !== 'ETIMEDOUT') throw error
-        return { stage: 'native-read-timeout' }
-      })
-      probes++
-      if (stage !== lastStage || probes % 5 === 0) console.log(`Native guest probe ${probes}: pid=${appPid} stage=${stage}`)
-      lastStage = stage
-      if (point && performance.now() < deadline) {
-        tap(point, readAdb)
-        return target
-      }
-      if (performance.now() < deadline) await delay(budget(750))
-    }
-    throw new Error(`Timed out waiting for visible guest button in Android accessibility hierarchy (last stage: ${lastStage ?? 'no-probe'})`)
-  } finally {
-    spawnSync('adb', ['shell', 'rm', '-f', path], { timeout: 2_000 })
-  }
+  const point = await measureTap(readTarget, appPid, 'guest entry', 'button.pdao-entry-guest', 'Explore privately without sign-in')
+  tap(point)
+  return readTarget()
 }
 
 async function navigate(click, label, hash) {
@@ -495,8 +441,10 @@ async function connectInspector(url, timeout = 5000) {
 // Keep diagnostics independent of the gesture. Report only fixed state flags.
 export function guestViewState() {
   const welcome = document.querySelector('.welcome-screen')
-  const button = welcome?.querySelector('button.wallet-entry-guest')
+  const button = welcome?.querySelector('button.pdao-entry-guest')
   const rect = button?.getBoundingClientRect()
+  const guestButtonOnscreen = Boolean(rect && rect.left >= 0 && rect.top >= 0
+    && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight)
   return {
     bundled: location.origin === 'https://localhost' && ['/', '/index.html'].includes(location.pathname),
     route: ['', '#overview', '#ask', '#cards', '#payments'].includes(location.hash) ? location.hash || 'initial' : 'other',
@@ -508,6 +456,7 @@ export function guestViewState() {
     welcome: Boolean(welcome),
     guestButton: Boolean(button),
     guestButtonVisible: Boolean(rect && rect.width > 0 && rect.height > 0 && window.getComputedStyle(button).visibility === 'visible'),
+    guestButtonOnscreen,
   }
 }
 
@@ -599,11 +548,23 @@ async function runSmoke() {
       }
       return result.page
     }
-    // Pin the target only after tapping against its own fresh native measurement.
+    target = await waitFor('bundled wallet entry screen', () => readWalletTarget('before-guest'), 30_000)
+    await connectInspector(inspectorUrl(port, target))
+    for (const domain of ['Inspector', 'Runtime', 'Page', 'Log']) await send(`${domain}.enable`)
+    documentTime = await bundledDocument()
+    const entryState = await evaluate(guestViewState)
+    console.log(`Wallet entry UI: ${JSON.stringify(entryState)}`)
+    if (!entryState.welcome || !entryState.guestButton || !entryState.guestButtonVisible || !entryState.guestButtonOnscreen)
+      throw new Error('Wallet entry screen did not expose its visible guest control.')
+
+    // Measure the real guest control in the bundled WebView, then inject a native tap.
     target = await nativeGuestTap(appPid, (readAdb, timeout) => readWalletTarget('before-guest', readAdb, timeout))
     tapped = true
     target = await waitFor('bundled Portfolio target after the native guest tap', () => readWalletTarget('after-guest'), 30_000)
     const socketUrl = inspectorUrl(port, target)
+    socket?.close(1000)
+    socket = undefined
+    disconnect = undefined
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await connectInspector(socketUrl)
