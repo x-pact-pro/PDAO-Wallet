@@ -13,9 +13,25 @@ is not performed by the local package step.
 
 ## Mozilla lint review
 
-Firefox candidate `1.0.424` passed `web-ext lint` with **0 errors and 18
-warnings**. The supplied AMO report separately shows 0 errors and 0 warnings
-in its Security, Extension, Localization, and Compatibility test panels.
+Firefox candidate `1.0.609` passed Mozilla's `addons-linter` 7.18.0 with
+**0 errors and 18 warnings**, using the data-consent validator enabled:
+
+```sh
+npx --yes addons-linter@7.18.0 --enable-data-collection-permissions \
+  --output text "$XPI"
+```
+
+The validator flag is required because the linter's default compatibility mode
+still reports the Gecko `data_collection_permissions` key as reserved. The
+Firefox 154+ package intentionally declares that key for the current Firefox
+data-consent flow. Keep the explicit validator flag in CI. The supplied AMO
+report separately shows 0 errors and 0 warnings in its Security, Extension,
+Localization, and Compatibility test panels.
+
+AMO accepts Firefox add-on packages (`.xpi` or `.zip`), not Android `.apk` or
+`.aab` files. For candidate `1.0.609`, upload
+`release-artifacts/owner-qa/unified/1.0.609-4073a37/firefox-mv3.xpi`; do not
+select `PDAO-Wallet-Android-QA-1.0.609.apk`.
 
 - The manifest warning is the custom CSP for the SPR prover's isolated sandbox.
   Its CSP denies network access and allows only a hash-pinned bootstrap script,
