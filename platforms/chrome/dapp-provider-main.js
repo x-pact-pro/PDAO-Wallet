@@ -126,10 +126,6 @@
     }
   }
 
-  function emit(type, detail) {
-    window.dispatchEvent(new CustomEvent(type, { detail, bubbles: false }))
-  }
-
   function request(input) {
     if (!input || typeof input !== 'object' || typeof input.method !== 'string' || input.method.length > 80) {
       return Promise.reject(Object.assign(new Error('Invalid provider request.'), { code: -32600 }))

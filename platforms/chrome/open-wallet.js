@@ -1,12 +1,11 @@
 import {
-  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, isReadMethod, normalizeChainId, pageScope,
+  CHAIN_CONFIG, WALLET_API_ORIGIN, createDappRpcRelay, createScopedApprovalQueue, isReadMethod, normalizeChainId, pageScope,
   parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall, validateSolanaMessageResult,
   validateSolanaSignedTransaction, validateSolanaWalletRequest, isSolanaAddress,
 } from './dapp-protocol.mjs'
 
-const walletApiOrigin = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 const relayReadRpc = createDappRpcRelay({
-  apiOrigin: walletApiOrigin,
+  apiOrigin: WALLET_API_ORIGIN,
   async getToken() {
     try {
       const response = await chrome.runtime.sendMessage({ type: 'PDAO_DAPP_GET_RPC_TOKEN' })

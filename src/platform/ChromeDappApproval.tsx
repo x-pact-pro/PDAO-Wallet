@@ -13,6 +13,7 @@ import { BILLING_API_AUDIENCE } from '../lib/assistantBilling'
 import { createJupiterTradeRpc } from '../lib/jupiterTradeRpc'
 import { ChromeWalletApiAccess } from './ChromeAskAccess'
 import { evmFeeTransactionFields } from '../lib/evmFees'
+import { isRpcTokenRequester } from '../../platforms/chrome/dapp-protocol.mjs'
 import {
   isWalletSessionUnlocked, listWallets, signNativeEvmTransaction, signPreparedSolanaTransaction, signSolanaMessage,
   type PreparedSolanaTransaction, type WalletRecord,
@@ -90,9 +91,9 @@ export function ChromeDappApproval() {
   ), [getAccessTokenSilently])
 
   useEffect(() => {
-    const approvalUrl = `${chrome.runtime.getURL('index.html')}#dapp-approval`
+    const serviceWorkerUrl = chrome.runtime.getURL('open-wallet.js')
     const listener = (message: { type?: string }, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => {
-      if (message?.type !== 'PDAO_DAPP_GET_RPC_TOKEN' || sender.id !== chrome.runtime.id || sender.url !== approvalUrl) return
+      if (message?.type !== 'PDAO_DAPP_GET_RPC_TOKEN' || !isRpcTokenRequester(sender, chrome.runtime.id, serviceWorkerUrl)) return
       void getAccessTokenSilently({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
         .then((token) => sendResponse(typeof token === 'string' ? { ok: true, token } : { ok: false }))
         .catch(() => sendResponse({ ok: false }))

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CHAIN_CONFIG, createDappRpcRelay, createScopedApprovalQueue, decodeCanonicalBase64, extensionRpcEndpoint, isPdaoHost, normalizeChainId,
+  CHAIN_CONFIG, DAPP_PROVIDER_OPTIONAL_ORIGINS, WALLET_API_ORIGIN, createDappRpcRelay, createScopedApprovalQueue,
+  decodeCanonicalBase64, extensionRpcEndpoint, isPdaoHost, isRpcTokenRequester, normalizeChainId,
   pageScope, parsePageRequest, scopeKey, validateNativeTransaction, validateRpcCall, validateSolanaMessageResult,
   validateSolanaSignedTransaction, validateSolanaWalletRequest,
 } from './dapp-protocol.mjs'
@@ -61,6 +62,23 @@ describe('Chrome dApp provider boundary', () => {
     expect(isPdaoHost('pdaowallet.com.attacker.example')).toBe(false)
     expect(scopeKey(scope(17, 'document-a'))).not.toBe(scopeKey(scope(18, 'document-a')))
     expect(scopeKey(scope(17, 'document-a'))).not.toBe(scopeKey(scope(17, 'document-b')))
+  })
+
+  it('only releases an Auth0 RPC token to the extension service worker', () => {
+    const workerUrl = `chrome-extension://${extensionId}/open-wallet.js`
+    expect(isRpcTokenRequester({ id: extensionId, url: workerUrl }, extensionId, workerUrl)).toBe(true)
+    expect(isRpcTokenRequester({ id: extensionId, url: workerUrl, tab: { id: 17 } }, extensionId, workerUrl)).toBe(false)
+    expect(isRpcTokenRequester({ id: extensionId, url: `chrome-extension://${extensionId}/index.html#dapp-approval` }, extensionId, workerUrl)).toBe(false)
+    expect(isRpcTokenRequester({ id: extensionId, url: 'https://pump.fun/' }, extensionId, workerUrl)).toBe(false)
+    expect(isRpcTokenRequester({ id: 'other-extension', url: workerUrl }, extensionId, workerUrl)).toBe(false)
+  })
+
+  it('requests the authenticated wallet API host alongside the bounded read fallbacks', () => {
+    expect(DAPP_PROVIDER_OPTIONAL_ORIGINS).toContain(`${WALLET_API_ORIGIN}/*`)
+    expect(DAPP_PROVIDER_OPTIONAL_ORIGINS).toContain('https://ethereum-rpc.publicnode.com/*')
+    expect(DAPP_PROVIDER_OPTIONAL_ORIGINS).toContain('https://base-rpc.publicnode.com/*')
+    expect(DAPP_PROVIDER_OPTIONAL_ORIGINS).toContain('https://arbitrum-one-rpc.publicnode.com/*')
+    expect(DAPP_PROVIDER_OPTIONAL_ORIGINS).toContain('https://rpc.mainnet.chain.robinhood.com/*')
   })
 
   it('keeps connection approvals isolated and cancels only the navigating document', () => {

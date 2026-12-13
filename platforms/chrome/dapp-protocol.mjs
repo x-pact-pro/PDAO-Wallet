@@ -5,7 +5,9 @@ export const CHAIN_CONFIG = Object.freeze({
   '0x1237': Object.freeze({ id: 4663, name: 'Robinhood Chain', rpc: 'https://rpc.mainnet.chain.robinhood.com' }),
 })
 
+export const WALLET_API_ORIGIN = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 export const RPC_ORIGINS = Object.freeze([...new Set(Object.values(CHAIN_CONFIG).map(({ rpc }) => `${new URL(rpc).origin}/*`))])
+export const DAPP_PROVIDER_OPTIONAL_ORIGINS = Object.freeze([`${WALLET_API_ORIGIN}/*`, ...RPC_ORIGINS])
 
 const readMethods = new Set([
   'eth_blockNumber', 'eth_call', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice',
@@ -21,6 +23,10 @@ export const MAX_SOLANA_MESSAGE_BYTES = 16_384
 
 export function rpcError(code, message) {
   return { code, message }
+}
+
+export function isRpcTokenRequester(sender, extensionId, serviceWorkerUrl) {
+  return Boolean(sender && sender.id === extensionId && sender.url === serviceWorkerUrl && sender.tab === undefined)
 }
 
 export function extensionRpcEndpoint(chainId) {

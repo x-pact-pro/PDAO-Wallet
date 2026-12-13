@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { importWatchAddress, saveExchangeImport, type ImportedExchangeRecord } from '../lib/exchangeAccountImport'
 import { readBrowserWallets, type BrowserWalletOption } from './chromeWalletDiscovery'
+import { DAPP_PROVIDER_OPTIONAL_ORIGINS } from '../../platforms/chrome/dapp-protocol.mjs'
 
 type Session = { tabId: number; url: string; documentId?: string }
 
@@ -122,13 +123,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     if (dappBusy) return
     setDappBusy(true); setDappNotice('')
     try {
-      const origins = [
-        'https://ethereum-rpc.publicnode.com/*',
-        'https://base-rpc.publicnode.com/*',
-        'https://arbitrum-one-rpc.publicnode.com/*',
-        'https://rpc.mainnet.chain.robinhood.com/*',
-      ]
-      const granted = await chrome.permissions.request({ permissions: ['scripting'], origins })
+      const granted = await chrome.permissions.request({ permissions: ['scripting'], origins: [...DAPP_PROVIDER_OPTIONAL_ORIGINS] })
       if (!granted) throw new Error('Allow PDAO Wallet to add its provider and read supported EVM networks, then try again.')
       const current = await chrome.tabs.getCurrent()
       const tab = current?.id !== undefined ? current : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
