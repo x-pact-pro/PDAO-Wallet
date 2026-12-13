@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { assertPrivatePayPaymentPayload, auditPrivatePayTrace, auditPreparedPrivatePayTransfer, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayMerchantDelegation, probePrivatePayRail, probePrivatePayStealthHandle, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge } from "../src/privatepay.mjs";
+import { assertPrivatePayPaymentPayload, auditPrivatePayTrace, auditPreparedPrivatePayTransfer, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayMerchantDelegation, probePrivatePayRail, probePrivatePayStealthHandle, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge } from "../src/privatepay.mjs";
 import { assertPrivatePayNetworkAdapter } from "../src/privatepay-networks.mjs";
 
 const TEST_CONFIDENTIAL_MINT = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
@@ -1186,4 +1186,68 @@ test("PrivatePAY trace audit covers deposit, transfer, withdrawal, timing, and n
   assert.ok(audit.linkability_signals.includes("legs_observed_within_five_minutes"));
   assert.ok(audit.linkability_signals.includes("amount_metadata_visible_in_trace"));
   assert.equal(audit.shared_account_counts["deposit:transfer"] >= 1, true);
+});
+
+test("PrivatePAY PDAO fee transaction rejects a client fee that differs from the server quote", async () => {
+  const originalFetch = globalThis.fetch;
+  const previousFixture = process.env.AGENT_EXCHANGE_RPC_FIXTURE;
+  const rpcMethods = [];
+  const mint = "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump";
+  const blockhash = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
+  process.env.AGENT_EXCHANGE_RPC_FIXTURE = "true";
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("api.mainnet-beta.solana.com")) {
+      const request = JSON.parse(options.body);
+      rpcMethods.push(request.method);
+      const result = request.method === "getTokenAccountsByOwner"
+        ? { value: [{ account: { data: { parsed: { info: { mint, tokenAmount: { amount: "1000000000", decimals: 6 } } } } } }] }
+        : request.method === "getLatestBlockhash"
+          ? { value: { blockhash, lastValidBlockHeight: 12345 } }
+          : null;
+      return { ok: true, async json() { return { result }; } };
+    }
+    return {
+      ok: true,
+      async json() {
+        return { pairs: [{ chainId: "solana", baseToken: { address: mint }, priceUsd: "0.25", liquidity: { usd: 100000 } }] };
+      },
+    };
+  };
+  const config = {
+    cluster: "mainnet-beta",
+    treasury: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+    usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    pdaoMint: mint,
+    rpcPrimary: "https://api.mainnet-beta.solana.com",
+    marketDataUrl: "https://api.dexscreener.com/latest/dex",
+    privatePayPdaoGateEnabled: true,
+    privatePayPdaoMinHoldUsd: 25,
+    privatePayPdaoFeeBps: 100,
+    privatePayPdaoFeeFloorUsd: 0.01,
+    privatePayPdaoFeeSplit: "50_burn_50_treasury",
+    privatePayPdaoTreasury: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+  };
+  const input = {
+    payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+    request_id: TEST_REQUEST_ID,
+    amount_base_units: "1000000",
+    pdao_benefits: true,
+  };
+  try {
+    await assert.rejects(
+      () => buildPrivatePayPdaoFeeTransaction(config, { ...input, pdao_fee_base_units: "40001" }),
+      (error) => error.code === "PRIVATEPAY_PDAO_FEE_QUOTE_MISMATCH" && error.statusCode === 409,
+    );
+    assert.deepEqual(rpcMethods, ["getTokenAccountsByOwner"]);
+
+    const transaction = await buildPrivatePayPdaoFeeTransaction(config, { ...input, pdao_fee_base_units: "40000" });
+    assert.equal(transaction.fee_base_units, "40000");
+    assert.equal(transaction.burn_base_units, "20000");
+    assert.equal(transaction.treasury_base_units, "20000");
+    assert.deepEqual(rpcMethods, ["getTokenAccountsByOwner", "getTokenAccountsByOwner", "getLatestBlockhash"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousFixture === undefined) delete process.env.AGENT_EXCHANGE_RPC_FIXTURE;
+    else process.env.AGENT_EXCHANGE_RPC_FIXTURE = previousFixture;
+  }
 });

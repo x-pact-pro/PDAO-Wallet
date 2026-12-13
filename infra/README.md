@@ -71,17 +71,32 @@ deletion and replacement policies.
 
 ## Agent identity gateway
 
-This separate API Gateway in `us-east-1` is for agent identity and future
-agent-only operations. It does not replace or proxy the Stockholm Agent
-Exchange and does not handle user PrivatePAY settlement.
+This separate API Gateway in `us-east-1` is for agent identity and bot
+configuration only. It does not replace or proxy the Stockholm Agent Exchange,
+execute trades, or handle user PrivatePAY settlement.
 
 ## Descope contract
 
 The API uses API Gateway's native JWT authorizer with the Descope project
-issuer and the exact API Gateway URL as its audience. The protected identity
-route requires `agent.identity.read`. Its handler returns only the authenticated
-agent subject, client ID, granted scopes, and token expiry. It never logs or
-returns a bearer token.
+issuer and the exact API Gateway URL as its audience. The identity route
+requires `agent.identity.read`. Bot configuration routes require
+`bots.config.read` or `bots.config.write`; the Lambda checks the scope again
+before accessing data. DynamoDB records are partitioned by the authenticated
+Descope subject, encrypted at rest, protected by point-in-time recovery and
+deletion protection, and retained if the stack is removed.
+
+The bot API accepts only validated settings and JSON configuration files up to
+32 KiB. Its field allowlist excludes credential fields and rejects common
+secret-shaped values, but no content filter can identify every possible secret.
+Never put API keys, bot signing secrets, private keys, recovery phrases, or
+vault contents in this store; the wallet's encrypted local vault remains separate.
+Collection reads return up to 200 entries with a `nextCursor` when more data is
+available; send that value as the next request's `cursor` query parameter. The
+server binds the continuation key to the authenticated subject and route prefix.
+The `$default` API Gateway stage caps the gateway at 20 requests per second with
+a burst limit of 40 to bound storage and Lambda consumption.
+The current Bots UI still saves its preferences locally and is not yet a client
+of these remote routes.
 
 The `GET /health` route is public and contains no account or configuration
 details. All agent routes must use JWT authorization and route-specific scopes.
@@ -90,9 +105,11 @@ Node.js 24; keep it aligned with the deployed Lambda runtime policy.
 
 The Descope API Resource for this gateway has already been created. Its URI
 must match the stack output `AgentApiUrl`, and it must include
-`agent.identity.read`. Before enabling an agent client, verify its access
-policy grants only the intended machine clients and use an AWS API
-Gateway-compatible JWT template. The project issuer is
+`agent.identity.read`, `bots.config.read`, and `bots.config.write`. The latter
+two scopes and their client policies are not configured yet, so bot routes must
+remain inaccessible until Descope issues a matching scoped token. Before
+enabling an agent client, verify its access policy grants only the intended
+machine clients and use an AWS API Gateway-compatible JWT template. The project issuer is
 `https://api.descope.com/<project-id>`. Do not weaken the authorizer or accept
 the Descope project ID as a substitute audience. A configured resource alone
 does not prove client authorization or a working token flow.

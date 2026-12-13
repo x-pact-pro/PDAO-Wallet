@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: PDAO Wallet agent identity API protected by Descope JWT audience and scopes.
+Description: PDAO Wallet agent identity and bot configuration API protected by Descope JWT audience and scopes.
 
 Parameters:
   DescopeProjectId:
@@ -19,12 +19,14 @@ Resources:
     Properties:
       Name: pdao-wallet-agent-gateway
       ProtocolType: HTTP
-      Description: PDAO agent identity endpoint; human wallet payments remain on their canonical API.
+      Description: PDAO agent identity and bot configuration endpoints; trading and wallet payments remain on their canonical APIs.
       CorsConfiguration:
         AllowOrigins:
           - !Ref WalletOrigin
         AllowMethods:
           - GET
+          - PUT
+          - DELETE
           - OPTIONS
         AllowHeaders:
           - authorization
@@ -57,6 +59,41 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+      Policies:
+        - PolicyName: ScopedBotConfigurationStore
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                Resource: !GetAtt AgentBotConfigTable.Arn
+
+  AgentBotConfigTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: pdao-wallet-agent-bot-config
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: agentSub
+          AttributeType: S
+        - AttributeName: resourceKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: agentSub
+          KeyType: HASH
+        - AttributeName: resourceKey
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
 
   AgentHandler:
     Type: AWS::Lambda::Function
@@ -66,34 +103,185 @@ Resources:
       Handler: index.handler
       Role: !GetAtt AgentHandlerRole.Arn
       Timeout: 5
-      MemorySize: 128
+      MemorySize: 256
+      Environment:
+        Variables:
+          BOT_CONFIG_TABLE: !Ref AgentBotConfigTable
       Code:
         ZipFile: |
+          const { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, QueryCommand } = require('@aws-sdk/client-dynamodb');
+          const db = new DynamoDBClient({});
+          const tableName = process.env.BOT_CONFIG_TABLE;
+          const botFields = new Set(['name', 'network', 'strategy', 'tokens', 'maxOrder', 'dailyBudget', 'slippage', 'stopLoss', 'takeProfit', 'privacyMode', 'teamBots']);
+          const numericLimits = { maxOrder: 1000000, dailyBudget: 1000000, slippage: 10000, stopLoss: 1000, takeProfit: 1000 };
+          const jsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+          const reply = (statusCode, value) => ({ statusCode, headers: jsonHeaders, body: value === undefined ? '' : JSON.stringify(value) });
+          const secretShape = /-----BEGIN [A-Z ]*(?:PRIVATE|SECRET) KEY-----|(?:^|[\s,;=])(?:api[_-]?key|private[_-]?key|secret|mnemonic|seed|password|access[_-]?token)\s*[:=]|(?:^|[\s,;=])(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9_-]{8,}(?:$|[\s,;])|^(?:0x)?[a-f0-9]{64}$|^[1-9A-HJ-NP-Za-km-z]{64,88}$/i;
+          const hasSecretShape = (value) => typeof value === 'string' && secretShape.test(value.trim());
+          const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) && !hasSecretShape(value);
+          const validFile = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}\.json$/.test(value) && !value.includes('..') && !hasSecretShape(value.replace(/\.json$/i, ''));
+          const safeText = (value, maximum) => typeof value === 'string' && value.length <= maximum && !/[\u0000-\u001f]/.test(value) && !hasSecretShape(value);
+          const decodePathValue = (value) => { try { return decodeURIComponent(value); } catch { return false; } };
+          function decodeCursor(event, prefix) {
+            const token = event.queryStringParameters?.cursor;
+            if (token === undefined) return { key: null, error: null };
+            if (typeof token !== 'string' || token.length < 1 || token.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(token)) return { key: null, error: 'The page cursor is invalid.' };
+            try {
+              const decoded = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+              if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) || Object.keys(decoded).length !== 1 || typeof decoded.resourceKey !== 'string' || decoded.resourceKey.length > 512 || !decoded.resourceKey.startsWith(prefix)) return { key: null, error: 'The page cursor is invalid.' };
+              return { key: { resourceKey: { S: decoded.resourceKey } }, error: null };
+            } catch { return { key: null, error: 'The page cursor is invalid.' }; }
+          }
+          function encodeCursor(lastKey, prefix) {
+            if (!lastKey) return null;
+            const resourceKey = lastKey.resourceKey?.S;
+            if (typeof resourceKey !== 'string' || !resourceKey.startsWith(prefix)) throw new Error('Invalid DynamoDB pagination key.');
+            return Buffer.from(JSON.stringify({ resourceKey })).toString('base64url');
+          }
+          function parseBody(event, maxBytes = 32768) {
+            const contentType = event.headers?.['content-type'] ?? event.headers?.['Content-Type'] ?? '';
+            if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return { unsupported: true };
+            if (typeof event.body !== 'string') return { error: 'A JSON body is required.' };
+            const raw = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : Buffer.from(event.body, 'utf8');
+            if (raw.byteLength > maxBytes) return { tooLarge: true };
+            try {
+              const value = JSON.parse(raw.toString('utf8'));
+              if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'A JSON object is required.' };
+              return { value };
+            } catch { return { error: 'The request body is not valid JSON.' }; }
+          }
+          function validateSettings(value) {
+            const entries = Object.entries(value);
+            if (!entries.length || entries.some(([key]) => !botFields.has(key))) return 'Use only the supported bot setting fields.';
+            for (const [key, entry] of entries) {
+              if (key === 'network' && !['Solana Mainnet', 'Base', 'Ethereum'].includes(entry)) return 'Unsupported bot network.';
+              if (key === 'privacyMode' && !['public_only', 'private_only', 'mixed'].includes(entry)) return 'Unsupported privacy setting.';
+              if (key === 'teamBots') {
+                const teamFields = new Set(['id', 'name', 'role', 'strategy', 'scope', 'enabled', 'routeId']);
+                if (!Array.isArray(entry) || entry.length > 25) return 'The team bot list is invalid.';
+                const ids = new Set();
+                for (const bot of entry) {
+                  if (!bot || typeof bot !== 'object' || Array.isArray(bot) || Object.keys(bot).some((field) => !teamFields.has(field))) return 'A team bot entry has unsupported fields.';
+                  if (!validId(bot.id) || ids.has(bot.id)) return 'A team bot identifier is invalid or repeated.';
+                  ids.add(bot.id);
+                  for (const field of ['name', 'role', 'strategy', 'scope']) if (!safeText(bot[field], 120)) return 'A team bot text value is invalid.';
+                  if (typeof bot.enabled !== 'boolean' || (bot.routeId !== undefined && !safeText(bot.routeId, 160))) return 'A team bot route setting is invalid.';
+                }
+              }
+              if (['name', 'strategy', 'tokens'].includes(key) && !safeText(entry, key === 'tokens' ? 512 : 120)) return 'A bot setting has an invalid text value.';
+              if (Object.hasOwn(numericLimits, key)) {
+                if (typeof entry !== 'string' || !/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(entry.trim())) return 'A numeric bot setting must be a non-negative number encoded as text.';
+                const number = Number(entry);
+                if (!Number.isFinite(number) || number < 0 || number > numericLimits[key]) return 'A numeric bot setting exceeds its allowed range.';
+              }
+            }
+            return null;
+          }
+          function getScopeSet(claims) {
+            const raw = claims.scope ?? claims.scp ?? '';
+            return new Set(Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean) : []);
+          }
+          const itemKey = (botId, suffix) => `BOT#${botId}#${suffix}`;
+          const readItem = async (agentSub, resourceKey) => {
+            const result = await db.send(new GetItemCommand({ TableName: tableName, Key: { agentSub: { S: agentSub }, resourceKey: { S: resourceKey } }, ConsistentRead: true }));
+            if (!result.Item) return null;
+            return { value: JSON.parse(result.Item.jsonValue.S), updatedAt: result.Item.updatedAt?.S ?? null };
+          };
+          const writeItem = async (agentSub, resourceKey, value) => db.send(new PutItemCommand({
+            TableName: tableName,
+            Item: { agentSub: { S: agentSub }, resourceKey: { S: resourceKey }, jsonValue: { S: JSON.stringify(value) }, updatedAt: { S: new Date().toISOString() } },
+          }));
           exports.handler = async (event) => {
-            const headers = {
-              'content-type': 'application/json; charset=utf-8',
-              'cache-control': 'no-store',
-              'x-content-type-options': 'nosniff',
-            };
-            if (event.rawPath === '/health') {
-              return { statusCode: 200, headers, body: JSON.stringify({ status: 'available' }) };
-            }
+            if (event.rawPath === '/health') return reply(200, { status: 'available' });
             const claims = event.requestContext?.authorizer?.jwt?.claims;
-            if (!claims || typeof claims.sub !== 'string') {
-              return { statusCode: 401, headers, body: JSON.stringify({ error: 'Unauthorized' }) };
+            if (!claims || typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256) return reply(401, { error: 'Unauthorized' });
+            const method = event.requestContext?.http?.method ?? '';
+            const path = event.rawPath ?? '';
+            if (method === 'GET' && path === '/v1/agent/identity') {
+              const scopes = [...getScopeSet(claims)];
+              if (!scopes.includes('agent.identity.read')) return reply(403, { error: 'Insufficient scope.' });
+              return reply(200, { authenticated: true, agentId: claims.sub, clientId: typeof claims.azp === 'string' ? claims.azp : null, scopes, expiresAt: Number.isFinite(Number(claims.exp)) ? Number(claims.exp) : null });
             }
-            const scopes = typeof claims.scope === 'string' ? claims.scope.split(/\s+/).filter(Boolean) : [];
-            return {
-              statusCode: 200,
-              headers,
-              body: JSON.stringify({
-                authenticated: true,
-                agentId: claims.sub,
-                clientId: typeof claims.azp === 'string' ? claims.azp : null,
-                scopes,
-                expiresAt: Number.isFinite(Number(claims.exp)) ? Number(claims.exp) : null,
-              }),
-            };
+            const route = path.match(/^\/v1\/bots(?:\/([^/]+)(?:\/settings|\/files(?:\/([^/]+))?)?)?$/);
+            if (!route) return reply(404, { error: 'Not found.' });
+            const botId = route[1] ? decodePathValue(route[1]) : null;
+            const fileName = route[2] ? decodePathValue(route[2]) : null;
+            if (botId === false || (botId !== null && !validId(botId))) return reply(400, { error: 'Invalid bot id.' });
+            if (fileName === false || (fileName !== null && !validFile(fileName))) return reply(400, { error: 'Invalid bot config filename.' });
+            const writing = method === 'PUT' || method === 'DELETE';
+            if (!['GET', 'PUT', 'DELETE'].includes(method)) return reply(405, { error: 'Method not allowed.' });
+            const scopes = getScopeSet(claims);
+            const requiredScope = writing ? 'bots.config.write' : 'bots.config.read';
+            if (!scopes.has(requiredScope)) return reply(403, { error: 'Insufficient scope.' });
+            if (!tableName) return reply(503, { error: 'Bot configuration storage is unavailable.' });
+            try {
+              if (method === 'GET' && path === '/v1/bots') {
+                const prefix = 'BOT#';
+                const cursor = decodeCursor(event, prefix);
+                if (cursor.error) return reply(400, { error: cursor.error });
+                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: prefix } }, Limit: 200, ConsistentRead: true, ...(cursor.key ? { ExclusiveStartKey: { agentSub: { S: claims.sub }, ...cursor.key } } : {}) }));
+                const resources = (result.Items ?? []).map((item) => ({ key: item.resourceKey.S, updatedAt: item.updatedAt?.S ?? null }));
+                const nextCursor = encodeCursor(result.LastEvaluatedKey, prefix);
+                return reply(200, { resources, truncated: Boolean(nextCursor), ...(nextCursor ? { nextCursor } : {}) });
+              }
+              if (!botId) return reply(404, { error: 'Not found.' });
+              const settingsRoute = path.endsWith('/settings');
+              const fileCollectionRoute = /\/files$/.test(path);
+              const fileRoute = fileName !== null;
+              if (settingsRoute) {
+                const key = itemKey(botId, 'SETTINGS');
+                if (method === 'GET') {
+                  const stored = await readItem(claims.sub, key);
+                  return stored ? reply(200, { botId, settings: stored.value, updatedAt: stored.updatedAt }) : reply(404, { error: 'Bot settings not found.' });
+                }
+                if (method === 'DELETE') {
+                  await db.send(new DeleteItemCommand({ TableName: tableName, Key: { agentSub: { S: claims.sub }, resourceKey: { S: key } } }));
+                  return reply(204);
+                }
+                const parsed = parseBody(event);
+                if (parsed.unsupported) return reply(415, { error: 'Use application/json.' });
+                if (parsed.tooLarge) return reply(413, { error: 'The settings document is too large.' });
+                if (parsed.error) return reply(400, { error: parsed.error });
+                const invalid = validateSettings(parsed.value);
+                if (invalid) return reply(400, { error: invalid });
+                await writeItem(claims.sub, key, parsed.value);
+                return reply(201, { botId, saved: true });
+              }
+              if (fileCollectionRoute && method === 'GET') {
+                const prefix = `${itemKey(botId, 'FILE')}#`;
+                const cursor = decodeCursor(event, prefix);
+                if (cursor.error) return reply(400, { error: cursor.error });
+                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: prefix } }, Limit: 200, ConsistentRead: true, ...(cursor.key ? { ExclusiveStartKey: { agentSub: { S: claims.sub }, ...cursor.key } } : {}) }));
+                const files = (result.Items ?? []).map((item) => ({ name: item.resourceKey.S.slice(`${itemKey(botId, 'FILE')}#`.length), updatedAt: item.updatedAt?.S ?? null }));
+                const nextCursor = encodeCursor(result.LastEvaluatedKey, prefix);
+                return reply(200, { botId, files, truncated: Boolean(nextCursor), ...(nextCursor ? { nextCursor } : {}) });
+              }
+              if (fileRoute) {
+                const key = itemKey(botId, `FILE#${fileName}`);
+                if (method === 'GET') {
+                  const stored = await readItem(claims.sub, key);
+                  return stored ? reply(200, { botId, name: fileName, content: stored.value, updatedAt: stored.updatedAt }) : reply(404, { error: 'Bot config file not found.' });
+                }
+                if (method === 'DELETE') {
+                  await db.send(new DeleteItemCommand({ TableName: tableName, Key: { agentSub: { S: claims.sub }, resourceKey: { S: key } } }));
+                  return reply(204);
+                }
+                const parsed = parseBody(event);
+                if (parsed.unsupported) return reply(415, { error: 'Use application/json.' });
+                if (parsed.tooLarge) return reply(413, { error: 'The bot config file is too large.' });
+                if (parsed.error) return reply(400, { error: parsed.error });
+                const content = parsed.value.content;
+                if (!content || typeof content !== 'object' || Array.isArray(content)) return reply(400, { error: 'Bot config files must contain a JSON object.' });
+                const invalid = validateSettings(content);
+                if (invalid) return reply(400, { error: invalid });
+                await writeItem(claims.sub, key, content);
+                return reply(201, { botId, name: fileName, saved: true });
+              }
+              return reply(404, { error: 'Not found.' });
+            } catch (error) {
+              console.error(JSON.stringify({ event: 'bot_config_storage_error', errorName: typeof error?.name === 'string' ? error.name : 'Error', requestId: event.requestContext?.requestId ?? null }));
+              return reply(500, { error: 'Could not complete the bot configuration request.' });
+            }
           };
 
   AgentIntegration:
@@ -115,6 +303,94 @@ Resources:
         - agent.identity.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
+  BotListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: GET /v1/bots
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.read
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotSettingsGetRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: GET /v1/bots/{botId}/settings
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.read
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotSettingsPutRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: PUT /v1/bots/{botId}/settings
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.write
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotSettingsDeleteRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: DELETE /v1/bots/{botId}/settings
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.write
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotFileListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: GET /v1/bots/{botId}/files
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.read
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotFileGetRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: GET /v1/bots/{botId}/files/{fileName}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.read
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotFilePutRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: PUT /v1/bots/{botId}/files/{fileName}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.write
+      Target: !Sub 'integrations/${AgentIntegration}'
+
+  BotFileDeleteRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref AgentApi
+      RouteKey: DELETE /v1/bots/{botId}/files/{fileName}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AgentAuthorizer
+      AuthorizationScopes:
+        - bots.config.write
+      Target: !Sub 'integrations/${AgentIntegration}'
+
   HealthRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
@@ -129,6 +405,9 @@ Resources:
       ApiId: !Ref AgentApi
       StageName: '$default'
       AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
 
   AgentInvokePermission:
     Type: AWS::Lambda::Permission
@@ -146,3 +425,7 @@ Outputs:
     Value: !Sub 'https://api.descope.com/${DescopeProjectId}'
   AgentIdentityScope:
     Value: agent.identity.read
+  BotConfigReadScope:
+    Value: bots.config.read
+  BotConfigWriteScope:
+    Value: bots.config.write
