@@ -202,7 +202,9 @@
   }
   const registerWallet = (register) => register(wallet);
   window.addEventListener('wallet-standard:app-ready', (event) => {
-    if (typeof event.detail === 'function') registerWallet(event.detail);
+    const app = event?.detail;
+    if (app && typeof app.register === 'function') app.register(wallet);
+    else if (typeof app === 'function') registerWallet(app);
   });
   window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: registerWallet }));
 })();

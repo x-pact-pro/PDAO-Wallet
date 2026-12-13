@@ -85,6 +85,11 @@ registerEvent.detail(wallet => walletEvents.push(wallet))
 const wallet = walletEvents[0]
 assert.equal(wallet?.name, 'PDAO Wallet')
 assert.equal(wallet?.chains.includes('solana:mainnet'), true)
+const appReadyWallets = []
+windowMock.dispatchEvent(new CustomEventMock('wallet-standard:app-ready', {
+  detail: { register(candidate) { appReadyWallets.push(candidate) } },
+}))
+assert.equal(appReadyWallets[0], wallet)
 
 let changeEvent
 wallet.features['standard:events'].on('change', value => { changeEvent = value })
