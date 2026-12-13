@@ -119,7 +119,10 @@ Resources:
           const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
           const validFile = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}\.json$/.test(value) && !value.includes('..');
           const safeText = (value, maximum) => typeof value === 'string' && value.length <= maximum && !/[\u0000-\u001f]/.test(value) && !/-----BEGIN [A-Z ]*(?:PRIVATE|SECRET) KEY-----|(?:^|[\s,;=])(?:api[_-]?key|private[_-]?key|secret|mnemonic|seed|password|access[_-]?token)\s*[:=]|(?:^|[\s,;=])(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9_-]{8,}(?:$|[\s,;])|^(?:0x)?[a-f0-9]{64}$|^[1-9A-HJ-NP-Za-km-z]{64,88}$/i.test(value.trim());
+          const decodePathValue = (value) => { try { return decodeURIComponent(value); } catch { return false; } };
           function parseBody(event, maxBytes = 32768) {
+            const contentType = event.headers?.['content-type'] ?? event.headers?.['Content-Type'] ?? '';
+            if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return { unsupported: true };
             if (typeof event.body !== 'string') return { error: 'A JSON body is required.' };
             const raw = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : Buffer.from(event.body, 'utf8');
             if (raw.byteLength > maxBytes) return { tooLarge: true };
@@ -183,10 +186,10 @@ Resources:
             }
             const route = path.match(/^\/v1\/bots(?:\/([^/]+)(?:\/settings|\/files(?:\/([^/]+))?)?)?$/);
             if (!route) return reply(404, { error: 'Not found.' });
-            const botId = route[1] ? decodeURIComponent(route[1]) : null;
-            const fileName = route[2] ? decodeURIComponent(route[2]) : null;
-            if (botId !== null && !validId(botId)) return reply(400, { error: 'Invalid bot id.' });
-            if (fileName !== null && !validFile(fileName)) return reply(400, { error: 'Invalid bot config filename.' });
+            const botId = route[1] ? decodePathValue(route[1]) : null;
+            const fileName = route[2] ? decodePathValue(route[2]) : null;
+            if (botId === false || (botId !== null && !validId(botId))) return reply(400, { error: 'Invalid bot id.' });
+            if (fileName === false || (fileName !== null && !validFile(fileName))) return reply(400, { error: 'Invalid bot config filename.' });
             const writing = method === 'PUT' || method === 'DELETE';
             if (!['GET', 'PUT', 'DELETE'].includes(method)) return reply(405, { error: 'Method not allowed.' });
             const scopes = getScopeSet(claims);
@@ -214,6 +217,7 @@ Resources:
                   return reply(204);
                 }
                 const parsed = parseBody(event);
+                if (parsed.unsupported) return reply(415, { error: 'Use application/json.' });
                 if (parsed.tooLarge) return reply(413, { error: 'The settings document is too large.' });
                 if (parsed.error) return reply(400, { error: parsed.error });
                 const invalid = validateSettings(parsed.value);
@@ -237,6 +241,7 @@ Resources:
                   return reply(204);
                 }
                 const parsed = parseBody(event);
+                if (parsed.unsupported) return reply(415, { error: 'Use application/json.' });
                 if (parsed.tooLarge) return reply(413, { error: 'The bot config file is too large.' });
                 if (parsed.error) return reply(400, { error: parsed.error });
                 const content = parsed.value.content;

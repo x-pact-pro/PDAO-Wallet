@@ -48,8 +48,9 @@ const sandbox = {
 }
 vm.runInNewContext(source.join('\n'), sandbox)
 const handler = sandbox.exports.handler
-const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body } = {}) => handler({
+const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body, headers = { 'content-type': 'application/json' } } = {}) => handler({
   rawPath,
+  headers,
   body: body === undefined ? undefined : JSON.stringify(body),
   isBase64Encoded: false,
   requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, scope } } } },
@@ -74,9 +75,11 @@ assert.equal((await handler({ rawPath: '/v1/bots' })).statusCode, 401)
 assert.equal((await invoke('GET', '/v1/agent/identity')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/agent/identity', { scope: 'agent.identity.read' })).statusCode, 200)
 assert.equal((await invoke('GET', '/v1/bots')).statusCode, 403)
+assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.config.read' })).statusCode, 400)
 
 let response = await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: validSettings })
 assert.equal(response.statusCode, 201)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: validSettings, headers: { 'content-type': 'text/plain' } })).statusCode, 415)
 response = await invoke('GET', '/v1/bots/main/settings', { scope: 'bots.config.read' })
 assert.equal(response.statusCode, 200)
 assert.deepEqual(JSON.parse(JSON.stringify(json(response).settings)), validSettings)
