@@ -87,6 +87,15 @@ assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.co
 assert.equal((await invoke('GET', '/v1/bots/sk_live_12345678/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', `/v1/bots/${'a'.repeat(64)}/settings`, { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', '/v1/bots/main/files/sk_live_12345678.json', { scope: 'bots.config.read' })).statusCode, 400)
+for (const excludedBase58Character of ['I', 'O', 'l']) {
+  const identifier = `${'a'.repeat(63)}${excludedBase58Character}`
+  assert.equal((await invoke('GET', `/v1/bots/${identifier}/settings`, { scope: 'bots.config.read' })).statusCode, 404)
+}
+const validBase58Filename = `${'a'.repeat(63)}l.json`
+assert.equal((await invoke('GET', `/v1/bots/main/files/${validBase58Filename}`, { scope: 'bots.config.read' })).statusCode, 404)
+assert.equal((await invoke('GET', `/v1/bots/${'z'.repeat(64)}/settings`, { scope: 'bots.config.read' })).statusCode, 400)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, tokens: 'public api_key=not-accepted' } })).statusCode, 400)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, name: 'Bot\u0001name' } })).statusCode, 400)
 
 let response = await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: validSettings })
 assert.equal(response.statusCode, 201)
