@@ -72,6 +72,13 @@ respond(switchRequest, null, { chainId: '0x1' })
 await switchChain
 assert.equal(windowMock.ethereum.chainId, '0x1')
 
+const typedSignature = windowMock.ethereum.request({ method: 'eth_signTypedData_v4', params: [
+  '0x1111111111111111111111111111111111111111', JSON.stringify({ primaryType: 'Permit' }),
+] })
+const typedRequest = latestRequest('eth_signTypedData_v4')
+respond(typedRequest, '0x1234')
+assert.equal(await typedSignature, '0x1234')
+
 const registerEvent = windowEvents.find(event => event.type === 'wallet-standard:register-wallet')
 assert.equal(typeof registerEvent?.detail, 'function')
 registerEvent.detail(wallet => walletEvents.push(wallet))

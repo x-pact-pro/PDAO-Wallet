@@ -65,7 +65,7 @@ public final class NativeDappBrowser extends Plugin {
         "eth_maxPriorityFeePerGas", "net_version"
     );
     private static final Set<String> WALLET_METHODS = Set.of(
-        "eth_requestAccounts", "eth_sendTransaction", "personal_sign", "wallet_switchEthereumChain",
+        "eth_requestAccounts", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4", "wallet_switchEthereumChain",
         "pdao_solana_connect", "pdao_solana_sign_message",
         "pdao_solana_sign_transaction", "pdao_solana_sign_and_send_transaction"
     );
@@ -363,7 +363,7 @@ public final class NativeDappBrowser extends Plugin {
     private static boolean requiresApproval(String method) {
         return method.equals("eth_requestAccounts") || method.equals("eth_sendTransaction") ||
             method.equals("pdao_solana_connect") ||
-            method.equals("personal_sign") || method.equals("wallet_switchEthereumChain") ||
+            method.equals("personal_sign") || method.equals("eth_signTypedData_v4") || method.equals("wallet_switchEthereumChain") ||
             method.equals("pdao_solana_sign_message") || method.equals("pdao_solana_sign_transaction") ||
             method.equals("pdao_solana_sign_and_send_transaction");
     }

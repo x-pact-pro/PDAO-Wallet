@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { useAuth0 } from '@auth0/auth0-react'
-import { formatUnits } from 'ethers'
+import { formatUnits, verifyTypedData } from 'ethers'
 import { PublicKey } from '@solana/web3.js'
 import { ArrowUpRight, Globe2, LockKeyhole, X } from 'lucide-react'
 import {
   createAlchemyFirstNativeRpc, nativeIntent, nativeMaximumDebitLabel, nativeAmountLabel,
-  prepareNativeReview, reviewedEvmReference, reviewedEvmTransfer, SOLANA_MAINNET_GENESIS_HASH, submitNativeTransfer,
+  prepareNativeReview, reviewedEvmReference, reviewedEvmTransfer, sameNativeIntent, SOLANA_MAINNET_GENESIS_HASH, submitNativeTransfer,
   type EvmNetwork, type NativeReview,
 } from '../lib/nativeSend'
 import {
   isWalletSessionUnlocked, listWallets, signNativeEvmMessage, signNativeEvmTransaction,
-  signPreparedSolanaTransaction, signSolanaMessage, type PreparedSolanaTransaction, type WalletRecord,
+  signNativeEvmTypedData, signPreparedSolanaTransaction, signSolanaMessage, type PreparedSolanaTransaction, type WalletRecord,
 } from '../lib/walletVault'
 import { inspectSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { inspectEvmDappCall } from './evmDappTransaction'
+import { inspectEvmTypedDataRequest } from './evmTypedDataReview'
 import { nativeDappBrowser, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
 import '../DappApproval.css'
 
@@ -86,6 +88,7 @@ export function NativeDappBrowserWorkspace() {
   const [networkId, setNetworkId] = useState('0x1')
   const [passphrase, setPassphrase] = useState('')
   const [review, setReview] = useState<NativeReview | null>(null)
+  const [acknowledgedEvmCall, setAcknowledgedEvmCall] = useState(false)
   const [solanaReview, setSolanaReview] = useState<SolanaDappTransactionReview | null>(null)
   const [solanaReviewLoading, setSolanaReviewLoading] = useState(false)
   const [solanaReviewAttempt, setSolanaReviewAttempt] = useState(0)
@@ -149,7 +152,7 @@ export function NativeDappBrowserWorkspace() {
   }, [isAndroid])
 
   useEffect(() => {
-    setReview(null); setSolanaReview(null); setAcknowledgedUnknownProgram(false); setPassphrase(''); setError('')
+    setReview(null); setSolanaReview(null); setAcknowledgedUnknownProgram(false); setAcknowledgedEvmCall(false); setPassphrase(''); setError('')
     if (!item || item.method !== 'pdao_solana_sign_transaction' && item.method !== 'pdao_solana_sign_and_send_transaction') return
     const payload = requestData(item)
     if (typeof payload?.transaction !== 'string' || typeof payload.account !== 'string') return
@@ -245,15 +248,16 @@ export function NativeDappBrowserWorkspace() {
     const transaction = requestData(item)
     try {
       if (typeof transaction?.from !== 'string' || transaction.from.toLowerCase() !== selectedWallet.evmAddress.toLowerCase()) throw new Error('The requested account does not match the selected PDAO wallet.')
-      if (typeof transaction.to !== 'string' || transaction.data !== undefined && transaction.data !== '0x' && transaction.data !== '') {
-        throw new Error('This browser currently supports reviewed native coin transfers. Contract calls remain unavailable here.')
-      }
+      if (typeof transaction.to !== 'string') throw new Error('Contract creation requests are not supported in this browser.')
+      const data = transaction.data === undefined ? undefined : typeof transaction.data === 'string' ? transaction.data : (() => { throw new Error('The contract action data is invalid.') })()
+      const call = inspectEvmDappCall(data)
       const requestChain = networkFromChainId(transaction.chainId)
       if (transaction.chainId !== undefined && (!requestChain || requestChain.id !== network.id)) throw new Error('The request network changed. Switch networks and request a new transaction.')
       const amount = formatUnits(hexValue(transaction.value ?? '0x0'), 18)
-      const intent = nativeIntent(`dapp:${item.id}`, 'evm', selectedWallet.evmAddress, transaction.to, amount, network.id)
+      const intent = nativeIntent(`dapp:${item.id}`, 'evm', selectedWallet.evmAddress, transaction.to, amount, network.id, data)
       setReview(await prepareNativeReview(rpc, intent))
-      setError(''); setNotice('Review the destination, amount and network fee before approving.')
+      setAcknowledgedEvmCall(false)
+      setError(''); setNotice(call ? 'Review the contract action, destination and network fee before approving.' : 'Review the destination, amount and network fee before approving.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'PDAO could not prepare this transfer.') }
   }
 
@@ -262,6 +266,14 @@ export function NativeDappBrowserWorkspace() {
     setBusy(true); setError(''); setNotice('Checking the request and preparing the transfer…')
     try {
       isLiveRequest(item.id, pendingIds)
+      const transaction = requestData(item)
+      if (!transaction || typeof transaction.from !== 'string' || typeof transaction.to !== 'string') throw new Error('This transaction request is incomplete. Open it again from the website.')
+      const data = transaction.data === undefined ? undefined : typeof transaction.data === 'string' ? transaction.data : (() => { throw new Error('The contract action data is invalid.') })()
+      const call = inspectEvmDappCall(data)
+      const amount = formatUnits(hexValue(transaction.value ?? '0x0'), 18)
+      const currentIntent = nativeIntent(`dapp:${item.id}`, 'evm', selectedWallet.evmAddress, transaction.to, amount, network.id, data)
+      if (!sameNativeIntent(review.intent, currentIntent)) throw new Error('The website changed this transaction. Review the updated request before approving.')
+      if (call?.requiresAcknowledgement && !acknowledgedEvmCall) throw new Error('Review and acknowledge the contract action before signing.')
       const transfer = reviewedEvmTransfer(review)
       const { gas, nonce, chainId, type, ...transactionFields } = transfer
       const signingTransfer = {
@@ -298,6 +310,24 @@ export function NativeDappBrowserWorkspace() {
       await respond({ id: item.id, result: signature })
       setNotice('Message signed for this website. No transaction was sent.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'PDAO could not sign this message.') }
+    finally { setBusy(false) }
+  }
+
+  async function approveTypedData() {
+    if (!item || item.method !== 'eth_signTypedData_v4' || !selectedWallet || !network || busy || !acknowledgedEvmCall) return
+    setBusy(true); setError(''); setNotice('Validating the signature request…')
+    try {
+      isLiveRequest(item.id, pendingIds)
+      const typed = inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId)
+      const signature = await signNativeEvmTypedData(
+        selectedWallet, passphrase || undefined, typed.domain, typed.types, typed.message,
+      )
+      isLiveRequest(item.id, pendingIds)
+      const recovered = verifyTypedData(typed.domain, typed.types, typed.message, signature)
+      if (recovered.toLowerCase() !== selectedWallet.evmAddress.toLowerCase()) throw new Error('The signature did not match the selected PDAO account.')
+      await respond({ id: item.id, result: signature })
+      setNotice('Typed message signed. PDAO did not submit a transaction.')
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'PDAO could not validate this signature request.') }
     finally { setBusy(false) }
   }
 
@@ -385,6 +415,18 @@ export function NativeDappBrowserWorkspace() {
   const showAccountChoice = item?.method === 'eth_requestAccounts' || item?.method === 'pdao_solana_connect'
   const isSolanaRequest = item?.method.startsWith('pdao_solana_')
   const transaction = item?.method === 'eth_sendTransaction' ? requestData(item) : undefined
+  let evmCallReview: ReturnType<typeof inspectEvmDappCall>
+  let evmCallInvalid = transaction?.data !== undefined && typeof transaction.data !== 'string'
+  try { if (!evmCallInvalid) evmCallReview = inspectEvmDappCall(typeof transaction?.data === 'string' ? transaction.data : undefined) }
+  catch { evmCallInvalid = true }
+  let typedDataReview: ReturnType<typeof inspectEvmTypedDataRequest> | undefined
+  let typedDataInvalid = false
+  if (item?.method === 'eth_signTypedData_v4') {
+    try {
+      if (!network) throw new Error('Choose a supported network before reviewing this signature.')
+      typedDataReview = inspectEvmTypedDataRequest(item.params, selectedWallet?.evmAddress, network.chainId)
+    } catch { typedDataInvalid = true }
+  }
   const personalPayload = item?.method === 'personal_sign' && selectedWallet ? personalSignData(item, selectedWallet.evmAddress) : undefined
 
   return <section className="native-dapp-workspace dapp-approval-page" aria-label="In-app Web3 browser">
@@ -396,7 +438,7 @@ export function NativeDappBrowserWorkspace() {
       {browserOpen && <div className="native-dapp-active"><span>Browser is open</span><button className="button-secondary" type="button" onClick={() => void closeBrowser()}>Close browser</button></div>}
     </div>
     {item && <div className="dapp-approval-card native-dapp-request">
-      <div className="native-dapp-request-top"><p className="dapp-approval-eyebrow">{showAccountChoice ? 'Connection request' : item.method === 'personal_sign' || item.method === 'pdao_solana_sign_message' ? 'Message signing request' : item.method === 'wallet_switchEthereumChain' ? 'Network change' : 'Transaction request'}</p><span>{queue.length > 1 ? `${queue.length} requests` : 'Review required'}</span></div>
+      <div className="native-dapp-request-top"><p className="dapp-approval-eyebrow">{showAccountChoice ? 'Connection request' : item.method === 'personal_sign' || item.method === 'eth_signTypedData_v4' || item.method === 'pdao_solana_sign_message' ? 'Message signing request' : item.method === 'wallet_switchEthereumChain' ? 'Network change' : 'Transaction request'}</p><span>{queue.length > 1 ? `${queue.length} requests` : 'Review required'}</span></div>
       <h3>{item.origin}</h3>
       <p className="dapp-approval-caption">This website can only use the account and action you approve for this browser session.</p>
 
@@ -414,18 +456,39 @@ export function NativeDappBrowserWorkspace() {
         <p className="dapp-approval-caption">{network ? `PDAO will switch this website session to ${network.label}.` : 'This network is not available in PDAO Wallet.'}</p>
       </>}
       {item.method === 'eth_sendTransaction' && <>
+        <div className="dapp-approval-review"><h4>{evmCallReview?.title ?? 'Native coin transfer'}</h4>
         <div className="dapp-approval-facts">
           <div><span>Network</span><b>{network?.label ?? 'Unsupported network'}</b></div>
           <div><span>From</span><code>{typeof transaction?.from === 'string' ? displayAddress(transaction.from) : 'Unknown'}</code></div>
           <div><span>To</span><code>{typeof transaction?.to === 'string' ? transaction.to : 'Invalid recipient'}</code></div>
-          <div><span>Amount</span><b>{(() => { try { return nativeAmountLabel('evm', hexValue(transaction?.value ?? '0x0'), network?.id) } catch { return 'Invalid amount' } })()}</b></div>
+          <div><span>{evmCallReview ? 'Network amount' : 'Amount'}</span><b>{(() => { try { return nativeAmountLabel('evm', hexValue(transaction?.value ?? '0x0'), network?.id) } catch { return 'Invalid amount' } })()}</b></div>
         </div>
+        {evmCallReview?.details.map(detail => <div className="dapp-approval-review-row" key={detail.label}><span>{detail.label}</span><code>{detail.value}</code></div>)}
+        {evmCallReview?.warning && <p className="dapp-approval-caption">{evmCallReview.warning}</p>}
+        {evmCallReview && <details><summary>Request details</summary><p>Method · <code>{evmCallReview.method}</code></p><pre className="dapp-approval-message">{typeof transaction?.data === 'string' ? transaction.data : ''}</pre></details>}
+        {evmCallReview?.requiresAcknowledgement && <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedEvmCall} onChange={event => setAcknowledgedEvmCall(event.target.checked)} disabled={busy} /><span>I reviewed this contract action and want to continue.</span></label>}
+        {evmCallInvalid && <p className="dapp-approval-error" role="alert">This contract request cannot be decoded safely.</p>}
         {review?.chain === 'evm' && <div className="dapp-approval-review"><h4>Before signing</h4><div><span>Estimated network fee</span><b>{nativeAmountLabel('evm', review.feeUnits, network?.id)}</b></div><div><span>Maximum debit</span><b>{nativeMaximumDebitLabel(review)}</b></div></div>}
-        {!review && <button className="button-secondary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network}>Prepare transfer review</button>}
+        {!review && <button className="button-secondary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network || evmCallInvalid}>Review transaction</button>}
         {selectedWallet && !isUnlocked && <label>Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
+        </div>
       </>}
       {item.method === 'personal_sign' && <>
         <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{personalPayload ? readableMessage(personalPayload.message, 'hex') : 'Invalid or unsupported message.'}</pre><p>Only this message is signed. PDAO will not submit a transaction.</p></div>
+        {selectedWallet && !isUnlocked && <label>Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
+      </>}
+      {item.method === 'eth_signTypedData_v4' && <>
+        <div className="dapp-approval-review"><h4>Signature requested by this site</h4>
+          {typedDataReview ? <>
+            <div><span>Application</span><b>{typedDataReview.domainName}</b></div>
+            <div><span>Action type</span><b>{typedDataReview.primaryType}</b></div>
+            <div><span>Network</span><b>{network?.label ?? 'Unsupported network'}{typedDataReview.chainId !== undefined && ` · ${typedDataReview.chainId}`}</b></div>
+            {typedDataReview.verifyingContract && <div><span>Contract</span><code>{typedDataReview.verifyingContract}</code></div>}
+            <details><summary>Review all signature fields</summary><pre className="dapp-approval-message">{typedDataReview.payloadJson}</pre></details>
+            <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedEvmCall} onChange={event => setAcknowledgedEvmCall(event.target.checked)} disabled={busy} /><span>I reviewed these fields and understand this signature can authorize an action without a transaction.</span></label>
+          </> : <p className="dapp-approval-error" role="alert">This typed signature does not match the selected account or network.</p>}
+          <p>Only this typed message will be signed. PDAO will not submit a transaction.</p>
+        </div>
         {selectedWallet && !isUnlocked && <label>Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
       </>}
       {isSolanaRequest && item.method !== 'pdao_solana_connect' && <>
@@ -442,8 +505,9 @@ export function NativeDappBrowserWorkspace() {
         {item.method === 'eth_requestAccounts' && <button className="button-primary" type="button" onClick={() => void approveConnection()} disabled={busy || !selectedWallet}>Connect this website</button>}
         {item.method === 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaConnection()} disabled={busy || !selectedSolanaWallet}>Connect this website</button>}
         {item.method === 'wallet_switchEthereumChain' && <button className="button-primary" type="button" onClick={() => void approveNetworkSwitch()} disabled={busy || !network}>Approve network</button>}
-        {item.method === 'eth_sendTransaction' && (review ? <button className="button-primary" type="button" onClick={() => void approveEvmTransaction()} disabled={busy || !selectedWallet || !isUnlocked && !passphrase}>Approve and send</button> : <button className="button-primary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network}>Review transfer</button>)}
+        {item.method === 'eth_sendTransaction' && (review ? <button className="button-primary" type="button" onClick={() => void approveEvmTransaction()} disabled={busy || !selectedWallet || !isUnlocked && !passphrase || evmCallInvalid || Boolean(evmCallReview?.requiresAcknowledgement && !acknowledgedEvmCall)}>Approve and send</button> : <button className="button-primary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network || evmCallInvalid}>Review transaction</button>)}
         {item.method === 'personal_sign' && <button className="button-primary" type="button" onClick={() => void approvePersonalSign()} disabled={busy || !selectedWallet || !personalPayload || !isUnlocked && !passphrase}>Sign message</button>}
+        {item.method === 'eth_signTypedData_v4' && <button className="button-primary" type="button" onClick={() => void approveTypedData()} disabled={busy || !selectedWallet || !typedDataReview || typedDataInvalid || !acknowledgedEvmCall || !isUnlocked && !passphrase}>Review and sign</button>}
         {isSolanaRequest && item.method !== 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaSignature()} disabled={busy || !selectedSolanaWallet || !isUnlocked && !passphrase || (item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && (!solanaReview || solanaReviewLoading || solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram)}>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'Approve and send' : 'Sign and return'}</button>}
       </div>
       {error && <p className="dapp-approval-error" role="alert">{error}</p>}

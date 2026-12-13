@@ -1,7 +1,7 @@
 import { PublicKey, SystemInstruction, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519'
 import bs58 from 'bs58'
-import { Wallet } from 'ethers'
+import { Transaction as EthereumTransaction, Wallet } from 'ethers'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
@@ -70,7 +70,7 @@ function fixtures(results: Record<string, unknown> = {}, network: 'ethereum' | '
 }
 
 const solIntent = (amount = '9007199.254740993') => nativeIntent('sol', 'solana', solSender, solRecipient, amount)
-const evmIntent = (amount = '0.1') => nativeIntent('evm', 'evm', evmSender, evmRecipient, amount)
+const evmIntent = (amount = '0.1', data?: string) => nativeIntent('evm', 'evm', evmSender, evmRecipient, amount, undefined, data)
 const evmTransaction = (reference = hash) => ({ hash: reference, from: evmSender, to: evmRecipient, value: '0x16345785d8a0000', nonce: '0x7', input: '0x', chainId: '0x1' })
 const receipt = (reference = hash, status = '0x1') => ({ transactionHash: reference, blockHash, blockNumber: '0x34', transactionIndex: reference === hash ? '0x0' : '0x1', status, gasUsed: '0x5208', effectiveGasPrice: '0x1' })
 
@@ -238,6 +238,38 @@ describe('native send review', () => {
     for (const changed of [evmIntent('0.2'), solIntent(), { ...reviewed, accountId: 'new' }, { ...reviewed, to: evmSender }, { ...reviewed, from: evmRecipient }]) {
       expect(sameNativeIntent(reviewed, changed)).toBe(false)
     }
+  })
+
+  it('reviews zero-value EVM contract calls and binds the signed bytes to the review', async () => {
+    const data = '0x12345678deadbeef'
+    const { rpc, calls } = fixtures()
+    const wallet = new Wallet(`0x${'01'.repeat(32)}`)
+    const intent = nativeIntent('evm', 'evm', wallet.address, evmRecipient, '0', undefined, data)
+    const review = await prepareNativeReview(rpc, intent)
+    expect(review.chain).toBe('evm')
+    expect(review.intent.data).toBe(data)
+    expect(calls('eth_estimateGas')[0].params[0]).toMatchObject({ from: wallet.address, to: evmRecipient, value: '0x0', data })
+    const transfer = reviewedEvmTransfer(review as Extract<NativeReview, { chain: 'evm' }>)
+    const feeFields = review.chain !== 'evm' ? { type: 0 as const, gasPrice: 1n }
+      : review.fee.type === 2
+        ? { type: 2 as const, maxFeePerGas: review.fee.maxFeePerGas, maxPriorityFeePerGas: review.fee.maxPriorityFeePerGas }
+        : { type: 0 as const, gasPrice: review.fee.gasPrice }
+    const signed = await wallet.signTransaction({
+      chainId: 1, ...feeFields, to: evmRecipient, nonce: review.chain === 'evm' ? review.nonce : 0,
+      value: 0n, data, gasLimit: review.chain === 'evm' ? review.gas : 0n,
+    })
+    const parsed = EthereumTransaction.from(signed)
+    expect(parsed.from?.toLowerCase()).toBe(wallet.address.toLowerCase())
+    expect(parsed.to?.toLowerCase()).toBe(evmRecipient.toLowerCase())
+    expect(parsed.data).toBe(data)
+    expect(parsed.value).toBe(0n)
+    expect(parsed.chainId).toBe(1n)
+    expect(parsed.nonce).toBe(review.chain === 'evm' ? review.nonce : -1)
+    expect(parsed.gasLimit).toBe(review.chain === 'evm' ? review.gas : -1n)
+    expect(parsed.type).toBe(review.chain === 'evm' ? review.fee.type : -1)
+    expect(() => reviewedEvmReference(review as Extract<NativeReview, { chain: 'evm' }>, signed)).not.toThrow()
+    expect(transfer.data).toBe(data)
+    expect(sameNativeIntent(intent, evmIntent('0', '0x12345678'))).toBe(false)
   })
 
   it('rejects non-mainnet Ethereum endpoints and unsafe nonces before review', async () => {
