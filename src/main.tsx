@@ -12,6 +12,7 @@ import { webAuthRedirectUri } from './lib/authCallback'
 import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
 import { applyInterfacePreferences, readInterfacePreferences } from './lib/interfacePreferences'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
+import { ChromeDappApproval } from './platform/ChromeDappApproval'
 
 applyInterfacePreferences(readInterfacePreferences())
 
@@ -38,6 +39,8 @@ function NativeAuthRedirectHandler() {
   return null
 }
 
+const dappApprovalRoute = extensionRuntime && window.location.hash.split('?')[0] === '#dapp-approval'
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Auth0Provider
@@ -52,8 +55,10 @@ createRoot(document.getElementById('root')!).render(
       authorizationParams={{ redirect_uri: callbackUri, scope: 'openid profile email' }}
       onRedirectCallback={finishWalletSignIn}
     >
-      <NativeAuthRedirectHandler />
-      <App />
+      {dappApprovalRoute ? <ChromeDappApproval /> : <>
+        <NativeAuthRedirectHandler />
+        <App />
+      </>}
     </Auth0Provider>
   </StrictMode>,
 )
