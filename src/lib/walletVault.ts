@@ -483,17 +483,6 @@ export async function signPrivatePayStatus(record: WalletRecord, passphrase: str
   return signPayerReadMessage(record, passphrase, proof.payer, privatePayStatusMessage(proof), signal)
 }
 
-export async function signSolanaMessage(record: WalletRecord, passphrase: string | undefined, message: Uint8Array, expectedAddress: string): Promise<Uint8Array> {
-  if (!record.solanaAddress || expectedAddress !== record.solanaAddress || message.length > 65_536) {
-    throw new Error('The selected Solana wallet or message is invalid.')
-  }
-  const seed = await deriveSolanaSigningSeed(record, passphrase)
-  try {
-    if (bs58.encode(await getPublicKeyAsync(seed)) !== expectedAddress) throw new Error('The unlocked wallet does not match the selected Solana account.')
-    return await signAsync(message, seed)
-  } finally { seed.fill(0) }
-}
-
 export function signPrivatePayJobResult(record: WalletRecord, passphrase: string, proof: PrivatePayJobResultProof, signal: AbortSignal) {
   return signPayerReadMessage(record, passphrase, proof.payer, privatePayJobResultMessage(proof), signal)
 }
