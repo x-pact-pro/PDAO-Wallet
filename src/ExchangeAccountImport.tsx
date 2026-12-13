@@ -30,8 +30,8 @@ const providerNames: Record<ExchangeProvider, string> = {
   coinbase: 'Coinbase', binance: 'Binance', bitget: 'Bitget', kraken: 'Kraken', other: 'Other platform',
 }
 const message = (error: unknown) => error instanceof Error ? error.message : 'The import could not be completed.'
-const kindLabel = (record: ImportedExchangeRecord) => record.kind === 'statement' ? 'User file · balance snapshot'
-  : record.kind === 'authorized-account' ? 'Authorized API · saved read-only snapshot' : 'Public address · watch only'
+const kindLabel = (record: ImportedExchangeRecord) => record.kind === 'statement' ? 'Balance snapshot'
+  : record.kind === 'authorized-account' ? 'Authorized read-only snapshot' : 'Public address · watch only'
 
 /** An account change remounts all file, review and saved-record state immediately. */
 export default function ExchangeAccountImport(props: ExchangeAccountImportProps) {
@@ -43,8 +43,8 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
   const identity = useRef({ isAuthenticated, sub: user?.sub })
   identity.current = { isAuthenticated, sub: user?.sub }
   const [mode, setMode] = useState<'account' | 'file' | 'watch'>(initialMode)
-  const [provider, setProvider] = useState<ExchangeProvider>(initialMode === 'watch' ? 'other' : 'coinbase')
-  const [label, setLabel] = useState('My exchange portfolio')
+  const [provider, setProvider] = useState<ExchangeProvider>('other')
+  const [label, setLabel] = useState('My portfolio')
   const [date, setDate] = useState('')
   const [csv, setCsv] = useState<BalanceCsv | null>(null)
   const [columns, setColumns] = useState<CsvColumns>({ asset: -1, amount: -1, account: null })
@@ -332,14 +332,12 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
       <p>Bring account balances into a separate read-only view. Signing wallets and trading permissions stay separate.</p>
     </div>{onClose && <button type="button" className="button-secondary" onClick={() => { reset(); onClose() }}>Close import</button>}</div>
     <nav className="exchange-import-modes" aria-label="Import method">
-      {([['file', 'Balance CSV'], ['watch', 'Watch address']] as const).map(([key, title]) =>
-        <button key={key} type="button" aria-pressed={mode === key} onClick={() => { reset(); setMode(key) }}>{title}</button>)}
+      {([['file', 'Balance file'], ['watch', 'Watch address']] as const).map(([key, title]) =>
+        <button key={key} type="button" aria-pressed={mode === key} onClick={() => { reset(); setMode(key); setProvider('other') }}>{title}</button>)}
     </nav>
     <div className="exchange-import-fields">
-      <label>Platform<select value={provider} onChange={event => { reset(); setProvider(event.target.value as ExchangeProvider) }}>
-        {Object.entries(providerNames).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
-      </select></label>
-      {mode !== 'account' && <label>Import label<input value={label} maxLength={80} autoComplete="off"
+      {mode !== 'account' && <label>{mode === 'watch' ? 'Address label' : 'Portfolio name'}<input value={label} maxLength={80} autoComplete="off"
+        placeholder={mode === 'watch' ? 'e.g. Cold wallet' : 'e.g. Main portfolio'}
         onChange={event => { setLabel(event.target.value); setPreview(null) }} /></label>}
     </div>
     {mode === 'account' && <div className="exchange-import-account">
@@ -366,15 +364,11 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
         <p role="status">A direct {providerNames[provider]} account API connector is not implemented in this build.</p>
         <p>Installing the exchange app does not grant this wallet access to its account. No API key, password, or recovery phrase is needed for a file import.</p>
       </>}
-      <button className="button-secondary" type="button" onClick={() => { reset(); setMode('file') }}>Import a balance CSV instead</button>
+      <button className="button-secondary" type="button" onClick={() => { reset(); setMode('file'); setProvider('other') }}>Import a balance file instead</button>
     </div>}
     {mode === 'file' && <>
-      {provider === 'coinbase' && <p>Coinbase live account sync is not configured. No API key is needed here: import a balance-only CSV snapshot, or choose Watch address for a public Coinbase Wallet address. The CSV is read in this browser and saved only on this device; transaction-history files are not used to guess current balances.</p>}
-      {provider === 'kraken' && <p>Kraken: open Documents → Create Export → Balances, choose a past date and CSV, then download.
-        The documented fields are Currency/Symbol, Wallet and Quantity; the importer uses the native quantity, not its USD valuation.
-        {' '}<a href="https://support.kraken.com/hc/en-us/articles/balance-export" target="_blank" rel="noreferrer">Kraken export instructions</a></p>}
-      <p>Export a balance or account-position snapshot from your platform, then select its CSV here. Transaction history, tax reports, open orders, and trade amounts cannot establish your holdings.</p>
-      <p>Map the asset and total-balance columns explicitly. Quantities must use a decimal point, without thousands separators. Use a separate account column for multiple portfolios.</p>
+      <p>Import a recent balance snapshot from any wallet or service. Choose a balance-only CSV; no account connection or API key is needed. The file is read in this browser and saved only on this device.</p>
+      <p>Transaction history, tax reports, open orders, and trade amounts cannot establish current holdings. Map the asset and balance columns; quantities use a decimal point without thousands separators.</p>
       <details><summary>Supported balance file example</summary><pre>{'asset,balance,account\nBTC,0.125,Spot\nUSDC,25.50,Spot'}</pre>
         <p>One row per asset and account. If your platform only provides transaction history, create a balance-only CSV from its account statement and verify each amount. This remains a user-supplied snapshot.</p>
       </details>
@@ -415,10 +409,10 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
       <div className="exchange-import-actions"><button className="button-primary" type="button" disabled={storageProblem} onClick={save}>Add read-only import</button>
         <button className="button-secondary" type="button" onClick={() => { setPreview(null); setNotice('Review cancelled. Nothing was saved.') }}>Cancel review</button></div>
     </section>}
-    <section aria-label="Imported exchange accounts"><h3>Imported accounts and watch addresses</h3>
+    <section aria-label="Saved read-only imports"><h3>Saved portfolios and watch addresses</h3>
       {!records.length && <p>No read-only imports in this workspace.</p>}
       {records.map(record => <article className="exchange-import-record" key={record.id}>
-        <h4>{record.label}</h4><p>{kindLabel(record)} · {providerNames[record.provider]}</p>
+        <h4>{record.label}</h4><p>{kindLabel(record)} · Read only</p>
         <RecordContents record={record} />
         {record.kind === 'watch-address' && <>
           <button className="button-secondary" type="button" disabled={busy} onClick={() => void refreshWatch(record)}>
