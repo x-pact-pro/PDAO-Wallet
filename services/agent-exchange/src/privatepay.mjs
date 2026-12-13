@@ -140,6 +140,7 @@ async function privatePayPdaoQuote(config, input, amount, { requireWallet = fals
     selected: true,
     status: "verified",
     mint: config.pdaoMint,
+    decimals: balance.decimals,
     wallet: payer,
     observed_balance_usd: balanceUsd,
     min_hold_usd: Number(config.privatePayPdaoMinHoldUsd),
@@ -161,6 +162,16 @@ function pdaoFeeParts(feeBaseUnits) {
   return { burn: String(burn), treasury: String(total - burn), total: String(total) };
 }
 
+function assertPdaoFeeMatchesQuote(input, quotedFeeBaseUnits) {
+  const supplied = input.pdao_fee_base_units;
+  if (supplied !== undefined && String(supplied).trim() !== String(quotedFeeBaseUnits))
+    throw Object.assign(new Error("PDAO fee quote changed; request fresh PrivatePAY requirements before building the fee transaction"), {
+      statusCode: 409,
+      code: "PRIVATEPAY_PDAO_FEE_QUOTE_MISMATCH",
+    });
+  return pdaoFeeParts(quotedFeeBaseUnits);
+}
+
 export async function buildPrivatePayPdaoFeeTransaction(config, input = {}) {
   const payer = String(input.payer || input.wallet || "").trim();
   if (!SOLANA_ADDRESS.test(payer)) throw Object.assign(new Error("payer must be a valid Solana address"), { statusCode: 400, code: "PRIVATEPAY_PDAO_WALLET_REQUIRED" });
@@ -168,12 +179,14 @@ export async function buildPrivatePayPdaoFeeTransaction(config, input = {}) {
   const pdao = await privatePayPdaoQuote(config, { ...input, payer, pdao_benefits: true }, amount, { requireWallet: true });
   if (pdao.selected !== true || !pdao.fee_base_units)
     throw Object.assign(new Error("PDAO benefits are not enabled for this payment"), { statusCode: 400, code: "PRIVATEPAY_PDAO_BENEFITS_NOT_SELECTED" });
-  const parts = pdaoFeeParts(input.pdao_fee_base_units || pdao.fee_base_units);
+  const parts = assertPdaoFeeMatchesQuote(input, pdao.fee_base_units);
   const payerKey = new PublicKey(payer);
   const mint = new PublicKey(config.pdaoMint);
   const treasury = new PublicKey(config.privatePayPdaoTreasury || config.treasury);
   const source = getAssociatedTokenAddressSync(mint, payerKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
-  const destination = getAssociatedTokenAddressSync(mint, treasury, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+  // The configured treasury may be a program-derived address. SPL associated
+  // token accounts support off-curve owners; only the payer must be a wallet.
+  const destination = getAssociatedTokenAddressSync(mint, treasury, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
   const latest = await readRpc(config, "getLatestBlockhash", [{ commitment: "finalized" }]);
   const transaction = new Transaction({ recentBlockhash: latest.result.value.blockhash, feePayer: payerKey });
   transaction.add(
@@ -210,7 +223,7 @@ export async function verifyPrivatePayPdaoFee(config, input = {}) {
   if (pdao.selected !== true || !pdao.fee_base_units)
     throw Object.assign(new Error("PDAO benefits are not enabled for this payment"), { statusCode: 400, code: "PRIVATEPAY_PDAO_BENEFITS_NOT_SELECTED" });
   const parts = pdaoFeeParts(input.pdao_fee_base_units || pdao.fee_base_units);
-  const expectedDestination = getAssociatedTokenAddressSync(new PublicKey(config.pdaoMint), new PublicKey(config.privatePayPdaoTreasury || config.treasury), false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID).toBase58();
+  const expectedDestination = getAssociatedTokenAddressSync(new PublicKey(config.pdaoMint), new PublicKey(config.privatePayPdaoTreasury || config.treasury), true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID).toBase58();
   const response = await readRpc(config, "getTransaction", [signature, { commitment: "finalized", encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }]);
   const transaction = response.result;
   if (!transaction || transaction.meta?.err) throw Object.assign(new Error("PDAO fee transaction is not finalized successfully"), { statusCode: 402, code: "PRIVATEPAY_PDAO_FEE_NOT_FINALIZED" });
