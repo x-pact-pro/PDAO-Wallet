@@ -1,4 +1,4 @@
-import { PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
+import { Connection, PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { ed25519 } from '@noble/curves/ed25519'
 import bs58 from 'bs58'
@@ -9,6 +9,7 @@ import {
 } from './evmFees'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermission'
+import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc'
 export type NativeChain = 'solana' | 'evm'
@@ -20,6 +21,7 @@ export type WalletRpcTokenGetter = (options: { authorizationParams: { audience: 
 const maxU64 = (1n << 64n) - 1n
 const maxWord = (1n << 256n) - 1n
 const confirmed = { commitment: 'confirmed' }
+export const SOLANA_MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const evmChainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237', arc: '0x13b2' }
 export const ARC_USDC_ADDRESS = '0x3600000000000000000000000000000000000000'
 const ARC_USDC_SYSTEM_EMITTER = '0xfffffffffffffffffffffffffffffffffffffffe'
@@ -171,7 +173,7 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
   }
 
   async function requireSolanaMainnet(endpoint: string, signal?: AbortSignal) {
-    if (await call(endpoint, 'getGenesisHash', [], signal) !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') {
+    if (await call(endpoint, 'getGenesisHash', [], signal) !== SOLANA_MAINNET_GENESIS_HASH) {
       throw new Error('The Solana RPC is not on Mainnet.')
     }
   }
@@ -224,7 +226,7 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
 /** Prefer the server-held Alchemy credential when a Wallet API session is available.
  *  The public nodes remain a read/send fallback for signed-out users; no provider key is sent to the browser.
  */
-export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, request: typeof fetch = fetch): NativeRpc {
+export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, request: typeof fetch = fetch): NativeRpc & { solanaConnection(): Connection } {
   const routedRequest: typeof fetch = async (input, init) => {
     const endpoint = String(input)
     if (!endpoint.startsWith('pdao-alchemy://')) return request(input, init)
@@ -265,7 +267,7 @@ export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, requ
     robinhood: [globalThis.window?.PDAO_CONFIG?.publicRpc.robinhoodRpc ?? 'https://rpc.mainnet.chain.robinhood.com', 'https://rpc.mainnet.chain.robinhood.com'],
     arc: [globalThis.window?.PDAO_CONFIG?.publicRpc.arcRpc ?? 'https://rpc.mainnet.arc.io'],
   } as const
-  return createNativeRpc({
+  const nativeRpc = createNativeRpc({
     solana: ['pdao-alchemy://solana/mainnet', 'https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
     evm: ['pdao-alchemy://evm/1', ...evmFallbacks.ethereum],
     evmByNetwork: {
@@ -276,6 +278,29 @@ export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, requ
       arc: ['pdao-alchemy://evm/5042', ...evmFallbacks.arc],
     },
   }, routedRequest)
+  return {
+    ...nativeRpc,
+    /** A Solana Connection that tries the authenticated Alchemy route first, then the configured public fallbacks. */
+    solanaConnection(): Connection {
+      return new Connection(solanaMainnetRpcUrl, {
+        commitment: 'confirmed',
+        disableRetryOnRateLimit: true,
+        fetch: async (input, init) => {
+          try {
+            const response = await routedRequest('pdao-alchemy://solana/mainnet', init)
+            if (!response.ok) throw new Error('The Alchemy route is unavailable.')
+            const body: unknown = await response.clone().json()
+            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.hasOwn(body, 'error')) {
+              throw new Error('The Alchemy route returned an RPC error.')
+            }
+            return response
+          } catch {
+            return request(input, init)
+          }
+        },
+      })
+    },
+  }
 }
 
 export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint }>

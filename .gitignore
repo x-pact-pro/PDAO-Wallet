@@ -4,6 +4,9 @@ dist
 dist-chrome/
 dist-firefox/
 /android/app/src/main/assets/
+!/android/app/src/main/assets/
+/android/app/src/main/assets/*
+!/android/app/src/main/assets/pdao-dapp-provider.js
 platforms/android/.gradle/
 platforms/android/**/build/
 platforms/android/app/src/main/assets/
