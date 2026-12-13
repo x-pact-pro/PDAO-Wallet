@@ -2,9 +2,9 @@
 
 ## Candidate package
 
-The current unified owner-QA Firefox XPI is
-`release-artifacts/owner-qa/unified/1.0.609-4073a37/firefox-mv3.xpi`.
-Its SHA-256 is recorded in the candidate's `SHA256SUMS`. This branch-only
+The current source-matched Firefox XPI is
+`release-artifacts/owner-qa/firefox/1.0.612-e98a5dd/PDAO-Wallet-Firefox-1.0.612.xpi`.
+Its SHA-256 is recorded in the candidate's `SHA256SUMS`. This source-matched
 candidate is unsigned by Mozilla and is not a production update.
 
 The candidate has passed the repository Firefox provider gate, SPR asset
@@ -13,7 +13,7 @@ is not performed by the local package step.
 
 ## Mozilla lint review
 
-Firefox candidate `1.0.609` passed Mozilla's `addons-linter` 7.18.0 with
+Firefox candidate `1.0.612` passed Mozilla's `addons-linter` 7.18.0 with
 **0 errors and 18 warnings**, using the data-consent validator enabled:
 
 ```sh
@@ -29,9 +29,9 @@ report separately shows 0 errors and 0 warnings in its Security, Extension,
 Localization, and Compatibility test panels.
 
 AMO accepts Firefox add-on packages (`.xpi` or `.zip`), not Android `.apk` or
-`.aab` files. For candidate `1.0.609`, upload
-`release-artifacts/owner-qa/unified/1.0.609-4073a37/firefox-mv3.xpi`; do not
-select `PDAO-Wallet-Android-QA-1.0.609.apk`.
+`.aab` files. For candidate `1.0.612`, upload
+`release-artifacts/owner-qa/firefox/1.0.612-e98a5dd/PDAO-Wallet-Firefox-1.0.612.xpi`; do not
+select an Android package.
 
 - The manifest warning is the custom CSP for the SPR prover's isolated sandbox.
   Its CSP denies network access and allows only a hash-pinned bootstrap script,
@@ -78,8 +78,8 @@ On 13 December 2026, AMO validation reported **Duplicate add-on ID found** for
 `PDAO-Wallet-Firefox-1.0.604.xpi`. That XPI has one manifest and the stable
 Gecko ID `pdaowallet-firefox-v2@pdaowallet.com`; do not change the ID to work
 around the message, because it would break this listing's update identity.
-Firefox candidate `1.0.609` supersedes `1.0.604` and is the current package
-for the owner-QA/submission gate. Upload it from the existing PDAO Wallet
+Firefox candidate `1.0.612` supersedes `1.0.604` and is the current
+source-matched package for the submission gate. Upload it from the existing PDAO Wallet
 listing's **Manage Status and Versions → Add New Version** page, not from
 **Submit a New Add-on**. If AMO still reports the duplicate on that existing
 listing's version page, capture the full validation report and verify the
