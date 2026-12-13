@@ -269,7 +269,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       {serviceId && attempt && <button type="button" className="text-action" onClick={() => { setServiceId(''); setServiceInput('') }}>View previous checkout</button>}
       {merchantError && <div className="wallet-needed"><span>Could not verify the marketplace merchant.</span><button type="button" className="text-action" onClick={() => setMerchantCheck(previous => previous + 1)}>Retry merchant lookup</button></div>}
       {(localError || (!serviceId && state.error)) && <div className="form-error payment-user-error" role="alert">
-        <p>{paymentUserError(localError || state.error)}</p><details><summary>More information</summary><code>{localError || state.error}</code></details>
+        <p>{paymentUserError(localError || state.error)}</p>
       </div>}
       {!serviceId && attempt && <div className="quote-result" aria-live="polite">
         <div className="quote-result-heading">Previous protected checkout</div>

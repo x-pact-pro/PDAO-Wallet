@@ -11,9 +11,8 @@ import type { WalletRecord } from './lib/walletVault'
 export type PrivatePayBalanceProps = { owner?: PaymentOwner; localPayer?: WalletRecord; externalPayer?: BalanceWallet }
 
 const client = createPrivatePayBalanceClient()
-const rawErrorText = (reason: unknown) => reason instanceof Error ? reason.message : 'Unknown balance error.'
 function balanceErrorText(reason: unknown) {
-  const message = rawErrorText(reason)
+  const message = reason instanceof Error ? reason.message : ''
   if (/401|403|login|challenge|signature|unauthori[sz]ed|forbidden/i.test(message))
     return 'We couldn’t read this protected balance. Check that the selected wallet is the one that holds it, then try again. No payment was sent.'
   if (/timeout|network|fetch|502|503|unavailable/i.test(message))
@@ -47,7 +46,6 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
   const [signature, setSignature] = useState(review?.signature ?? '')
   const [status, setStatus] = useState<Awaited<ReturnType<typeof client.fundingStatus>>>()
   const [error, setError] = useState('')
-  const [errorDetails, setErrorDetails] = useState('')
   const [busy, setBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
   useLayoutEffect(() => () => active.current?.abort(), [])
@@ -65,7 +63,6 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
   async function checkOriginal() {
     if (active.current) return
     setError('')
-    setErrorDetails('')
     setStatus(undefined)
     const request = new AbortController()
     active.current = request
@@ -76,10 +73,9 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
       setSignature(original)
       const outcome = await client.fundingStatus(original, request.signal)
       if (!request.signal.aborted) setStatus(outcome)
-    } catch (reason) {
+    } catch {
       if (!request.signal.aborted) {
         setError('We couldn’t check that funding transaction. Confirm the transaction ID and try again.')
-        setErrorDetails(rawErrorText(reason))
       }
     } finally {
       if (!request.signal.aborted) setBusy(false)
@@ -87,7 +83,7 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
     }
   }
 
-  const clear = () => { remember(); setSignature(''); setStatus(undefined); setError(''); setErrorDetails(''); setAmount('') }
+  const clear = () => { remember(); setSignature(''); setStatus(undefined); setError(''); setAmount('') }
   return <details className="payment-step">
     <summary>{review ? `Finish checking protected USDC${review.amount ? ` · ${review.amount} USDC` : ''}` : 'Set up or add protected USDC'}</summary>
     {!review && <>
@@ -99,7 +95,6 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
       {reviewedAmount && <a className="button-secondary" href={privatePayFundingUrl} target="_blank" rel="noopener noreferrer" onClick={event => {
         remember({ amount: reviewedAmount, signature: '' })
         setError('')
-        setErrorDetails('')
         openInNativeBrowser(event, () => setError('The Exchange could not be opened. Return to setup if you did not submit a deposit.'))
       }}>Continue to funding</a>}
     </>}
@@ -116,7 +111,7 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
       failed: 'This transaction finalized with an error. Check your protected balance before deciding whether to fund again.',
       finalized: 'This transaction finalized on Solana Mainnet. Read the protected balance separately to verify the amount available.',
     }[status]}</p>}
-    {error && <div role="alert" className="form-error privatepay-user-error"><p>{error}</p>{errorDetails && <details><summary>Technical details</summary><code>{errorDetails}</code></details>}</div>}
+    {error && <div role="alert" className="form-error privatepay-user-error"><p>{error}</p></div>}
     {review?.signature && !busy && status !== 'finalized' && status !== 'failed' && <button type="button" className="text-action"
       onClick={() => { remember({ amount: review.amount, signature: '' }); setStatus(undefined); setError('') }}>Correct the entered signature</button>}
     {review && !busy && (!review.signature || status === 'finalized' || status === 'failed') &&
@@ -127,7 +122,6 @@ function Funding({ scope, local }: { scope: string; local: boolean }) {
 function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBalanceProps & { scope: string }) {
   const [amount, setAmount] = useState<string>()
   const [error, setError] = useState('')
-  const [errorDetails, setErrorDetails] = useState('')
   const [busy, setBusy] = useState(false)
   const [balanceOpen, setBalanceOpen] = useState(false)
   const active = useRef<AbortController | null>(null)
@@ -139,7 +133,7 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
     if (!owner || !canRead || active.current) return
     const request = new AbortController()
     active.current = request
-    setBusy(true); setError(''); setErrorDetails('')
+    setBusy(true); setError('')
     const unlockPhrase = passphrase
     setPassphrase('')
     try {
@@ -156,7 +150,6 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
     } catch (reason) {
       if (!request.signal.aborted) {
         setError(balanceErrorText(reason))
-        setErrorDetails(rawErrorText(reason))
       }
     } finally {
       if (!request.signal.aborted) setBusy(false)
@@ -175,7 +168,7 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
       {busy ? 'Reading balance…' : amount !== undefined ? 'Refresh balance' : 'Read balance'}
     </button>
     {amount !== undefined && <p role="status">Available protected balance: <strong>{amount} USDC</strong></p>}
-    {error && <div role="alert" className="form-error privatepay-user-error"><p>{error}</p>{errorDetails && <details><summary>Technical details</summary><code>{errorDetails}</code></details>}</div>}
+    {error && <div role="alert" className="form-error privatepay-user-error"><p>{error}</p></div>}
     {owner && (error || !canRead) && <details className="privatepay-balance-help">
       <summary>Need help with your balance?</summary>
       <p>If this wallet is available in your browser, connect the same address on MagicBlock One. Open <strong>Payment</strong>, select <strong>USDC</strong>, and read <strong>Shielded</strong> under <strong>You send</strong>.</p>
