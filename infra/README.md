@@ -104,12 +104,19 @@ Do not add a permissive default route. The CloudFormation handler runtime is
 Node.js 24; keep it aligned with the deployed Lambda runtime policy.
 
 The Descope API Resource for this gateway has already been created. Its URI
-must match the stack output `AgentApiUrl`, and it must include
-`agent.identity.read`, `bots.config.read`, and `bots.config.write`. The latter
-two scopes and their client policies are not configured yet, so bot routes must
-remain inaccessible until Descope issues a matching scoped token. Before
-enabling an agent client, verify its access policy grants only the intended
-machine clients and use an AWS API Gateway-compatible JWT template. The project issuer is
+must match the stack output `AgentApiUrl`. The currently verified production
+Resource is version 3 and contains `agent.identity.read`, `bots.config.read`,
+and `bots.config.write`. There are no Inbound Apps or policy rules yet, so no
+client can receive those bot scopes. Create a confidential Inbound App using
+the Client Credentials grant for each agent. Associate only this Resource and
+grant only the needed bot read/write permissions. Each client must keep its secret on a trusted server;
+never run Client Credentials from the browser or ship its secret to an app.
+Keep the bot routes unavailable until positive and negative scoped-token tests
+prove the read/write boundary.
+The current Bots UI still stores preferences locally; it does not claim remote
+Descope-protected settings. Before enabling an agent client, verify its policy
+and use an API Gateway-compatible JWT template.
+The project issuer is
 `https://api.descope.com/<project-id>`. Do not weaken the authorizer or accept
 the Descope project ID as a substitute audience. A configured resource alone
 does not prove client authorization or a working token flow.

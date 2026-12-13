@@ -29,7 +29,7 @@ The previous hosted release on Amplify job **137** used commit `6f6768e527b7970e
 
 ## Checks for the candidate in this manifest
 
-The Chrome Web Store candidate declares `1.0.1`. Android declares `0.1.2` with version code `3`. Before store submission, check the actual published version and signing identity in each publisher account. Debug APK signing and developer-loaded Chrome tests have their own evidence.
+Use the candidate's `release-manifest.json` as the source-build identity, then read the Chrome `manifest.json`, Android package manifest and Firefox XPI manifest to confirm each artifact's declared version and identifier. Compare those values with the existing publisher listing before submission; a candidate artifact does not prove that a store accepted or published it. Debug APK signing and developer-loaded browser tests are separate from store signing and publication.
 
 - Open a saved trade, native send or payment link in a fresh guest session. Check that its network, payer selection, amount, recipient or merchant request survive navigation into the matching desk. Try a malformed link and confirm the user sees which draft must be corrected. Exercise both zero-address recipients before native send approval.
 - Open a new market swap. Check the displayed tolerance of 0.5% and choose 0% explicitly for a strict order. Verify the exact floor and fees. A refused setup or cleanup instruction should identify the instruction before bank simulation. A price-floor failure should identify the price issue. A fresh quote requires an explicit action and retains the selected terms.

@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { formatUsdPrice } from './lib/formatPrice'
-import { isOfficialCircleUsdc } from './lib/officialStablecoins'
+import { getOfficialAsset } from './lib/officialAssets'
 import { effectiveMarket, freshMarketTime, marketChangeHints, marketHoldingUsd, marketStatusLabel, readMarketPrices, type Market } from './lib/marketPrices'
 import { useMarketWatchlist, type MarketWatchlist } from './lib/marketWatchlist'
 import { TokenArtwork, TokenDiscovery, type TokenSwapHandoff } from './TokenDiscovery'
@@ -1282,23 +1282,26 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
           if (!group.length) return null
           return <section key={`${streamed}:${priced}`} className="portfolio-token-group" aria-label={streamed ? 'Streamflow balances' : priced ? 'Priced wallet tokens' : 'Unpriced wallet tokens'}>
             <h3>{streamed ? (priced ? 'Streamflow balances' : 'Unpriced Streamflow balances') : (priced ? 'Priced tokens' : 'Unpriced tokens')}</h3>
-            {group.map(token => <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
+            {group.map(token => {
+              const officialAsset = getOfficialAsset(token.network, token.contract)
+              return <details className="portfolio-token" key={`${token.network}:${token.owner}:${token.contract}:${token.streamflow ? 'streamflow' : 'wallet'}`}>
               <summary><span className="portfolio-token-identity"><TokenArtwork image={token.image} label={token.symbol ?? token.name} address={token.contract} /><span>
                 <span className="portfolio-token-name"><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b>
                   {token.symbol && token.name && <span className="portfolio-token-symbol">{token.symbol}</span>}
-                  {isOfficialCircleUsdc(token.network, token.contract) && <span className="portfolio-official-badge" title="Official Circle USDC contract" aria-label="Official Circle USDC"><ShieldCheck size={13} aria-hidden="true" />Official</span>}
+                  {officialAsset && <span className="portfolio-official-badge" title={`Official ${officialAsset.authority} ${officialAsset.symbol} address`} aria-label={`Official ${officialAsset.authority} ${officialAsset.symbol}`}><ShieldCheck size={13} aria-hidden="true" />Official</span>}
                 </span><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small>
               </span></span>
                 <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? `${portfolioPriceProviderLabel(token.marketPrice.provider)} price is stale` : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
               <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}{token.decimals !== null && <><dt>Decimals</dt><dd>{token.decimals}</dd></>}
-                {isOfficialCircleUsdc(token.network, token.contract) && <><dt>Issuer</dt><dd>Circle · official USDC address</dd></>}
+                {officialAsset && <><dt>Official asset</dt><dd>{officialAsset.authority} · {officialAsset.symbol}</dd></>}
                 <dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
                 {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
                 <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
                 {token.marketPrice && <><dt>USD per token</dt><dd>{portfolioPriceProviderLabel(token.marketPrice.provider)} · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
-            </details>)}
+            </details>
+            })}
           </section>
         }))}
         {addressKey && loadingTokens && <p className="portfolio-read-note">Reading token balances…</p>}
