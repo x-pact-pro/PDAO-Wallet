@@ -86,6 +86,7 @@ assert.equal((await invoke('GET', '/v1/bots')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', '/v1/bots/sk_live_12345678/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', `/v1/bots/${'a'.repeat(64)}/settings`, { scope: 'bots.config.read' })).statusCode, 400)
+assert.equal((await invoke('GET', '/v1/bots/main/files/sk_live_12345678.json', { scope: 'bots.config.read' })).statusCode, 400)
 
 let response = await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: validSettings })
 assert.equal(response.statusCode, 201)
