@@ -1,7 +1,14 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
+const qaInstall = process.env.PDAO_ANDROID_QA_INSTALL === 'true'
+const qaPackage = process.env.PDAO_ANDROID_QA_PACKAGE
+
+if (qaInstall && qaPackage !== 'com.pdaowallet.qa') {
+  throw new Error('Android QA builds must use the isolated com.pdaowallet.qa package ID.')
+}
+
 const config: CapacitorConfig = {
-  appId: 'com.pdaowallet',
+  appId: qaInstall ? qaPackage : 'com.pdaowallet',
   appName: 'PDAO Wallet',
   webDir: 'dist',
   android: {
