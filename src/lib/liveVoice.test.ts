@@ -351,14 +351,17 @@ it.each(['ask', 'bot'] as const)('sends an immutable exact reviewed quote only i
   await flush()
   const socket = f.sockets[0]
   socket.open()
-  expect(JSON.parse(socket.frames[0] as string)).toEqual({
+  const startFrame = JSON.parse(socket.frames[0] as string)
+  expect(startFrame).toEqual({
     type: 'start', role, language: 'en-US', captions: false, quote: expected,
   })
   const [url, request] = f.fetch.mock.calls[0] as unknown as [string, RequestInit]
   expect(url).toBe(origin + '/v1/voice/tickets')
   expect(request.body).toBeUndefined()
   expect(JSON.stringify([f.fetch.mock.calls, socket.url, socket.protocols])).not.toContain(expected.reference)
-  expect(socket.frames.join('')).not.toMatch(/DO_NOT_SEND|999/)
+  expect(startFrame.quote).not.toHaveProperty('wallet')
+  expect(startFrame.quote).not.toHaveProperty('signedTransaction')
+  expect(socket.frames.join('')).not.toMatch(/DO_NOT_SEND_(?:ACCOUNT|BYTES)/)
   run.control.abort()
   expect((await run.outcome).ok).toBe(true)
 })
