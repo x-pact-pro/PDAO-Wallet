@@ -84,6 +84,8 @@ assert.equal((await invoke('GET', '/v1/agent/identity')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/agent/identity', { scope: 'agent.identity.read' })).statusCode, 200)
 assert.equal((await invoke('GET', '/v1/bots')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.config.read' })).statusCode, 400)
+assert.equal((await invoke('GET', '/v1/bots/sk_live_12345678/settings', { scope: 'bots.config.read' })).statusCode, 400)
+assert.equal((await invoke('GET', `/v1/bots/${'a'.repeat(64)}/settings`, { scope: 'bots.config.read' })).statusCode, 400)
 
 let response = await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: validSettings })
 assert.equal(response.statusCode, 201)
@@ -98,6 +100,7 @@ assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.confi
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, tokens: 'sk_live_example-secret-value' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, dailyBudget: '-1' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, teamBots: [{ ...validSettings.teamBots[0], enabled: 'true' }] } })).statusCode, 400)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, teamBots: [{ ...validSettings.teamBots[0], id: 'sk_live_12345678' }] } })).statusCode, 400)
 
 const fileContent = { name: 'Risk bot', network: 'Base', strategy: 'Risk review', tokens: 'ETH, USDC', maxOrder: '10' }
 response = await invoke('PUT', '/v1/bots/main/files/profile.json', { scope: 'bots.config.write', body: { content: fileContent } })

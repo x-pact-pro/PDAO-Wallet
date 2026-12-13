@@ -116,9 +116,11 @@ Resources:
           const numericLimits = { maxOrder: 1000000, dailyBudget: 1000000, slippage: 10000, stopLoss: 1000, takeProfit: 1000 };
           const jsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
           const reply = (statusCode, value) => ({ statusCode, headers: jsonHeaders, body: value === undefined ? '' : JSON.stringify(value) });
-          const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+          const secretShape = /-----BEGIN [A-Z ]*(?:PRIVATE|SECRET) KEY-----|(?:^|[\s,;=])(?:api[_-]?key|private[_-]?key|secret|mnemonic|seed|password|access[_-]?token)\s*[:=]|(?:^|[\s,;=])(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9_-]{8,}(?:$|[\s,;])|^(?:0x)?[a-f0-9]{64}$|^[1-9A-HJ-NP-Za-km-z]{64,88}$/i;
+          const hasSecretShape = (value) => typeof value === 'string' && secretShape.test(value.trim());
+          const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) && !hasSecretShape(value);
           const validFile = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}\.json$/.test(value) && !value.includes('..');
-          const safeText = (value, maximum) => typeof value === 'string' && value.length <= maximum && !/[\u0000-\u001f]/.test(value) && !/-----BEGIN [A-Z ]*(?:PRIVATE|SECRET) KEY-----|(?:^|[\s,;=])(?:api[_-]?key|private[_-]?key|secret|mnemonic|seed|password|access[_-]?token)\s*[:=]|(?:^|[\s,;=])(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9_-]{8,}(?:$|[\s,;])|^(?:0x)?[a-f0-9]{64}$|^[1-9A-HJ-NP-Za-km-z]{64,88}$/i.test(value.trim());
+          const safeText = (value, maximum) => typeof value === 'string' && value.length <= maximum && !/[\u0000-\u001f]/.test(value) && !hasSecretShape(value);
           const decodePathValue = (value) => { try { return decodeURIComponent(value); } catch { return false; } };
           function decodeCursor(event, prefix) {
             const token = event.queryStringParameters?.cursor;
@@ -160,7 +162,7 @@ Resources:
                 const ids = new Set();
                 for (const bot of entry) {
                   if (!bot || typeof bot !== 'object' || Array.isArray(bot) || Object.keys(bot).some((field) => !teamFields.has(field))) return 'A team bot entry has unsupported fields.';
-                  if (typeof bot.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(bot.id) || ids.has(bot.id)) return 'A team bot identifier is invalid or repeated.';
+                  if (!validId(bot.id) || ids.has(bot.id)) return 'A team bot identifier is invalid or repeated.';
                   ids.add(bot.id);
                   for (const field of ['name', 'role', 'strategy', 'scope']) if (!safeText(bot[field], 120)) return 'A team bot text value is invalid.';
                   if (typeof bot.enabled !== 'boolean' || (bot.routeId !== undefined && !safeText(bot.routeId, 160))) return 'A team bot route setting is invalid.';
