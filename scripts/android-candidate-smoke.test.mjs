@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
   isWalletActivity, nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
+
+test('passes the isolated QA package ID through the offline emulator namespace', () => {
+  const workflow = readFileSync(fileURLToPath(new URL('../.github/workflows/ci.yml', import.meta.url)), 'utf8')
+  assert.ok(/"PDAO_ANDROID_QA_PACKAGE=\$PDAO_ANDROID_QA_PACKAGE" \\\n\s+bash scripts\/android-candidate-smoke\.sh run/.test(workflow),
+    'the isolated emulator must receive the package ID used to build and install the QA APK')
+})
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
 const focus = 'Window{b5f04af u0 com.pdaowallet/com.pdaowallet.MainActivity}'

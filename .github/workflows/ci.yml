@@ -387,6 +387,7 @@ jobs:
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
+            "PDAO_ANDROID_QA_PACKAGE=$PDAO_ANDROID_QA_PACKAGE" \
             bash scripts/android-candidate-smoke.sh run
           {
             echo '### Offline Android candidate smoke'
