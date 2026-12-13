@@ -40,6 +40,8 @@ The scoped bot-management routes are `GET /v1/bots`, `GET|PUT|DELETE /v1/bots/{b
 
 The store accepts only allowlisted policy/team-bot fields and small JSON configuration documents. It is not a bot-secret vault: credential fields and common secret-shaped values are rejected, but no content filter catches every possible secret. Never send API keys, signing keys, recovery phrases, or credentials in these requests. Existing wallet-side bot preferences and the encrypted local secret vault are unchanged; the wallet UI is not yet connected to these agent API routes. These routes do not trade or submit payments.
 
+Bot and file collection reads return at most 200 entries per page. When a response includes `nextCursor`, pass it as the `cursor` query parameter on the next request. The server reconstructs the DynamoDB partition key from the authenticated agent subject and rejects cursors outside the requested bot/file prefix; a cursor is only a pagination marker, not an authorization token.
+
 The source template requires `bots.config.read` and `bots.config.write`, but the production Descope Resource and machine-client policies still need those scopes configured. Until a scoped client token is accepted and tested, the bot endpoints must remain unavailable and the UI must not claim they are secured by Descope. The AWS stack change also remains pending until its reviewed change set is applied.
 
 To activate authorized agents:

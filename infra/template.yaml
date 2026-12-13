@@ -120,6 +120,22 @@ Resources:
           const validFile = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}\.json$/.test(value) && !value.includes('..');
           const safeText = (value, maximum) => typeof value === 'string' && value.length <= maximum && !/[\u0000-\u001f]/.test(value) && !/-----BEGIN [A-Z ]*(?:PRIVATE|SECRET) KEY-----|(?:^|[\s,;=])(?:api[_-]?key|private[_-]?key|secret|mnemonic|seed|password|access[_-]?token)\s*[:=]|(?:^|[\s,;=])(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9_-]{8,}(?:$|[\s,;])|^(?:0x)?[a-f0-9]{64}$|^[1-9A-HJ-NP-Za-km-z]{64,88}$/i.test(value.trim());
           const decodePathValue = (value) => { try { return decodeURIComponent(value); } catch { return false; } };
+          function decodeCursor(event, prefix) {
+            const token = event.queryStringParameters?.cursor;
+            if (token === undefined) return { key: null, error: null };
+            if (typeof token !== 'string' || token.length < 1 || token.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(token)) return { key: null, error: 'The page cursor is invalid.' };
+            try {
+              const decoded = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+              if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) || Object.keys(decoded).length !== 1 || typeof decoded.resourceKey !== 'string' || decoded.resourceKey.length > 512 || !decoded.resourceKey.startsWith(prefix)) return { key: null, error: 'The page cursor is invalid.' };
+              return { key: { resourceKey: { S: decoded.resourceKey } }, error: null };
+            } catch { return { key: null, error: 'The page cursor is invalid.' }; }
+          }
+          function encodeCursor(lastKey, prefix) {
+            if (!lastKey) return null;
+            const resourceKey = lastKey.resourceKey?.S;
+            if (typeof resourceKey !== 'string' || !resourceKey.startsWith(prefix)) throw new Error('Invalid DynamoDB pagination key.');
+            return Buffer.from(JSON.stringify({ resourceKey })).toString('base64url');
+          }
           function parseBody(event, maxBytes = 32768) {
             const contentType = event.headers?.['content-type'] ?? event.headers?.['Content-Type'] ?? '';
             if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return { unsupported: true };
@@ -198,9 +214,13 @@ Resources:
             if (!tableName) return reply(503, { error: 'Bot configuration storage is unavailable.' });
             try {
               if (method === 'GET' && path === '/v1/bots') {
-                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: 'BOT#' } }, Limit: 200, ConsistentRead: true }));
+                const prefix = 'BOT#';
+                const cursor = decodeCursor(event, prefix);
+                if (cursor.error) return reply(400, { error: cursor.error });
+                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: prefix } }, Limit: 200, ConsistentRead: true, ...(cursor.key ? { ExclusiveStartKey: { agentSub: { S: claims.sub }, ...cursor.key } } : {}) }));
                 const resources = (result.Items ?? []).map((item) => ({ key: item.resourceKey.S, updatedAt: item.updatedAt?.S ?? null }));
-                return reply(200, { resources, truncated: Boolean(result.LastEvaluatedKey) });
+                const nextCursor = encodeCursor(result.LastEvaluatedKey, prefix);
+                return reply(200, { resources, truncated: Boolean(nextCursor), ...(nextCursor ? { nextCursor } : {}) });
               }
               if (!botId) return reply(404, { error: 'Not found.' });
               const settingsRoute = path.endsWith('/settings');
@@ -226,9 +246,13 @@ Resources:
                 return reply(201, { botId, saved: true });
               }
               if (fileCollectionRoute && method === 'GET') {
-                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: `${itemKey(botId, 'FILE')}#` } }, Limit: 200, ConsistentRead: true }));
+                const prefix = `${itemKey(botId, 'FILE')}#`;
+                const cursor = decodeCursor(event, prefix);
+                if (cursor.error) return reply(400, { error: cursor.error });
+                const result = await db.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'agentSub = :agent AND begins_with(resourceKey, :prefix)', ExpressionAttributeValues: { ':agent': { S: claims.sub }, ':prefix': { S: prefix } }, Limit: 200, ConsistentRead: true, ...(cursor.key ? { ExclusiveStartKey: { agentSub: { S: claims.sub }, ...cursor.key } } : {}) }));
                 const files = (result.Items ?? []).map((item) => ({ name: item.resourceKey.S.slice(`${itemKey(botId, 'FILE')}#`.length), updatedAt: item.updatedAt?.S ?? null }));
-                return reply(200, { botId, files, truncated: Boolean(result.LastEvaluatedKey) });
+                const nextCursor = encodeCursor(result.LastEvaluatedKey, prefix);
+                return reply(200, { botId, files, truncated: Boolean(nextCursor), ...(nextCursor ? { nextCursor } : {}) });
               }
               if (fileRoute) {
                 const key = itemKey(botId, `FILE#${fileName}`);

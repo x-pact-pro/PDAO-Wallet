@@ -25,8 +25,15 @@ class DynamoDBClient {
     if (command instanceof QueryCommand) {
       const agentSub = input.ExpressionAttributeValues[':agent'].S
       const prefix = input.ExpressionAttributeValues[':prefix'].S
-      const Items = [...rows.values()].filter(item => item.agentSub.S === agentSub && item.resourceKey.S.startsWith(prefix)).slice(0, input.Limit)
-      return { Items, ...(rows.size > Items.length ? { LastEvaluatedKey: { marker: true } } : {}) }
+      const matching = [...rows.values()]
+        .filter(item => item.agentSub.S === agentSub && item.resourceKey.S.startsWith(prefix))
+        .sort((left, right) => left.resourceKey.S.localeCompare(right.resourceKey.S))
+      const cursor = input.ExclusiveStartKey?.resourceKey?.S
+      const remaining = cursor ? matching.filter(item => item.resourceKey.S > cursor) : matching
+      const Items = remaining.slice(0, input.Limit)
+      const hasMore = Items.length < remaining.length
+      const LastEvaluatedKey = hasMore ? { agentSub: { S: agentSub }, resourceKey: Items.at(-1).resourceKey } : undefined
+      return { Items, ...(LastEvaluatedKey ? { LastEvaluatedKey } : {}) }
     }
     throw new Error('Unexpected DynamoDB command')
   }
@@ -48,11 +55,12 @@ const sandbox = {
 }
 vm.runInNewContext(source.join('\n'), sandbox)
 const handler = sandbox.exports.handler
-const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body, headers = { 'content-type': 'application/json' } } = {}) => handler({
+const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body, headers = { 'content-type': 'application/json' }, queryStringParameters } = {}) => handler({
   rawPath,
   headers,
   body: body === undefined ? undefined : JSON.stringify(body),
   isBase64Encoded: false,
+  queryStringParameters,
   requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, scope } } } },
 })
 const json = result => JSON.parse(result.body)
@@ -84,6 +92,7 @@ response = await invoke('GET', '/v1/bots/main/settings', { scope: 'bots.config.r
 assert.equal(response.statusCode, 200)
 assert.deepEqual(JSON.parse(JSON.stringify(json(response).settings)), validSettings)
 assert.equal((await invoke('GET', '/v1/bots/main/settings', { agent: 'agent-two', scope: 'bots.config.read' })).statusCode, 404)
+assert.equal((await invoke('GET', '/v1/bots', { scope: 'bots.config.read', queryStringParameters: { cursor: 'eyJvd25lciI6Im90aGVyIn0' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.read', body: validSettings })).statusCode, 403)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, apiKey: 'not-accepted' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, tokens: 'sk_live_example-secret-value' } })).statusCode, 400)
@@ -106,6 +115,42 @@ assert.equal((await invoke('DELETE', '/v1/bots/main/files/profile.json', { scope
 assert.equal((await invoke('GET', '/v1/bots/main/files/profile.json', { scope: 'bots.config.read' })).statusCode, 404)
 assert.equal((await invoke('DELETE', '/v1/bots/main/settings', { scope: 'bots.config.write' })).statusCode, 204)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { name: 'x'.repeat(33000) } })).statusCode, 413)
+
+for (let index = 0; index < 201; index++) {
+  const fileName = `page-${String(index).padStart(3, '0')}.json`
+  await invoke('PUT', `/v1/bots/main/files/${fileName}`, { scope: 'bots.config.write', body: { content: fileContent } })
+  const botId = `bot-${String(index).padStart(3, '0')}`
+  await invoke('PUT', `/v1/bots/${botId}/settings`, { scope: 'bots.config.write', body: validSettings })
+}
+response = await invoke('GET', '/v1/bots/main/files', { scope: 'bots.config.read' })
+assert.equal(response.statusCode, 200)
+const firstFilePage = json(response)
+assert.equal(firstFilePage.files.length, 200)
+assert.equal(firstFilePage.truncated, true)
+assert.equal(typeof firstFilePage.nextCursor, 'string')
+response = await invoke('GET', '/v1/bots/main/files', { scope: 'bots.config.read', queryStringParameters: { cursor: firstFilePage.nextCursor } })
+assert.equal(response.statusCode, 200)
+assert.equal(json(response).files.length, 1)
+assert.equal(json(response).truncated, false)
+assert.equal(json(response).nextCursor, undefined)
+
+response = await invoke('GET', '/v1/bots', { scope: 'bots.config.read' })
+assert.equal(response.statusCode, 200)
+const firstBotPage = json(response)
+assert.equal(firstBotPage.resources.length, 200)
+assert.equal(firstBotPage.truncated, true)
+let allResources = [...firstBotPage.resources]
+let nextBotCursor = firstBotPage.nextCursor
+while (nextBotCursor) {
+  response = await invoke('GET', '/v1/bots', { scope: 'bots.config.read', queryStringParameters: { cursor: nextBotCursor } })
+  assert.equal(response.statusCode, 200)
+  const nextPage = json(response)
+  allResources.push(...nextPage.resources)
+  nextBotCursor = nextPage.nextCursor
+  assert.ok(allResources.length <= 402, 'pagination terminates without duplicate or looping pages')
+}
+assert.equal(allResources.length, 402)
+assert.equal(new Set(allResources.map(resource => resource.key)).size, 402)
 
 for (const [route, scope] of [
   ['RouteKey: GET /v1/bots', 'bots.config.read'],

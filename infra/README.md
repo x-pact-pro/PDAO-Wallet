@@ -90,6 +90,9 @@ The bot API accepts only validated settings and JSON configuration files up to
 secret-shaped values, but no content filter can identify every possible secret.
 Never put API keys, bot signing secrets, private keys, recovery phrases, or
 vault contents in this store; the wallet's encrypted local vault remains separate.
+Collection reads return up to 200 entries with a `nextCursor` when more data is
+available; send that value as the next request's `cursor` query parameter. The
+server binds the continuation key to the authenticated subject and route prefix.
 The current Bots UI still saves its preferences locally and is not yet a client
 of these remote routes.
 
