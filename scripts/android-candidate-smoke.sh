@@ -20,6 +20,7 @@ case "${1:-}" in
     python3 scripts/android_web_assets.py "$apk" "$package" "${3:-dist}"
     ;;
   run)
+    trap 'status=$?; echo "Android smoke command failed at line $LINENO (exit $status)." >&2' ERR
     # The dummy interface has only an unroutable IPv6 /128 for the emulator's
     # localhost modem. Reject real network adapters and any default egress route.
     interfaces="$(ip -o link show | awk -F ': ' '{ print $2 }' | paste -sd , -)"
@@ -67,13 +68,17 @@ case "${1:-}" in
     sleep 15
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
+    echo 'Installing the isolated QA wallet package'
     adb install "$apk"
     adb shell pm path "$package" | grep -q '^package:'
+    echo 'QA package is installed'
     adb logcat -b crash -c
     adb shell am force-stop "$package"
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
+    echo 'Resolving the registered wallet launcher activity'
     activity="$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)"
+    echo "Resolved QA launcher activity: $activity"
     case "$activity" in
       "$package/.MainActivity"|"$package/$package.MainActivity"|"$package/com.pdaowallet.MainActivity") ;;
       *) echo "Unexpected Android launcher activity for $package" >&2; exit 1 ;;
