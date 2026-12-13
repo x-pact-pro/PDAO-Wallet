@@ -15,7 +15,6 @@ function runAdb(args, timeout) {
   }
 }
 const adb = (...args) => runAdb(args, 25_000)
-const nativeGuestTimeout = 75_000
 const failures = []
 let socket
 let disconnect
