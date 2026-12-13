@@ -32,18 +32,26 @@ The existing Stockholm Agent Exchange API owns its route contract. Public catalo
 
 ## Resource-server contract and rollout
 
-The CloudFormation source is `infra/template.yaml`. The initial route set has no unauthenticated agent operation. API Gateway's native JWT authorizer checks the Descope issuer, signature, expiry, and audience; route-level `AuthorizationScopes` requires each route's permission. The identity route is a validation/introspection endpoint only; team-bot trade execution and paid job execution are not implemented by this route.
+The CloudFormation source is `infra/template.yaml`. API Gateway's native JWT authorizer checks the Descope issuer, signature, expiry, and audience; route-level `AuthorizationScopes` requires each route's permission. The identity route is a validation/introspection endpoint. The source now defines a separate bot-configuration API, but it does not authorize trading or paid job execution.
+
+### Bot configuration boundary
+
+The scoped bot-management routes are `GET /v1/bots`, `GET|PUT|DELETE /v1/bots/{botId}/settings`, and `GET|PUT|DELETE /v1/bots/{botId}/files/{fileName}` (JSON files only). Reads require `bots.config.read`; writes and deletes require `bots.config.write`. The Lambda repeats the scope check and partitions every DynamoDB row by the verified Descope `sub`, so one agent cannot address another agent's settings by changing a bot ID.
+
+The store accepts only allowlisted policy/team-bot fields and small JSON configuration documents. It is not a bot-secret vault: credential fields and common secret-shaped values are rejected, but no content filter catches every possible secret. Never send API keys, signing keys, recovery phrases, or credentials in these requests. Existing wallet-side bot preferences and the encrypted local secret vault are unchanged; the wallet UI is not yet connected to these agent API routes. These routes do not trade or submit payments.
+
+The source template requires `bots.config.read` and `bots.config.write`, but the production Descope Resource and machine-client policies still need those scopes configured. Until a scoped client token is accepted and tested, the bot endpoints must remain unavailable and the UI must not claim they are secured by Descope. The AWS stack change also remains pending until its reviewed change set is applied.
 
 To activate authorized agents:
 
-1. Create a Descope API Resource named `PDAO Wallet Agent Gateway`, with URI exactly `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com` and scope `agent.identity.read`.
-2. Associate only approved agent clients with that Resource and grant the identity scope through Descope policies. The project currently has no agentic clients; keep any client secret in AWS Secrets Manager and never ship it to the SPA, Chrome extension, or Android bundle.
-3. Configure the Descope AWS API Gateway JWT template if required, then verify that Descope issues tokens with the gateway URI in `aud` and `agent.identity.read` in `scope`.
-4. Verify rejection for missing, expired, malformed, wrong-audience, and insufficient-scope tokens, and acceptance for an authorized short-lived token. Check `azp` where client restriction is required.
-5. Add audited, scoped agent endpoints as each capability is implemented. Do not make a Descope bearer token a substitute for a user's explicit wallet signature, a fresh x402 quote, payment authorization, or settlement receipt.
-6. Keep audit records free of bearer tokens, private keys, and recovery phrases. Only then enable `descope.enabled` and use “secured by Descope” branding.
+1. Keep the Resource URI exactly `https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com` and include `agent.identity.read`, `bots.config.read`, and `bots.config.write`.
+2. Associate only approved agent clients with that Resource and grant bot scopes through explicit Descope policies. The project currently has no agentic clients; keep any client secret in AWS Secrets Manager and never ship it to the SPA, Chrome extension, or Android bundle.
+3. Configure the Descope AWS API Gateway JWT template if required, then verify tokens use the gateway URI in `aud` and carry only the intended scope in `scope`.
+4. Verify rejection for missing, expired, malformed, wrong-audience, and insufficient-scope tokens, and acceptance for an authorized short-lived bot-config token. Check `azp` where client restriction is required.
+5. Never use a Descope bearer token as a substitute for a user's explicit wallet signature, a fresh x402 quote, payment authorization, or settlement receipt. Keep public catalog, trade execution, and PrivatePAY authorization on their existing separate paths.
+6. Keep audit records free of bearer tokens, private keys, and recovery phrases. Only display “secured by Descope” for bot management after the API deployment and scoped-token acceptance/rejection checks pass. Do not enable Descope for human wallet sign-in.
 
-The SPA, extension, and Android app use the same gateway audience and server-side policy; none can enforce authorization locally or embed a client secret. The existing Stockholm Agent Exchange and PrivatePAY routes retain their contracts and were not modified.
+The current SPA, extension, and Android app do not call the bot-management gateway. Any future client must use the same gateway audience and server-side policy; it cannot enforce authorization locally or embed a client secret. The existing Stockholm Agent Exchange and PrivatePAY routes retain their contracts and were not modified.
 
 ## Branding and provider disclosures
 
