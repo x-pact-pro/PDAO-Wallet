@@ -6,9 +6,11 @@ wallets” action inspects the active dApp and reads public addresses only. The 
 PDAO to active dApp” action injects an EIP-6963 / EIP-1193 provider into the
 selected top-level document after the user grants optional script and RPC-host
 access. Site connection is approved in an extension-owned screen; each direct
-native EVM transfer has its own review and signature. Contract calls, message
-signing, chain switching, and Solana provider injection are not supported by this
-provider slice.
+native EVM transfer has its own review and signature. Solana dApps can discover
+PDAO through Wallet Standard and request a separately reviewed message or
+legacy/v0 transaction signature. PDAO returns that signature to the requesting
+dApp and does not broadcast Solana transactions. EVM contract calls, EVM message
+signing, chain switching, and unsupported networks fail closed.
 
 Build: `npm run typecheck && npm run build:chrome`.
 Load `dist-chrome` using Chrome's Load unpacked button. The toolbar action opens
@@ -19,6 +21,11 @@ discards pending approvals. No site receives wallet keys or recovery material.
 Browser-wallet discovery still uses Chrome's temporary `activeTab` grant plus
 optional scripting permission.
 
+Automated provider tests and CI do not replace a real external dApp/device
+check. Before publication, verify discovery, connect/reject/disconnect,
+signature review, page navigation, tab closure, and service-worker restart with
+a disposable wallet and a non-funded test account.
+
 ## Identity configuration
 
 This build pins the unpacked extension ID to
@@ -27,8 +34,8 @@ This build pins the unpacked extension ID to
 `chrome-extension://abaojepdpaahppmjjiaclbpldkccpide` in the existing Auth0 SPA
 application. Do not use wildcard callbacks. Keep the matching signing key at
 `/home/x-pact/.config/privateDAO/chrome-wallet/extension-signing-key.pem`; never
-commit it. A Chrome Web Store upload may assign a different ID and require its
-own exact Auth0 entries.
+commit it. The unpacked development build uses its own ID and matching Auth0
+callback; the published store item retains its existing ID when updating.
 
 The published Chrome Web Store item uses ID
 `ckjgdmmkajjebofnmjmpfjlibkhpfdgh`. Its callback is
@@ -46,5 +53,7 @@ Expired API authorization requires signing in again. Secrets are never passed
 through extension messages or stored in Chrome sync storage.
 
 Outstanding: loaded-extension authentication, WebAuthn, account creation/import,
-and transaction review on a live Chrome profile. A successful build alone does
-not establish these behaviors.
+and external dApp connection/signature acceptance on a live Chrome profile. The
+store package builder removes the development manifest key; the Chrome Web
+Store item ID remains `ckjgdmmkajjebofnmjmpfjlibkhpfdgh`. A successful build
+alone does not establish these behaviors.
