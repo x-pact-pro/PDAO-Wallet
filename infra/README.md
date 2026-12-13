@@ -93,6 +93,8 @@ vault contents in this store; the wallet's encrypted local vault remains separat
 Collection reads return up to 200 entries with a `nextCursor` when more data is
 available; send that value as the next request's `cursor` query parameter. The
 server binds the continuation key to the authenticated subject and route prefix.
+The `$default` API Gateway stage caps the gateway at 20 requests per second with
+a burst limit of 40 to bound storage and Lambda consumption.
 The current Bots UI still saves its preferences locally and is not yet a client
 of these remote routes.
 

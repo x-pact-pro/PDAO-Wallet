@@ -403,6 +403,9 @@ Resources:
       ApiId: !Ref AgentApi
       StageName: '$default'
       AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
 
   AgentInvokePermission:
     Type: AWS::Lambda::Permission

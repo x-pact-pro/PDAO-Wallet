@@ -169,6 +169,7 @@ for (const [route, scope] of [
 assert.match(template, /DeletionPolicy: Retain\s+UpdateReplacePolicy: Retain\s+Properties:\s+TableName: pdao-wallet-agent-bot-config/)
 assert.match(template, /PointInTimeRecoveryEnabled: true/)
 assert.match(template, /DeletionProtectionEnabled: true/)
+assert.match(template, /AgentStage:[\s\S]*?DefaultRouteSettings:\s+ThrottlingBurstLimit: 40\s+ThrottlingRateLimit: 20/)
 assert.match(template, /AllowMethods:[\s\S]*?- PUT[\s\S]*?- DELETE/)
 
 console.log('Descope bot-config authorization, validation, isolation and storage-boundary checks passed.')
