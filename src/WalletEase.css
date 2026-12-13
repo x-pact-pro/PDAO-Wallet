@@ -100,11 +100,6 @@
 .privatepay-balance-help > summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; }
 .privatepay-balance-help > p { line-height: 1.55; }
 .privatepay-user-error p { margin: 0; font-size: 13px; line-height: 1.5; }
-.privatepay-user-error details { margin-top: 7px; }
-.privatepay-user-error summary,
-.send-error summary { min-height: 34px; width: fit-content; cursor: pointer; font-size: 11px; }
-.privatepay-user-error code,
-.send-error code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font: 11px/1.5 ui-monospace, monospace; }
 .send-review { gap: 11px; font-size: 13px; }
 .send-review-title { color: var(--text, #f3eef1); font-size: 16px; }
 .send-review details { border-top: 1px solid var(--line, rgba(255,255,255,.1)); }

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { deBridgeHandoff, displaySwapUnits, estimateCrossChain, makeSwapTerms, nativeAsset, oppositeChain, readCrossChainOrder,
   saveTrackedOrder, trackedOrders, type SwapChain, type SwapEstimate, type TrackedOrder } from './lib/crossChainSwap'
+import { bridgeUserMessage } from './lib/operationUserMessage'
 
 type Props = { accountScope: string; ethereumAddress?: string; solanaAddress?: string }
 export function CrossChainSwap(props: Props) {
   return <CrossChainForm key={JSON.stringify([props.accountScope, props.ethereumAddress, props.solanaAddress])} {...props} />
 }
-function message(error: unknown) { return error instanceof Error ? error.message : 'The provider could not complete this read.' }
+function message(error: unknown) { return bridgeUserMessage(error instanceof Error ? error.message : '') }
 function txLink(network: SwapChain, hash: string) {
   return (network === 'solana' ? 'https://solscan.io/tx/' : 'https://etherscan.io/tx/') + encodeURIComponent(hash)
 }

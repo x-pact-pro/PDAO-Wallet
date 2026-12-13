@@ -514,7 +514,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
     </form>
     {busy && <p role="status">{busy === 'quote' ? 'Fetching and inspecting quote…' : 'Checking the quote and waiting for wallet approval…'}</p>}
     {error && <div className="form-error swap-user-error" role="alert">
-      <p>{tradeUserMessage(error)}</p><details><summary>More information</summary><code>{error}</code></details>
+      <p>{tradeUserMessage(error)}</p>
     </div>}
     {approvedReview && <section className="pump-trade-summary" aria-label="Trade review">
       <PumpTradeQuoteDetails quote={approvedReview} expired={expired} />

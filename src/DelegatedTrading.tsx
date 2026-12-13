@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { formatUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
+import { delegatedTradeUserMessage } from './lib/operationUserMessage'
 import { ownerSigner } from './lib/localMandate'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationAsset, delegationScope, readDelegationApprovals,
@@ -256,7 +257,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
     setMessage('')
     try { await action(operation.abort.signal) }
     catch (error) {
-      if (!operation.abort.signal.aborted) setMessage(error instanceof Error ? error.message : 'Agent Exchange request failed.')
+      if (!operation.abort.signal.aborted) setMessage(delegatedTradeUserMessage(error instanceof Error ? error.message : 'Agent Exchange request failed.'))
     } finally {
       if (work.current === operation) {
         work.current = undefined
