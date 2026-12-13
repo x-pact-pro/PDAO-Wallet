@@ -435,6 +435,6 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
         <button className="button-secondary" onClick={() => void run(() => checkStatus(pending, recoveryHash.trim() || undefined))} disabled={busy || (!pending.reference && !recoveryHash.trim())}>Check transaction status</button>
       </>}
     </div>}
-    {(error || storageError) && <div className="send-error" role="alert"><p>{sendUserError(error || storageError)}</p><details><summary>Technical details</summary><code>{error || storageError}</code></details></div>}
+    {(error || storageError) && <div className="send-error" role="alert"><p>{sendUserError(error || storageError)}</p></div>}
   </section>
 }

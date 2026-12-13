@@ -52,7 +52,7 @@ export default function LiveVoiceControls({
         ? 'It also shares this quote for explanation; Talk cannot sign or send a transaction.'
         : 'Stop at any time.'}</p>}
     {snapshot.error && <p className="form-error" role="alert">
-      {snapshot.error.authorize && !onSignIn ? 'Sign-in for Talk is unavailable in this release.' : snapshot.error.message}
+      {snapshot.error.authorize && !onSignIn ? 'Sign-in for Talk is unavailable in this release.' : 'Talk couldn’t complete this request. Try again.'}
     </p>}
     <details className="live-voice-options">
       <summary>Voice options</summary>

@@ -37,10 +37,10 @@ export function privateJobUserMessage(value: string) {
   return 'We couldn’t continue this checkout. Check the saved job or try again.'
 }
 
-function PrivateJobMessage({ value }: { value: string }) {
+export function PrivateJobMessage({ value }: { value: string }) {
   return <div role="status" className="privatepay-user-error">
     <p>{privateJobUserMessage(value)}</p>
-    <details><summary>More information</summary><code>{value}</code></details>
+    <p>If this keeps happening, contact support and include the original job ID when available.</p>
   </div>
 }
 

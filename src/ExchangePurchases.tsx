@@ -13,6 +13,7 @@ import {
 } from './lib/exchangePurchase'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import type { WalletRecord } from './lib/walletVault'
+import { exchangeRequestUserMessage } from './lib/operationUserMessage'
 import { solanaFeeLabel } from './lib/solanaFeeLabel'
 
 type Props = {
@@ -152,7 +153,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
     catch (error) {
       if (!current.abort.signal.aborted) {
         if (error instanceof SellerCheckoutUnavailable) setSellerAvailable(false)
-        setMessage(error instanceof Error ? error.message : 'The Exchange request failed.')
+        setMessage(exchangeRequestUserMessage(error instanceof Error ? error.message : 'The Exchange request failed.'))
       }
     } finally {
       if (operation.current === current) {
