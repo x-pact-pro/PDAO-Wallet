@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
-  nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
+  isWalletActivity, nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
 // WindowManager values from private CI run 44976644214. The activity dump omitted the WebView.
@@ -16,6 +16,11 @@ const page = {
   type: 'page', id: 'page-1', url: 'https://localhost/',
   webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/page/page-1', description: JSON.stringify(view),
 }
+
+test('recognizes the production namespace inside the isolated Android QA application ID', () => {
+  assert.equal(isWalletActivity('com.pdaowallet.qa/com.pdaowallet.MainActivity', 'com.pdaowallet.qa'), true)
+  assert.equal(isWalletActivity('com.pdaowallet.qa/com.pdaowallet.OtherActivity', 'com.pdaowallet.qa'), false)
+})
 
 test('uses the visible native Chromium target rectangle inside the exact CI foreground window', () => {
   assert.equal(focusedWalletWindow(`  mCurrentFocus=${focus}\r\n`), focus)

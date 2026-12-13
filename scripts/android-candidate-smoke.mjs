@@ -79,8 +79,9 @@ async function evaluateWithin(fn, args, timeout) {
   return result.value
 }
 
-function isWalletActivity(component) {
-  return component === `${appId}/.MainActivity` || component === `${appId}/${appId}.MainActivity`
+export function isWalletActivity(component, packageId = appId) {
+  return component === `${packageId}/.MainActivity` || component === `${packageId}/${packageId}.MainActivity`
+    || component === `${packageId}/com.pdaowallet.MainActivity`
 }
 
 function focusedWindows(displayDump) {

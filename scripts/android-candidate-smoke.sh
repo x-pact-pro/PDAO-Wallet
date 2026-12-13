@@ -73,7 +73,12 @@ case "${1:-}" in
     adb shell am force-stop "$package"
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
-    launch="$(adb shell am start -W -S -n "$package/.MainActivity")"
+    activity="$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)"
+    case "$activity" in
+      "$package/.MainActivity"|"$package/$package.MainActivity"|"$package/com.pdaowallet.MainActivity") ;;
+      *) echo "Unexpected Android launcher activity for $package" >&2; exit 1 ;;
+    esac
+    launch="$(adb shell am start -W -S -n "$activity")"
     printf '%s\n' "$launch"
     grep -q 'Status: ok' <<<"$launch"
     focus_deadline=$((SECONDS + 60))
