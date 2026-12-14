@@ -421,7 +421,55 @@ async function externalServiceManifests() {
     currency: service.asset,
     access: service.free ? "free" : "paid",
     external: true,
+    service_link: `https://${config.domain}/api/registry/services/${encodeURIComponent(`external.${agent.id}.${service.id}`)}`,
   })));
+}
+
+async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
+  const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
+  if (!["direct", "privatepay"].includes(normalizedPaymentMode))
+    throw Object.assign(new Error("payment_mode must be direct or privatepay"), { statusCode: 400 });
+  if (service.free || !service.price)
+    throw Object.assign(new Error("A paid seller service is required for checkout"), { statusCode: 400 });
+  if (normalizedPaymentMode === "privatepay" && !privatePayStatus(config).enabled)
+    throw Object.assign(new Error("Keyed PrivatePAY v1 is not enabled for external seller checkout"), { statusCode: 503, code: "PRIVATEPAY_NOT_READY", privatepay_status: privatePayStatus(config) });
+
+  const registryAgent = await (await store()).get("Registry", service.seller_agent_id);
+  const payout = sellerPayout(service.payout || registryAgent?.payout || null);
+  if (!payout?.address || payout.address === config.treasury)
+    throw Object.assign(new Error("seller payout must be configured separately from the collection treasury"), { statusCode: 409 });
+
+  const policy = await marketplacePolicy();
+  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
+  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
+  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
+  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
+  const totalAmount = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
+  const baseUnits = (amount) => String(Math.round(amount * 1e6));
+  const ata = await treasuryTokenAccount(config);
+  const serviceLink = `https://${config.domain}/api/registry/services/${encodeURIComponent(service.id)}`;
+  const terms = {
+    service_link: serviceLink,
+    service_id: service.id,
+    title: service.title,
+    network: "solana-mainnet-beta",
+    currency: service.asset,
+    mint: config.usdcMint,
+    target_network: normalizeNetworkId(service.network),
+    seller: { agent_id: service.seller_agent_id, payout_address: payout.address },
+    treasury: { owner: config.treasury, token_account: ata },
+    pricing: {
+      seller_base_units: baseUnits(grossAmount),
+      platform_fee_base_units: baseUnits(platformFee),
+      processing_fee_base_units: baseUnits(processingFee),
+      privatepay_fee_base_units: baseUnits(privatePayFee),
+      total_base_units: baseUnits(totalAmount),
+    },
+    checkout: { method: "POST", path: "/api/external/jobs", payment_mode: normalizedPaymentMode },
+    input_schema: service.input_schema && typeof service.input_schema === "object" ? service.input_schema : { type: "object" },
+  };
+  const offer = { ...terms, terms_hash: digest(terms) };
+  return { service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer };
 }
 function redirect(location) {
   return { statusCode: 302, headers: { location, "cache-control": "no-store", "access-control-allow-origin": config.corsOrigin }, body: "" };
@@ -943,6 +991,7 @@ function openapi() {
     "/api/registry/register": { post: { operationId: "registerAgent", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/RegisterAgentRequest" } } } } } },
     "/api/registry/search": { get: { operationId: "searchAgents", parameters: [{ name: "q", in: "query", schema: { type: "string" } }] } },
     "/api/registry/services": { get: { operationId: "externalServices" } },
+    "/api/registry/services/{serviceId}": { get: { operationId: "externalServiceOffer", description: "Read the current published seller offer and its fee, recipient, and checkout terms. The terms hash must be echoed on checkout." } },
     "/api/external/jobs/idempotency": { get: { operationId: "externalDirectJobIdempotency", responses: { "200": { description: "External seller direct USDC keyed job creation capability" } } } },
     "/api/registry/agents/{agentId}/services": { patch: { operationId: "updateSellerServices" } },
     "/api/registry/agents/{agentId}/seller-readiness": { get: { operationId: "sellerReadiness" } },
@@ -968,8 +1017,9 @@ function openapi() {
                 properties: {
                   service_id: { type: "string" },
                   input: { type: "object" },
-                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "Use privatepay only when the reviewed PrivatePAY rail is explicitly enabled. The response includes the frozen commerce_pricing breakdown before signing." },
+                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "External seller checkout currently supports direct USDC only. Keyed PrivatePAY v1 for external sellers is disabled. The direct response includes the frozen commerce_pricing breakdown before signing." },
                   payer: { type: "string", description: "Solana payer address; required when using an idempotency key for a paid seller checkout." },
+                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Optional SHA-256 hash from the published seller offer. When supplied, creation fails if the seller price or recipients changed." },
                 },
                 additionalProperties: false,
               },
@@ -3257,6 +3307,9 @@ function errorResponse(error) {
     "JOB_CREATE_CONFLICT",
     "JOB_INVALID_IDEMPOTENCY_KEY",
     "JOB_IDEMPOTENCY_PAYER_REQUIRED",
+    "SERVICE_LINK_TERMS_CHANGED",
+    "INVALID_EXPECTED_TERMS_HASH",
+    "INVALID_SELLER_PAYER",
   ].includes(error?.code);
   return json(
     {
@@ -3389,7 +3442,7 @@ function privatePayBuyerPricing(job, quote, privatePayment, { seller = false, pa
 
 const privatePayIdempotencyKeyPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, access }) {
+function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, access, expectedTermsHash }) {
   return digest({
     version: 1,
     scope,
@@ -3397,6 +3450,7 @@ function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, acces
     input_hash: digest(input),
     payer: String(payer || "").trim(),
     access_hash: access ? digest(access) : null,
+    ...(expectedTermsHash ? { expected_terms_hash: expectedTermsHash } : {}),
   });
 }
 
@@ -3429,6 +3483,7 @@ function externalDirectPaymentIntent(job, quote) {
     commerce_pricing: quote.commerce_pricing,
     seller_agent_id: quote.seller_agent_id,
     seller_payout: quote.seller_payout,
+    ...(quote.expected_terms_hash ? { expected_terms_hash: quote.expected_terms_hash, expected_payer: quote.expected_payer } : {}),
     treasuryOwner: quote.treasuryOwner,
     treasuryTokenAccount: quote.treasuryTokenAccount,
     paymentReference: quote.paymentReference,
@@ -3639,7 +3694,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
 async function externalServiceById(serviceId) {
   return (await externalServiceManifests()).find((service) => service.id === serviceId);
 }
-async function createExternalJob(serviceId, input = {}, access = null, paymentMode = "direct", payer = "", idempotencyKey = "") {
+async function createExternalJob(serviceId, input = {}, access = null, paymentMode = "direct", payer = "", idempotencyKey = "", expectedTermsHash = "") {
   const service = await externalServiceById(serviceId);
   if (!service) throw Object.assign(new Error("unknown external service"), { statusCode: 404 });
   const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
@@ -3649,6 +3704,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     throw Object.assign(new Error("privatepay is available only for paid services"), { statusCode: 400 });
   if (normalizedPaymentMode === "privatepay" && !privatePayStatus(config).enabled)
     throw Object.assign(new Error("PrivatePAY is not ready for service payment"), { statusCode: 503, code: "PRIVATEPAY_NOT_READY", privatepay_status: privatePayStatus(config) });
+  const submittedTermsHash = String(expectedTermsHash || "").trim();
+  if (submittedTermsHash && !/^[a-f0-9]{64}$/.test(submittedTermsHash))
+    throw Object.assign(new Error("expected_terms_hash must be a SHA-256 hex digest"), { statusCode: 400, code: "INVALID_EXPECTED_TERMS_HASH" });
   const requestedKey = String(idempotencyKey || "").trim();
   if (requestedKey && normalizedPaymentMode !== "direct")
     throw Object.assign(new Error("External seller creation keys are supported for direct USDC checkout only"), { statusCode: 400 });
@@ -3657,9 +3715,18 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
   const payingWallet = String(payer || "").trim();
   if (requestedKey && service.price && !payingWallet)
     throw Object.assign(new Error("A Solana payer is required for recoverable seller checkout"), { statusCode: 400, code: "JOB_IDEMPOTENCY_PAYER_REQUIRED" });
+  if (submittedTermsHash && service.price && !payingWallet)
+    throw Object.assign(new Error("A Solana payer is required for a terms-bound seller checkout"), { statusCode: 400, code: "JOB_IDEMPOTENCY_PAYER_REQUIRED" });
+  if (submittedTermsHash && payingWallet) {
+    try {
+      if (!PublicKey.isOnCurve(new PublicKey(payingWallet).toBytes())) throw new Error("off-curve");
+    } catch {
+      throw Object.assign(new Error("payer must be a valid Solana wallet address"), { statusCode: 400, code: "INVALID_SELLER_PAYER" });
+    }
+  }
   const idempotencyScope = "external_direct";
   const idempotencyFingerprint = requestedKey
-    ? directJobIdempotencyFingerprint({ scope: idempotencyScope, serviceId, input, payer: payingWallet, access })
+    ? directJobIdempotencyFingerprint({ scope: idempotencyScope, serviceId, input, payer: payingWallet, access, expectedTermsHash: submittedTermsHash })
     : "";
   const storage = await store();
   const id = requestedKey ? directJobIdempotencyId(idempotencyScope, payingWallet, requestedKey) : `job_${randomUUID()}`;
@@ -3667,6 +3734,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     const existing = await storage.get("Jobs", id);
     if (existing) return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
   }
+  const offerSnapshot = service.free ? null : await externalSellerOfferSnapshot(service, normalizedPaymentMode);
+  if (submittedTermsHash && offerSnapshot?.offer.terms_hash !== submittedTermsHash)
+    throw Object.assign(new Error("The registered seller terms changed. Review the service link again."), { statusCode: 409, code: "SERVICE_LINK_TERMS_CHANGED" });
   // Holder rewards apply only to eligible first-party services. Third-party
   // seller tools remain quote-first and are never covered by holder credit.
   const pdaoEntitlement = null;
@@ -3687,6 +3757,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     payment_network: "solana-mainnet-beta",
     payment_asset: service.asset,
     target_network: normalizeNetworkId(service.network),
+    ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}),
     ...(requestedKey ? {
       direct_idempotency_version: 1,
       direct_idempotency_scope: idempotencyScope,
@@ -3703,19 +3774,12 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
   }
   if (service.free || holderAccess) return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
-  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
-  const policy = await marketplacePolicy();
-  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
-  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
-  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
+  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig } = offerSnapshot;
   // The provider price is paid to the provider. Marketplace and route fees
   // are added to the buyer total instead of silently reducing payout.
   const sellerNet = grossAmount;
-  const ata = await treasuryTokenAccount(config);
-  const sellerPayoutConfig = service.payout || (await storage.get("Registry", service.seller_agent_id))?.payout || null;
-  if (!sellerPayoutConfig?.address) throw Object.assign(new Error("seller payout is not configured"), { statusCode: 409 });
-  const buyerTotal = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
-  const quote = { created_at: now(), quote_id: `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: buyerTotal, amountAtomic: Math.round(buyerTotal * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig };
+  const quote = { created_at: now(), quote_id: `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
+    ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}) };
   quote.settlement_route = normalizedPaymentMode === "privatepay" ? "privatepay-x402" : "solana-direct";
   quote.magicblock_fee_amount = 0;
   quote.magicblock_fee_status = "not_applicable";
@@ -6853,7 +6917,7 @@ async function handle(e) {
   if (method === "POST" && path === "/api/checkout/batch")
     return json(await createBatchJob(body.items));
   if (method === "POST" && path === "/api/external/jobs")
-    return json(await createExternalJob(body.service_id, body.input || {}, body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key")), 201);
+    return json(await createExternalJob(body.service_id, body.input || {}, body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key"), body.expected_terms_hash || ""), 201);
   const externalPayment = path.match(/^\/api\/external\/jobs\/([^/]+)\/payment$/);
   if (method === "POST" && externalPayment) {
     const result = await submitExternalPayment(decodeURIComponent(externalPayment[1]), body);
@@ -6890,6 +6954,19 @@ async function handle(e) {
   }
   if (method === "GET" && path === "/api/registry/services")
     return json({ services: await externalServiceManifests() });
+  const sellerOfferRoute = path.match(/^\/api\/registry\/services\/([^/]+)$/);
+  if (method === "GET" && sellerOfferRoute) {
+    let serviceId;
+    try {
+      serviceId = decodeURIComponent(sellerOfferRoute[1]);
+    } catch {
+      return json({ error: "invalid_service_id" }, 400);
+    }
+    const service = await externalServiceById(serviceId);
+    if (!service) return json({ error: "unknown_external_service" }, 404);
+    const offer = await externalSellerOfferSnapshot(service, e.queryStringParameters?.payment_mode || "direct");
+    return json(offer.offer);
+  }
   const sellerServices = path.match(/^\/api\/registry\/agents\/([^/]+)\/services$/);
   if (method === "PATCH" && sellerServices)
     return json(await updateSellerServices(decodeURIComponent(sellerServices[1]), body));

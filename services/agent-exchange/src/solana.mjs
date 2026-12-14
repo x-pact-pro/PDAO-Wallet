@@ -163,6 +163,19 @@ export async function verifyPayment(config, payment, quote) {
   const instructions = tx.transaction?.message?.instructions || [];
   if (!paymentReferenceMatches(instructions, quote.paymentReference))
     return { ok: false, reason: "payment reference does not match quote" };
+  const expectedPayer = String(quote.expected_payer || "").trim();
+  if (expectedPayer) {
+    const message = tx.transaction?.message || {};
+    const accountKeys = Array.isArray(message.accountKeys) ? message.accountKeys : [];
+    const requiredSignatures = Number(message.header?.numRequiredSignatures || 0);
+    const transactionSigners = accountKeys.flatMap((entry, index) => {
+      if (entry && typeof entry === "object")
+        return entry.signer === true ? [String(entry.pubkey || "").trim()] : [];
+      return index < requiredSignatures ? [String(entry || "").trim()] : [];
+    });
+    if (!transactionSigners.includes(expectedPayer))
+      return { ok: false, reason: "payment transaction is not signed by the quoted payer" };
+  }
   const expected = Number(quote.amountAtomic);
   if (quote.currency === "USDC") {
     const treasuryOwner = quote.treasuryOwner || quote.recipient;
@@ -191,6 +204,7 @@ export async function verifyPayment(config, payment, quote) {
   const distribution = Array.isArray(quote.distribution) ? quote.distribution : null;
   let match = false;
   let sourceInspectionTransient = false;
+  let sourcePayerMismatch = false;
   const transfers = [];
   for (const instruction of instructions) {
     // jsonParsed SPL `transfer` instructions do not include the token mint.
@@ -209,20 +223,25 @@ export async function verifyPayment(config, payment, quote) {
       if (Number(info.amount ?? info.tokenAmount?.amount) > 0) transfers.push({ destination: info.destination, amount: Number(info.amount ?? info.tokenAmount?.amount), mint: info.mint || null, source: info.source || null });
       if (distribution) continue;
       if (info.destination !== quote.treasuryTokenAccount || Number(info.amount ?? info.tokenAmount?.amount) !== expected) continue;
-      if (quote.mint && info.mint === quote.mint) match = true;
-      else if (quote.mint && info.mint) continue;
-      else if (info.source) {
+      if (quote.mint && info.mint && info.mint !== quote.mint) continue;
+      if (info.source && (expectedPayer || !info.mint)) {
         try {
           const sourceAccount = await readRpc(config, "getAccountInfo", [
             info.source,
             { encoding: "jsonParsed", commitment: "finalized" },
           ]);
-          match = sourceAccount.result?.value?.data?.parsed?.info?.mint === quote.mint;
+          const sourceInfo = sourceAccount.result?.value?.data?.parsed?.info;
+          if (expectedPayer && sourceInfo?.owner !== expectedPayer) {
+            sourcePayerMismatch = true;
+            continue;
+          }
+          match = sourceInfo?.mint === quote.mint;
         } catch (_error) {
           sourceInspectionTransient = true;
           match = false;
         }
-      }
+      } else if (expectedPayer) continue;
+      else if (info.mint === quote.mint) match = true;
     }
     if (match) break;
   }
@@ -235,6 +254,8 @@ export async function verifyPayment(config, payment, quote) {
   }
   if (!match && sourceInspectionTransient)
     return { ok: false, transient: true, reason: "payment is submitted; source token account verification is temporarily retrying" };
+  if (!match && sourcePayerMismatch)
+    return { ok: false, reason: "payment source account is not owned by the quoted payer" };
   return {
     ok: match && tx.meta?.err == null,
     slot: tx.slot,
