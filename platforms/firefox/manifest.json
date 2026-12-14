@@ -6,6 +6,7 @@
   "permissions": ["identity"],
   "host_permissions": [
     "https://auth.pdaowallet.com/*",
+    "https://pdaowallet.com/*",
     "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*",
     "https://agent.pdaowallet.com/*",
     "https://api.coingecko.com/*",
@@ -45,6 +46,16 @@
   "background": {
     "scripts": ["open-wallet.js"]
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pdaowallet.com/auth/callback*",
+        "https://pdaowallet.com/coinbase-import*"
+      ],
+      "js": ["auth-callback.js"],
+      "run_at": "document_start"
+    }
+  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "pdaowallet-firefox-v2@pdaowallet.com",

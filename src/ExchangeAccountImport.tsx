@@ -11,12 +11,12 @@ import {
 } from './lib/exchangeAccountImport'
 import {
   accountImportAttemptKey, createExchangeAccountClient, EXCHANGE_ACCOUNT_API, EXCHANGE_ACCOUNT_AUDIENCE,
-  COINBASE_CHROME_RETURN, COINBASE_FIREFOX_RETURN, COINBASE_NATIVE_RETURN, isAccountImportAttemptId,
+  COINBASE_CHROME_RETURN, COINBASE_FIREFOX_ANDROID_RETURN, COINBASE_FIREFOX_RETURN, COINBASE_NATIVE_RETURN, isAccountImportAttemptId,
   parseCoinbaseConsentMessage, parseCoinbaseConsentReturn, parseCoinbaseWebReturn,
   validateCoinbaseLaunch, type AccountImportAttempt,
 } from './lib/exchangeAccountClient'
 import type { PortfolioToken } from './lib/portfolio'
-import { extensionIdentityRuntime, isExtensionRuntime } from './lib/chromeAuth'
+import { extensionAuthRedirectUri, extensionIdentityRuntime, isExtensionRuntime, isFirefoxAndroidExtensionRuntime, openExtensionAuthUrl } from './lib/chromeAuth'
 import './ExchangeAccountImport.css'
 
 export type ExchangeAccountImportProps = {
@@ -129,7 +129,7 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
   const accountClient = () => createExchangeAccountClient({ accountScope,
     surface: Capacitor.isNativePlatform() ? 'android'
       : window.location.protocol === 'chrome-extension:' ? 'chrome'
-        : window.location.protocol === 'moz-extension:' ? 'firefox' : 'web',
+        : window.location.protocol === 'moz-extension:' ? isFirefoxAndroidExtensionRuntime() ? 'firefox-android' : 'firefox' : 'web',
     getIdentityToken: async signal => {
     const checkIdentity = () => {
       signal.throwIfAborted()
@@ -217,10 +217,19 @@ function ImportWorkspace({ accountScope, onImport, onClose, onSignIn, initialMod
         await Browser.open({ url })
       } else if (isExtensionRuntime()) {
         const runtime = extensionIdentityRuntime()
-        const expected = window.location.protocol === 'moz-extension:' ? COINBASE_FIREFOX_RETURN : COINBASE_CHROME_RETURN
-        if (runtime?.identity?.getRedirectURL('coinbase-import') !== expected)
+        const firefoxAndroid = isFirefoxAndroidExtensionRuntime()
+        const expected = window.location.protocol === 'moz-extension:'
+          ? firefoxAndroid ? COINBASE_FIREFOX_ANDROID_RETURN : COINBASE_FIREFOX_RETURN
+          : COINBASE_CHROME_RETURN
+        if (firefoxAndroid) {
+          if (extensionAuthRedirectUri('coinbase-import') !== expected)
+            throw new Error('The consent return does not match this wallet extension.')
+        } else if (runtime?.identity?.getRedirectURL('coinbase-import') !== expected) {
           throw new Error('The consent return does not match this wallet extension.')
-        const returned = await runtime.identity.launchWebAuthFlow({ url, interactive: true })
+        }
+        const returned = firefoxAndroid
+          ? await openExtensionAuthUrl(url, 'coinbase-import')
+          : await runtime!.identity!.launchWebAuthFlow({ url, interactive: true })
         const result = returned && parseCoinbaseConsentReturn(returned, expected)
         if (!result || result.attemptId !== attempt.attemptId) throw new Error('Coinbase consent was cancelled or returned an unexpected account import.')
         acceptConsent(result)

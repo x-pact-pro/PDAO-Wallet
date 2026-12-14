@@ -17,7 +17,7 @@ for (const filename of ['_redirects', 'service-worker.js', 'site.webmanifest']) 
   await rm(new URL(filename, output), { force: true })
 }
 await mkdir(output, { recursive: true })
-for (const filename of ['manifest.json', 'open-wallet.js']) {
+for (const filename of ['manifest.json', 'open-wallet.js', 'auth-callback.js']) {
   await copyFile(new URL(`../platforms/firefox/${filename}`, import.meta.url), new URL(filename, output))
 }
 const firefoxManifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'))
