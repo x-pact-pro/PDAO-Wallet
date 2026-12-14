@@ -18,7 +18,7 @@ The EVM bytecode can be deployed independently to the wallet's five supported EV
 
 The contract checks that allowlisted ERC-20 transfers change recipient balances by the exact requested amounts. That catches common transfer-tax behavior. Token contracts remain external code, so a future asset must be checked against its issuer and live bytecode before it is added to a later deployment's list.
 
-The EVM router does not handle Solana. The separate Solana payment route is a wallet-signed transaction with two native SOL or SPL `TransferChecked` instructions; it needs its own implementation and transaction-level tests before it is treated as ready. Token-2022 fee-bearing assets need a verified fee instruction and are not treated as ordinary SPL tokens.
+The EVM router does not handle Solana. A separate wallet-side transaction builder now exists in `src/lib/directSolanaPayment.ts`. It creates one atomic SOL split or a classic SPL split using two `TransferChecked` instructions, supports idempotent destination ATA creation, rounds the 10% fee up to the smallest unit, and verifies the payer signature against the exact reviewed message. Ten local transaction tests and the wallet typecheck pass. This helper is not yet wired to the payment UI or RPC review/submit/recovery path, so it does not enable a live checkout. It currently supports only native SOL and classic SPL tokens; Token-2022 remains disabled until its extensions and transfer-fee behavior can be inspected and represented in the review.
 
 ## Build and local tests
 
