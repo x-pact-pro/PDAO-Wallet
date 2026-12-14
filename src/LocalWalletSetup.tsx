@@ -17,6 +17,15 @@ export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonEleme
   { mode: 'export-key'; launcher: HTMLButtonElement; record: WalletRecord; chain: 'solana' | 'evm' } |
   { mode: 'export-phrase'; launcher: HTMLButtonElement; record: WalletRecord }
 
+export function SecretRevealStatus({ kind }: { kind: 'private-key' | 'recovery-phrase' }) {
+  const label = kind === 'private-key' ? 'Private key' : 'Recovery phrase'
+  return <p className="sr-only" role="status">{label} revealed for up to 30 seconds.</p>
+}
+
+export function SensitiveSecretRegion({ children }: { children: React.ReactNode }) {
+  return <div className="exported-key" aria-live="off">{children}</div>
+}
+
 export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   action: VaultAction
   onClose: () => void
@@ -239,14 +248,17 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
               onChange={event => setExportConfirmed(event.target.checked)} />
               <span>I understand that revealing this private key gives full control of this account.</span>
             </label>}
-            {exportedKey && <div className="exported-key" role="status">
+            {exportedKey && <>
+              <SecretRevealStatus kind="private-key" />
+              <SensitiveSecretRegion>
               <label className="modal-field">Private key<textarea readOnly value={exportedKey} rows={3} spellCheck={false} /></label>
               <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedKey)
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the key manually.'))}>
                 {copied ? 'Private key copied' : 'Copy private key'} <ArrowUpRight size={14} />
               </button>
               <p className="passphrase-hint">This key is hidden automatically after 30 seconds or when you close this dialog.</p>
-            </div>}
+              </SensitiveSecretRegion>
+            </>}
           </>}
           {flow === 'export-phrase' && <>
             <p className="modal-copy">Anyone who sees these words can recover and control this wallet. Reveal them only on a trusted device, and keep the backup offline.</p>
@@ -254,7 +266,9 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
               onChange={event => setExportConfirmed(event.target.checked)} />
               <span>I understand this recovery phrase gives full control of the wallet.</span>
             </label>}
-            {exportedPhrase && <div className="exported-key" role="status">
+            {exportedPhrase && <>
+              <SecretRevealStatus kind="recovery-phrase" />
+              <SensitiveSecretRegion>
               <label className="modal-field">Recovery phrase<textarea readOnly value={exportedPhrase} rows={3} spellCheck={false} /></label>
               <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedPhrase)
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the phrase manually.'))}>
@@ -267,7 +281,8 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
                 </button>
               </label>}
               <p className="passphrase-hint">Hidden automatically after 30 seconds or when you close this dialog.</p>
-            </div>}
+              </SensitiveSecretRegion>
+            </>}
           </>}
           <label className="modal-field">{flow === 'create' || flow === 'import' || flow === 'import-key' ? 'Vault passphrase' : 'Confirm vault passphrase'}<input type="password" value={passphrase}
             onChange={event => setPassphrase(event.target.value)} minLength={flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? undefined : 12}
