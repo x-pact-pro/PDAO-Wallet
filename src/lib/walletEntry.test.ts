@@ -48,6 +48,7 @@ describe('trade fragments', () => {
 describe('native send and payment fragments', () => {
   const recipient = '0x' + '1'.repeat(40)
   const link = 'https://pay.walletconnect.com/pay_test-123'
+  const pairingUri = `wc:${'a'.repeat(64)}@2?relay-protocol=irn&symKey=${'b'.repeat(64)}`
   it('passes only validated terms through to their mounted sections', () => {
     expect(readWalletEntry(`#wallet?to=${recipient}&amount=0.01&network=ethereum`))
       .toEqual({ kind: 'send', draft: { network: 'ethereum', to: recipient, amount: '0.01' } })
@@ -56,11 +57,17 @@ describe('native send and payment fragments', () => {
     expect(readWalletEntry('#payments?service=privatepay.x402&rail=privatepay'))
       .toEqual({ kind: 'payment', intent: { rail: 'privatepay', service: 'privatepay.x402' } })
   })
+  it('opens the wallet with a validated WalletConnect pairing URI', () => {
+    expect(readWalletEntry(`#wallet?wc_uri=${encodeURIComponent(pairingUri)}`))
+      .toEqual({ kind: 'walletconnect-pairing', uri: pairingUri })
+  })
   it.each([
     '#payments?rail=privatepay&service=unknown', '#payments?rail=privatepay&service=privatepay.x402&rail=privatepay',
     '#payments?rail=walletconnect&link=' + encodeURIComponent(link + '?amount=2'),
     '#payments?rail=walletconnect&link=' + encodeURIComponent('https://pay.walletconnect.com.example/pay_x'),
     `#wallet?network=ethereum&to=${recipient}&amount=1&to=${recipient}`, '#wallet?to=invalid',
+    '#wallet?wc_uri=' + encodeURIComponent('https://evil.example/wc'),
+    '#wallet?wc_uri=' + encodeURIComponent(pairingUri) + '&to=0x' + '1'.repeat(40),
   ])('does not open any action for %s', hash => {
     expect(readWalletEntry(hash)?.kind).toBe('invalid')
     expect(sectionFromHash(hash)).toBe(hash.split('?')[0].slice(1))
