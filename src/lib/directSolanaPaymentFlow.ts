@@ -50,6 +50,8 @@ export type DirectSolanaPending = Readonly<{
   createMerchantAta: boolean
   createTreasuryAta: boolean
   messageBase64: string
+  /** Exact already-approved wire transaction, retained only for same-signature rebroadcast. */
+  signedTransactionBase64?: string
   reference: string
   acknowledged: boolean
 }>
@@ -222,6 +224,7 @@ function validatePending(value: unknown): DirectSolanaPending {
   if (!Object.hasOwn(DIRECT_SOLANA_ASSETS, asset) || typeof row.id !== 'string' || row.id.length > 80 ||
       typeof row.payer !== 'string' || typeof row.merchant !== 'string' || row.treasury !== PDAO_SOLANA_DIRECT_PAYMENT_TREASURY ||
       typeof row.blockhash !== 'string' || typeof row.messageBase64 !== 'string' || row.messageBase64.length > 50_000 ||
+      (row.signedTransactionBase64 !== undefined && (typeof row.signedTransactionBase64 !== 'string' || row.signedTransactionBase64.length > 100_000)) ||
       typeof row.reference !== 'string' || typeof row.acknowledged !== 'boolean' ||
       typeof row.createMerchantAta !== 'boolean' || typeof row.createTreasuryAta !== 'boolean' ||
       !Number.isSafeInteger(row.lastValidBlockHeight) || row.lastValidBlockHeight < 0 ||
@@ -232,13 +235,27 @@ function validatePending(value: unknown): DirectSolanaPending {
   if (reference.length !== 64 || PublicKey.isOnCurve(new PublicKey(row.payer).toBytes()) === false) {
     throw new Error('The saved direct-payment status is invalid. Do not start another payment yet.')
   }
+  if (row.signedTransactionBase64 !== undefined) {
+    const signedWire = fromBase64(row.signedTransactionBase64)
+    let signed: Transaction
+    try { signed = Transaction.from(signedWire) }
+    catch (error) { throw new Error('The saved payment approval is invalid. Do not resubmit it.', { cause: error }) }
+    const signature = signed.signature
+    const message = signed.compileMessage().serialize()
+    if (!signature || bs58.encode(signature) !== row.reference || base64(message) !== row.messageBase64 ||
+        !ed25519.verify(signature, message, new PublicKey(row.payer).toBytes(), { zip215: false })) {
+      throw new Error('The saved payment approval does not match its reviewed transaction. Do not resubmit it.')
+    }
+  }
   return {
     id: row.id, payer: new PublicKey(row.payer).toBase58(), merchant: new PublicKey(row.merchant).toBase58(),
     treasury: row.treasury, asset, principal: row.principal, fee: row.fee, total: row.total,
     blockhash: new PublicKey(row.blockhash).toBase58(), lastValidBlockHeight: row.lastValidBlockHeight,
     networkFeeLamports: row.networkFeeLamports, rentLamports: row.rentLamports,
     createMerchantAta: row.createMerchantAta === true, createTreasuryAta: row.createTreasuryAta === true,
-    messageBase64: row.messageBase64, reference: row.reference, acknowledged: row.acknowledged,
+    messageBase64: row.messageBase64,
+    ...(typeof row.signedTransactionBase64 === 'string' ? { signedTransactionBase64: row.signedTransactionBase64 } : {}),
+    reference: row.reference, acknowledged: row.acknowledged,
   }
 }
 export function readDirectSolanaPending(storage: DirectSolanaStorage): DirectSolanaPending | null {
@@ -285,7 +302,7 @@ export async function submitDirectSolanaPayment(input: {
     lastValidBlockHeight: review.lastValidBlockHeight, networkFeeLamports: review.networkFeeLamports.toString(),
     rentLamports: review.rentLamports.toString(), createMerchantAta: review.createMerchantAta,
     createTreasuryAta: review.createTreasuryAta,
-    messageBase64: review.transfer.messageBase64, reference, acknowledged: false,
+    messageBase64: review.transfer.messageBase64, signedTransactionBase64: base64(signedWire), reference, acknowledged: false,
   })
   persistPending(storage, pending)
   onPending(pending)
@@ -297,6 +314,56 @@ export async function submitDirectSolanaPayment(input: {
   persistPending(storage, submitted)
   onPending(submitted)
   return submitted
+}
+
+/** Re-broadcast the exact signed transaction after an uncertain RPC acknowledgement.
+ *  It never creates a new signature, and it refuses to resend after the blockhash expires.
+ */
+export async function retryDirectSolanaPayment(input: {
+  rpc: NativeRpc
+  storage: DirectSolanaStorage
+  pendingInput: DirectSolanaPending
+  onPending: (pending: DirectSolanaPending) => void
+}) {
+  const { rpc, storage, pendingInput, onPending } = input
+  const pending = validatePending(pendingInput)
+  if (!pending.signedTransactionBase64) throw new Error('This saved payment cannot be resent. Check its status before taking another action.')
+  const current = readDirectSolanaPending(storage)
+  if (current?.id !== pending.id || current.reference !== pending.reference ||
+      current.signedTransactionBase64 !== pending.signedTransactionBase64) {
+    throw new Error('The saved payment changed. Check its status before taking another action.')
+  }
+
+  const observation = await observeDirectSolanaPayment(rpc, pending)
+  if (observation.status !== 'pending') {
+    persistDirectSolanaObservation(storage, observation)
+    const saved = readDirectSolanaPending(storage)
+    return saved ? { ...observation, pending: saved } : observation
+  }
+  const blockhashValid = await rpc.readSolanaTransfer('isBlockhashValid', [pending.blockhash, { commitment: 'confirmed' }], value => {
+    const result = contextual(value)
+    if (typeof result !== 'boolean') throw new Error('Solana could not verify whether the saved payment can still be sent.')
+    return result
+  })
+  if (!blockhashValid) throw new Error('The saved payment expired. Check its status; it cannot be resent.')
+
+  const asset = assetDescriptor(pending.asset)
+  const transfer = await buildDirectSolanaPayment({ payer: pending.payer, merchant: pending.merchant,
+    principal: BigInt(pending.principal), blockhash: pending.blockhash, asset,
+    createMerchantAta: pending.createMerchantAta, createTreasuryAta: pending.createTreasuryAta })
+  const nativeReview = await directPaymentNativeReview(transfer, pending.lastValidBlockHeight)
+  const send = await rpc.broadcaster(nativeReview)
+  const returned = await send(pending.signedTransactionBase64)
+  if (returned !== pending.reference) throw new Error('Solana returned a different signature. Keep checking the saved payment status.')
+
+  const latest = readDirectSolanaPending(storage)
+  if (latest?.id !== pending.id || latest.reference !== pending.reference) {
+    throw new Error('The saved payment changed while it was being sent. Check its status before taking another action.')
+  }
+  const submitted = Object.freeze({ ...latest, acknowledged: true })
+  persistPending(storage, submitted)
+  onPending(submitted)
+  return { pending: submitted, status: 'pending' as const }
 }
 
 function tokenAmount(rows: unknown, accountIndex: number, owner: string, mint: string): bigint | null {
@@ -404,6 +471,10 @@ export async function observeDirectSolanaPayment(rpc: NativeRpc, pendingInput: D
 export function persistDirectSolanaObservation(storage: DirectSolanaStorage, observation: DirectSolanaObservation) {
   const current = readDirectSolanaPending(storage)
   if (current?.id !== observation.pending.id || current.reference !== observation.pending.reference) return false
-  if (current.acknowledged !== observation.pending.acknowledged) persistPending(storage, observation.pending)
+  const terminal = observation.status === 'confirmed' || observation.status === 'failed' || observation.status === 'expired-unverified'
+  if (current.acknowledged !== observation.pending.acknowledged || (terminal && current.signedTransactionBase64)) {
+    const { signedTransactionBase64: _discarded, ...withoutWire } = observation.pending
+    persistPending(storage, terminal ? withoutWire : observation.pending)
+  }
   return true
 }

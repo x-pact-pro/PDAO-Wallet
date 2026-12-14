@@ -10,7 +10,7 @@ import {
   DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
   formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
   persistDirectSolanaObservation, prepareDirectSolanaPayment, readDirectSolanaPending,
-  submitDirectSolanaPayment, walletTransactionSubmitLockKey,
+  retryDirectSolanaPayment, submitDirectSolanaPayment, walletTransactionSubmitLockKey,
   type DirectSolanaAssetKey, type DirectSolanaObservation, type DirectSolanaPaymentReview,
   type DirectSolanaPending,
 } from './lib/directSolanaPaymentFlow'
@@ -60,6 +60,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [copied, setCopied] = useState(false)
+  const [expiredPaymentChecked, setExpiredPaymentChecked] = useState(false)
   const [rail, setRail] = useState<'solana' | 'evm'>('solana')
   const operation = useRef(false)
   const payer = payers.find(row => row.id === payerId) ?? (payers.length === 1 ? payers[0] : undefined)
@@ -143,7 +144,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
       lock && persistDirectSolanaObservation(window.localStorage, result))
     if (persisted === null) throw new Error('A wallet transaction is being submitted. Check again shortly.')
     if (!persisted) return
-    setObservation(result)
+    setObservation({ ...result, pending: readDirectSolanaPending(window.localStorage) ?? result.pending })
   }
 
   useEffect(() => {
@@ -186,13 +187,32 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   }
 
   async function clearCompleted() {
-    if (!pending || !['confirmed', 'failed'].includes(observation?.status ?? '')) return
+    if (!pending || !(['confirmed', 'failed'].includes(observation?.status ?? '') ||
+        (observation?.status === 'expired-unverified' && expiredPaymentChecked))) return
     await navigator.locks.request(walletTransactionSubmitLockKey, () => clearDirectSolanaPending(window.localStorage, pending.id))
     window.dispatchEvent(new Event(directSolanaPaymentPendingKey))
     setObservation(null)
     setReview(null)
     setMerchant('')
     setAmount('')
+    setExpiredPaymentChecked(false)
+  }
+
+  async function retrySavedPayment(record: DirectSolanaPending) {
+    if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
+    await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
+      if (!lock) throw new Error('Another wallet transaction is starting. Check its status and try again.')
+      if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage) || window.localStorage.getItem(nativePendingKey)) {
+        throw new Error('Resolve the other pending wallet transaction before resending this payment.')
+      }
+      const saved = readDirectSolanaPending(window.localStorage)
+      if (!saved || saved.id !== record.id) throw new Error('The saved payment changed. Check its status before taking another action.')
+      const result = await retryDirectSolanaPayment({ rpc, storage: window.localStorage, pendingInput: saved, onPending: updated => {
+        setObservation({ pending: updated, status: 'pending' })
+        window.dispatchEvent(new Event(directSolanaPaymentPendingKey))
+      } })
+      setObservation(result)
+    })
   }
 
   const reviewQuote = currentReview
@@ -237,8 +257,15 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
       <a href={`https://solscan.io/tx/${pending.reference}`} target="_blank" rel="noreferrer">View on Solscan <ExternalLink size={13} /></a>
       <button type="button" className="button-secondary" disabled={busy} onClick={() => { void navigator.clipboard.writeText(pending.reference).then(() => setCopied(true)).catch(() => setError('Clipboard access is unavailable.')) }}>{copied ? 'Copied' : 'Copy transaction reference'}</button>
       <button type="button" className="text-action" disabled={busy} onClick={() => void run(async () => { await refresh(pending) })}>{busy ? 'Checking…' : 'Check payment status'}</button>
-      {observation.status === 'expired-unverified' && <p>The network has not confirmed this payment. Check the transaction reference in your wallet or explorer before trying again.</p>}
-      {['confirmed', 'failed'].includes(observation.status) && <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(clearCompleted)}>Start another payment</button>}
+      {observation.status === 'pending' && pending.signedTransactionBase64 && <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(async () => { await retrySavedPayment(pending) })}>{busy ? 'Checking…' : 'Resend saved payment'}</button>}
+      {observation.status === 'expired-unverified' && <>
+        <p>The network did not return a final status. Check the transaction on Solscan before clearing this saved payment.</p>
+        <label className="direct-payment-field"><input type="checkbox" checked={expiredPaymentChecked} onChange={event => setExpiredPaymentChecked(event.target.checked)} /> I checked Solscan and confirmed the payment did not settle.</label>
+      </>}
+      {(['confirmed', 'failed'].includes(observation.status) || observation.status === 'expired-unverified') &&
+        <button type="button" className="button-secondary" disabled={busy || (observation.status === 'expired-unverified' && !expiredPaymentChecked)} onClick={() => void run(clearCompleted)}>
+          {observation.status === 'expired-unverified' ? 'Clear saved payment' : 'Start another payment'}
+        </button>}
     </div>}
     {error && <p className="form-error payment-user-error" role="alert">{error}</p>}
     </section>}

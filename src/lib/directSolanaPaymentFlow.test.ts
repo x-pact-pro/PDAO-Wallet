@@ -7,7 +7,7 @@ import type { NativeReview, NativeRpc } from './nativeSend'
 import { buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, SOLANA_SPL_TOKEN_PROGRAM } from './directSolanaPayment'
 import {
   DIRECT_SOLANA_ASSETS, parseDirectSolanaAmount, prepareDirectSolanaPayment,
-  readDirectSolanaPending, submitDirectSolanaPayment,
+  readDirectSolanaPending, retryDirectSolanaPayment, submitDirectSolanaPayment,
 } from './directSolanaPaymentFlow'
 
 const blockhash = 'SysvarRent111111111111111111111111111111111'
@@ -117,6 +117,7 @@ describe('direct Solana merchant payment flow', () => {
     const result = await submitDirectSolanaPayment({ rpc, review, storage, assertCurrent: async () => {}, sign, onPending: () => {} })
     expect(result.acknowledged).toBe(true)
     expect(readDirectSolanaPending(storage)?.reference).toBe(result.reference)
+    expect(readDirectSolanaPending(storage)?.signedTransactionBase64).toBeTruthy()
 
     const retryStorage = memoryStorage()
     const failingRpc = mockRpc(method => method === 'isBlockhashValid' ? context(true) : (() => { throw new Error(`Unexpected RPC request: ${method}`) })(), async () => {
@@ -125,5 +126,79 @@ describe('direct Solana merchant payment flow', () => {
     await expect(submitDirectSolanaPayment({ rpc: failingRpc, review, storage: retryStorage, assertCurrent: async () => {}, sign, onPending: () => {} }))
       .rejects.toThrow('Network response was lost')
     expect(readDirectSolanaPending(retryStorage)).toMatchObject({ acknowledged: false, payer, merchant })
+  })
+
+  it('recovers an uncertain send by resending the exact same signed wire transaction', async () => {
+    const seed = new Uint8Array(32).fill(141)
+    const payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58(), merchant = address(142)
+    const review = await prepareDirectSolanaPayment(solanaRpc(), { payer, merchant, amount: '0.02', asset: 'SOL' })
+    const storage = memoryStorage()
+    let originalWire = ''
+    const sign = async (prepared: { transactionBase64: string }) => {
+      const transaction = Transaction.from(Buffer.from(prepared.transactionBase64, 'base64'))
+      transaction.signatures = [{ publicKey: new PublicKey(payer), signature: Buffer.from(ed25519.sign(transaction.serializeMessage(), seed)) }]
+      return transaction.serialize({ requireAllSignatures: false, verifySignatures: false })
+    }
+    const uncertainRpc = mockRpc(method => method === 'isBlockhashValid' ? context(true) : (() => {
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })(), async wire => {
+      originalWire = wire
+      throw new Error('Network response was lost.')
+    })
+    await expect(submitDirectSolanaPayment({ rpc: uncertainRpc, review, storage, assertCurrent: async () => {}, sign, onPending: () => {} }))
+      .rejects.toThrow('Network response was lost')
+    const pending = readDirectSolanaPending(storage)!
+    expect(pending.acknowledged).toBe(false)
+    expect(pending.signedTransactionBase64).toBe(originalWire)
+
+    const retryRpc = mockRpc((method) => {
+      if (method === 'getSignatureStatuses') return context([null])
+      if (method === 'getBlockHeight') return 9_999
+      if (method === 'isBlockhashValid') return context(true)
+      throw new Error(`Unexpected RPC request: ${method}`)
+    }, async wire => {
+      expect(wire).toBe(originalWire)
+      return pending.reference
+    })
+    const retried = await retryDirectSolanaPayment({ rpc: retryRpc, storage, pendingInput: pending, onPending: () => {} })
+    expect(retried.status).toBe('pending')
+    expect(retried.pending.reference).toBe(pending.reference)
+    expect(retried.pending.signedTransactionBase64).toBe(originalWire)
+    expect(readDirectSolanaPending(storage)?.acknowledged).toBe(true)
+  })
+
+  it('never resends an expired transaction or accepts a tampered saved signature', async () => {
+    const seed = new Uint8Array(32).fill(151)
+    const payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58(), merchant = address(152)
+    const review = await prepareDirectSolanaPayment(solanaRpc(), { payer, merchant, amount: '0.03', asset: 'SOL' })
+    const storage = memoryStorage()
+    const sign = async (prepared: { transactionBase64: string }) => {
+      const transaction = Transaction.from(Buffer.from(prepared.transactionBase64, 'base64'))
+      transaction.signatures = [{ publicKey: new PublicKey(payer), signature: Buffer.from(ed25519.sign(transaction.serializeMessage(), seed)) }]
+      return transaction.serialize({ requireAllSignatures: false, verifySignatures: false })
+    }
+    const rpc = mockRpc(method => method === 'isBlockhashValid' ? context(true) : (() => {
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })(), async wire => bs58.encode(Transaction.from(Buffer.from(wire, 'base64')).signature!))
+    await submitDirectSolanaPayment({ rpc, review, storage, assertCurrent: async () => {}, sign, onPending: () => {} })
+    const pending = readDirectSolanaPending(storage)!
+
+    let broadcasts = 0
+    const expiredRpc = mockRpc(method => {
+      if (method === 'getSignatureStatuses') return context([null])
+      if (method === 'getBlockHeight') return 10_001
+      if (method === 'isBlockhashValid') return context(false)
+      throw new Error(`Unexpected RPC request: ${method}`)
+    }, async wire => { broadcasts += 1; return bs58.encode(Transaction.from(Buffer.from(wire, 'base64')).signature!) })
+    const result = await retryDirectSolanaPayment({ rpc: expiredRpc, storage, pendingInput: pending, onPending: () => {} })
+    expect(result.status).toBe('expired-unverified')
+    expect(broadcasts).toBe(0)
+    expect(result.pending.signedTransactionBase64).toBeUndefined()
+    expect(readDirectSolanaPending(storage)?.signedTransactionBase64).toBeUndefined()
+
+    const saved = JSON.parse(storage.getItem('pdao-direct-solana-payment-pending-v1')!)
+    saved.signedTransactionBase64 = Buffer.from('not a signed transaction').toString('base64')
+    storage.setItem('pdao-direct-solana-payment-pending-v1', JSON.stringify(saved))
+    expect(() => readDirectSolanaPending(storage)).toThrow('saved payment approval')
   })
 })
