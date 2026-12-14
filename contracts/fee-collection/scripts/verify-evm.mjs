@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { Contract, JsonRpcProvider, Network, getAddress, getBytes, keccak256 } from 'ethers'
+import { Contract, ContractFactory, JsonRpcProvider, Network, getAddress, getBytes, keccak256 } from 'ethers'
+import { validatePreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
 const chains = {
@@ -103,7 +104,32 @@ try {
 
   const artifact = JSON.parse(readFileSync(artifactPath, 'utf8'))
   const routerAddress = getAddress(receipt.address)
-  const deployedCode = await provider.getCode(routerAddress)
+  const factory = new ContractFactory(artifact.abi, artifact.bytecode)
+  const deploymentRequest = await factory.getDeployTransaction(receipt.feeRecipient, normalizedTokens.map(({ address }) => address))
+  if (receipt.rawTransaction) {
+    validatePreparedDeploymentReceipt(receipt, {
+      chain: networkName,
+      chainId: chain.chainId,
+      expectedInitCode: deploymentRequest.data,
+    })
+  }
+  let deployedCode = await provider.getCode(routerAddress)
+  if (deployedCode === '0x' && receipt.rawTransaction) {
+    let pendingTransaction = await provider.getTransaction(receipt.deploymentTxHash)
+    if (!pendingTransaction) {
+      if (!process.argv.includes('--resume')) {
+        throw new Error(`The saved deployment is not visible on-chain yet. Retry with npm run verify:evm -- --network ${networkName} --confirm-mainnet ${chain.chainId} --resume to rebroadcast the same signed transaction.`)
+      }
+      const typedHash = await ask(`No matching transaction is visible. To rebroadcast this exact signed deployment only, type ${receipt.deploymentTxHash}: `)
+      if (typedHash.toLowerCase() !== receipt.deploymentTxHash.toLowerCase()) throw new Error('Deployment transaction confirmation did not match.')
+      pendingTransaction = await provider.broadcastTransaction(receipt.rawTransaction)
+      if (pendingTransaction.hash !== receipt.deploymentTxHash) throw new Error('RPC returned a different deployment transaction hash.')
+    }
+    const mined = await pendingTransaction.wait(1)
+    if (!mined || mined.status !== 1) throw new Error('The saved deployment transaction is not confirmed. Keep the recovery receipt and retry verification later.')
+    receipt.blockNumber = mined.blockNumber
+    deployedCode = await provider.getCode(routerAddress)
+  }
   if (deployedCode === '0x' || !matchesRuntimeTemplate(artifact, deployedCode)) {
     throw new Error('Deployed runtime code did not match the compiled contract artifact.')
   }
@@ -121,14 +147,12 @@ try {
   }
 
   receipt.verification = 'verified'
+  receipt.deploymentStatus = 'verified'
+  delete receipt.rawTransaction
   receipt.runtimeBytecodeSha256 = createHash('sha256').update(getBytes(deployedCode)).digest('hex')
   receipt.sourceArtifactRuntimeKeccak256 = keccak256(normalizeRuntimeCode(artifact, artifact.deployedBytecode))
   receipt.verifiedAt = new Date().toISOString()
-  const tempPath = `${receiptPath}.${process.pid}.tmp`
-  writeFileSync(tempPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
-  chmodSync(tempPath, 0o600)
-  renameSync(tempPath, receiptPath)
-  chmodSync(receiptPath, 0o600)
+  writePrivateDeploymentReceipt(receiptPath, receipt)
   console.log(`Verified router: ${routerAddress}`)
   console.log(`Secret-free receipt: ${receiptPath}`)
   console.log(`Runtime bytecode SHA-256: ${receipt.runtimeBytecodeSha256}`)

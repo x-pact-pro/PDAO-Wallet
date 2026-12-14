@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
 import { assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
+import { buildPreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
 const chains = {
@@ -95,6 +96,7 @@ if (existsSync(receiptPath)) {
 
 let deployerPrivateKey = ''
 let alchemyKey = ''
+let signedDeploymentTransaction = ''
 const secrets = []
 let provider
 try {
@@ -138,33 +140,36 @@ try {
 
   const artifact = JSON.parse(readFileSync(artifactPath, 'utf8'))
   const factory = new ContractFactory(artifact.abi, artifact.bytecode, signer)
-  const contract = await factory.deploy(feeRecipient, paymentTokens)
-  const transaction = contract.deploymentTransaction()
-  if (!transaction) throw new Error('Deployment transaction was not created.')
-  console.log(`Deployment transaction: ${transaction.hash}`)
-  const mined = await transaction.wait(1)
-  if (!mined || mined.status !== 1) throw new Error('Deployment did not succeed on-chain.')
-  const deployedAddress = await contract.getAddress()
-
-  mkdirSync(outputDir, { recursive: true, mode: 0o700 })
-  chmodSync(outputDir, 0o700)
-  const manifest = {
-    schema: 'pdao-direct-payment-router-deployment/v1',
-    contract: 'PdaoDirectPaymentRouter',
+  const deploymentRequest = await factory.getDeployTransaction(feeRecipient, paymentTokens)
+  const populatedRequest = await signer.populateTransaction(deploymentRequest)
+  if (populatedRequest.chainId !== BigInt(chain.chainId) || populatedRequest.to != null || BigInt(populatedRequest.value ?? 0) !== 0n) {
+    throw new Error('Prepared deployment transaction does not match the selected mainnet.')
+  }
+  signedDeploymentTransaction = await signer.signTransaction(populatedRequest)
+  const normalizedAllowedTokens = configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] }))
+  const manifest = buildPreparedDeploymentReceipt({
     chain: networkName,
     chainId: chain.chainId,
-    address: deployedAddress,
+    deployer: signer.address,
     feeRecipient,
-    feeBps: 1_000,
-    allowedTokens: configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] })),
-    allowlistSha256: createHash('sha256').update(JSON.stringify(configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] })))).digest('hex'),
-    transactionHash: transaction.hash,
-    blockNumber: mined.blockNumber,
-    verification: 'pending',
-    deployedAt: new Date().toISOString(),
-  }
-  writeFileSync(receiptPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
-  chmodSync(receiptPath, 0o600)
+    allowedTokens: normalizedAllowedTokens,
+    allowlistSha256: createHash('sha256').update(JSON.stringify(normalizedAllowedTokens)).digest('hex'),
+    expectedInitCode: deploymentRequest.data,
+    rawTransaction: signedDeploymentTransaction,
+  })
+  // Persist the exact signed, chain-bound deployment before broadcasting. If the RPC
+  // disconnects, the same transaction can be resumed without generating a duplicate.
+  writePrivateDeploymentReceipt(receiptPath, manifest, { create: true })
+  console.log(`Prepared deployment transaction: ${manifest.deploymentTxHash}`)
+  console.log(`Private recovery receipt: ${receiptPath}`)
+  const transaction = await provider.broadcastTransaction(signedDeploymentTransaction)
+  if (transaction.hash !== manifest.deploymentTxHash) throw new Error('RPC returned a different deployment transaction hash.')
+  manifest.deploymentStatus = 'broadcast'
+  writePrivateDeploymentReceipt(receiptPath, manifest)
+  const mined = await transaction.wait(1)
+  if (!mined || mined.status !== 1) throw new Error('Deployment has not been confirmed. Keep the recovery receipt and run verify:evm --resume.')
+  const deployedAddress = manifest.address
+  manifest.blockNumber = mined.blockNumber
 
   const verify = new Contract(deployedAddress, artifact.abi, provider)
   const deployedCode = await provider.getCode(deployedAddress)
@@ -184,11 +189,12 @@ try {
   }
 
   manifest.verification = 'verified'
+  manifest.deploymentStatus = 'verified'
+  delete manifest.rawTransaction
   manifest.runtimeBytecodeSha256 = runtimeBytecodeSha256
   manifest.sourceArtifactRuntimeKeccak256 = sourceArtifactRuntimeKeccak256
   manifest.verifiedAt = new Date().toISOString()
-  writeFileSync(receiptPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(receiptPath, 0o600)
+  writePrivateDeploymentReceipt(receiptPath, manifest)
   console.log(`Verified router: ${deployedAddress}`)
   console.log(`Secret-free receipt: ${receiptPath}`)
   console.log(`Runtime bytecode SHA-256: ${manifest.runtimeBytecodeSha256}`)
@@ -200,5 +206,6 @@ try {
   if (provider) await provider.destroy().catch(() => {})
   deployerPrivateKey = ''
   alchemyKey = ''
+  signedDeploymentTransaction = ''
   secrets.fill('')
 }

@@ -19,9 +19,10 @@ The local Hardhat suite covers:
 - standard ERC-20 settlement and rollback for transfer-tax, false-returning, no-op, and callback-reentering token mocks;
 - no owner, withdrawal, upgrade, pause, or token-management entry point;
 - deployment bytecode matching that masks only the compiler-recorded immutable ranges.
+- deployment recovery binding the locally saved signed transaction to its chain, signer, predicted address, and exact constructor init code; the signed transaction is persisted with `0600` permissions before broadcast and is never regenerated during recovery.
 
 The router uses OpenZeppelin `Math.mulDiv`, `SafeERC20`, and `ReentrancyGuard`. The ERC-20 allowlist is immutable per deployment and populated from the wallet's exact-address official-asset registry. The local tests use mock assets and do not sign or broadcast transactions.
 
-Latest local run: **23 passing**. `npm audit --omit=dev` reports **0 production dependency findings**. The full development-tool dependency tree reports 14 low-severity findings; no moderate, high, or critical findings were reported. CI requires zero production findings and rejects moderate or higher findings across the full contract toolchain.
+Latest local run: **31 passing**. `npm audit --omit=dev` reports **0 production dependency findings**. The full development-tool dependency tree reports 14 low-severity findings; no moderate, high, or critical findings were reported. CI requires zero production findings and rejects moderate or higher findings across the full contract toolchain.
 
 The TokenOS Contract Audit heuristic scan of the full router source on 2026-12-14 returned grade **A (100/100)** with **0 findings**. No Certora proof has been run for the release bytecode; keep formal verification open until a reviewed CVL specification is proved against the exact release bytecode.

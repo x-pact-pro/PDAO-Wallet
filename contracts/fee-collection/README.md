@@ -49,15 +49,15 @@ The deployment script confirms the same value before every chain deployment, rec
 npm run deploy:evm -- --network base --confirm-mainnet 8453
 ```
 
-The script asks for the Alchemy API key and deployment private key with terminal echo disabled. It never writes either value to disk or prints them. It refuses a chain mismatch, requires typing the selected chain ID and a second confirmation for the exact asset list, checks deployed bytecode and all constructor values, and writes a secret-free receipt under the ignored `deployment-results/` directory. The deployment signer is an externally controlled account, not a “contract key”; the deployed router has no owner key.
+The script asks for the Alchemy API key and deployment private key with terminal echo disabled. It never writes either value to disk or prints them. It refuses a chain mismatch, requires typing the selected chain ID and a second confirmation for the exact asset list, then prepares and signs the exact deployment transaction locally. Before broadcast, it writes a recovery receipt under the ignored `deployment-results/` directory with mode `0600` (directory mode `0700`). The receipt temporarily holds the signed transaction—not the private key—so an interrupted RPC call can only resume that same chain-bound deployment rather than create a duplicate. After on-chain bytecode and constructor values verify, the script removes the signed transaction from the receipt and leaves only deployment evidence. The deployment signer is an externally controlled account, not a “contract key”; the deployed router has no owner key.
 
-If the RPC connection fails after the deployment transaction is mined, the script keeps a `pending` receipt to prevent duplicate deployments. Retry verification without a signer or new transaction:
+If the RPC connection fails during submission or confirmation, the saved receipt prevents a new deployment. Retry verification without a signer:
 
 ```sh
 npm run verify:evm -- --network base --confirm-mainnet 8453
 ```
 
-This asks only for the Alchemy API key, checks the saved address against the compiled runtime template (while masking only Solidity's immutable byte ranges), then verifies the fee recipient and every allowlisted token on-chain before marking the receipt verified.
+This asks only for the Alchemy API key, checks the saved address against the compiled runtime template (while masking only Solidity's immutable byte ranges), then verifies the fee recipient and every allowlisted token on-chain before marking the receipt verified. If the exact signed transaction is not visible yet, add `--resume`; the script asks for its full transaction hash and rebroadcasts only those identical signed bytes. It never asks for the deployer key during recovery.
 
 Do not run a mainnet deployment until the fee-recipient address has been independently checked for that chain. Do not place private keys in `.env`, source files, screenshots, chat, or the deployment receipt. Prefer a hardware wallet or a separately managed deployment signer where supported by the operator's tooling.
 
