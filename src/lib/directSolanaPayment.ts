@@ -34,6 +34,7 @@ export type DirectSolanaPaymentReview = Readonly<{
   total: bigint
   blockhash: string
   asset: DirectSolanaAsset
+  sourceTokenAccount?: string
   merchantTokenAccount?: string
   treasuryTokenAccount?: string
   transaction: Transaction
@@ -122,6 +123,7 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
   if (merchant.equals(treasury)) throw new Error('The merchant and PDAO fee recipients must be different.')
   const { fee, total } = amounts(input.principal)
   const transaction = new Transaction({ feePayer: payer, recentBlockhash: String(blockhash.toBase58()) as Blockhash })
+  let sourceTokenAccount: string | undefined
   let merchantTokenAccount: string | undefined
   let treasuryTokenAccount: string | undefined
 
@@ -146,6 +148,7 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
     )
     merchantTokenAccount = merchantAta.toBase58()
     treasuryTokenAccount = treasuryAta.toBase58()
+    sourceTokenAccount = source.toBase58()
   } else {
     throw new Error('This Solana payment asset is not supported.')
   }
@@ -154,6 +157,7 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
   return Object.freeze({
     payer: payer.toBase58(), merchant: merchant.toBase58(), treasury: treasury.toBase58(),
     principal: input.principal, fee, total, blockhash: blockhash.toBase58(), asset: input.asset,
+    ...(sourceTokenAccount ? { sourceTokenAccount } : {}),
     ...(merchantTokenAccount ? { merchantTokenAccount } : {}), ...(treasuryTokenAccount ? { treasuryTokenAccount } : {}),
     transaction, messageBase64,
   })

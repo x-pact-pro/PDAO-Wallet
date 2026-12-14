@@ -15,6 +15,7 @@ import {
   sameNativeIntent, submitNativeTransfer, supportsNativeSend, type ExternalEvmRead, type NativeChain, type NativeNetwork,
   type NativeObservation, type NativePending, type NativeReview, type NativeSendDraft, prepareNativeReview,
 } from './lib/nativeSend'
+import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
 
 type TransferAccount = { id: string; chain: NativeChain; network: NativeNetwork; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
 type ReviewedAccount = { transfer: NativeReview; account: TransferAccount; revision: number }
@@ -245,6 +246,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       setReview(null)
       if (!selected) throw new Error('Create or connect a wallet to send assets.')
       if (readNativePending(window.localStorage)) throw new Error('Check the outstanding transfer before preparing another.')
+      if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the outstanding payment before preparing another transaction.')
       const intent = nativeIntent(selected.id, selected.chain, selected.address, recipient, amount,
         selected.network === 'solana' ? undefined : selected.network)
       const currentRevision = revision.current
@@ -258,7 +260,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
 
   async function checkStatus(record: NativePending, hash?: string) {
     const next = await observeNativeTransfer(rpc, record, hash)
-    const saved = await navigator.locks.request(nativePendingKey, { ifAvailable: true }, lock =>
+    const saved = await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, lock =>
       lock && persistNativeObservation(window.localStorage, next))
     if (saved === null) throw new Error('The wallet is still submitting the transaction. Check again shortly.')
     if (!saved) return
@@ -274,7 +276,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       operation.current = true
       try {
         const next = await observeNativeTransfer(rpc, pending)
-        const saved = await navigator.locks.request(nativePendingKey, { ifAvailable: true }, lock =>
+        const saved = await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, lock =>
           lock && persistNativeObservation(window.localStorage, next))
         if (saved) setObservation(next)
         if (saved === null) setObservation(previous => previous?.pending.id === pending.id ? { ...previous } : previous)
@@ -296,9 +298,10 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       setReview(null)
       setPassphrase('')
       if (!navigator.locks) throw new Error('This browser does not support the lock required to prevent concurrent transfers.')
-      await navigator.locks.request(nativePendingKey, { ifAvailable: true }, async lock => {
+      await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
         if (!lock) throw new Error('A native transfer is already starting in another wallet window.')
         try {
+          if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the outstanding payment before sending another transaction.')
           if (saved.transfer.chain === 'evm' && saved.account.external?.chain === 'evm' &&
               saved.account.network === 'arc' && isWalletConnectSigner(saved.account.external.provider)) {
             authorizeWalletConnectTransaction(saved.account.external.provider, reviewedEvmTransfer(saved.transfer), Date.now() + 300_000)
@@ -309,7 +312,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
             onPending: () => window.dispatchEvent(new Event(nativePendingKey)),
             onWalletHandoff: (reserved, response) => {
               // Once reserved, an external prompt may outlive this screen. Recovery remains read-only.
-              void response.then(outcome => navigator.locks.request(nativePendingKey, () => {
+              void response.then(outcome => navigator.locks.request(walletTransactionSubmitLockKey, () => {
                 const current = recordWalletHandoff(window.localStorage, reserved, outcome)
                 window.dispatchEvent(new Event(nativePendingKey))
                 if (!current && outcome === 'declined') setError('The wallet declined the transfer.')
@@ -330,7 +333,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   function nextTransfer() {
     if (!pending || (status !== 'confirmed' && status !== 'failed')) return
     void run(async () => {
-      await navigator.locks.request(nativePendingKey, () => clearNativePending(window.localStorage, pending.id))
+      await navigator.locks.request(walletTransactionSubmitLockKey, () => clearNativePending(window.localStorage, pending.id))
       window.dispatchEvent(new Event(nativePendingKey))
       // A different send link can open while the original receipt is still on screen.
       const previousRequest = initialDraft?.network === pendingNetwork && draftRecipient === pending.to && draftAmount &&

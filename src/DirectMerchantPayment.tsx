@@ -1,0 +1,235 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
+import { ArrowRight, ArrowUpRight, ExternalLink } from 'lucide-react'
+import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
+import { checkNativeWallet, createAlchemyFirstNativeRpc, nativePendingKey, supportsNativeSend } from './lib/nativeSend'
+import type { WalletRecord } from './lib/walletVault'
+import {
+  DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
+  formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
+  persistDirectSolanaObservation, prepareDirectSolanaPayment, readDirectSolanaPending,
+  submitDirectSolanaPayment, walletTransactionSubmitLockKey,
+  type DirectSolanaAssetKey, type DirectSolanaObservation, type DirectSolanaPaymentReview,
+  type DirectSolanaPending,
+} from './lib/directSolanaPaymentFlow'
+
+type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'solana' }> }
+const short = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)}`
+const base64Bytes = (value: string) => Uint8Array.from(atob(value), character => character.charCodeAt(0))
+const formatUnits = (units: bigint, decimals: number) => {
+  const digits = units.toString().padStart(decimals + 1, '0')
+  const whole = decimals ? digits.slice(0, -decimals) : digits
+  const fraction = decimals ? digits.slice(-decimals).replace(/0+$/, '') : ''
+  return fraction ? `${whole}.${fraction}` : whole
+}
+function paymentMessage(reason: unknown) {
+  const message = reason instanceof Error ? reason.message : ''
+  if (/^(Enter a valid amount|Use up to \d+ decimal places|Enter an amount within the network limit)/.test(message)) return message
+  if (/balance does not cover/i.test(message)) return 'Your balance does not cover this payment and its network costs.'
+  if (/review expired/i.test(message)) return 'The payment review expired. Review the latest amount and fees again.'
+  if (/wallet changed|details or wallet changed/i.test(message)) return 'The wallet or payment details changed. Review this payment again.'
+  if (/different from the paying wallet|merchant and PDAO fee recipients/i.test(message)) return 'Choose a merchant address different from your wallet and the PDAO fee address.'
+  if (/previous|outstanding|already being recovered|already starting/i.test(message)) return 'Resolve the earlier wallet transaction before starting another.'
+  if (/cannot safely lock|does not support the lock/i.test(message)) return 'This browser cannot safely prevent two payments at once. Use a supported browser window.'
+  return 'We could not verify this payment. Check its saved status before trying again.'
+}
+
+export default function DirectMerchantPayment({ wallets, connectedWallets, onOpenWallets }: {
+  wallets: WalletRecord[]
+  connectedWallets: ConnectedExternalWallet[]
+  onOpenWallets: () => void
+}) {
+  const { getAccessTokenSilently } = useAuth0()
+  const rpc = useMemo(() => createAlchemyFirstNativeRpc(getAccessTokenSilently), [getAccessTokenSilently])
+  const payers = useMemo<Payer[]>(() => [
+    ...wallets.filter(wallet => wallet.solanaAddress).map(wallet => ({
+      id: `local:${wallet.id}`, label: `PDAO Wallet · ${short(wallet.solanaAddress)}`, address: wallet.solanaAddress, local: wallet,
+    })),
+    ...connectedWallets.filter((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> => wallet.chain === 'solana' && supportsNativeSend(wallet))
+      .map(wallet => ({ id: `external:${wallet.id}`, label: `${wallet.name} · ${short(wallet.address)}`, address: wallet.address, external: wallet })),
+  ], [wallets, connectedWallets])
+  const [payerId, setPayerId] = useState('')
+  const [asset, setAsset] = useState<DirectSolanaAssetKey>('SOL')
+  const [merchant, setMerchant] = useState('')
+  const [amount, setAmount] = useState('')
+  const [review, setReview] = useState<DirectSolanaPaymentReview | null>(null)
+  const [observation, setObservation] = useState<DirectSolanaObservation | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [passphrase, setPassphrase] = useState('')
+  const [copied, setCopied] = useState(false)
+  const operation = useRef(false)
+  const payer = payers.find(row => row.id === payerId) ?? (payers.length === 1 ? payers[0] : undefined)
+  const pending = observation?.pending
+  const currentReview = review && review.input.payer === payer?.address && review.input.merchant === merchant.trim() &&
+    review.input.amount === amount.trim() && review.input.asset === asset ? review : null
+
+  useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const saved = readDirectSolanaPending(window.localStorage)
+        setObservation(previous => saved
+          ? previous?.pending.id === saved.id && previous.pending.acknowledged === saved.acknowledged ? previous : { pending: saved, status: 'pending' }
+          : null)
+      } catch (reason) { setError(reason instanceof Error ? reason.message : 'Saved payment recovery could not be read.') }
+    }
+    const storageChanged = (event: StorageEvent) => { if (event.key === directSolanaPaymentPendingKey || event.key === null) sync() }
+    sync()
+    window.addEventListener('storage', storageChanged)
+    window.addEventListener(directSolanaPaymentPendingKey, sync)
+    return () => { window.removeEventListener('storage', storageChanged); window.removeEventListener(directSolanaPaymentPendingKey, sync) }
+  }, [])
+
+  async function run(task: () => Promise<void>) {
+    if (operation.current) return
+    operation.current = true
+    setBusy(true)
+    setError('')
+    try { await task() }
+    catch (reason) {
+      try {
+        const saved = readDirectSolanaPending(window.localStorage)
+        if (saved) {
+          setObservation(previous => previous?.pending.id === saved.id ? previous : { pending: saved, status: 'pending' })
+          setError('A signed payment is saved and being checked. Do not submit it again until its status is resolved.')
+          return
+        }
+      } catch {
+        setError('The saved payment status could not be checked. Do not submit another payment yet.')
+        return
+      }
+      setError(paymentMessage(reason))
+    }
+    finally { operation.current = false; setBusy(false) }
+  }
+
+  function invalidate() { setReview(null); setPassphrase(''); setError('') }
+
+  async function assertCurrent(selected: Payer, expected: { merchant: string; amount: string; asset: DirectSolanaAssetKey }) {
+    const current = payers.find(row => row.id === selected.id)
+    if (!current || current.address !== selected.address || merchant.trim() !== expected.merchant ||
+        amount.trim() !== expected.amount || asset !== expected.asset) throw new Error('Payment details or wallet changed. Review the payment again.')
+    await checkNativeWallet(selected.external, selected.address)
+    if (selected.local) {
+      const record = (await (await import('./lib/walletVault')).listWallets()).find(row => row.id === selected.local!.id)
+      if (!record || record.ciphertext !== selected.local.ciphertext || record.salt !== selected.local.salt || record.iv !== selected.local.iv ||
+          record.solanaAddress !== selected.address || record.format !== selected.local.format) throw new Error('The local wallet changed. Select it and review the payment again.')
+    }
+  }
+
+  function prepare() {
+    if (!payer) { setError('Choose a Solana wallet first.'); return }
+    void run(async () => {
+      setReview(null)
+      if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the previous direct payment before starting another.')
+      if (window.localStorage.getItem(nativePendingKey)) throw new Error('Check the pending wallet transfer before starting a payment.')
+      const input = { payer: payer.address, merchant: merchant.trim(), amount: amount.trim(), asset }
+      parseDirectSolanaAmount(input.amount, input.asset)
+      await checkNativeWallet(payer.external, payer.address)
+      const next = await prepareDirectSolanaPayment(rpc, input)
+      await assertCurrent(payer, input)
+      setReview(next)
+    })
+  }
+
+  async function refresh(record: DirectSolanaPending) {
+    const result = await observeDirectSolanaPayment(rpc, record)
+    const persisted = await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, lock =>
+      lock && persistDirectSolanaObservation(window.localStorage, result))
+    if (persisted === null) throw new Error('A wallet transaction is being submitted. Check again shortly.')
+    if (!persisted) return
+    setObservation(result)
+  }
+
+  useEffect(() => {
+    if (busy || !pending || observation?.status !== 'pending') return
+    const timer = window.setTimeout(() => {
+      if (!operation.current) void run(async () => { await refresh(pending) }).catch(() => {})
+    }, 5_000)
+    return () => window.clearTimeout(timer)
+  }, [busy, pending, observation, rpc])
+
+  function submit() {
+    if (!currentReview || !payer) return
+    const savedReview = currentReview, savedPayer = payer
+    void run(async () => {
+      if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
+      await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
+        if (!lock) throw new Error('Another wallet transaction is starting. Check its status and try again.')
+        if (window.localStorage.getItem(nativePendingKey)) throw new Error('Check the pending wallet transfer before starting a payment.')
+        const directPending = readDirectSolanaPending(window.localStorage)
+        if (directPending) throw new Error('Check the previous direct payment before starting another.')
+        await submitDirectSolanaPayment({
+          rpc, review: savedReview, storage: window.localStorage,
+          assertCurrent: () => assertCurrent(savedPayer, { merchant: savedReview.input.merchant, amount: savedReview.input.amount, asset: savedReview.input.asset }),
+          sign: async prepared => {
+            const encoded = savedPayer.external
+              ? await signWithExternalSolanaWallet(savedPayer.external, prepared)
+              : await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, passphrase || undefined, prepared, savedPayer.address)
+            return base64Bytes(encoded)
+          },
+          onPending: record => {
+            setObservation({ pending: record, status: 'pending' })
+            window.dispatchEvent(new Event(directSolanaPaymentPendingKey))
+          },
+        })
+        setReview(null)
+        setPassphrase('')
+      })
+    })
+  }
+
+  async function clearCompleted() {
+    if (!pending || !['confirmed', 'failed'].includes(observation?.status ?? '')) return
+    await navigator.locks.request(walletTransactionSubmitLockKey, () => clearDirectSolanaPending(window.localStorage, pending.id))
+    window.dispatchEvent(new Event(directSolanaPaymentPendingKey))
+    setObservation(null)
+    setReview(null)
+    setMerchant('')
+    setAmount('')
+  }
+
+  const reviewQuote = currentReview
+  return <section className="direct-merchant-payment payment-step" aria-label="Direct merchant payment">
+    <div className="direct-payment-heading"><div><span className="small-label">SOLANA MAINNET</span><h3>Pay a public address</h3></div></div>
+    <p>Send SOL, official USDC, or official USDT to a merchant address. The 10% PDAO fee is shown before signing. This payment is public and separate from protected checkout.</p>
+    {!pending && <>
+      {payers.length === 0 ? <div className="wallet-needed"><span>Create or connect a Solana wallet to pay a merchant.</span><button type="button" className="text-action" onClick={onOpenWallets}>Open wallets</button></div> : <label className="direct-payment-field">Pay from<select value={payer?.id ?? ''} disabled={busy} onChange={event => { setPayerId(event.target.value); invalidate() }}>
+        {payers.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+      </select></label>}
+      <label className="direct-payment-field">Asset<select value={asset} disabled={busy || Boolean(review)} onChange={event => { setAsset(event.target.value as DirectSolanaAssetKey); setAmount(''); invalidate() }}>
+        {Object.entries(DIRECT_SOLANA_ASSETS).map(([symbol, token]) => <option key={symbol} value={symbol}>{token.name} · {symbol}</option>)}
+      </select></label>
+      <label className="direct-payment-field">Merchant address<input autoComplete="off" spellCheck={false} maxLength={44} value={merchant} disabled={busy || Boolean(review)} onChange={event => { setMerchant(event.target.value); invalidate() }} placeholder="Paste the merchant’s Solana address" /></label>
+      <label className="direct-payment-field">Amount ({asset})<input inputMode="decimal" maxLength={100} value={amount} disabled={busy || Boolean(review)} onChange={event => { setAmount(event.target.value); invalidate() }} placeholder="0.00" /></label>
+      {reviewQuote ? <div className="direct-payment-review" aria-live="polite">
+        <b>Review payment</b>
+        <span>Network <strong>Solana Mainnet</strong></span>
+        <span>Merchant receives <strong>{formatDirectSolanaAmount(reviewQuote.transfer.principal, asset)} {asset}</strong></span>
+        <span>PDAO fee · 10% <strong>{formatDirectSolanaAmount(reviewQuote.transfer.fee, asset)} {asset}</strong></span>
+        <span>You pay <strong>{formatDirectSolanaAmount(reviewQuote.transfer.total, asset)} {asset}</strong></span>
+        {reviewQuote.rentLamports > 0n && <span>One-time token account setup <strong>{formatUnits(reviewQuote.rentLamports, 9)} SOL</strong></span>}
+        <span>Network fee (estimate) <strong>{formatUnits(reviewQuote.networkFeeLamports, 9)} SOL</strong></span>
+        <span>Paying wallet <strong>{short(reviewQuote.transfer.payer)}</strong></span>
+        <span>Merchant address <strong>{short(reviewQuote.transfer.merchant)}</strong></span>
+        {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
+        <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Signing and sending…' : 'Approve and pay'} <ArrowUpRight size={15} /></button>
+        <button type="button" className="button-secondary" disabled={busy} onClick={invalidate}>Cancel review</button>
+      </div> : <button type="button" className="button-primary direct-payment-prepare" disabled={busy || !payer || !merchant.trim() || !amount.trim()} onClick={prepare}>{busy ? 'Preparing review…' : 'Review payment'} <ArrowRight size={15} /></button>}
+    </>}
+    {pending && observation && <div className="direct-payment-review" role="status" aria-live="polite">
+      <b>{observation.status === 'confirmed' ? 'Payment confirmed' : observation.status === 'failed' ? 'Payment failed' : observation.status === 'expired-unverified' ? 'Payment status needs checking' : pending.acknowledged ? 'Payment submitted · confirming' : 'Payment signature saved · checking network'}</b>
+      <span>{formatDirectSolanaAmount(BigInt(pending.principal), pending.asset)} {pending.asset} to {short(pending.merchant)}</span>
+      <span>PDAO fee · 10% <strong>{formatDirectSolanaAmount(BigInt(pending.fee), pending.asset)} {pending.asset}</strong></span>
+      {observation.actualFeeLamports !== undefined && <span>Network fee paid <strong>{formatUnits(observation.actualFeeLamports, 9)} SOL</strong></span>}
+      {observation.slot !== undefined && <span>Confirmed at slot <strong>{observation.slot.toLocaleString()}</strong></span>}
+      <a href={`https://solscan.io/tx/${pending.reference}`} target="_blank" rel="noreferrer">View on Solscan <ExternalLink size={13} /></a>
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => { void navigator.clipboard.writeText(pending.reference).then(() => setCopied(true)).catch(() => setError('Clipboard access is unavailable.')) }}>{copied ? 'Copied' : 'Copy transaction reference'}</button>
+      <button type="button" className="text-action" disabled={busy} onClick={() => void run(async () => { await refresh(pending) })}>{busy ? 'Checking…' : 'Check payment status'}</button>
+      {observation.status === 'expired-unverified' && <p>The network has not confirmed this payment. Check the transaction reference in your wallet or explorer before trying again.</p>}
+      {['confirmed', 'failed'].includes(observation.status) && <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(clearCompleted)}>Start another payment</button>}
+    </div>}
+    {error && <p className="form-error payment-user-error" role="alert">{error}</p>}
+  </section>
+}
