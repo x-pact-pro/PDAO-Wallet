@@ -307,16 +307,6 @@
   letter-spacing: .14em;
 }
 
-.pdao-entry-core-label span {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgb(245 129 145 / 30%);
-  border-radius: 50%;
-  color: #f08a98;
-}
-
 .pdao-entry-page .spatial-tesseract {
   inline-size: min(100%, 17rem);
   border-color: rgb(255 139 154 / 34%);

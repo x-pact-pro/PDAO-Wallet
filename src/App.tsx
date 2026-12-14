@@ -1012,12 +1012,12 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
         <div className="pdao-entry-orbit orbit-horizontal" />
         <div className="pdao-entry-orbit orbit-vertical" />
         <div className="pdao-entry-core">
-          <div className="pdao-entry-core-label"><span>05</span> SPATIAL CORE</div>
+          <div className="pdao-entry-core-label">YOUR WALLET</div>
           <SpatialTesseract />
           <div className="pdao-entry-core-caption">PDAO <i /> WALLET</div>
         </div>
-        <div className="pdao-entry-float float-market"><small>MARKET VIEW</small><b><i /> READY</b></div>
-        <div className="pdao-entry-float float-vault"><small>LOCAL VAULT</small><b><LockKeyhole size={12} /> ENCRYPTED</b></div>
+        <div className="pdao-entry-float float-market"><small>MARKETS</small><b><i /> EXPLORE</b></div>
+        <div className="pdao-entry-float float-vault"><small>YOUR KEYS</small><b><LockKeyhole size={12} /> STAY WITH YOU</b></div>
       </div>
     </section>
     <footer className="pdao-entry-footer">

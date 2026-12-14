@@ -62,7 +62,7 @@ function resetTilt(event: PointerEvent<HTMLDivElement>) {
 export function SpatialTesseract() {
   return <div className="spatial-tesseract" onPointerMove={tilt} onPointerLeave={resetTilt}>
     <div className="spatial-tesseract-plane spatial-tesseract-plane-back" aria-hidden="true" />
-    <svg className="spatial-tesseract-graphic" viewBox="0 0 220 220" role="img" aria-label="Four-dimensional tesseract projection">
+    <svg className="spatial-tesseract-graphic" viewBox="0 0 220 220" aria-hidden="true">
       <defs>
         <filter id="tesseract-glow" x="-60%" y="-60%" width="220%" height="220%">
           <feGaussianBlur stdDeviation="2.6" result="blur" />
@@ -80,6 +80,5 @@ export function SpatialTesseract() {
           r={point.depth > 0 ? 3.1 : 2.2} className={point.layer ? 'tesseract-node tesseract-node-crimson' : 'tesseract-node tesseract-node-cyan'} />)}
       </g>
     </svg>
-    <span className="spatial-tesseract-label" aria-hidden="true">SPATIAL CORE</span>
   </div>
 }
