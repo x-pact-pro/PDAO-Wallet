@@ -262,6 +262,7 @@ export async function submitDirectSolanaPayment(input: {
 }) {
   const { rpc, review, storage, assertCurrent, sign, onPending } = input
   if (readDirectSolanaPending(storage)) throw new Error('Check the previous payment before starting another.')
+  const nativeReview = await directPaymentNativeReview(review.transfer, review.lastValidBlockHeight)
   const valid = await rpc.readSolanaTransfer('isBlockhashValid', [review.transfer.blockhash, { commitment: 'confirmed' }], value => {
     const result = contextual(value)
     if (typeof result !== 'boolean') throw new Error('Solana could not verify the payment review.')
@@ -288,9 +289,7 @@ export async function submitDirectSolanaPayment(input: {
   })
   persistPending(storage, pending)
   onPending(pending)
-  const nativeReview = await directPaymentNativeReview(review.transfer, review.lastValidBlockHeight)
   // Keep the exact signed message and reference if network acknowledgement is uncertain.
-  await assertCurrent()
   const send = await rpc.broadcaster(nativeReview)
   const returned = await send(base64(signedWire))
   if (returned !== reference) throw new Error('Solana returned a different payment signature. Keep the saved payment status and check it before retrying.')
