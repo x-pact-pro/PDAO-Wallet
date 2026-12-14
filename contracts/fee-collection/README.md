@@ -28,9 +28,10 @@ The EVM payment screen is wired for native currency on Ethereum, Base, Arbitrum,
 npm ci
 npm test
 npm run compile
+npm audit
 ```
 
-The contract tests use only a local simulated chain and mock tokens. The frontend tests use fixture RPC responses. They do not deploy a router or send a funded transaction to a public chain.
+The contract tests use only a local simulated chain and mock tokens. The frontend tests use fixture RPC responses. They do not deploy a router or send a funded transaction to a public chain. The current development dependency audit reports 10 low npm findings and one medium OSV finding in `elliptic@6.6.1`; OSV lists no fixed version. Production dependencies have no audit findings.
 
 ## Public-chain deployment
 

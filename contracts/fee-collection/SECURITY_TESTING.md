@@ -6,6 +6,7 @@ Run from this directory:
 npm ci
 npm test
 npm run compile
+npm audit
 npm audit --omit=dev
 ```
 
@@ -25,6 +26,6 @@ The local Hardhat suite covers:
 
 The router uses OpenZeppelin `Math.mulDiv`, `SafeERC20`, and `ReentrancyGuard`. The ERC-20 allowlist is immutable per deployment and populated from the wallet's exact-address official-asset registry. The local tests use mock assets and do not sign or broadcast transactions.
 
-Latest local run: **34 passing** (`npm test`), followed by a successful `npm run compile`. This includes exact payer and recipient deltas, sender-tax rejection, self-payment rejection, and ERC-20 principal-plus-fee overflow rejection. `npm audit --omit=dev` previously reported **0 production dependency findings**. The full development-tool dependency tree previously reported 14 low-severity findings; no moderate, high, or critical findings were reported. CI requires zero production findings and rejects moderate or higher findings across the full contract toolchain.
+Latest local run on 2026-12-14: **34 passing** (`npm test`), followed by a successful `npm run compile`. This includes exact payer and recipient deltas, sender-tax rejection, self-payment rejection, and ERC-20 principal-plus-fee overflow rejection. `npm audit --omit=dev` reports **0 production dependency findings**. The full npm audit reports 10 low findings and no moderate, high, or critical findings; they are in the development toolchain. Compatible overrides pin the vulnerable transitive `cookie` and `diff` packages to `0.7.2` and `8.0.3`. OSV-Scanner reports one medium finding in development-only `elliptic@6.6.1` (GHSA-848j-6mx2-7j84) and lists no fixed version. CI requires zero production findings and rejects moderate or higher findings across the full contract toolchain.
 
 The TokenOS Contract Audit heuristic scan of the updated router source on 2026-12-14 returned grade **A (100/100)** with **0 findings** (source hash `03a5826f245f1677`). This is a static heuristic, not a professional audit. No Certora proof has been run for the release bytecode; keep formal verification open until a reviewed CVL specification is proved against the exact release bytecode.
