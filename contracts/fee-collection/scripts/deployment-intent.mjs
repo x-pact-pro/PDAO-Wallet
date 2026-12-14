@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { getAddress, getCreateAddress, Transaction } from 'ethers'
 
@@ -72,18 +72,26 @@ export function writePrivateDeploymentReceipt(receiptPath, receipt, { create = f
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   chmodSync(directory, 0o700)
   const tempPath = `${receiptPath}.${process.pid}.${Date.now()}.tmp`
-  writeFileSync(tempPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
-  chmodSync(tempPath, 0o600)
   try {
+    const descriptor = openSync(tempPath, 'wx', 0o600)
+    try {
+      writeFileSync(descriptor, `${JSON.stringify(receipt, null, 2)}\n`)
+      fsyncSync(descriptor)
+    } finally {
+      closeSync(descriptor)
+    }
     if (create) {
-      // Hard-link creation semantics are not portable here; an exclusive destination is
-      // needed so a stale intent can never be silently replaced.
-      writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+      // A hard link creates the final name atomically without replacing an older intent.
+      linkSync(tempPath, receiptPath)
       chmodSync(receiptPath, 0o600)
+      unlinkSync(tempPath)
     } else {
       renameSync(tempPath, receiptPath)
       chmodSync(receiptPath, 0o600)
     }
+    const directoryDescriptor = openSync(directory, 'r')
+    try { fsyncSync(directoryDescriptor) }
+    finally { closeSync(directoryDescriptor) }
   } finally {
     try { unlinkSync(tempPath) } catch {}
   }
