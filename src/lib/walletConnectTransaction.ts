@@ -1,0 +1,422 @@
+import { Transaction, formatUnits, getAddress, keccak256, toUtf8Bytes, type TransactionRequest } from 'ethers'
+import { evmFeeTransactionFields, maxEvmFeePerGas, reviewEvmFees, type EvmFeeReview } from './evmFees'
+import { signNativeEvmTransaction, type WalletRecord } from './walletVault'
+import type { EvmNetwork, NativeRpc } from './nativeSend'
+
+const maxUint256 = (1n << 256n) - 1n
+const chainIds: Record<EvmNetwork, bigint> = { ethereum: 1n, base: 8453n, arbitrum: 42161n, robinhood: 4663n, arc: 5042n }
+const chainReferences: Record<EvmNetwork, string> = {
+  ethereum: 'eip155:1', base: 'eip155:8453', arbitrum: 'eip155:42161', robinhood: 'eip155:4663', arc: 'eip155:5042',
+}
+const allowedFields = new Set([
+  'from', 'to', 'value', 'data', 'input', 'gas', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas',
+  'nonce', 'chainId', 'type', 'accessList',
+])
+
+export type WalletConnectEvmRequest = Readonly<{
+  from: string
+  to?: string
+  value: bigint
+  data: string
+  gas?: bigint
+  gasPrice?: bigint
+  maxFeePerGas?: bigint
+  maxPriorityFeePerGas?: bigint
+  nonce?: bigint
+  type?: 0 | 2
+  accessList?: TransactionRequest['accessList']
+  chainId?: bigint
+}>
+
+export type WalletConnectEvmReview = Readonly<{
+  network: EvmNetwork
+  requestDigest: string
+  chainId: bigint
+  from: string
+  to?: string
+  value: bigint
+  data: string
+  nonce: bigint
+  gasLimit: bigint
+  fee: EvmFeeReview
+  transaction: TransactionRequest
+  estimatedFee: bigint
+  maximumDebit: bigint
+}>
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function quantity(value: unknown, label: string, max = maxUint256): bigint {
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) throw new Error(`The app requested an inexact ${label}.`)
+    const parsed = BigInt(value)
+    if (parsed < 0n || parsed > max) throw new Error(`The app requested an invalid ${label}.`)
+    return parsed
+  }
+  if (typeof value === 'bigint') {
+    const parsed = BigInt(value)
+    if (parsed < 0n || parsed > max) throw new Error(`The app requested an invalid ${label}.`)
+    return parsed
+  }
+  if (typeof value !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(value) || value.length > 66) {
+    throw new Error(`The app requested an invalid ${label}.`)
+  }
+  const parsed = BigInt(value)
+  if (parsed > max) throw new Error(`The app requested an out-of-range ${label}.`)
+  return parsed
+}
+
+function requestDigest(network: EvmNetwork, request: WalletConnectEvmRequest): string {
+  const canonical = {
+    network,
+    from: request.from.toLowerCase(),
+    to: request.to?.toLowerCase() ?? null,
+    value: request.value.toString(),
+    data: request.data,
+    gas: request.gas?.toString() ?? null,
+    gasPrice: request.gasPrice?.toString() ?? null,
+    maxFeePerGas: request.maxFeePerGas?.toString() ?? null,
+    maxPriorityFeePerGas: request.maxPriorityFeePerGas?.toString() ?? null,
+    nonce: request.nonce?.toString() ?? null,
+    type: request.type ?? null,
+    chainId: request.chainId?.toString() ?? null,
+    accessList: request.accessList ?? null,
+  }
+  return keccak256(toUtf8Bytes(JSON.stringify(canonical)))
+}
+
+function parseAccessList(value: unknown): NonNullable<TransactionRequest['accessList']> {
+  if (!Array.isArray(value) || value.length > 32) throw new Error('The app sent an invalid or oversized access list.')
+  let totalStorageKeys = 0
+  return value.map(entry => {
+    const row = Array.isArray(entry) ? { address: entry[0], storageKeys: entry[1] } : asRecord(entry)
+    if (!row || typeof row.address !== 'string' || !Array.isArray(row.storageKeys)) {
+      throw new Error('The app sent an invalid access-list entry.')
+    }
+    totalStorageKeys += row.storageKeys.length
+    if (row.storageKeys.length > 256 || totalStorageKeys > 256) throw new Error('The app sent an oversized access list.')
+    const address = getAddress(row.address)
+    const storageKeys = row.storageKeys.map(key => {
+      if (typeof key !== 'string' || !/^0x[0-9a-f]{64}$/i.test(key)) throw new Error('The app sent an invalid access-list storage key.')
+      return key.toLowerCase()
+    })
+    return { address, storageKeys }
+  })
+}
+
+function quantityHex(value: bigint) { return `0x${value.toString(16)}` }
+
+export function walletConnectNetwork(chain: string): EvmNetwork {
+  const found = (Object.entries(chainReferences) as [EvmNetwork, string][]).find(([, reference]) => reference === chain)
+  if (!found) throw new Error('This wallet cannot respond on the app’s requested network.')
+  return found[0]
+}
+
+export function parseWalletConnectEvmRequest(request: unknown, expectedFrom: string, expectedChain: string): WalletConnectEvmRequest {
+  const call = asRecord(request)
+  if (call?.method !== 'eth_sendTransaction' || !Array.isArray(call.params) || call.params.length !== 1) {
+    throw new Error('This app sent an invalid transaction request.')
+  }
+  const tx = asRecord(call.params[0])
+  if (!tx || Object.keys(tx).some(key => !allowedFields.has(key))) throw new Error('This app sent unsupported transaction fields.')
+  if (typeof tx.from !== 'string') throw new Error('The transaction request is missing its sending account.')
+  const from = getAddress(tx.from)
+  if (from.toLowerCase() !== getAddress(expectedFrom).toLowerCase()) throw new Error('The transaction names a different wallet account.')
+  const network = walletConnectNetwork(expectedChain)
+  const expectedChainId = chainIds[network]
+  const chainId = tx.chainId === undefined ? undefined : quantity(tx.chainId, 'network')
+  if (chainId !== undefined && chainId !== expectedChainId) throw new Error('The transaction network differs from the connected app session.')
+  const to = tx.to === undefined || tx.to === null ? undefined : getAddress(String(tx.to))
+  const rawData = tx.data ?? tx.input ?? '0x'
+  if (tx.data !== undefined && tx.input !== undefined && tx.data !== tx.input) throw new Error('The transaction contains conflicting call data.')
+  if (typeof rawData !== 'string' || !/^0x(?:[0-9a-f]{2})*$/i.test(rawData) || rawData.length > 262_146) {
+    throw new Error('The app sent invalid or oversized transaction data.')
+  }
+  const value = tx.value === undefined ? 0n : quantity(tx.value, 'transaction value')
+  const gas = tx.gas === undefined ? undefined : quantity(tx.gas, 'gas limit')
+  const gasPrice = tx.gasPrice === undefined ? undefined : quantity(tx.gasPrice, 'gas price')
+  const maxFeePerGas = tx.maxFeePerGas === undefined ? undefined : quantity(tx.maxFeePerGas, 'maximum gas price')
+  const maxPriorityFeePerGas = tx.maxPriorityFeePerGas === undefined ? undefined : quantity(tx.maxPriorityFeePerGas, 'priority gas price')
+  if ((gasPrice !== undefined && (maxFeePerGas !== undefined || maxPriorityFeePerGas !== undefined)) ||
+      ((maxFeePerGas === undefined) !== (maxPriorityFeePerGas === undefined))) {
+    throw new Error('The app sent conflicting or incomplete transaction fee fields.')
+  }
+  const typeValue = tx.type === undefined ? undefined : quantity(tx.type, 'transaction type', 2n)
+  if (typeValue !== undefined && typeValue !== 0n && typeValue !== 2n) throw new Error('This wallet does not support the app’s requested transaction type.')
+  if (typeValue === 0n && maxFeePerGas !== undefined || typeValue === 2n && gasPrice !== undefined) {
+    throw new Error('The app’s transaction type does not match its fee fields.')
+  }
+  if (network === 'arc' && (gasPrice !== undefined || typeValue === 0n)) throw new Error('Arc transactions require the network’s EIP-1559 fee format.')
+  const nonce = tx.nonce === undefined ? undefined : quantity(tx.nonce, 'nonce', BigInt(Number.MAX_SAFE_INTEGER))
+  const accessList = tx.accessList === undefined ? undefined : parseAccessList(tx.accessList)
+  return {
+    from, ...(to && { to }), value, data: rawData.toLowerCase(), ...(gas !== undefined && { gas }),
+    ...(gasPrice !== undefined && { gasPrice }), ...(maxFeePerGas !== undefined && { maxFeePerGas }),
+    ...(maxPriorityFeePerGas !== undefined && { maxPriorityFeePerGas }), ...(nonce !== undefined && { nonce }),
+    ...(typeValue !== undefined && { type: Number(typeValue) as 0 | 2 }), ...(accessList && { accessList }),
+    ...(chainId !== undefined && { chainId }),
+  }
+}
+
+export async function prepareWalletConnectEvmReview(
+  rpc: NativeRpc,
+  network: EvmNetwork,
+  request: WalletConnectEvmRequest,
+): Promise<WalletConnectEvmReview> {
+  const chainId = chainIds[network]
+  const base = {
+    from: request.from,
+    ...(request.to && { to: request.to }),
+    value: quantityHex(request.value),
+    data: request.data,
+    ...(request.accessList && { accessList: request.accessList }),
+  }
+  const [actualChain, latestBlockResult, estimatedGas, nonceValue, balance] = await Promise.all([
+    rpc.read('evm', 'eth_chainId', [], value => quantity(value, 'network'), false, false, network),
+    rpc.read('evm', 'eth_getBlockByNumber', ['latest', false], value => value, false, false, network),
+    rpc.read('evm', 'eth_estimateGas', [base], value => quantity(value, 'gas estimate'), false, false, network),
+    rpc.read('evm', 'eth_getTransactionCount', [request.from, 'pending'], value => quantity(value, 'nonce', BigInt(Number.MAX_SAFE_INTEGER)), false, false, network),
+    rpc.read('evm', 'eth_getBalance', [request.from, 'pending'], value => quantity(value, 'wallet balance'), false, false, network),
+  ])
+  if (actualChain !== chainId) throw new Error('The network RPC returned a different EVM chain.')
+  const blockGasLimit = quantity(asRecord(latestBlockResult)?.gasLimit, 'block gas limit')
+  if (blockGasLimit === 0n || estimatedGas === 0n) throw new Error('The network returned an invalid transaction gas estimate.')
+  if (request.chainId !== undefined && request.chainId !== chainId) throw new Error('The transaction network differs from the connected app session.')
+  if (request.nonce !== undefined && request.nonce !== nonceValue) throw new Error('The transaction nonce changed. Ask the app for a fresh request.')
+  const gasLimit = request.gas ?? (estimatedGas * 12n + 9n) / 10n
+  if (gasLimit < estimatedGas) throw new Error('The app’s gas limit is below the network estimate. Ask the app for a fresh transaction.')
+  if (gasLimit === 0n || gasLimit > blockGasLimit) throw new Error('The app’s gas limit exceeds the network block limit.')
+
+  let fee: EvmFeeReview
+  if (request.gasPrice !== undefined) fee = { type: 0, gasPrice: request.gasPrice }
+  else if (request.maxFeePerGas !== undefined && request.maxPriorityFeePerGas !== undefined) {
+    if (request.maxPriorityFeePerGas > request.maxFeePerGas) throw new Error('The app’s priority fee exceeds its maximum fee.')
+    fee = { type: 2, maxFeePerGas: request.maxFeePerGas, maxPriorityFeePerGas: request.maxPriorityFeePerGas }
+  } else fee = await reviewEvmFees(network, (method, params) => rpc.read('evm', method, params, value => value, false, false, network), request.type === 2)
+  if (network === 'arc' && fee.type !== 2) throw new Error('Arc transactions require the network’s EIP-1559 fee format.')
+  if (request.type !== undefined && request.type !== fee.type) throw new Error('The transaction type changed while preparing the review.')
+
+  const transaction: TransactionRequest = {
+    ...(request.to ? { to: request.to } : { to: null }), value: quantityHex(request.value), data: request.data,
+    chainId: Number(chainId), nonce: Number(nonceValue), gasLimit,
+    ...evmFeeTransactionFields(fee), ...(request.accessList && { accessList: request.accessList }),
+  }
+  // ethers validates the complete transaction envelope before it reaches the signing UI.
+  try { Transaction.from(transaction as Parameters<typeof Transaction.from>[0]) }
+  catch { throw new Error('The app sent a transaction that cannot be safely prepared.') }
+  const estimatedFee = gasLimit * maxEvmFeePerGas(fee)
+  const maximumDebit = request.value + estimatedFee
+  if (maximumDebit > maxUint256) throw new Error('The app requested a value and network fee above the transaction limit.')
+  if (balance < maximumDebit) throw new Error('The wallet balance does not cover the transaction value and maximum network fee.')
+  return { network, requestDigest: requestDigest(network, request), chainId, from: request.from, ...(request.to && { to: request.to }), value: request.value,
+    data: request.data, nonce: nonceValue, gasLimit, fee, transaction, estimatedFee, maximumDebit }
+}
+
+export function verifyWalletConnectEvmSignature(review: WalletConnectEvmReview, wire: string): string {
+  let signed: Transaction
+  try { signed = Transaction.from(wire) } catch { throw new Error('The wallet returned an invalid signed transaction.') }
+  const expectedType = review.fee.type
+  const fieldsMatch = signed.hash && signed.from?.toLowerCase() === review.from.toLowerCase() &&
+    (signed.to?.toLowerCase() ?? undefined) === review.to?.toLowerCase() && signed.value === review.value &&
+    signed.data === review.data && signed.chainId === review.chainId && signed.nonce === Number(review.nonce) &&
+    signed.gasLimit === review.gasLimit && signed.type === expectedType &&
+    (expectedType === 0 ? signed.gasPrice === review.fee.gasPrice :
+      signed.maxFeePerGas === review.fee.maxFeePerGas && signed.maxPriorityFeePerGas === review.fee.maxPriorityFeePerGas)
+  let accessListMatches = false
+  try {
+    const expected = Transaction.from(review.transaction as Parameters<typeof Transaction.from>[0])
+    accessListMatches = JSON.stringify(signed.accessList ?? []) === JSON.stringify(expected.accessList ?? [])
+  } catch { /* the review is invalid and cannot be signed */ }
+  if (!fieldsMatch || !accessListMatches) throw new Error('The signed transaction does not match the reviewed app request.')
+  return signed.hash!
+}
+
+export function walletConnectTransactionSummary(review: WalletConnectEvmReview) {
+  const nativeSymbol = review.network === 'arc' ? 'USDC' : 'ETH'
+  return {
+    nativeSymbol,
+    nativeValue: formatUnits(review.value, 18),
+    maximumNetworkFee: formatUnits(review.estimatedFee, 18),
+    maximumDebit: formatUnits(review.maximumDebit, 18),
+    gasLimit: review.gasLimit.toString(),
+    maxFeePerGasGwei: formatUnits(maxEvmFeePerGas(review.fee), 9),
+    dataBytes: (review.data.length - 2) / 2,
+    selector: review.data.length >= 10 ? review.data.slice(0, 10) : '0x',
+    accessListEntries: Array.isArray(review.transaction.accessList) ? review.transaction.accessList.length : 0,
+  }
+}
+
+/** Recheck mutable chain state immediately before local signing so a stale nonce cannot replace another transaction. */
+export async function assertWalletConnectReviewCurrent(rpc: NativeRpc, review: WalletConnectEvmReview): Promise<void> {
+  const base = {
+    from: review.from,
+    ...(review.to && { to: review.to }),
+    value: quantityHex(review.value),
+    data: review.data,
+    ...(review.transaction.accessList && { accessList: review.transaction.accessList }),
+  }
+  const [actualChain, latestBlock, estimatedGas, nonce, balance] = await Promise.all([
+    rpc.read('evm', 'eth_chainId', [], value => quantity(value, 'network'), false, false, review.network),
+    rpc.read('evm', 'eth_getBlockByNumber', ['latest', false], value => value, false, false, review.network),
+    rpc.read('evm', 'eth_estimateGas', [base], value => quantity(value, 'gas estimate'), false, false, review.network),
+    rpc.read('evm', 'eth_getTransactionCount', [review.from, 'pending'], value => quantity(value, 'nonce', BigInt(Number.MAX_SAFE_INTEGER)), false, false, review.network),
+    rpc.read('evm', 'eth_getBalance', [review.from, 'pending'], value => quantity(value, 'wallet balance'), false, false, review.network),
+  ])
+  const block = asRecord(latestBlock)
+  if (actualChain !== review.chainId) throw new Error('The wallet network changed. Review the app request again.')
+  if (nonce !== review.nonce) throw new Error('The wallet’s pending transactions changed. Ask the app for a fresh request.')
+  if (estimatedGas === 0n || estimatedGas > review.gasLimit || quantity(block?.gasLimit, 'block gas limit') < review.gasLimit) {
+    throw new Error('The transaction estimate changed. Review the app request again.')
+  }
+  if (balance < review.maximumDebit) throw new Error('The wallet balance changed and no longer covers this transaction.')
+  if (review.fee.type === 0) {
+    const gasPrice = await rpc.read('evm', 'eth_gasPrice', [], value => quantity(value, 'gas price'), false, false, review.network)
+    if (gasPrice > review.fee.gasPrice) throw new Error('The network fee changed. Review the app request again.')
+  } else {
+    const baseFee = quantity(block?.baseFeePerGas, 'base fee')
+    if (baseFee > review.fee.maxFeePerGas) throw new Error('The network fee changed. Review the app request again.')
+  }
+}
+
+export type WalletConnectTxJournalRecord = Readonly<{
+  topic: string
+  requestId: string
+  requestDigest: string
+  transactionHash: string
+  chain: string
+  from: string
+  to?: string
+  value: string
+  dataHash: string
+  createdAt: number
+  status: 'pending' | 'accepted' | 'unknown'
+}>
+export type WalletConnectTxJournalStorage = Pick<Storage, 'getItem' | 'setItem'>
+const txJournalKey = 'pdao-walletconnect-transaction-journal-v1'
+const maxJournalRows = 100
+
+function readTransactionJournal(storage: WalletConnectTxJournalStorage): WalletConnectTxJournalRecord[] {
+  const raw = storage.getItem(txJournalKey)
+  if (raw === null) return []
+  if (raw.length > 256_000) throw new Error('The saved app transaction history is too large to read safely.')
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { throw new Error('The saved app transaction history could not be read safely.') }
+  const envelope = asRecord(parsed)
+  if (envelope?.version !== 1 || !Array.isArray(envelope.records) || envelope.records.length > maxJournalRows) {
+    throw new Error('The saved app transaction history has an unsupported format.')
+  }
+  return envelope.records.map((row): WalletConnectTxJournalRecord => {
+    const value = asRecord(row)
+    if (!value || typeof value.topic !== 'string' || value.topic.length > 128 ||
+        typeof value.requestId !== 'string' || value.requestId.length > 128 ||
+        typeof value.requestDigest !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value.requestDigest) ||
+        typeof value.transactionHash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value.transactionHash) ||
+        typeof value.chain !== 'string' || !Object.values(chainReferences).includes(value.chain) ||
+        typeof value.from !== 'string' || !/^0x[0-9a-f]{40}$/i.test(value.from) ||
+        (value.to !== undefined && (typeof value.to !== 'string' || !/^0x[0-9a-f]{40}$/i.test(value.to))) ||
+        typeof value.value !== 'string' || !/^(?:0|[1-9]\d{0,77})$/.test(value.value) ||
+        typeof value.dataHash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value.dataHash) ||
+        typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt) ||
+        !['pending', 'accepted', 'unknown'].includes(String(value.status))) {
+      throw new Error('The saved app transaction history contains an invalid entry.')
+    }
+    return value as unknown as WalletConnectTxJournalRecord
+  })
+}
+
+function persistTransactionJournal(storage: WalletConnectTxJournalStorage, rows: WalletConnectTxJournalRecord[]) {
+  storage.setItem(txJournalKey, JSON.stringify({ version: 1, records: rows }))
+}
+
+export function findWalletConnectTransactionJournal(
+  storage: WalletConnectTxJournalStorage,
+  topic: string,
+  requestId: string | number,
+  digest: string,
+): WalletConnectTxJournalRecord | undefined {
+  const existing = readTransactionJournal(storage).find(row => row.topic === topic && row.requestId === String(requestId))
+  if (existing && existing.requestDigest !== digest) {
+    throw new Error('This app reused a request ID for a different transaction. No second transaction was sent.')
+  }
+  return existing
+}
+
+export function beginWalletConnectTransactionJournal(
+  storage: WalletConnectTxJournalStorage,
+  topic: string,
+  requestId: string | number,
+  review: WalletConnectEvmReview,
+  transactionHash: string,
+): { record: WalletConnectTxJournalRecord; reused: boolean } {
+  const rows = readTransactionJournal(storage)
+  const id = String(requestId)
+  if (!topic || topic.length > 128 || id.length > 128 || !/^0x[0-9a-f]{64}$/i.test(review.requestDigest)) {
+    throw new Error('The app transaction reference is invalid.')
+  }
+  const existing = findWalletConnectTransactionJournal(storage, topic, id, review.requestDigest)
+  if (existing) {
+    return { record: existing, reused: true }
+  }
+  if (rows.length >= maxJournalRows) throw new Error('The app transaction history is full. Review old entries before sending another transaction.')
+  const record: WalletConnectTxJournalRecord = {
+    topic, requestId: id, requestDigest: review.requestDigest, transactionHash, chain: chainReferences[review.network], from: review.from,
+    ...(review.to && { to: review.to }), value: review.value.toString(), dataHash: keccak256(review.data),
+    createdAt: Date.now(), status: 'pending',
+  }
+  persistTransactionJournal(storage, [...rows, record])
+  return { record, reused: false }
+}
+
+export function updateWalletConnectTransactionJournal(
+  storage: WalletConnectTxJournalStorage,
+  topic: string,
+  requestId: string | number,
+  status: WalletConnectTxJournalRecord['status'],
+) {
+  const id = String(requestId)
+  const rows = readTransactionJournal(storage)
+  const index = rows.findIndex(row => row.topic === topic && row.requestId === id)
+  if (index < 0) throw new Error('The transaction reference could not be saved.')
+  const next = [...rows]
+  if (next[index].status !== 'pending') return
+  next[index] = { ...next[index], status }
+  persistTransactionJournal(storage, next)
+}
+
+export async function submitWalletConnectEvmTransaction(options: {
+  rpc: NativeRpc
+  review: WalletConnectEvmReview
+  wallet: WalletRecord
+  topic: string
+  requestId: string | number
+  storage: WalletConnectTxJournalStorage
+  passphrase?: string
+}): Promise<{ transactionHash: string; status: 'accepted' | 'unknown'; reused: boolean }> {
+  const prior = findWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, options.review.requestDigest)
+  if (prior) return {
+    transactionHash: prior.transactionHash,
+    status: prior.status === 'accepted' ? 'accepted' : 'unknown',
+    reused: true,
+  }
+  await assertWalletConnectReviewCurrent(options.rpc, options.review)
+  const wire = await signNativeEvmTransaction(options.wallet, options.passphrase, options.review.transaction)
+  const transactionHash = verifyWalletConnectEvmSignature(options.review, wire)
+  const journal = beginWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, options.review, transactionHash)
+  if (journal.reused) return {
+    transactionHash: journal.record.transactionHash,
+    status: journal.record.status === 'accepted' ? 'accepted' : 'unknown',
+    reused: true,
+  }
+  try {
+    const acknowledged = await options.rpc.broadcastEvmRawTransaction(options.review.network, wire)
+    if (acknowledged.toLowerCase() !== transactionHash.toLowerCase()) throw new Error('The network returned a different transaction reference.')
+    updateWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, 'accepted')
+    return { transactionHash, status: 'accepted', reused: false }
+  } catch {
+    // The signed reference is durable. Never retry a broadcast whose outcome may be unknown.
+    updateWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, 'unknown')
+    return { transactionHash, status: 'unknown', reused: false }
+  }
+}
