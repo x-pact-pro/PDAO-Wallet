@@ -157,10 +157,9 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
               <TokenArtwork image={token.image} label={token.symbol} address={token.address} />
               <span className="trade-picker-identity"><strong>{token.symbol}</strong>
                 <span>{token.name} <span aria-hidden="true">·</span> {chainName[token.chain]}
-                  {token.verified && <span className="trade-token-badge trade-token-verified">Jupiter verified</span>}
-                  {token.recent && <span className="trade-token-badge trade-token-recent">New pool</span>}
+                  {token.verified && <span className="trade-token-badge trade-token-verified">Verified listing</span>}
+                  {token.recent && <span className="trade-token-badge trade-token-recent">Recently added</span>}
                   {token.riskFlag && <span className="trade-token-badge trade-token-risk">Review risk</span>}
-                  {token.organicScoreLabel && <span className="trade-token-score">Jupiter score: {token.organicScoreLabel}</span>}
                 </span>
                 <small dir="ltr">{token.address}</small></span>
             </button>
@@ -170,17 +169,17 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
           </li>
         })}</ul>
         <div className="trade-picker-feedback" role="status">
-          {canSearch && (!current || current.state === 'loading') ? 'Searching Jupiter token catalog…' :
-            canLoadRecent && (!current || current.state === 'loading') ? 'Loading recent Solana pools...' :
-            current?.state === 'error' ? (query.trim() ? 'Token search is temporarily unavailable.' : 'Recent Solana pools are temporarily unavailable.') :
+          {canSearch && (!current || current.state === 'loading') ? 'Looking for tokens…' :
+            canLoadRecent && (!current || current.state === 'loading') ? 'Loading recently added tokens…' :
+            current?.state === 'error' ? 'Could not load tokens. Try again.' :
             needsDiscoveryLogin
-              ? query.trim() ? 'Sign in to search live token metadata, or paste a token address.' : 'Sign in to explore recent Solana pools, or paste a token address.' :
+              ? 'Sign in to find tokens, or paste an address.' :
             !rows.length ? (favoritesOnly && !query ? 'No favorite tokens on this network.' : 'No matching tokens.') : null}
         </div>
         {needsDiscoveryLogin
           ? <button className="trade-picker-public" type="button" onClick={() => void loginWithRedirect()}>Sign in</button>
           : (canSearch || canLoadRecent) && current?.state === 'error' && <button className="trade-picker-public" type="button"
-            onClick={() => setRetry(previous => previous + 1)}>{query.trim() ? 'Retry search' : 'Retry pools'}</button>}
+            onClick={() => setRetry(previous => previous + 1)}>Try again</button>}
       </div>
     </div>
   </dialog>
