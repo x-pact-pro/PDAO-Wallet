@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import bs58 from 'bs58'
-import { Wallet } from 'ethers'
+import { verifyMessage, Wallet } from 'ethers'
 import { Keypair } from '@solana/web3.js'
 import {
   exportWalletPrivateKey,
   exportWalletRecoveryPhrase,
   lockWalletSession,
+  signNativeEvmMessage,
+  unlockWallet,
   saveWallet,
   saveWalletPrivateKey,
   type WalletRecord,
@@ -94,6 +96,18 @@ afterEach(() => {
 })
 
 describe('local wallet import and export helpers', () => {
+  it('signs an EVM message only with the matching locally unlocked wallet', async () => {
+    const fixtureWallet = Wallet.createRandom()
+    const record = await saveWalletPrivateKey('evm', fixtureWallet.privateKey, vaultPassphrase)
+    const message = 'PDAO wallet-connect test message'
+
+    await expect(signNativeEvmMessage(record, message)).rejects.toThrow('Unlock this wallet')
+    await unlockWallet(record, vaultPassphrase)
+    const signature = await signNativeEvmMessage(record, message)
+
+    expect(verifyMessage(message, signature)).toBe(record.evmAddress)
+  })
+
   it('round-trips generated EVM private keys and rejects malformed keys or a short vault passphrase', async () => {
     const fixtureWallet = Wallet.createRandom()
     const inputWithoutPrefix = fixtureWallet.privateKey.slice(2)

@@ -4,6 +4,7 @@ import { mnemonicToSeed } from '@scure/bip39'
 import { HDNodeWallet, Wallet, type TransactionRequest, type TypedDataDomain, type TypedDataField } from 'ethers'
 import { derivePath } from 'ed25519-hd-key'
 import { Keypair, Transaction, VersionedTransaction } from '@solana/web3.js'
+import { safeJsonParse, safeJsonStringify } from '@walletconnect/safe-json'
 import { checkRecoveryPhrase, toEthersMnemonic } from './mnemonic.ts'
 import { privatePayJobResultMessage, privatePayStatusMessage, type PrivatePayJobResultProof, type PrivatePayStatusProof } from './privatepayClient.ts'
 import { privatePayBalanceMessage, type BalanceChallenge } from './privatePayBalance.ts'
@@ -42,6 +43,19 @@ export type BotSecretRecord = {
   iv: string
   ciphertext: string
   format: 1
+}
+
+export type EncryptedWalletSessionValue = Readonly<{
+  version: 1
+  iv: string
+  ciphertext: string
+}>
+
+export class InvalidEncryptedWalletSessionValueError extends Error {
+  constructor() {
+    super('Saved app connection data is invalid. Remove the saved connection and pair again.')
+    this.name = 'InvalidEncryptedWalletSessionValueError'
+  }
 }
 
 export type PreparedSolanaTransaction = {
@@ -104,14 +118,65 @@ function installWalletSessionListeners() {
   }, 30_000)
 }
 
-function walletSessionKey(id: string) {
+function walletSessionKey(id: string, refreshIdleTimer = true) {
   const session = unlockedWalletKeys.get(id)
   if (!session || Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
     unlockedWalletKeys.delete(id)
     return
   }
-  session.lastUsedAt = Date.now()
+  if (refreshIdleTimer) session.lastUsedAt = Date.now()
   return session.key
+}
+
+function walletConnectStorageAad(walletId: string, storageKey: string) {
+  return encoder.encode(`pdao-walletconnect-storage:v1:${walletId}:${storageKey}`)
+}
+
+/** Keep WalletConnect relay/session material encrypted under the unlocked local vault key. */
+export async function encryptWalletSessionValue(
+  walletId: string, storageKey: string, value: unknown,
+): Promise<EncryptedWalletSessionValue> {
+  // SDK persistence traffic is not user activity and must not keep the vault unlocked.
+  const key = walletSessionKey(walletId, false)
+  if (!key) throw new Error('Unlock this wallet before restoring its app connections.')
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const plaintext = encoder.encode(safeJsonStringify(value))
+  try {
+    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: copyToArrayBuffer(iv), additionalData: copyToArrayBuffer(walletConnectStorageAad(walletId, storageKey)) }, key, plaintext)
+    return { version: 1, iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(ciphertext)) }
+  } finally { plaintext.fill(0) }
+}
+
+export async function decryptWalletSessionValue<T = unknown>(
+  walletId: string, storageKey: string, value: EncryptedWalletSessionValue,
+): Promise<T> {
+  // Restoring relay state is not user activity and must not keep the vault unlocked.
+  const key = walletSessionKey(walletId, false)
+  if (!key) throw new Error('Unlock this wallet before restoring its app connections.')
+  if (value?.version !== 1 || typeof value.iv !== 'string' || typeof value.ciphertext !== 'string') {
+    throw new InvalidEncryptedWalletSessionValueError()
+  }
+  let iv: Uint8Array
+  let ciphertext: Uint8Array
+  try {
+    iv = base64ToBytes(value.iv)
+    ciphertext = base64ToBytes(value.ciphertext)
+  } catch {
+    throw new InvalidEncryptedWalletSessionValueError()
+  }
+  if (iv.byteLength !== 12 || ciphertext.byteLength < 16) throw new InvalidEncryptedWalletSessionValueError()
+  // Keep AES-GCM authentication failures visible: silently deleting a record with
+  // a mismatched storage key or modified ciphertext could hide tampering/data loss.
+  const plaintext = new Uint8Array(await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: copyToArrayBuffer(iv),
+    additionalData: copyToArrayBuffer(walletConnectStorageAad(walletId, storageKey)),
+  }, key, copyToArrayBuffer(ciphertext)))
+  try {
+    const parsed = safeJsonParse<T>(decoder.decode(plaintext))
+    return parsed as T
+  } catch {
+    throw new InvalidEncryptedWalletSessionValueError()
+  } finally { plaintext.fill(0) }
 }
 
 export function isWalletSessionUnlocked(id: string) {
@@ -492,6 +557,11 @@ export async function signPreparedSolanaTransaction(
 export async function signNativeEvmTransaction(record: WalletRecord, passphrase: string | undefined, transaction: TransactionRequest): Promise<string> {
   if (!record.evmAddress) throw new Error('This wallet does not have an EVM private key.')
   return evmSigner(record, await walletPayloadForSigning(record, passphrase)).signTransaction(transaction)
+}
+
+export async function signNativeEvmMessage(record: WalletRecord, message: string | Uint8Array): Promise<string> {
+  if (!record.evmAddress) throw new Error('This wallet does not have an EVM private key.')
+  return evmSigner(record, await walletPayloadForSigning(record)).signMessage(message)
 }
 
 export async function signNativeEvmTypedData(
