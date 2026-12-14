@@ -12,11 +12,13 @@ import type { WalletRecord } from './lib/walletVault'
 import {
   DIRECT_EVM_NETWORKS, assertDirectEvmRouter, attachNativePending, clearDirectEvmPending,
   createDirectEvmPending, directEvmAvailableNetworks, directEvmRouterConfig, directEvmPaymentPendingKey,
+  directEvmTokenPaymentBlocksNewTransactions,
   formatDirectEvmAmount, newDirectEvmPaymentInput, prepareDirectEvmPayment, readDirectEvmPending,
   saveDirectEvmPending, verifyDirectEvmSettlement, type DirectEvmObservation,
   type DirectEvmPaymentPending, type DirectEvmPaymentReview,
 } from './lib/directEvmPaymentFlow'
 import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
+import DirectEvmTokenMerchantPayment from './DirectEvmTokenMerchantPayment'
 
 type EvmNetwork = (typeof DIRECT_EVM_NETWORKS)[number]
 type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'evm' }> }
@@ -46,7 +48,7 @@ function sameFee(a: NonNullable<DirectEvmPaymentReview['nativeReview']['fee']>, 
 
 function evmChainId(network: EvmNetwork): number { return Number(BigInt(chainIds[network])) }
 
-export default function DirectEvmMerchantPayment({ wallets, connectedWallets, onOpenWallets }: {
+function DirectEvmNativePayment({ wallets, connectedWallets, onOpenWallets }: {
   wallets: WalletRecord[]
   connectedWallets: ConnectedExternalWallet[]
   onOpenWallets: () => void
@@ -141,6 +143,7 @@ export default function DirectEvmMerchantPayment({ wallets, connectedWallets, on
     void run(async () => {
       setReview(null)
       if (pending || readDirectEvmPending(window.localStorage)) throw new Error('Check the previous direct payment before starting another.')
+      if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before starting another transaction.')
       if (readNativePending(window.localStorage) || readDirectSolanaPending(window.localStorage)) throw new Error('Resolve the previous wallet transaction before starting another payment.')
       const input = newDirectEvmPaymentInput(network, payer.address, merchant, amount)
       await assertCurrent(payer, { network, merchant: merchant.trim(), amount: amount.trim() })
@@ -190,6 +193,7 @@ export default function DirectEvmMerchantPayment({ wallets, connectedWallets, on
         if (readNativePending(window.localStorage) || readDirectSolanaPending(window.localStorage) || readDirectEvmPending(window.localStorage)) {
           throw new Error('Resolve the previous wallet transaction before starting another payment.')
         }
+        if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before starting another transaction.')
         await assertCurrent(savedPayer, { network: savedReview.input.network, merchant: savedReview.input.merchant, amount: savedReview.input.amount })
         await assertDirectEvmRouter(rpc, savedDeployment)
         const fresh = await prepareDirectEvmPayment(rpc, savedReview.input, savedDeployment)
@@ -321,4 +325,21 @@ export default function DirectEvmMerchantPayment({ wallets, connectedWallets, on
     </div>}
     {error && <p className="form-error payment-user-error" role="alert">{error}</p>}
   </section>
+}
+
+export default function DirectEvmMerchantPayment({ wallets, connectedWallets, onOpenWallets }: {
+  wallets: WalletRecord[]
+  connectedWallets: ConnectedExternalWallet[]
+  onOpenWallets: () => void
+}) {
+  const [asset, setAsset] = useState<'native' | 'token'>('native')
+  return <div className="direct-payment-stack">
+    <div className="direct-payment-asset-picker" role="group" aria-label="Choose payment asset">
+      <button type="button" aria-pressed={asset === 'native'} className={asset === 'native' ? 'active' : ''} onClick={() => setAsset('native')}>ETH</button>
+      <button type="button" aria-pressed={asset === 'token'} className={asset === 'token' ? 'active' : ''} onClick={() => setAsset('token')}>Tokens</button>
+    </div>
+    {asset === 'native'
+      ? <DirectEvmNativePayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />
+      : <DirectEvmTokenMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} />}
+  </div>
 }

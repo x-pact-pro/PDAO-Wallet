@@ -5,6 +5,7 @@ import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './li
 import { checkNativeWallet, createAlchemyFirstNativeRpc, nativePendingKey, supportsNativeSend } from './lib/nativeSend'
 import type { WalletRecord } from './lib/walletVault'
 import DirectEvmMerchantPayment from './DirectEvmMerchantPayment'
+import { directEvmTokenPaymentBlocksNewTransactions } from './lib/directEvmPaymentFlow'
 import {
   DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
   formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
@@ -124,6 +125,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     if (!payer) { setError('Choose a Solana wallet first.'); return }
     void run(async () => {
       setReview(null)
+      if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before starting another transaction.')
       if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the previous direct payment before starting another.')
       if (window.localStorage.getItem(nativePendingKey)) throw new Error('Check the pending wallet transfer before starting a payment.')
       const input = { payer: payer.address, merchant: merchant.trim(), amount: amount.trim(), asset }
@@ -159,6 +161,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
       if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
         if (!lock) throw new Error('Another wallet transaction is starting. Check its status and try again.')
+        if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before starting another transaction.')
         if (window.localStorage.getItem(nativePendingKey)) throw new Error('Check the pending wallet transfer before starting a payment.')
         const directPending = readDirectSolanaPending(window.localStorage)
         if (directPending) throw new Error('Check the previous direct payment before starting another.')

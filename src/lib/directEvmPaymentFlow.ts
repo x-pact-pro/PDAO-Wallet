@@ -1,4 +1,4 @@
-import { Interface, ZeroAddress, formatEther, getAddress, getBytes, parseEther, sha256 } from 'ethers'
+import { Interface, ZeroAddress, formatEther, formatUnits, getAddress, getBytes, parseEther, parseUnits, sha256 } from 'ethers'
 import type { EvmNetwork, NativeReview, NativeRpc } from './nativeSend'
 import { nativeIntent, prepareNativeReview } from './nativeSend'
 
@@ -14,9 +14,18 @@ export const DIRECT_EVM_ROUTER_ABI = [
   'function paymentTokens(uint256) view returns (address)',
   'function isPaymentToken(address) view returns (bool)',
   'function payNative(address payable merchant,uint256 merchantPrincipal,bytes32 orderId,uint64 deadline) payable returns (uint256 pdaoFee)',
+  'function payToken(address token,address merchant,uint256 merchantPrincipal,bytes32 orderId,uint64 deadline) returns (uint256 pdaoFee)',
   'event PaymentSettled(bytes32 indexed orderId,address indexed payer,address indexed merchant,address asset,uint256 merchantPrincipal,uint256 pdaoFee,uint64 deadline)',
 ] as const
 const routerInterface = new Interface(DIRECT_EVM_ROUTER_ABI)
+const erc20Interface = new Interface([
+  'function symbol() view returns (string)',
+  'function decimals() view returns (uint8)',
+  'function balanceOf(address) view returns (uint256)',
+  'function allowance(address,address) view returns (uint256)',
+  'function approve(address,uint256) returns (bool)',
+  'event Approval(address indexed owner,address indexed spender,uint256 value)',
+])
 const chainIds: Record<(typeof DIRECT_EVM_NETWORKS)[number], number> = { ethereum: 1, base: 8453, arbitrum: 42161, robinhood: 4663 }
 const maxUint256 = (1n << 256n) - 1n
 export type DirectEvmNetwork = (typeof DIRECT_EVM_NETWORKS)[number]
@@ -50,6 +59,52 @@ export type DirectEvmPaymentReview = Readonly<{
   total: bigint
   nativeReview: Extract<NativeReview, { chain: 'evm' }>
 }>
+
+export type DirectEvmTokenPaymentInput = Readonly<{
+  network: DirectEvmNetwork
+  payer: string
+  merchant: string
+  amount: string
+  tokenAddress: string
+  orderId: string
+  deadline: number
+}>
+
+export type DirectEvmTokenAction = 'reset-approval' | 'approve' | 'pay'
+export type DirectEvmTokenPaymentReview = Readonly<{
+  input: DirectEvmTokenPaymentInput
+  router: string
+  token: Readonly<{ symbol: string; address: string; decimals: number }>
+  principal: bigint
+  fee: bigint
+  total: bigint
+  allowance: bigint
+  action: DirectEvmTokenAction
+  nativeReview: Extract<NativeReview, { chain: 'evm' }>
+}>
+
+export type DirectEvmTokenPaymentStage = DirectEvmTokenAction | 'review' | 'payment-ready' | 'confirmed' | 'failed'
+export type DirectEvmTokenPaymentPending = Readonly<{
+  schema: 'pdao-direct-evm-token-payment-pending/v1'
+  id: string
+  nativePendingId: string | null
+  stage: DirectEvmTokenPaymentStage
+  network: DirectEvmNetwork
+  router: string
+  payer: string
+  merchant: string
+  tokenAddress: string
+  symbol: string
+  decimals: number
+  orderId: string
+  deadline: number
+  principal: string
+  fee: string
+  total: string
+  createdAt: number
+}>
+
+export const directEvmTokenPaymentPendingKey = 'pdao-direct-evm-token-payment-pending-v1'
 
 export type DirectEvmPaymentPending = Readonly<{
   schema: 'pdao-direct-evm-payment-pending/v1'
@@ -191,6 +246,151 @@ export async function prepareDirectEvmPayment(rpc: NativeRpc, input: DirectEvmPa
   return Object.freeze({ input: Object.freeze({ ...input, payer: call.payer, merchant: call.merchant, amount: input.amount.trim() }), router: deployment.router, principal: call.principal, fee: call.fee, total: call.total, nativeReview })
 }
 
+function decodeTokenSymbol(value: unknown): string {
+  if (typeof value !== 'string' || !/^0x(?:[\da-f]{2})+$/i.test(value)) throw new Error('The payment token details could not be verified.')
+  try {
+    const decoded = erc20Interface.decodeFunctionResult('symbol', value)[0]
+    if (typeof decoded === 'string' && decoded.trim()) return decoded.trim()
+  } catch { /* Some legacy tokens encode symbol as bytes32. */ }
+  if (!/^0x[\da-f]{64}$/i.test(value)) throw new Error('The payment token details could not be verified.')
+  const bytes = getBytes(value)
+  const end = bytes.indexOf(0)
+  const symbol = new TextDecoder('utf-8', { fatal: true }).decode(bytes.slice(0, end < 0 ? bytes.length : end)).trim()
+  if (!symbol || symbol.length > 12 || !/^[A-Z0-9]+$/.test(symbol)) throw new Error('The payment token details could not be verified.')
+  return symbol
+}
+
+function parseDirectEvmTokenAmount(input: string, decimals: number): bigint {
+  const value = input.trim()
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36 ||
+      !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) throw new Error('Enter a valid token amount.')
+  const fraction = value.split('.')[1] ?? ''
+  if (fraction.length > decimals) throw new Error(`Use no more than ${decimals} decimal places for this token.`)
+  const units = parseUnits(value, decimals)
+  if (units <= 0n || units > maxUint256) throw new Error('Enter a positive token amount within the network limit.')
+  return units
+}
+
+export function formatDirectEvmTokenAmount(units: bigint, decimals: number): string {
+  return formatUnits(units, decimals)
+}
+
+export function newDirectEvmTokenPaymentInput(
+  network: DirectEvmNetwork, payer: string, merchant: string, amount: string, tokenAddress: string, now = Date.now(),
+): DirectEvmTokenPaymentInput {
+  const orderIdBytes = crypto.getRandomValues(new Uint8Array(32))
+  const orderId = `0x${Array.from(orderIdBytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
+  return Object.freeze({ network, payer: canonicalAddress(payer, 'payer'), merchant: merchant.trim(), amount: amount.trim(),
+    tokenAddress: canonicalAddress(tokenAddress, 'token'), orderId, deadline: Math.floor(now / 1000) + 15 * 60 })
+}
+
+export function createDirectEvmTokenCall(input: DirectEvmTokenPaymentInput, deployment: DirectEvmDeployment,
+  token: Readonly<{ symbol: string; address: string; decimals: number }>) {
+  if (input.network !== deployment.network) throw new Error('The checkout deployment does not match the selected network.')
+  if (!Number.isSafeInteger(input.deadline) || input.deadline <= Math.floor(Date.now() / 1000)) throw new Error('The checkout review expired. Review the payment again.')
+  if (!/^0x[\da-f]{64}$/i.test(input.orderId) || /^0x0{64}$/i.test(input.orderId)) throw new Error('The payment order is invalid.')
+  const payer = canonicalAddress(input.payer, 'payer')
+  const merchant = canonicalAddress(input.merchant, 'merchant')
+  const tokenAddress = canonicalAddress(input.tokenAddress, 'token')
+  const configured = deployment.allowedTokens.find(row => row.address.toLowerCase() === tokenAddress.toLowerCase())
+  if (!configured || configured.symbol !== token.symbol || token.address.toLowerCase() !== tokenAddress.toLowerCase()) {
+    throw new Error('Choose a verified payment token for this network.')
+  }
+  if (!Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 36) throw new Error('The payment token decimals could not be verified.')
+  if (merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) throw new Error('Choose a merchant address different from the paying wallet and PDAO fee address.')
+  const principal = parseDirectEvmTokenAmount(input.amount, token.decimals)
+  const fee = directEvmFeeFor(principal)
+  if (principal > maxUint256 - fee) throw new Error('The payment amount exceeds the network limit.')
+  const total = principal + fee
+  const data = routerInterface.encodeFunctionData('payToken', [tokenAddress, merchant, principal, input.orderId, input.deadline])
+  return Object.freeze({ payer, merchant, tokenAddress, principal, fee, total, data, orderId: input.orderId.toLowerCase() })
+}
+
+export async function prepareDirectEvmTokenPayment(
+  rpc: NativeRpc, input: DirectEvmTokenPaymentInput, deployment: DirectEvmDeployment,
+): Promise<DirectEvmTokenPaymentReview> {
+  await assertDirectEvmRouter(rpc, deployment)
+  const configured = deployment.allowedTokens.find(row => row.address.toLowerCase() === input.tokenAddress.toLowerCase())
+  if (!configured) throw new Error('Choose a verified payment token for this network.')
+  const call = async (tokenAddress: string, signature: string, args: readonly unknown[] = []) => {
+    const data = erc20Interface.encodeFunctionData(signature, [...args])
+    return rpc.read('evm', 'eth_call', [{ to: tokenAddress, data }, 'latest'], value => {
+      if (typeof value !== 'string' || !/^0x[\da-f]*$/i.test(value)) throw new Error('The payment token returned an invalid response.')
+      return value
+    }, false, false, deployment.network)
+  }
+  const [symbolData, decimalsData] = await Promise.all([
+    call(configured.address, 'symbol'), call(configured.address, 'decimals'),
+  ])
+  const symbol = decodeTokenSymbol(symbolData)
+  const decimalsResult = erc20Interface.decodeFunctionResult('decimals', decimalsData)[0]
+  const decimals = Number(decimalsResult)
+  if (symbol !== configured.symbol || !Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+    throw new Error('The token does not match the verified payment token list.')
+  }
+  const token = Object.freeze({ symbol, address: canonicalAddress(configured.address, 'token'), decimals })
+  const core = createDirectEvmTokenCall(input, deployment, token)
+  const [balance, allowance] = await Promise.all([
+    call(token.address, 'balanceOf', [core.payer]).then(value => BigInt(erc20Interface.decodeFunctionResult('balanceOf', value)[0])),
+    call(token.address, 'allowance', [core.payer, deployment.router]).then(value => BigInt(erc20Interface.decodeFunctionResult('allowance', value)[0])),
+  ])
+  if (balance < core.total) throw new Error(`Your ${symbol} balance does not cover the payment and its fee.`)
+  let action: DirectEvmTokenAction
+  let to: string
+  let data: string
+  if (allowance === core.total) {
+    action = 'pay'; to = deployment.router; data = core.data
+  } else if (allowance > 0n) {
+    // Reset first so tokens such as USDT can safely accept the exact next allowance.
+    action = 'reset-approval'; to = token.address
+    data = erc20Interface.encodeFunctionData('approve', [deployment.router, 0n])
+  } else {
+    action = 'approve'; to = token.address
+    data = erc20Interface.encodeFunctionData('approve', [deployment.router, core.total])
+  }
+  const intent = nativeIntent(`direct-token-payment:${input.orderId}:${action}`, 'evm', core.payer, to, '0', input.network, data)
+  const nativeReview = await prepareNativeReview(rpc, intent)
+  if (nativeReview.chain !== 'evm' || nativeReview.intent.units !== 0n || nativeReview.intent.to !== to || nativeReview.intent.data !== data) {
+    throw new Error('The prepared token payment does not match the reviewed action.')
+  }
+  return Object.freeze({ input: Object.freeze({ ...input, payer: core.payer, merchant: core.merchant, amount: input.amount.trim(), tokenAddress: token.address }),
+    router: deployment.router, token, principal: core.principal, fee: core.fee, total: core.total, allowance, action, nativeReview })
+}
+
+export async function verifyDirectEvmTokenApproval(
+  rpc: NativeRpc, pending: Pick<DirectEvmTokenPaymentPending, 'network' | 'tokenAddress' | 'payer' | 'router'>,
+  transactionHash: string, expectedAllowance: bigint,
+): Promise<void> {
+  const receipt = await rpc.read('evm', 'eth_getTransactionReceipt', [transactionHash], value => {
+    if (value === null) return null
+    const row = object(value)
+    if (typeof row.status !== 'string' || !Array.isArray(row.logs)) throw new Error('The token approval receipt is incomplete.')
+    return row
+  }, false, false, pending.network)
+  if (!receipt || quantity(receipt.status) !== 1n) throw new Error('The token approval has not been confirmed successfully.')
+  const topic = erc20Interface.getEvent('Approval')!.topicHash.toLowerCase()
+  const matches = receipt.logs.filter((raw: unknown) => {
+    const log = object(raw)
+    return typeof log.address === 'string' && log.address.toLowerCase() === pending.tokenAddress.toLowerCase() &&
+      Array.isArray(log.topics) && String(log.topics[0]).toLowerCase() === topic
+  })
+  if (matches.length !== 1) throw new Error('The token receipt does not prove one exact wallet approval.')
+  let parsed
+  try { parsed = erc20Interface.parseLog({ topics: object(matches[0]).topics, data: object(matches[0]).data }) }
+  catch { throw new Error('The token approval receipt is invalid.') }
+  const args = parsed!.args
+  if (canonicalAddress(args.owner, 'approval owner') !== pending.payer || canonicalAddress(args.spender, 'approval spender') !== pending.router || BigInt(args.value) !== expectedAllowance) {
+    throw new Error('The token approval does not match this payment and its exact limit.')
+  }
+  const allowanceData = erc20Interface.encodeFunctionData('allowance', [pending.payer, pending.router])
+  const allowanceResult = await rpc.read('evm', 'eth_call', [{ to: pending.tokenAddress, data: allowanceData }, 'latest'], value => {
+    if (typeof value !== 'string' || !/^0x[\da-f]+$/i.test(value)) throw new Error('The token allowance could not be verified.')
+    return value
+  }, false, false, pending.network)
+  const allowance = BigInt(erc20Interface.decodeFunctionResult('allowance', allowanceResult)[0])
+  if (allowance !== expectedAllowance) throw new Error('The current token approval does not match the verified amount.')
+}
+
 export function newDirectEvmPaymentInput(network: (typeof DIRECT_EVM_NETWORKS)[number], payer: string, merchant: string, amount: string, now = Date.now()): DirectEvmPaymentInput {
   const orderIdBytes = crypto.getRandomValues(new Uint8Array(32))
   const orderId = `0x${Array.from(orderIdBytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
@@ -239,12 +439,82 @@ export function clearDirectEvmPending(storage: DirectEvmStorage, id: string): vo
   if (readDirectEvmPending(storage)?.id === id) storage.removeItem(directEvmPaymentPendingKey)
 }
 
+export function createDirectEvmTokenPending(
+  input: DirectEvmTokenPaymentInput, deployment: DirectEvmDeployment, review: DirectEvmTokenPaymentReview, now = Date.now(),
+): DirectEvmTokenPaymentPending {
+  return Object.freeze({
+    schema: 'pdao-direct-evm-token-payment-pending/v1', id: crypto.randomUUID(), nativePendingId: null, stage: 'review',
+    network: input.network, router: deployment.router, payer: review.input.payer, merchant: review.input.merchant,
+    tokenAddress: review.token.address, symbol: review.token.symbol, decimals: review.token.decimals,
+    orderId: input.orderId.toLowerCase(), deadline: input.deadline, principal: review.principal.toString(),
+    fee: review.fee.toString(), total: review.total.toString(), createdAt: now,
+  })
+}
+
+export function updateDirectEvmTokenPending(
+  pending: DirectEvmTokenPaymentPending, stage: DirectEvmTokenPaymentStage, nativePendingId = pending.nativePendingId,
+): DirectEvmTokenPaymentPending {
+  if (!['reset-approval', 'approve', 'pay', 'review', 'payment-ready', 'confirmed', 'failed'].includes(stage) ||
+      (nativePendingId !== null && (!nativePendingId || typeof nativePendingId !== 'string'))) {
+    throw new Error('The saved token payment recovery stage is invalid.')
+  }
+  return Object.freeze({ ...pending, stage, nativePendingId })
+}
+
+export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmTokenPaymentPending | null {
+  const raw = storage.getItem(directEvmTokenPaymentPendingKey)
+  if (raw === null) return null
+  const row = object(JSON.parse(raw))
+  const stages: DirectEvmTokenPaymentStage[] = ['reset-approval', 'approve', 'pay', 'review', 'payment-ready', 'confirmed', 'failed']
+  if (row.schema !== 'pdao-direct-evm-token-payment-pending/v1' || typeof row.id !== 'string' || !row.id ||
+      (row.nativePendingId !== null && (typeof row.nativePendingId !== 'string' || !row.nativePendingId)) ||
+      !stages.includes(row.stage) || !DIRECT_EVM_NETWORKS.includes(row.network) ||
+      !Number.isSafeInteger(row.decimals) || row.decimals < 0 || row.decimals > 36 ||
+      typeof row.symbol !== 'string' || !/^[A-Z0-9]{2,12}$/.test(row.symbol) ||
+      typeof row.orderId !== 'string' || !/^0x[\da-f]{64}$/i.test(row.orderId) || /^0x0{64}$/i.test(row.orderId) ||
+      !Number.isSafeInteger(row.deadline) || !Number.isSafeInteger(row.createdAt) || row.deadline <= 0 || row.createdAt <= 0 ||
+      !['principal', 'fee', 'total'].every(key => typeof row[key] === 'string' && /^(?:0|[1-9]\d{0,77})$/.test(row[key])) ||
+      BigInt(row.principal) <= 0n || BigInt(row.total) !== BigInt(row.principal) + BigInt(row.fee) ||
+      BigInt(row.fee) !== directEvmFeeFor(BigInt(row.principal))) {
+    throw new Error('The saved token payment could not be verified. Do not start another payment yet.')
+  }
+  const router = canonicalAddress(row.router, 'router')
+  const payer = canonicalAddress(row.payer, 'payer')
+  const merchant = canonicalAddress(row.merchant, 'merchant')
+  const tokenAddress = canonicalAddress(row.tokenAddress, 'token')
+  if (merchant === payer || merchant === router || merchant === getAddress(PDAO_EVM_DIRECT_PAYMENT_TREASURY) ||
+      (row.stage === 'payment-ready' && row.nativePendingId !== null)) {
+    throw new Error('The saved token payment recovery data is inconsistent. Do not start another payment yet.')
+  }
+  return Object.freeze({ schema: row.schema, id: row.id, nativePendingId: row.nativePendingId, stage: row.stage,
+    network: row.network, router, payer, merchant, tokenAddress, symbol: row.symbol, decimals: row.decimals,
+    orderId: row.orderId.toLowerCase(), deadline: row.deadline, principal: row.principal, fee: row.fee,
+    total: row.total, createdAt: row.createdAt })
+}
+
+export function saveDirectEvmTokenPending(storage: DirectEvmStorage, pending: DirectEvmTokenPaymentPending): void {
+  storage.setItem(directEvmTokenPaymentPendingKey, JSON.stringify(pending))
+}
+
+export function clearDirectEvmTokenPending(storage: DirectEvmStorage, id: string): void {
+  if (readDirectEvmTokenPending(storage)?.id === id) storage.removeItem(directEvmTokenPaymentPendingKey)
+}
+
+export function directEvmTokenPaymentBlocksNewTransactions(storage: DirectEvmStorage): boolean {
+  const pending = readDirectEvmTokenPending(storage)
+  return Boolean(pending && pending.stage !== 'confirmed' && pending.stage !== 'failed')
+}
+
 export function attachNativePending(pending: DirectEvmPaymentPending, nativePendingId: string): DirectEvmPaymentPending {
   if (!nativePendingId) throw new Error('The wallet payment recovery record is invalid.')
   return Object.freeze({ ...pending, nativePendingId })
 }
 
-export async function verifyDirectEvmSettlement(rpc: NativeRpc, deployment: DirectEvmDeployment, pending: DirectEvmPaymentPending, transactionHash: string): Promise<void> {
+export async function verifyDirectEvmSettlement(
+  rpc: NativeRpc, deployment: DirectEvmDeployment,
+  pending: Pick<DirectEvmPaymentPending, 'network' | 'router' | 'orderId' | 'payer' | 'merchant' | 'principal' | 'fee' | 'deadline'>,
+  transactionHash: string, expectedAsset = ZeroAddress,
+): Promise<void> {
   await assertDirectEvmRouter(rpc, deployment)
   const receipt = await rpc.read('evm', 'eth_getTransactionReceipt', [transactionHash], value => {
     if (value === null) return null
@@ -264,7 +534,7 @@ export async function verifyDirectEvmSettlement(rpc: NativeRpc, deployment: Dire
   catch { throw new Error('The payment receipt event is invalid.') }
   const args = parsed!.args
   if (String(args.orderId).toLowerCase() !== pending.orderId || canonicalAddress(args.payer, 'payer') !== pending.payer ||
-      canonicalAddress(args.merchant, 'merchant') !== pending.merchant || canonicalAddress(args.asset, 'asset') !== ZeroAddress ||
+      canonicalAddress(args.merchant, 'merchant') !== pending.merchant || canonicalAddress(args.asset, 'asset') !== canonicalAddress(expectedAsset, 'payment asset') ||
       BigInt(args.merchantPrincipal) !== BigInt(pending.principal) || BigInt(args.pdaoFee) !== BigInt(pending.fee) ||
       BigInt(args.deadline) !== BigInt(pending.deadline)) {
     throw new Error('The payment receipt does not match the reviewed order, payer, merchant, amount, fee, and expiry.')

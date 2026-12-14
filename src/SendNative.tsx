@@ -16,6 +16,7 @@ import {
   type NativeObservation, type NativePending, type NativeReview, type NativeSendDraft, prepareNativeReview,
 } from './lib/nativeSend'
 import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
+import { directEvmTokenPaymentBlocksNewTransactions } from './lib/directEvmPaymentFlow'
 
 type TransferAccount = { id: string; chain: NativeChain; network: NativeNetwork; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
 type ReviewedAccount = { transfer: NativeReview; account: TransferAccount; revision: number }
@@ -245,6 +246,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
     void run(async () => {
       setReview(null)
       if (!selected) throw new Error('Create or connect a wallet to send assets.')
+      if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before preparing another transaction.')
       if (readNativePending(window.localStorage)) throw new Error('Check the outstanding transfer before preparing another.')
       if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the outstanding payment before preparing another transaction.')
       const intent = nativeIntent(selected.id, selected.chain, selected.address, recipient, amount,
@@ -301,6 +303,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
         if (!lock) throw new Error('A native transfer is already starting in another wallet window.')
         try {
+          if (directEvmTokenPaymentBlocksNewTransactions(window.localStorage)) throw new Error('Resolve the saved token payment before sending another transaction.')
           if (readDirectSolanaPending(window.localStorage)) throw new Error('Check the outstanding payment before sending another transaction.')
           if (saved.transfer.chain === 'evm' && saved.account.external?.chain === 'evm' &&
               saved.account.network === 'arc' && isWalletConnectSigner(saved.account.external.provider)) {
