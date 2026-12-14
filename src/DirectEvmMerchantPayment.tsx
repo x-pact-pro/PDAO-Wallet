@@ -297,12 +297,14 @@ function DirectEvmNativePayment({ wallets, connectedWallets, onOpenWallets }: {
         <span>Network <strong>{network ? networkLabels[network] : ''} Mainnet</strong></span>
         <span>Merchant receives <strong>{formatDirectEvmAmount(currentReview.principal)} ETH</strong></span>
         <span>PDAO fee · 10% <strong>{formatDirectEvmAmount(currentReview.fee)} ETH</strong></span>
-        <span>You pay <strong>{formatDirectEvmAmount(currentReview.total)} ETH</strong></span>
+        <span className="direct-payment-total">You pay <strong>{formatDirectEvmAmount(currentReview.total)} ETH</strong></span>
         <span>Network fee (estimate) <strong>{formatDirectEvmAmount(currentReview.nativeReview.feeUnits)} ETH</strong></span>
-        <span>Paying wallet <strong>{short(currentReview.input.payer)}</strong></span>
         <span>Merchant address <strong>{short(currentReview.input.merchant)}</strong></span>
-        <span>Checkout contract <strong>{short(currentReview.router)}</strong></span>
-        <span>Review expires <strong>{new Date(currentReview.input.deadline * 1000).toLocaleTimeString()}</strong></span>
+        <details className="direct-payment-more"><summary>Payment details</summary>
+          <span>Paying wallet <strong>{short(currentReview.input.payer)}</strong></span>
+          <span>Checkout contract <strong>{short(currentReview.router)}</strong></span>
+          <span>Review expires <strong>{new Date(currentReview.input.deadline * 1000).toLocaleTimeString()}</strong></span>
+        </details>
         {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
         <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Signing and sending…' : 'Approve and pay'} <ArrowUpRight size={15} /></button>
         <button type="button" className="button-secondary" disabled={busy} onClick={invalidate}>Cancel review</button>

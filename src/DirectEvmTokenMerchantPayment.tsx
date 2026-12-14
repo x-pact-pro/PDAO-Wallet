@@ -393,10 +393,12 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
         <span>Network <strong>{network ? networkLabels[network] : ''} Mainnet</strong></span>
         <span>Merchant receives <strong>{formatDirectEvmTokenAmount(currentReview.principal, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
         <span>PDAO fee · 10% <strong>{formatDirectEvmTokenAmount(currentReview.fee, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
-        <span>Total token amount <strong>{formatDirectEvmTokenAmount(currentReview.total, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
+        <span className="direct-payment-total">Total token amount <strong>{formatDirectEvmTokenAmount(currentReview.total, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
         <span>Network fee (estimate) <strong>{formatDirectEvmTokenAmount(currentReview.nativeReview.feeUnits, 18)} ETH</strong></span>
-        <span>Paying wallet <strong>{short(currentReview.input.payer)}</strong></span>
         <span>Merchant address <strong>{short(currentReview.input.merchant)}</strong></span>
+        <details className="direct-payment-more"><summary>Payment details</summary>
+          <span>Paying wallet <strong>{short(currentReview.input.payer)}</strong></span>
+        </details>
         {actionNote && <p>{actionNote}</p>}
         {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
         <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Waiting for wallet…' : actionText} <ArrowUpRight size={15} /></button>

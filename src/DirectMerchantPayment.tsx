@@ -238,10 +238,12 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
         <span>Network <strong>Solana Mainnet</strong></span>
         <span>Merchant receives <strong>{formatDirectSolanaAmount(reviewQuote.transfer.principal, asset)} {asset}</strong></span>
         <span>PDAO fee · 10% <strong>{formatDirectSolanaAmount(reviewQuote.transfer.fee, asset)} {asset}</strong></span>
-        <span>You pay <strong>{formatDirectSolanaAmount(reviewQuote.transfer.total, asset)} {asset}</strong></span>
+        <span className="direct-payment-total">You pay <strong>{formatDirectSolanaAmount(reviewQuote.transfer.total, asset)} {asset}</strong></span>
         {reviewQuote.rentLamports > 0n && <span>One-time token account setup <strong>{formatUnits(reviewQuote.rentLamports, 9)} SOL</strong></span>}
         <span>Network fee (estimate) <strong>{formatUnits(reviewQuote.networkFeeLamports, 9)} SOL</strong></span>
-        <span>Paying wallet <strong>{short(reviewQuote.transfer.payer)}</strong></span>
+        <details className="direct-payment-more"><summary>Payment details</summary>
+          <span>Paying wallet <strong>{short(reviewQuote.transfer.payer)}</strong></span>
+        </details>
         <span>Merchant address <strong>{short(reviewQuote.transfer.merchant)}</strong></span>
         {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
         <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Signing and sending…' : 'Approve and pay'} <ArrowUpRight size={15} /></button>
