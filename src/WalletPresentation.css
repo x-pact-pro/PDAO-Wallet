@@ -1,3 +1,4 @@
+/* Generated using AppDeploy UI skill */
 .app-shell,
 .welcome-screen {
   --wallet-midnight: var(--ink);
@@ -949,6 +950,14 @@
 }
 
 @media (max-width: 850px) {
+  .app-shell .main-area {
+    height: calc(100vh - var(--wallet-tabs) - 2px);
+    height: calc(100dvh - var(--wallet-tabs) - 2px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
   .app-shell,
   .app-shell.sidebar-collapsed {
     --wallet-sidebar: 0px;
