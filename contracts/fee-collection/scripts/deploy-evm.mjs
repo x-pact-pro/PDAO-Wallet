@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
+import { readEvmFeeRecipient } from './fee-recipient.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
 const chains = {
@@ -76,6 +77,7 @@ if (option('--confirm-mainnet') !== String(chain.chainId)) {
 const packageDir = path.dirname(fileURLToPath(import.meta.url))
 const artifactPath = path.join(packageDir, '..', 'artifacts/contracts/PdaoDirectPaymentRouter.sol/PdaoDirectPaymentRouter.json')
 const allowlistPath = path.join(packageDir, '..', 'config/evm-payment-token-allowlist.json')
+const feeRecipientPath = path.join(packageDir, '..', 'config/fee-recipient.json')
 const outputDir = path.join(packageDir, '..', 'deployment-results')
 const receiptPath = path.join(outputDir, `${chain.chainId}.json`)
 if (!existsSync(artifactPath)) {
@@ -102,9 +104,10 @@ try {
   const paymentTokens = configuredTokens.map(({ address }) => getAddress(address))
   if (new Set(paymentTokens.map((address) => address.toLowerCase())).size !== paymentTokens.length) throw new Error('The token allowlist contains duplicates.')
 
-  const treasuryInput = await ask(`Verified PDAO fee recipient for ${networkName} (public address): `)
-  const feeRecipient = getAddress(treasuryInput)
-  if (feeRecipient === '0x0000000000000000000000000000000000000000') throw new Error('Fee recipient cannot be the zero address.')
+  const feeRecipient = readEvmFeeRecipient(feeRecipientPath)
+  console.log(`Shared PDAO fee recipient for every EVM network: ${feeRecipient}`)
+  const typedRecipient = await ask('Type the full shared fee-recipient address to confirm: ')
+  if (getAddress(typedRecipient) !== feeRecipient) throw new Error('Fee-recipient confirmation did not match; no transaction was sent.')
   console.log('Immutable ERC-20 allowlist for this deployment:')
   for (const [index, token] of configuredTokens.entries()) console.log(`  ${token.symbol}: ${paymentTokens[index]}`)
   if (configuredTokens.length === 0) console.log('  (none; native currency only)')

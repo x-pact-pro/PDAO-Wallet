@@ -86,7 +86,7 @@ and the actual public runtime configuration is `public/pdao-config.js`.
 | Chrome extension | `platforms/chrome/` manifest and `scripts/build-chrome.mjs` | `dist-chrome/`; publish as a separate extension package |
 | Android | `android/` Capacitor project | Signed Android artifact, separate from web and extension |
 | Agent Exchange / PrivatePAY | `services/agent-exchange/` | Virginia API/Lambda, separately packaged and rolled back |
-| Public merchant fee collection | `contracts/fee-collection/` | Separate per-chain EVM deployment; no live router address is configured until its treasury and deployment receipt are reviewed |
+| Public merchant fee collection | `contracts/fee-collection/` | Separate per-chain EVM deployment using one shared public EVM fee-recipient configuration; deployments and checkout stay blocked until the recipient and verified receipts are present |
 
 ## Identity and wallet boundaries
 

@@ -14,7 +14,7 @@ This isolated package prepares public, direct-to-merchant checkout for the EVM n
 
 ## Networks
 
-The EVM bytecode can be deployed independently to the wallet's five supported EVM chain IDs: Ethereum `1`, Base `8453`, Arbitrum `42161`, Robinhood Chain `4663`, and Arc `5042`. Each deployment requires a separately confirmed PDAO fee recipient for that network. The package allowlists USDC, USDT, WETH and WBTC only where the wallet registry has an exact verified address; Robinhood Chain currently has no ERC-20 allowlist and therefore supports native currency only. No recipient is inferred from a Solana swap treasury.
+The EVM bytecode can be deployed independently to the wallet's five supported EVM chain IDs: Ethereum `1`, Base `8453`, Arbitrum `42161`, Robinhood Chain `4663`, and Arc `5042`. Every deployment reads the same public PDAO fee recipient from `config/fee-recipient.json`; deployment is blocked until its `evmFeeRecipient` value is set and manually confirmed. The package allowlists USDC, USDT, WETH and WBTC only where the wallet registry has an exact verified address; Robinhood Chain currently has no ERC-20 allowlist and therefore supports native currency only. No recipient is inferred from a Solana swap treasury.
 
 The contract checks that allowlisted ERC-20 transfers change recipient balances by the exact requested amounts. That catches common transfer-tax behavior. Token contracts remain external code, so a future asset must be checked against its issuer and live bytecode before it is added to a later deployment's list.
 
@@ -32,7 +32,16 @@ The tests use only a local simulated chain and mock tokens. They do not deploy o
 
 ## Public-chain deployment
 
-Run one chain at a time after reviewing the matching fee recipient and funding the deployment wallet with that chain's native gas token:
+Run one chain at a time after verifying the shared recipient and funding the deployment wallet with that chain's native gas token. Set the public treasury address once in `config/fee-recipient.json`; this file contains no secret:
+
+```json
+{
+  "schema": "pdao-fee-recipient/v1",
+  "evmFeeRecipient": "0x..."
+}
+```
+
+The deployment script confirms the same value before every chain deployment and records it in each chain's receipt. Never change it between chain deployments.
 
 ```sh
 npm run deploy:evm -- --network base --confirm-mainnet 8453
