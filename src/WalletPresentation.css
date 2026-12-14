@@ -1567,7 +1567,7 @@
   color: var(--wallet-silver);
 }
 
-.walletconnect-network select {
+.walletconnect-network :is(select, input) {
   inline-size: min(100%, 360px);
   min-block-size: 44px;
 }

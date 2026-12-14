@@ -4,6 +4,7 @@ import type { Eip1193Provider, EvmProviderOption } from './externalWallets'
 import type { EvmNetwork } from './nativeSend'
 import { ARC_MIN_MAX_FEE_PER_GAS } from './evmFees'
 import { pairingLifetimeMs, walletConnectProjectId } from './walletConnectAccountImport'
+import { createEncryptedWalletConnectStorage } from './encryptedWalletConnectStorage'
 
 const chainByNetwork: Record<EvmNetwork, { reference: string; hex: string; label: string }> = {
   ethereum: { reference: 'eip155:1', hex: '0x1', label: 'Ethereum Mainnet' },
@@ -20,7 +21,6 @@ const outcomeUnknown = 'Wallet approval outcome is unknown. Check the original t
 
 type SignerClient = Pick<Awaited<ReturnType<typeof SignClient.init>>, 'connect' | 'disconnect' | 'request' | 'session' | 'core' | 'on' | 'off'>
 type SigningSession = Awaited<ReturnType<Awaited<ReturnType<SignerClient['connect']>>['approval']>>
-type InitOptions = NonNullable<Parameters<typeof SignClient.init>[0]>
 type Listener = (...args: unknown[]) => void
 
 const readMethods = [
@@ -31,6 +31,7 @@ export type WalletConnectEthereumReadMethod = typeof readMethods[number]
 
 export type WalletConnectSignerOptions = {
   projectId: string
+  walletId: string
   appOrigin: string
   network: EvmNetwork
   signal: AbortSignal
@@ -184,42 +185,67 @@ function deadline<T>(operation: Promise<T>, ms: number, reason: Error): Promise<
   return Promise.race([operation, elapsed]).finally(() => clearTimeout(timer))
 }
 
-async function createClient(projectId: string, origin: string) {
-  const { SignClient } = await import('@walletconnect/sign-client')
-  const memory = new Map<string, unknown>()
-  const storage: NonNullable<InitOptions['storage']> = {
-    async getKeys() { return [...memory.keys()] },
-    async getEntries<T>() { return [...memory.entries()] as [string, T][] },
-    async getItem<T>(key: string) { return memory.get(key) as T | undefined },
-    async setItem(key, value) { memory.set(key, value) },
-    async removeItem(key) { memory.delete(key) },
-  }
-  return SignClient.init({
-    projectId, relayUrl: 'wss://relay.walletconnect.org', storage, customStoragePrefix: `pdao-eth-sign-${crypto.randomUUID()}`,
-    telemetryEnabled: false, logger: 'silent',
-    metadata: {
-      name: 'PDAO Wallet', url: origin, description: 'Review and approve transactions on a selected supported EVM Mainnet.',
-      icons: [`${origin}/icons/pdao-128.png`],
-    },
-  })
+const initializedClients = new Map<string, Promise<SignerClient>>()
+const clientStorageKeys = new WeakMap<object, string>()
+const activeSignerHandles = new WeakMap<object, Set<string>>()
+
+async function createClient(projectId: string, origin: string, walletId: string) {
+  const cacheKey = `${projectId}:${origin}:${walletId}`
+  const cached = initializedClients.get(cacheKey)
+  if (cached) return cached
+  const initialization = (async () => {
+    const { SignClient } = await import('@walletconnect/sign-client')
+    const storage = await createEncryptedWalletConnectStorage(walletId)
+    const client = await SignClient.init({
+      projectId, relayUrl: 'wss://relay.walletconnect.org', storage,
+      customStoragePrefix: `pdao-eth-sign-v1-${encodeURIComponent(walletId)}`,
+      telemetryEnabled: false, logger: 'silent',
+      metadata: {
+        name: 'PDAO Wallet', url: origin, description: 'Review and approve transactions on a selected supported EVM Mainnet.',
+        icons: [`${origin}/icons/pdao-128.png`],
+      },
+    })
+    clientStorageKeys.set(client as object, cacheKey)
+    return client
+  })()
+  initializedClients.set(cacheKey, initialization)
+  initialization.catch(() => { if (initializedClients.get(cacheKey) === initialization) initializedClients.delete(cacheKey) })
+  return initialization
 }
 
-async function closeClient(client: SignerClient) {
+async function closeClient(client: SignerClient, targets?: { sessionTopics: string[]; pairingTopics: string[] }) {
   const failure = new Error('WalletConnect closed in PDAO. Check your wallet to confirm that remote access ended.')
-  let sessionsClosed = false
-  let pairingsClosed = false
+  let sessionsClosed = true
+  let pairingsClosed = true
   try {
-    const closes = await deadline(Promise.allSettled(client.session.getAll().map(({ topic }) => client.disconnect({ topic, reason: disconnected }))), 8_000, failure)
+    const sessionTopics = targets?.sessionTopics ?? client.session.getAll().map(({ topic }) => topic)
+    const closes = await deadline(Promise.allSettled(sessionTopics.map(topic => client.disconnect({ topic, reason: disconnected }))), 8_000, failure)
     sessionsClosed = closes.every(result => result.status === 'fulfilled')
   } catch { /* Continue revoking the pairing and closing the transport. */ }
   try {
-    const closes = await deadline(Promise.allSettled(client.core.pairing.pairings.keys.map(topic => client.core.pairing.disconnect({ topic }))), 8_000, failure)
+    const pairingTopics = (targets?.pairingTopics ?? client.core.pairing.pairings.keys)
+      .filter(topic => !client.session.getAll().some(session => session.pairingTopic === topic))
+    const closes = await deadline(Promise.allSettled(pairingTopics.map(topic => client.core.pairing.disconnect({ topic }))), 8_000, failure)
     pairingsClosed = closes.every(result => result.status === 'fulfilled')
   } catch { /* The wallet may still show the pairing. */ }
+  const stillInUse = (activeSignerHandles.get(client as object)?.size ?? 0) > 0
+  if (stillInUse) {
+    if (!sessionsClosed || !pairingsClosed) throw failure
+    return
+  }
   try {
     client.core.heartbeat.stop()
   } finally {
     try { await deadline(client.core.relayer.transportClose(), 5_000, failure) } catch { /* Local access was already disabled. */ }
+  }
+  const cacheKey = clientStorageKeys.get(client as object)
+  if (cacheKey) {
+    const cached = initializedClients.get(cacheKey)
+    if (cached) {
+      try {
+        if (await cached === client && initializedClients.get(cacheKey) === cached) initializedClients.delete(cacheKey)
+      } catch { /* A failed initialization already removes itself from the cache. */ }
+    }
   }
   if (!sessionsClosed || !pairingsClosed) throw failure
 }
@@ -240,7 +266,8 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     if (closing) return closing
     active = false
     reviewedTransaction = undefined
-    closing = Promise.resolve().then(() => closeClient(client))
+    activeSignerHandles.get(client as object)?.delete(topic)
+    closing = Promise.resolve().then(() => closeClient(client, { sessionTopics: [topic], pairingTopics: [session.pairingTopic] }))
     clearTimeout(expiryTimer)
     options.signal.removeEventListener('abort', invalidate)
     client.off('session_update', update)
@@ -371,6 +398,9 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
     expiryTimer = setTimeout(() => { if (isActive()) scheduleExpiry() }, Math.max(0, Math.min(initialExpiry - Date.now(), 2_147_483_647)))
   }
   scheduleExpiry()
+  const activeTopics = activeSignerHandles.get(client as object) ?? new Set<string>()
+  activeTopics.add(topic)
+  activeSignerHandles.set(client as object, activeTopics)
   return Object.freeze({
     option: { provider, info: { uuid: crypto.randomUUID(), name: 'WalletConnect', icon: `${options.appOrigin}/icons/pdao-128.png`, rdns: 'com.walletconnect' } },
     isActive,
@@ -383,20 +413,38 @@ function signerHandle(client: SignerClient, session: SigningSession, account: st
   })
 }
 
-export async function connectWalletConnectSigner(options: WalletConnectSignerOptions, initialize: (projectId: string, origin: string) => Promise<SignerClient> = createClient): Promise<WalletConnectSignerHandle> {
+export async function connectWalletConnectSigner(options: WalletConnectSignerOptions, initialize: (projectId: string, origin: string, walletId: string) => Promise<SignerClient> = createClient): Promise<WalletConnectSignerHandle> {
   if (!walletConnectProjectId(options.projectId)) throw new Error('WalletConnect signing is unavailable in this deployment.')
   if (!Object.hasOwn(chainByNetwork, options.network)) throw new Error('Choose a supported EVM Mainnet.')
   const url = new URL(options.appOrigin)
   if (url.protocol !== 'https:' || url.origin !== options.appOrigin) throw new Error('WalletConnect signing requires the configured HTTPS identity origin.')
   options.signal.throwIfAborted()
   const startup = AbortSignal.any([options.signal, AbortSignal.timeout(45_000)])
-  const initialization = initialize(options.projectId, url.origin)
+  if (typeof options.walletId !== 'string' || options.walletId.length < 1 || options.walletId.length > 256) {
+    throw new Error('Choose and unlock a local EVM wallet to protect saved WalletConnect sessions.')
+  }
+  const initialization = initialize(options.projectId, url.origin, options.walletId)
   let client: SignerClient
   try {
     client = await until(initialization, startup)
   } catch (error) {
-    void initialization.then(closeClient).catch(() => {})
+    void initialization.then(client => closeClient(client, { sessionTopics: [], pairingTopics: [] })).catch(() => {})
     throw error
+  }
+
+  const existing = client.session.getAll().filter(session => {
+    const account = approvedAccount(session.namespaces, options.network)
+    return /^[a-f0-9]{64}$/.test(session.topic) && /^[a-f0-9]{64}$/.test(session.pairingTopic) &&
+      session.topic !== session.pairingTopic && session.acknowledged === true &&
+      Number.isSafeInteger(session.expiry) && session.expiry * 1000 > Date.now() && Boolean(account)
+  })
+  if (existing.length > 1) {
+    throw new Error('More than one saved WalletConnect account matches this network. Disconnect the old connection before reconnecting.')
+  }
+  if (existing.length === 1) {
+    const session = existing[0]
+    const account = approvedAccount(session.namespaces, options.network)!
+    return signerHandle(client, session, account, options)
   }
 
   const attempt = Promise.resolve().then(() => {
@@ -407,15 +455,19 @@ export async function connectWalletConnectSigner(options: WalletConnectSignerOpt
   const settlement = attempt.then(({ approval }) => approval())
   void settlement.catch(() => {})
   let handle: WalletConnectSignerHandle | undefined
+  let pairingTopic: string | undefined
+  let approvedTopic: string | undefined
   try {
     const { uri } = await until(attempt, startup)
     const { topic, expiresAt } = pairingDetails(uri)
+    pairingTopic = topic
     if (!client.core.pairing.pairings.keys.includes(topic)) throw new Error('WalletConnect did not register the proposed pairing.')
     const expiry = AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(0, expiresAt - Date.now()))])
     expiry.throwIfAborted()
     const display = Promise.resolve().then(() => { expiry.throwIfAborted(); return options.showPairing(uri!, expiresAt) })
     await until(display, expiry)
     const session = await until(settlement, expiry)
+    approvedTopic = session.topic
     expiry.throwIfAborted()
     if (Date.now() >= expiresAt) throw new Error('The WalletConnect pairing has expired.')
     const account = approvedAccount(session.namespaces, options.network)
@@ -428,7 +480,15 @@ export async function connectWalletConnectSigner(options: WalletConnectSignerOpt
     return handle
   } catch (error) {
     // The SDK needs the pairing to receive a racing approval. Drain and close this isolated client without exposing it.
-    if (!handle) void until(settlement, AbortSignal.timeout(pairingLifetimeMs + 10_000)).catch(() => {}).then(() => closeClient(client)).catch(() => {})
+    if (!handle) {
+      void until(settlement, AbortSignal.timeout(pairingLifetimeMs + 10_000)).then(
+        lateSession => closeClient(client, {
+          sessionTopics: approvedTopic ? [approvedTopic] : [lateSession.topic],
+          pairingTopics: pairingTopic ? [pairingTopic] : [lateSession.pairingTopic],
+        }),
+        () => closeClient(client, { sessionTopics: [], pairingTopics: pairingTopic ? [pairingTopic] : [] }),
+      ).catch(() => {})
+    }
     throw error
   } finally {
     try { options.hidePairing?.() } catch { /* A presentation failure cannot change the session outcome. */ }

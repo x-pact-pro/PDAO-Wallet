@@ -2119,7 +2119,7 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
 
   return <div className="wallets-layout">
     {storageError && <p className="form-error" role="alert">{storageError}</p>}
-    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
+    <WalletConnections accountScope={accountScope} walletRecords={records} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-exchange-entry-summary">
@@ -2326,8 +2326,9 @@ function WalletProviderButton({ id, name, icon, connected, mobileChooser = false
   </div>
 }
 
-function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
+function WalletConnections({ accountScope, walletRecords, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
   accountScope: string
+  walletRecords: WalletRecord[]
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
   connectedWallets: ConnectedExternalWallet[]
@@ -2403,7 +2404,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
     {!nativeAndroid && mobileWalletSetupError && <p className="wallet-provider-error" role="alert" dir="auto">{mobileWalletSetupError}</p>}
     {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject) &&
       <Suspense fallback={<p role="status">Loading WalletConnect…</p>}>
-        <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} onSession={onRemoteSession} />
+        <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} walletRecords={walletRecords} onSession={onRemoteSession} />
       </Suspense>}
     <div className={nativeAndroid ? 'wallet-provider-group native-wallet-import' : undefined}>
       {nativeAndroid && <div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain" aria-hidden="true"><Link2 size={16} /></span><div><b>Import a public address</b><small>WalletConnect</small></div></div>}
