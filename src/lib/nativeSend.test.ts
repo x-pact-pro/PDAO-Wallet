@@ -527,6 +527,23 @@ describe('native send submission and recovery', () => {
     await expect(observeNativeTransfer(rpc, pending)).rejects.toThrow('does not match')
   })
 
+  it('recovers a zero-value EVM contract call without weakening Arc transfer validation', async () => {
+    const data = '0x095ea7b30000000000000000000000003333333333333333333333333333333333333333'
+    const { rpc, entries } = fixtures({ eth_getBlockByNumber: { number: '0x34', hash: blockHash, baseFeePerGas: '0x3b9aca00', transactions: [hash] } })
+    const intent = nativeIntent('dapp:approval', 'evm', evmSender, evmRecipient, '0', 'ethereum', data)
+    const review = await prepareNativeReview(rpc, intent)
+    expect(review).toMatchObject({ chain: 'evm', intent: { units: 0n, data } })
+    const options = submission(rpc, review)
+    const pending = await submitNativeTransfer(options)
+    expect(readNativePending(options.storage)).toMatchObject({ data, to: evmRecipient, units: '0', reference: hash })
+    entries.eth_getTransactionByHash = { ...evmTransaction(), value: '0x0', input: data }
+    entries.eth_getTransactionReceipt = receipt()
+    await expect(observeNativeTransfer(rpc, readNativePending(options.storage)!)).resolves.toMatchObject({ status: 'confirmed' })
+    entries.eth_getTransactionByHash = { ...evmTransaction(), value: '0x0', input: '0x095ea7b3' }
+    await expect(observeNativeTransfer(rpc, pending)).rejects.toThrow('does not match')
+    expect(() => nativeIntent('arc-dapp', 'evm', evmSender, evmRecipient, '0', 'arc', data)).toThrow('positive USDC amount')
+  })
+
   it('recovers Arc USDC only when the wallet transaction and finalized receipt prove the reviewed token transfer', async () => {
     const { rpc, entries } = fixtures({
       eth_chainId: '0x13b2',

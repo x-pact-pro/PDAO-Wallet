@@ -363,6 +363,7 @@ export function nativeIntent(accountId: string, chain: NativeChain, from: string
   const contractData = data && data !== '0x' ? data.toLowerCase() : undefined
   const selectedNetwork: NativeNetwork = chain === 'solana' ? 'solana' : evmNetwork(network ?? 'ethereum')
   const units = nativeUnits(chain, input.trim(), Boolean(contractData))
+  if (chain === 'evm' && selectedNetwork === 'arc' && units === 0n) throw new Error('Arc transfers must include a positive USDC amount.')
   return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units, ...(contractData && { data: contractData }) }
 }
 
@@ -531,23 +532,27 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
   if (raw === null) return null
   const row = object(JSON.parse(raw))
   if (typeof row.id !== 'string' || (row.chain !== 'solana' && row.chain !== 'evm') || typeof row.acknowledged !== 'boolean' || typeof row.externalEvm !== 'boolean'
-    || typeof row.from !== 'string' || typeof row.to !== 'string' || typeof row.units !== 'string'
-    || !/^[1-9][0-9]{0,77}$/.test(row.units) || BigInt(row.units) > (row.chain === 'solana' ? maxU64 : maxWord)) {
+    || typeof row.from !== 'string' || typeof row.to !== 'string' || typeof row.units !== 'string') {
     throw new Error('Native transfer recovery data could not be read.')
   }
   if (row.chain === 'solana' ? row.nonce !== null : row.lastValidBlockHeight !== null) throw new Error('Native transfer recovery data has inconsistent chain details.')
   const network: NativeNetwork = row.chain === 'solana' ? 'solana' : evmNetwork(row.network ?? 'ethereum')
   if (row.network !== undefined && row.network !== network) throw new Error('Native transfer recovery data has inconsistent network details.')
   if ((row.chain === 'solana') !== (network === 'solana')) throw new Error('Native transfer recovery data has inconsistent network details.')
+  if (row.data !== undefined && (row.chain !== 'evm' || typeof row.data !== 'string' || row.data.length > 56_000 || !/^0x(?:[\da-f]{2})+$/i.test(row.data))) {
+    throw new Error('Invalid stored EVM transaction data.')
+  }
+  const allowZeroValueCall = row.chain === 'evm' && network !== 'arc' && typeof row.data === 'string'
+  if (!(allowZeroValueCall ? /^(?:0|[1-9][0-9]{0,77})$/ : /^[1-9][0-9]{0,77}$/).test(row.units)
+      || BigInt(row.units) > (row.chain === 'solana' ? maxU64 : maxWord)) {
+    throw new Error('Native transfer recovery data could not be read.')
+  }
   const reference = row.reference === null ? null : nativeReference(row.chain, row.reference)
   if ((!reference && (!row.externalEvm || row.acknowledged)) || (row.chain === 'solana' && row.externalEvm)) {
     throw new Error('Native transfer recovery data has inconsistent references.')
   }
   if (row.feeUnits !== undefined && (typeof row.feeUnits !== 'string' || !/^(0|[1-9]\d{0,77})$/.test(row.feeUnits)
     || BigInt(row.feeUnits) > (row.chain === 'solana' ? maxU64 : maxWord))) throw new Error('Invalid stored transfer fee.')
-  if (row.data !== undefined && (row.chain !== 'evm' || typeof row.data !== 'string' || row.data.length > 56_000 || !/^0x(?:[\da-f]{2})+$/i.test(row.data))) {
-    throw new Error('Invalid stored EVM transaction data.')
-  }
   const originalReference = row.originalReference === undefined ? undefined : nativeReference(row.chain, row.originalReference)
   if (row.blockhash !== undefined && (row.chain !== 'solana' || typeof row.blockhash !== 'string')) throw new Error('Invalid stored Solana blockhash.')
   return {
