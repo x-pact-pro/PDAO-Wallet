@@ -121,6 +121,7 @@ const CrossChainSwap = lazy(() => import('./CrossChainSwap').then(module => ({ d
 const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
 const SprRegistration = lazy(() => import('./SprRegistration').then(module => ({ default: module.SprRegistration })))
 const SprSpend = lazy(() => import('./SprSpend').then(module => ({ default: module.SprSpend })))
+const NativeDappBrowserWorkspace = lazy(() => import('./platform/NativeDappBrowserWorkspace').then(module => ({ default: module.NativeDappBrowserWorkspace })))
 
 type PortfolioWalletAction = 'create' | 'connect' | 'receive' | 'send'
 
@@ -880,7 +881,9 @@ function App() {
           connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} services={filteredServices} totals={catalogCounts(services)}
           state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory}
           refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
-        {section === 'wallet' && !invalidEntry && <Wallets
+        {section === 'wallet' && !invalidEntry && <>
+        {Capacitor.getPlatform() === 'android' && <Suspense fallback={null}><NativeDappBrowserWorkspace /></Suspense>}
+        <Wallets
           initialSendDraft={entry?.kind === 'send' ? entry.draft : undefined}
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           onViewBalances={() => changeSection('overview')}
@@ -891,7 +894,8 @@ function App() {
           onSignInForImport={authEnabled ? () => startHumanSignIn(undefined, 'wallet') : undefined}
           onConnectSolana={connectStandard} onConnectEvm={connectEvm} onConnectEmbedded={() => void startEmbeddedWallet()}
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
-        />}
+        />
+        </>}
         {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
         {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
