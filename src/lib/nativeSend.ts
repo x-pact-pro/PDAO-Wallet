@@ -521,7 +521,7 @@ export type NativePending = Readonly<{
   id: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: string
   nonce: number | null; lastValidBlockHeight: number | null
   reference: string | null; acknowledged: boolean; externalEvm: boolean
-  feeUnits?: string; originalReference?: string; blockhash?: string
+  feeUnits?: string; originalReference?: string; blockhash?: string; data?: string
 }>
 export const nativePendingKey = 'pdao-native-send-pending-v1'
 export type NativePendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -545,6 +545,9 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
   }
   if (row.feeUnits !== undefined && (typeof row.feeUnits !== 'string' || !/^(0|[1-9]\d{0,77})$/.test(row.feeUnits)
     || BigInt(row.feeUnits) > (row.chain === 'solana' ? maxU64 : maxWord))) throw new Error('Invalid stored transfer fee.')
+  if (row.data !== undefined && (row.chain !== 'evm' || typeof row.data !== 'string' || row.data.length > 56_000 || !/^0x(?:[\da-f]{2})+$/i.test(row.data))) {
+    throw new Error('Invalid stored EVM transaction data.')
+  }
   const originalReference = row.originalReference === undefined ? undefined : nativeReference(row.chain, row.originalReference)
   if (row.blockhash !== undefined && (row.chain !== 'solana' || typeof row.blockhash !== 'string')) throw new Error('Invalid stored Solana blockhash.')
   return {
@@ -552,6 +555,7 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
     nonce: row.chain === 'evm' ? height(row.nonce) : null, lastValidBlockHeight: row.chain === 'solana' ? height(row.lastValidBlockHeight) : null,
     reference, acknowledged: row.acknowledged, externalEvm: row.externalEvm,
     ...(row.feeUnits !== undefined && { feeUnits: row.feeUnits }), ...(originalReference && { originalReference }),
+    ...(typeof row.data === 'string' && { data: row.data.toLowerCase() }),
     ...(typeof row.blockhash === 'string' && { blockhash: address('solana', row.blockhash) }),
   }
 }
@@ -601,6 +605,7 @@ export async function submitNativeTransfer({ rpc, review, storage, assertCurrent
     lastValidBlockHeight: review.chain === 'solana' ? review.lastValidBlockHeight : null,
     ...(review.chain === 'solana' && { blockhash: review.blockhash }),
     reference: signed ? nativeReference(review.chain, signed.reference) : null, acknowledged: false, externalEvm: Boolean(externalEvm),
+    ...(review.chain === 'evm' && review.intent.data && { data: review.intent.data }),
   }
   savePending(storage, pending)
   onPending(pending)
@@ -723,7 +728,7 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
     if (nativeReference('evm', tx.hash) !== reference || typeof tx.from !== 'string' || typeof tx.to !== 'string'
       || address('evm', tx.from) !== pending.from || address('evm', tx.to) !== expected.to
       || quantity(tx.nonce) !== BigInt(pending.nonce!) || quantity(tx.value) !== BigInt(expected.value)
-      || tx.input !== (expected.data ?? '0x')) {
+      || tx.input !== (pending.data ?? expected.data ?? '0x')) {
       throw new Error(`That transaction does not match the reviewed ${evmNetworkLabels[network]} transfer.`)
     }
     if (tx.chainId !== undefined && tx.chainId !== null) requireEvmNetwork(tx.chainId, network)

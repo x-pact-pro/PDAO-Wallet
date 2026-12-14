@@ -39,4 +39,8 @@ window.PDAO_CONFIG = Object.freeze({
     robinhoodRpc: 'https://rpc.mainnet.chain.robinhood.com',
     arcRpc: 'https://rpc.mainnet.arc.io',
   }),
+  // Checkout stays unavailable until each chain has a verified, secret-free deployment receipt.
+  directPayment: Object.freeze({
+    evm: Object.freeze({ ethereum: null, base: null, arbitrum: null, robinhood: null }),
+  }),
 })

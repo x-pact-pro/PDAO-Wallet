@@ -12,5 +12,18 @@ interface Window {
     marketData: { origin: string }
     walletApi: { origin: string; alchemyEvmTradeRpc?: boolean; jupiterTradeRpc?: boolean; jupiterApi?: boolean }
     publicRpc: { ethereumRpc: string; robinhoodRpc: string; arcRpc: string }
+    directPayment: {
+      evm: Partial<Record<'ethereum' | 'base' | 'arbitrum' | 'robinhood', null | {
+        schema: 'pdao-direct-payment-router-deployment/v1'
+        verification: 'verified'
+        network: 'ethereum' | 'base' | 'arbitrum' | 'robinhood'
+        chainId: number
+        router: string
+        feeRecipient: string
+        feeBps: 1000
+        runtimeBytecodeSha256: string
+        allowedTokens: readonly { symbol: string; address: string }[]
+      }>>
+    }
   }
 }

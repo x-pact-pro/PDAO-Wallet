@@ -513,6 +513,20 @@ describe('native send submission and recovery', () => {
     expect((await observeNativeTransfer(rpc, reloaded)).status).toBe('pending')
   })
 
+  it('persists and verifies contract calldata in a reviewed EVM payment recovery record', async () => {
+    const data = '0x12345678deadbeef'
+    const { rpc, entries } = fixtures({ eth_getBlockByNumber: { number: '0x34', hash: blockHash, baseFeePerGas: '0x3b9aca00', transactions: [hash] } })
+    const review = await prepareNativeReview(rpc, evmIntent('0.1', data))
+    const options = submission(rpc, review)
+    const pending = await submitNativeTransfer(options)
+    expect(readNativePending(options.storage)).toMatchObject({ data, to: evmRecipient, units: '100000000000000000', reference: hash })
+    entries.eth_getTransactionByHash = { ...evmTransaction(), input: data }
+    entries.eth_getTransactionReceipt = receipt()
+    await expect(observeNativeTransfer(rpc, readNativePending(options.storage)!)).resolves.toMatchObject({ status: 'confirmed' })
+    entries.eth_getTransactionByHash = evmTransaction()
+    await expect(observeNativeTransfer(rpc, pending)).rejects.toThrow('does not match')
+  })
+
   it('recovers Arc USDC only when the wallet transaction and finalized receipt prove the reviewed token transfer', async () => {
     const { rpc, entries } = fixtures({
       eth_chainId: '0x13b2',

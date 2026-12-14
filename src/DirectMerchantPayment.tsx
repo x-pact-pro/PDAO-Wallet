@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, ExternalLink } from 'lucide-react'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
 import { checkNativeWallet, createAlchemyFirstNativeRpc, nativePendingKey, supportsNativeSend } from './lib/nativeSend'
 import type { WalletRecord } from './lib/walletVault'
+import DirectEvmMerchantPayment from './DirectEvmMerchantPayment'
 import {
   DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
   formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
@@ -58,6 +59,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [copied, setCopied] = useState(false)
+  const [rail, setRail] = useState<'solana' | 'evm'>('solana')
   const operation = useRef(false)
   const payer = payers.find(row => row.id === payerId) ?? (payers.length === 1 ? payers[0] : undefined)
   const pending = observation?.pending
@@ -191,7 +193,12 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   }
 
   const reviewQuote = currentReview
-  return <section className="direct-merchant-payment payment-step" aria-label="Direct merchant payment">
+  return <div className="direct-payment-stack">
+    <div className="direct-payment-rail" role="group" aria-label="Payment network">
+      <button type="button" aria-pressed={rail === 'solana'} className={rail === 'solana' ? 'active' : ''} onClick={() => setRail('solana')}>Solana</button>
+      <button type="button" aria-pressed={rail === 'evm'} className={rail === 'evm' ? 'active' : ''} onClick={() => setRail('evm')}>EVM networks</button>
+    </div>
+    {rail === 'evm' ? <DirectEvmMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} /> : <section className="direct-merchant-payment payment-step" aria-label="Direct merchant payment">
     <div className="direct-payment-heading"><div><span className="small-label">SOLANA MAINNET</span><h3>Pay a public address</h3></div></div>
     <p>Send SOL, official USDC, or official USDT to a merchant address. The 10% PDAO fee is shown before signing. This payment is public and separate from protected checkout.</p>
     {!pending && <>
@@ -231,5 +238,6 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
       {['confirmed', 'failed'].includes(observation.status) && <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(clearCompleted)}>Start another payment</button>}
     </div>}
     {error && <p className="form-error payment-user-error" role="alert">{error}</p>}
-  </section>
+    </section>}
+  </div>
 }

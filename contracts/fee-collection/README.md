@@ -18,9 +18,9 @@ The EVM bytecode can be deployed independently to the wallet's five supported EV
 
 The contract checks that allowlisted ERC-20 transfers change recipient balances by the exact requested amounts. That catches common transfer-tax behavior. Token contracts remain external code, so a future asset must be checked against its issuer and live bytecode before it is added to a later deployment's list.
 
-The EVM router does not handle Solana. The wallet now has a separate Solana direct-checkout path under `src/DirectMerchantPayment.tsx` and `src/lib/directSolanaPaymentFlow.ts`. Before signing, it checks Solana Mainnet, the exact official USDC/USDT mint, source and destination token accounts, estimated network fee, and any rent for missing associated token accounts. It then builds one atomic SOL split or a classic SPL split using two `TransferChecked` instructions. It verifies the wallet signature over the exact reviewed message, saves the signed reference before the one-shot RPC submission, and recovers the same receipt without retrying payment. A shared browser lock prevents overlap with the normal send flow. Fourteen focused local tests cover exact amounts, fee rounding, token checks, rent and unknown broadcast acknowledgements. Token-2022 remains disabled until its extensions and transfer-fee behavior can be inspected and represented in the review. No funded Solana checkout has been performed.
+The EVM router does not handle Solana. The payment screen offers a separate Solana direct-checkout path under `src/DirectMerchantPayment.tsx` and `src/lib/directSolanaPaymentFlow.ts`. Before signing, it checks Solana Mainnet, the exact official USDC/USDT mint, source and destination token accounts, estimated network fee, and any rent for missing associated token accounts. It then builds one atomic SOL split or a classic SPL split using two `TransferChecked` instructions. It verifies the wallet signature over the exact reviewed message, saves the signed reference before the one-shot RPC submission, and recovers the same receipt without retrying payment. A shared browser lock prevents overlap with the normal send flow. Token-2022 remains disabled until its extensions and transfer-fee behavior can be inspected and represented in the review. No funded Solana checkout has been performed.
 
-The Solana flow is now in the payment UI; the EVM router is not yet available there. The EVM package has been compiled and passed its 28 local adversarial tests, and the public fee recipient is configured. Each EVM chain still needs a separately funded deployment and verified receipt before its router can be exposed in the wallet. No EVM router has been deployed and no public-chain payment has been made.
+The EVM payment screen is wired for native currency on Ethereum, Base, Arbitrum, and Robinhood Chain. It checks the live router bytecode hash, treasury, fee rate, and constructor token list against a verified deployment receipt before preparing or recovering payment; it rechecks the router's `PaymentSettled` event before reporting success. Its network choices remain empty until verified chain receipts are added to `public/pdao-config.js`. The ERC-20 router methods do not yet have a wallet allowance/review flow, so the EVM screen does not offer ERC-20 checkout. The EVM router has passed 31 local contract tests and focused frontend tests cover fee rounding, exact calldata, deployment gating, and recovery evidence. No EVM router has been deployed and no public-chain payment has been made.
 
 ## Build and local tests
 
@@ -30,7 +30,7 @@ npm test
 npm run compile
 ```
 
-The tests use only a local simulated chain and mock tokens. They do not deploy or send a funded transaction to a public chain.
+The contract tests use only a local simulated chain and mock tokens. The frontend tests use fixture RPC responses. They do not deploy a router or send a funded transaction to a public chain.
 
 ## Public-chain deployment
 
