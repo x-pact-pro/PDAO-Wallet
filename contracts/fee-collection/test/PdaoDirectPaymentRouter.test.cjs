@@ -130,6 +130,14 @@ describe('PdaoDirectPaymentRouter', function () {
     )).to.be.revertedWithCustomError(router, 'AmountOverflow')
   })
 
+  it('rejects a token principal whose principal-plus-fee total overflows uint256', async function () {
+    const token = await ethers.deployContract('MockERC20')
+    const { payer, merchant, router, deadline } = await fixture([await token.getAddress()])
+    await expect(router.connect(payer).payToken(
+      await token.getAddress(), merchant.address, ethers.MaxUint256, ethers.id('token-overflow-total'), deadline,
+    )).to.be.revertedWithCustomError(router, 'AmountOverflow')
+  })
+
   it('binds replay protection to the payer and rejects invalid recipients', async function () {
     const { payer, merchant, treasury, other, router, deadline } = await fixture()
     const principal = 10_000n
@@ -142,6 +150,15 @@ describe('PdaoDirectPaymentRouter', function () {
     await router.connect(payer).payNative(merchant.address, principal, orderId, deadline, { value: 11_000n })
     await router.connect(other).payNative(merchant.address, principal, orderId, deadline, { value: 11_000n })
     expect(await router.paidOrderIds(other.address, orderId)).to.equal(true)
+  })
+
+  it('rejects payer, treasury, and merchant self-payment destinations', async function () {
+    const { payer, merchant, treasury, router, deadline } = await fixture()
+    const total = 11_000n
+    await expect(router.connect(payer).payNative(payer.address, 10_000n, ethers.id('payer-self'), deadline, { value: total }))
+      .to.be.revertedWithCustomError(router, 'InvalidAddress')
+    await expect(router.connect(treasury).payNative(merchant.address, 10_000n, ethers.id('treasury-self'), deadline, { value: total }))
+      .to.be.revertedWithCustomError(router, 'InvalidAddress')
   })
 
   it('rejects the router as merchant before native or token funds can be locked', async function () {
@@ -198,10 +215,10 @@ describe('PdaoDirectPaymentRouter', function () {
     const orderId = ethers.id('outer-order')
     const principal = 10_000n
 
-    await receiver.connect(payer).receivePayment(10_000n, orderId, deadline, { value: 11_000n })
+    await router.connect(payer).payNative(await receiver.getAddress(), principal, orderId, deadline, { value: 11_000n })
     expect(await receiver.nestedCallSucceeded()).to.equal(false)
-    expect(await router.paidOrderIds(await receiver.getAddress(), nestedId)).to.equal(false)
-    expect(await router.paidOrderIds(await receiver.getAddress(), orderId)).to.equal(true)
+    expect(await router.paidOrderIds(payer.address, nestedId)).to.equal(false)
+    expect(await router.paidOrderIds(payer.address, orderId)).to.equal(true)
     expect(await ethers.provider.getBalance(await router.getAddress())).to.equal(0n)
   })
 
@@ -219,6 +236,7 @@ describe('PdaoDirectPaymentRouter', function () {
       .withArgs(orderId, payer.address, merchant.address, await token.getAddress(), principal, fee, deadline)
     expect(await token.balanceOf(merchant.address)).to.equal(principal)
     expect(await token.balanceOf(treasury.address)).to.equal(fee)
+    expect(await token.balanceOf(payer.address)).to.equal(0n)
     expect(await token.balanceOf(await router.getAddress())).to.equal(0n)
   })
 
@@ -236,6 +254,24 @@ describe('PdaoDirectPaymentRouter', function () {
     expect(await token.balanceOf(payer.address)).to.equal(total)
     expect(await token.balanceOf(merchant.address)).to.equal(0n)
     expect(await token.balanceOf(treasury.address)).to.equal(0n)
+    expect(await router.paidOrderIds(payer.address, orderId)).to.equal(false)
+  })
+
+  it('rejects sender-tax tokens even when both recipients receive exact amounts', async function () {
+    const token = await ethers.deployContract('SenderTaxToken')
+    const { payer, merchant, treasury, router, deadline } = await fixture([await token.getAddress()])
+    const principal = 20_000n
+    const total = 22_000n
+    const orderId = ethers.id('sender-tax-token')
+    await token.mint(payer.address, total + total / 100n)
+    await token.connect(payer).approve(await router.getAddress(), total)
+
+    await expect(router.connect(payer).payToken(await token.getAddress(), merchant.address, principal, orderId, deadline))
+      .to.be.revertedWithCustomError(router, 'InexactTokenTransfer')
+    expect(await token.balanceOf(payer.address)).to.equal(total + total / 100n)
+    expect(await token.balanceOf(merchant.address)).to.equal(0n)
+    expect(await token.balanceOf(treasury.address)).to.equal(0n)
+    expect(await token.balanceOf(await router.getAddress())).to.equal(0n)
     expect(await router.paidOrderIds(payer.address, orderId)).to.equal(false)
   })
 

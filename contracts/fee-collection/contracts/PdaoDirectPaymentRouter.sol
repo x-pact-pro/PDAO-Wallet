@@ -13,6 +13,12 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 contract PdaoDirectPaymentRouter is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
+    struct TokenBalanceSnapshot {
+        uint256 payer;
+        uint256 merchant;
+        uint256 treasury;
+    }
+
     uint256 public constant FEE_BPS = 1_000;
     uint256 public constant BPS_DENOMINATOR = 10_000;
     uint256 public constant MAX_ALLOWED_TOKENS = 32;
@@ -104,14 +110,14 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
         _validate(merchant, merchantPrincipal, orderId, deadline);
         if (!isPaymentToken[address(token)]) revert UnsupportedToken();
         pdaoFee = feeFor(merchantPrincipal);
+        if (merchantPrincipal > type(uint256).max - pdaoFee) revert AmountOverflow();
+        uint256 totalDebit = merchantPrincipal + pdaoFee;
 
-        uint256 merchantBefore = token.balanceOf(merchant);
-        uint256 treasuryBefore = token.balanceOf(feeRecipient);
+        TokenBalanceSnapshot memory beforeBalances = _snapshotTokenBalances(token, msg.sender, merchant);
         paidOrderIds[msg.sender][orderId] = true;
         token.safeTransferFrom(msg.sender, merchant, merchantPrincipal);
         token.safeTransferFrom(msg.sender, feeRecipient, pdaoFee);
-        if (token.balanceOf(merchant) - merchantBefore != merchantPrincipal ||
-            token.balanceOf(feeRecipient) - treasuryBefore != pdaoFee) revert InexactTokenTransfer();
+        _validateTokenBalanceDeltas(token, merchant, totalDebit, merchantPrincipal, pdaoFee, beforeBalances);
 
         emit PaymentSettled(orderId, msg.sender, merchant, address(token), merchantPrincipal, pdaoFee, deadline);
     }
@@ -125,8 +131,9 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
     }
 
     function _validate(address merchant, uint256 merchantPrincipal, bytes32 orderId, uint64 deadline) private view {
-        // This contract has no withdrawal path; self-payments would permanently lock funds.
-        if (merchant == address(0) || merchant == feeRecipient || merchant == address(this)) revert InvalidAddress();
+        // Require a real merchant payout and keep both destinations distinct from the payer.
+        if (merchant == address(0) || merchant == msg.sender || feeRecipient == msg.sender ||
+            merchant == feeRecipient || merchant == address(this)) revert InvalidAddress();
         if (merchantPrincipal == 0) revert InvalidAmount();
         if (orderId == bytes32(0)) revert InvalidOrderId();
         if (block.timestamp > deadline) revert ExpiredOrder();
@@ -136,5 +143,35 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
     function _sendNative(address payable recipient, uint256 amount) private {
         (bool success,) = recipient.call{value: amount}("");
         if (!success) revert NativeTransferFailed();
+    }
+
+    function _snapshotTokenBalances(IERC20 token, address payer, address merchant)
+        private
+        view
+        returns (TokenBalanceSnapshot memory snapshot)
+    {
+        snapshot.payer = token.balanceOf(payer);
+        snapshot.merchant = token.balanceOf(merchant);
+        snapshot.treasury = token.balanceOf(feeRecipient);
+    }
+
+    function _validateTokenBalanceDeltas(
+        IERC20 token,
+        address merchant,
+        uint256 totalDebit,
+        uint256 merchantPrincipal,
+        uint256 pdaoFee,
+        TokenBalanceSnapshot memory beforeBalances
+    ) private view {
+        uint256 payerAfter = token.balanceOf(msg.sender);
+        uint256 merchantAfter = token.balanceOf(merchant);
+        uint256 treasuryAfter = token.balanceOf(feeRecipient);
+        // Exact recipient deltas alone do not catch tokens that debit an extra
+        // sender-side tax while crediting both destinations the requested amounts.
+        if (payerAfter > beforeBalances.payer || beforeBalances.payer - payerAfter != totalDebit ||
+            merchantAfter < beforeBalances.merchant || merchantAfter - beforeBalances.merchant != merchantPrincipal ||
+            treasuryAfter < beforeBalances.treasury || treasuryAfter - beforeBalances.treasury != pdaoFee) {
+            revert InexactTokenTransfer();
+        }
     }
 }

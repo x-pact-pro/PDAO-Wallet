@@ -30,6 +30,25 @@ contract FeeOnTransferToken is ERC20 {
     }
 }
 
+/// @dev Credits the full transfer amount, but burns an extra sender-side tax.
+contract SenderTaxToken is ERC20 {
+    constructor() ERC20("Sender Tax Token", "STAX") {}
+
+    function mint(address account, uint256 amount) external {
+        _mint(account, amount);
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        if (from != address(0) && to != address(0)) {
+            uint256 tax = value / 100;
+            super._update(from, to, value);
+            if (tax > 0) super._update(from, address(0), tax);
+            return;
+        }
+        super._update(from, to, value);
+    }
+}
+
 contract FalseReturnToken is ERC20 {
     constructor() ERC20("False Return Token", "FALSE") {}
 
@@ -105,13 +124,6 @@ contract ReenteringNativeRecipient {
     constructor(address router_, bytes32 nestedOrderId_) {
         router = router_;
         nestedOrderId = nestedOrderId_;
-    }
-
-    function receivePayment(uint256 merchantPrincipal, bytes32 orderId, uint64 deadline) external payable {
-        (bool success,) = router.call{value: msg.value}(
-            abi.encodeWithSignature("payNative(address,uint256,bytes32,uint64)", payable(address(this)), merchantPrincipal, orderId, deadline)
-        );
-        require(success, "outer payment failed");
     }
 
     receive() external payable {

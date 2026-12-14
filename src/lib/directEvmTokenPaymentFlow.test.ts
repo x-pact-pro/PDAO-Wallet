@@ -96,6 +96,8 @@ describe('direct EVM token checkout', () => {
     expect([asset, to, principal, order, deadline]).toEqual([token, merchant, 1_000_000n, orderId, BigInt(input.deadline)])
     expect(() => createDirectEvmTokenCall({ ...input, amount: '0.0000001' }, base, { symbol: 'USDC', address: token, decimals: 6 })).toThrow(/6 decimal places/)
     expect(() => createDirectEvmTokenCall(input, base, { symbol: 'USDC', address: token, decimals: 37 })).toThrow(/decimals/)
+    expect(() => createDirectEvmTokenCall({ ...input, payer: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, base, { symbol: 'USDC', address: token, decimals: 6 }))
+      .toThrow(/PDAO fee address/)
   })
 
   it('prepares exact approval before payment and resets a nonzero allowance first', async () => {

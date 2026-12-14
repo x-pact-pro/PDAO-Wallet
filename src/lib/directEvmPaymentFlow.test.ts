@@ -95,6 +95,7 @@ describe('direct EVM merchant payments', () => {
   it('rejects self-payments, treasury/router payments, wrong networks and expired orders', () => {
     const input = { network: 'base' as const, payer, merchant, amount: '0.1', orderId, deadline: Math.floor(Date.now() / 1000) + 600 }
     expect(() => createDirectEvmCall({ ...input, merchant: payer }, deployment)).toThrow('different')
+    expect(() => createDirectEvmCall({ ...input, payer: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, deployment)).toThrow('PDAO fee address')
     expect(() => createDirectEvmCall({ ...input, merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, deployment)).toThrow('different')
     expect(() => createDirectEvmCall({ ...input, merchant: router }, deployment)).toThrow('different')
     expect(() => createDirectEvmCall({ ...input, network: 'ethereum' }, deployment)).toThrow('does not match')

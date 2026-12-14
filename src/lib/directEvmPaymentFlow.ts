@@ -227,7 +227,9 @@ export function createDirectEvmCall(input: DirectEvmPaymentInput, deployment: Di
   if (!/^0x[\da-f]{64}$/i.test(input.orderId) || /^0x0{64}$/i.test(input.orderId)) throw new Error('The payment order is invalid.')
   const payer = canonicalAddress(input.payer, 'payer')
   const merchant = canonicalAddress(input.merchant, 'merchant')
-  if (merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) throw new Error('Choose a merchant address different from the paying wallet and PDAO fee address.')
+  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) {
+    throw new Error('Choose a paying wallet and merchant address that are both different from the PDAO fee address and each other.')
+  }
   const principal = parseDirectEvmAmount(input.amount)
   const fee = directEvmFeeFor(principal)
   const total = principal + fee
@@ -297,7 +299,9 @@ export function createDirectEvmTokenCall(input: DirectEvmTokenPaymentInput, depl
     throw new Error('Choose a verified payment token for this network.')
   }
   if (!Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 36) throw new Error('The payment token decimals could not be verified.')
-  if (merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) throw new Error('Choose a merchant address different from the paying wallet and PDAO fee address.')
+  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) {
+    throw new Error('Choose a paying wallet and merchant address that are both different from the PDAO fee address and each other.')
+  }
   const principal = parseDirectEvmTokenAmount(input.amount, token.decimals)
   const fee = directEvmFeeFor(principal)
   if (principal > maxUint256 - fee) throw new Error('The payment amount exceeds the network limit.')
