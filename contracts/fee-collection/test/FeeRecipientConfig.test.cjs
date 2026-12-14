@@ -2,9 +2,10 @@ const { expect } = require('chai')
 
 describe('shared EVM fee-recipient configuration', function () {
   let parseEvmFeeRecipientConfig
+  let assertSharedEvmFeeRecipient
 
   before(async function () {
-    ({ parseEvmFeeRecipientConfig } = await import('../scripts/fee-recipient.mjs'))
+    ({ parseEvmFeeRecipientConfig, assertSharedEvmFeeRecipient } = await import('../scripts/fee-recipient.mjs'))
   })
 
   it('normalizes the one configured address for every supported EVM chain', function () {
@@ -33,5 +34,16 @@ describe('shared EVM fee-recipient configuration', function () {
       schema: 'pdao-fee-recipient/v1',
       evmFeeRecipient: '0x0000000000000000000000000000000000000000',
     })).to.throw('cannot be the zero address')
+  })
+
+  it('keeps all later EVM deployments on the same recipient', function () {
+    const recipient = '0x000000000000000000000000000000000000dEaD'
+    expect(assertSharedEvmFeeRecipient(recipient, [
+      { chainId: 8453, feeRecipient: recipient },
+      { chainId: 42161, feeRecipient: recipient.toLowerCase() },
+    ])).to.equal(recipient)
+    expect(() => assertSharedEvmFeeRecipient(recipient, [
+      { chainId: 1, feeRecipient: '0x000000000000000000000000000000000000bEEF' },
+    ])).to.throw('differs from the existing deployment receipt on chain 1')
   })
 })

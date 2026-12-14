@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
-import { readEvmFeeRecipient } from './fee-recipient.mjs'
+import { assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
 const chains = {
@@ -104,7 +104,10 @@ try {
   const paymentTokens = configuredTokens.map(({ address }) => getAddress(address))
   if (new Set(paymentTokens.map((address) => address.toLowerCase())).size !== paymentTokens.length) throw new Error('The token allowlist contains duplicates.')
 
-  const feeRecipient = readEvmFeeRecipient(feeRecipientPath)
+  const feeRecipient = assertSharedEvmFeeRecipient(
+    readEvmFeeRecipient(feeRecipientPath),
+    readExistingEvmDeploymentReceipts(outputDir, Object.values(chains).map(({ chainId }) => chainId)),
+  )
   console.log(`Shared PDAO fee recipient for every EVM network: ${feeRecipient}`)
   const typedRecipient = await ask('Type the full shared fee-recipient address to confirm: ')
   if (getAddress(typedRecipient) !== feeRecipient) throw new Error('Fee-recipient confirmation did not match; no transaction was sent.')

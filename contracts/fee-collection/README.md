@@ -41,7 +41,7 @@ Run one chain at a time after verifying the shared recipient and funding the dep
 }
 ```
 
-The deployment script confirms the same value before every chain deployment and records it in each chain's receipt. Never change it between chain deployments.
+The deployment script confirms the same value before every chain deployment, records it in each chain's receipt, and refuses a later deployment if the configured address differs from any existing chain receipt.
 
 ```sh
 npm run deploy:evm -- --network base --confirm-mainnet 8453

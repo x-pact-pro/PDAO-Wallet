@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { getAddress } from 'ethers'
 
 export function parseEvmFeeRecipientConfig(config) {
@@ -28,4 +29,39 @@ export function readEvmFeeRecipient(path) {
     throw new Error('The shared EVM fee-recipient configuration is missing or invalid JSON.')
   }
   return parseEvmFeeRecipientConfig(config)
+}
+
+export function readExistingEvmDeploymentReceipts(outputDir, chainIds) {
+  const receipts = []
+  for (const chainId of chainIds) {
+    const receiptPath = path.join(outputDir, `${chainId}.json`)
+    if (!existsSync(receiptPath)) continue
+    let receipt
+    try {
+      receipt = JSON.parse(readFileSync(receiptPath, 'utf8'))
+    } catch {
+      throw new Error(`Existing EVM deployment receipt ${chainId}.json is invalid; refusing deployment.`)
+    }
+    if (!receipt || receipt.chainId !== chainId || typeof receipt.feeRecipient !== 'string') {
+      throw new Error(`Existing EVM deployment receipt ${chainId}.json is incomplete; refusing deployment.`)
+    }
+    receipts.push(receipt)
+  }
+  return receipts
+}
+
+export function assertSharedEvmFeeRecipient(recipient, receipts) {
+  const expected = parseEvmFeeRecipientConfig({ schema: 'pdao-fee-recipient/v1', evmFeeRecipient: recipient })
+  for (const receipt of receipts) {
+    let existing
+    try {
+      existing = getAddress(receipt.feeRecipient)
+    } catch {
+      throw new Error(`Existing EVM deployment receipt ${receipt.chainId} has an invalid fee recipient; refusing deployment.`)
+    }
+    if (existing !== expected) {
+      throw new Error(`Shared EVM fee recipient differs from the existing deployment receipt on chain ${receipt.chainId}; refusing deployment.`)
+    }
+  }
+  return expected
 }
