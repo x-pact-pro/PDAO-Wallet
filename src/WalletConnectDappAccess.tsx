@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
-import { Check, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
+import { Check, ChevronDown, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
 import type { TypedDataField } from 'ethers'
 import type { WalletKitTypes } from '@reown/walletkit'
 import type { WalletRecord } from './lib/walletVault'
@@ -97,6 +97,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const [kit, setKit] = useState<WalletKitClient>()
   const [kitWalletId, setKitWalletId] = useState('')
   const [pairingUri, setPairingUri] = useState(initialUri ?? '')
+  const [dappAccessOpen, setDappAccessOpen] = useState(() => Boolean(initialUri?.trim()))
   const [approvalQueue, setApprovalQueue] = useState<PendingApproval[]>([])
   const [processingApprovalKey, setProcessingApprovalKey] = useState('')
   const processingApprovalRef = useRef('')
@@ -128,8 +129,23 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     try { walletConnectMessageBytes(personalMessage); return true } catch { return false }
   }, [personalMessage])
   const transactionSummary = transactionReview ? walletConnectTransactionSummary(transactionReview) : undefined
+  const connectedSessionCount = Object.keys(sessions).length
+  const connectionSummary = approvalQueue.length > 0
+    ? `${approvalQueue.length} app request${approvalQueue.length === 1 ? '' : 's'} waiting for review`
+    : connectedSessionCount > 0
+      ? `${connectedSessionCount} app${connectedSessionCount === 1 ? '' : 's'} connected`
+      : 'Pair a website or app with your wallet'
 
-  useEffect(() => { if (initialUri) setPairingUri(initialUri) }, [initialUri])
+  useEffect(() => {
+    if (initialUri) {
+      setPairingUri(initialUri)
+      setDappAccessOpen(true)
+    }
+  }, [initialUri])
+
+  useEffect(() => {
+    if (approvalQueue.length > 0 || connectedSessionCount > 0 || error || status) setDappAccessOpen(true)
+  }, [approvalQueue.length, connectedSessionCount, error, status])
 
   const enqueueApproval = (item: PendingApproval) => setApprovalQueue(queue => {
     const duplicate = queue.some(current => current.kind === item.kind && (current.kind === 'request' && item.kind === 'request'
@@ -407,9 +423,16 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   }
 
   return <>
-    <section className="wc-dapp-access card-surface" hidden={!visible} aria-labelledby="wc-dapp-title">
-      <div className="wc-dapp-heading"><span><Link2 size={18} /></span><div><h2 id="wc-dapp-title">Connect apps to PDAO</h2><p>Pair a Web3 app with a local EVM wallet. Each message signature needs your approval.</p></div></div>
-      {!configuredProject ? <p className="wc-dapp-notice">WalletConnect is not configured for this release.</p> : <>
+    <section className={`wc-dapp-access card-surface${dappAccessOpen ? ' wc-dapp-open' : ''}`} hidden={!visible} aria-labelledby="wc-dapp-title">
+      <button type="button" className="wc-dapp-toggle" aria-expanded={dappAccessOpen} aria-controls="wc-dapp-content"
+        onClick={() => setDappAccessOpen(open => !open)}>
+        <span className="wc-dapp-heading-icon" aria-hidden="true"><Link2 size={18} /></span>
+        <span className="wc-dapp-toggle-copy"><strong id="wc-dapp-title">Connect an app or website</strong><small>{connectionSummary}</small></span>
+        <ChevronDown className={dappAccessOpen ? 'wc-dapp-chevron wc-dapp-chevron-open' : 'wc-dapp-chevron'} size={18} aria-hidden="true" />
+      </button>
+      <div id="wc-dapp-content" className="wc-dapp-content" hidden={!dappAccessOpen}>
+      <p className="wc-dapp-intro">Pair securely, then review each request before approving it.</p>
+      {!configuredProject ? <p className="wc-dapp-notice">App connections are not available in this release.</p> : <>
         <div className="wc-dapp-controls">
           <label>Wallet<select value={walletId} disabled={Object.keys(sessions).length > 0 || approvalQueue.length > 0} onChange={event => { setWalletId(event.target.value); setWalletUnlocked(false); setKit(undefined); setKitWalletId('') }}>
             <option value="">Choose an EVM wallet</option>{records.map(record => <option key={record.id} value={record.id}>PDAO Wallet · {record.evmAddress.slice(0, 6)}…{record.evmAddress.slice(-4)}</option>)}
@@ -430,6 +453,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       </>}
       {status && <p className="wc-dapp-status" role="status">{status}</p>}
       {error && <p className="wc-dapp-error" role="alert">{error}</p>}
+      </div>
     </section>
 
     {pendingProposal && <div className="wc-dapp-overlay" role="presentation"><section className="wc-dapp-dialog" role="dialog" aria-modal="true" aria-labelledby="wc-proposal-title">
