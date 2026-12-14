@@ -2119,6 +2119,20 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
 
   return <div className="wallets-layout">
     {storageError && <p className="form-error" role="alert">{storageError}</p>}
+    <section className="wallet-quick-start card-surface" aria-labelledby="wallet-quick-start-title">
+      <div className="wallet-quick-start-copy">
+        <span className="wallet-quick-start-mark"><KeyRound size={20} aria-hidden="true" /></span>
+        <div>
+          <h2 id="wallet-quick-start-title">Set up a wallet</h2>
+          <p>Create a wallet or restore one you already own. Wallet secrets are encrypted on this device.</p>
+        </div>
+      </div>
+      <div className="wallet-quick-start-actions">
+        <button id="portfolio-wallet-create" type="button" className="button-primary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} aria-hidden="true" /> Create wallet</button>
+        <button id="on-device-wallet-restore" type="button" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} aria-hidden="true" /> Restore with recovery phrase</button>
+        <button id="on-device-wallet-import-key" type="button" className="button-secondary" onClick={event => setAction({ mode: 'import-key', launcher: event.currentTarget })}><KeyRound size={16} aria-hidden="true" /> Import private key</button>
+      </div>
+    </section>
     <WalletConnections accountScope={accountScope} walletRecords={records} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
@@ -2137,15 +2151,9 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
         </Suspense>}
       </div>
     </details>
-    <details className="wallet-local-tools wallet-disclosure card-surface" open={openOnDeviceTools || records.length > 0 ? true : undefined}>
-      <summary><KeyRound size={17} aria-hidden="true" /> On-device wallets <ChevronDown size={16} aria-hidden="true" /></summary>
-      <p>Recovery phrases and imported private keys are encrypted with your passphrase and stay on this device.</p>
-      <div className="wallet-buttons">
-        <button id="portfolio-wallet-create" className="button-secondary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} /> Create a new wallet</button>
-        <button id="on-device-wallet-restore" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} /> Import recovery phrase</button>
-        <button id="on-device-wallet-import-key" className="button-secondary" onClick={event => setAction({ mode: 'import-key', launcher: event.currentTarget })}><KeyRound size={16} /> Import private key</button>
-      </div>
-      {records.length > 0 && <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
+    {records.length > 0 && <details className="wallet-local-tools wallet-disclosure card-surface" open={openOnDeviceTools || records.length > 0 ? true : undefined}>
+      <summary><KeyRound size={17} aria-hidden="true" /> Saved wallets <ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
         <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PDAO Wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
         {record.solanaAddress && <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>}
         {record.evmAddress && <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>}
@@ -2161,8 +2169,8 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
           {record.solanaAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'solana' })}>Export Solana private key</button>}
           {record.evmAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'evm' })}>Export EVM private key</button>}
         </div>
-      </article>)}</div>}
-    </details>
+      </article>)}</div>
+    </details>}
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
     <details className="wallet-disclosure card-surface" onToggle={event => setPrivacyToolsOpen(event.currentTarget.open)}>
       <summary>

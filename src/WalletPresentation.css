@@ -1274,6 +1274,68 @@
   border-block-start: 1px solid var(--wallet-edge);
 }
 
+.wallet-quick-start {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 2.8vw, 26px);
+  border-color: var(--wallet-edge);
+  background: linear-gradient(140deg, var(--brand-burgundy), var(--wallet-panel) 70%);
+}
+
+.wallet-quick-start-copy {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-inline-size: 0;
+}
+
+.wallet-quick-start-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 46px;
+  block-size: 46px;
+  border: 1px solid var(--wallet-edge);
+  border-radius: 14px;
+  color: var(--wallet-blue);
+  background: var(--wallet-midnight);
+}
+
+.wallet-quick-start h2 {
+  margin: 0 0 5px;
+  color: var(--wallet-silver);
+  font: 400 clamp(1.2rem, 2.4vw, 1.5rem)/1.2 var(--serif);
+}
+
+.wallet-quick-start p {
+  margin: 0;
+  color: var(--wallet-muted);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.wallet-quick-start-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wallet-quick-start-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-inline-size: 0;
+  min-block-size: 48px;
+  padding: 9px 12px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.wallet-quick-start-actions > button svg {
+  flex: none;
+}
+
 .wallet-local-tools {
   padding: 4px clamp(16px, 2.4vw, 28px);
 }
@@ -1295,6 +1357,19 @@
 
 .wallet-local-tools .wallet-buttons button {
   min-block-size: 44px;
+}
+
+@media (max-width: 680px) {
+  .wallet-quick-start-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wallet-quick-start-actions > button {
+    justify-content: flex-start;
+    min-block-size: 46px;
+    padding-inline: 14px;
+    text-align: start;
+  }
 }
 
 .app-shell .bots-intro {
