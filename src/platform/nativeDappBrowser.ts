@@ -1,5 +1,18 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
+export const nativeDappEvmNetworks = [
+  { id: 'ethereum', chainId: '0x1', label: 'Ethereum' },
+  { id: 'base', chainId: '0x2105', label: 'Base' },
+  { id: 'arbitrum', chainId: '0xa4b1', label: 'Arbitrum' },
+  { id: 'robinhood', chainId: '0x1237', label: 'Robinhood Chain' },
+  { id: 'arc', chainId: '0x13b2', label: 'Arc' },
+] as const
+
+export function nativeDappNetworkFromChainId(value: unknown) {
+  if (typeof value !== 'string' || !/^0x[\da-f]+$/i.test(value)) return undefined
+  return nativeDappEvmNetworks.find(network => network.chainId.toLowerCase() === value.toLowerCase())
+}
+
 export type NativeDappRequest = Readonly<{
   id: string
   origin: string

@@ -7,7 +7,7 @@ import { ArrowUpRight, Globe2, LockKeyhole, X } from 'lucide-react'
 import {
   createAlchemyFirstNativeRpc, nativeIntent, nativeMaximumDebitLabel, nativeAmountLabel,
   prepareNativeReview, reviewedEvmReference, reviewedEvmTransfer, sameNativeIntent, SOLANA_MAINNET_GENESIS_HASH, submitNativeTransfer,
-  type EvmNetwork, type NativeReview,
+  type NativeReview,
 } from '../lib/nativeSend'
 import {
   isWalletSessionUnlocked, listWallets, signNativeEvmMessage, signNativeEvmTransaction,
@@ -16,14 +16,10 @@ import {
 import { inspectSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
 import { inspectEvmDappCall } from './evmDappTransaction'
 import { inspectEvmTypedDataRequest } from './evmTypedDataReview'
-import { nativeDappBrowser, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
+import { nativeDappBrowser, nativeDappEvmNetworks, nativeDappNetworkFromChainId, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
 import '../DappApproval.css'
 
-const networks: { id: EvmNetwork; chainId: string; label: string }[] = [
-  { id: 'ethereum', chainId: '0x1', label: 'Ethereum' },
-  { id: 'base', chainId: '0x2105', label: 'Base' },
-  { id: 'arbitrum', chainId: '0xa4b1', label: 'Arbitrum' },
-]
+const networks = nativeDappEvmNetworks
 const evmReadMethods = new Set([
   'eth_blockNumber', 'eth_call', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice',
   'eth_getBalance', 'eth_getBlockByHash', 'eth_getBlockByNumber', 'eth_getCode',
@@ -50,10 +46,6 @@ function readableMessage(value: string, encoding: 'hex' | 'base64') {
     if (/^[\p{L}\p{N}\p{P}\p{Z}\p{S}\r\n\t]*$/u.test(text)) return text.slice(0, 800)
   } catch { /* render opaque bytes below */ }
   return `${encoding === 'hex' ? value : `Base64 · ${value}`.slice(0, 800)}`
-}
-function networkFromChainId(value: unknown): typeof networks[number] | undefined {
-  if (typeof value !== 'string' || !/^0x[\da-f]+$/i.test(value)) return undefined
-  return networks.find(network => network.chainId.toLowerCase() === value.toLowerCase())
 }
 function requestData(item: NativeDappRequest, index = 0): Record<string, unknown> | undefined {
   const value = item.params[index]
@@ -112,9 +104,9 @@ export function NativeDappBrowserWorkspace() {
     : evmWallets.find(wallet => wallet.id === walletId)
   const selectedSolanaWallet = solanaWallets.find(wallet => wallet.id === solanaWalletId)
   const network = item?.method === 'eth_sendTransaction'
-    ? networkFromChainId(requestData(item)?.chainId) ?? networks.find(entry => entry.chainId === networkId)
+    ? nativeDappNetworkFromChainId(requestData(item)?.chainId) ?? networks.find(entry => entry.chainId === networkId)
     : item?.method === 'wallet_switchEthereumChain'
-      ? networkFromChainId(requestData(item)?.chainId)
+      ? nativeDappNetworkFromChainId(requestData(item)?.chainId)
       : networks.find(entry => entry.chainId === networkId)
   const signingWallet = item?.method.startsWith('pdao_solana_') ? selectedSolanaWallet : selectedWallet
   const isUnlocked = signingWallet ? isWalletSessionUnlocked(signingWallet.id) : false
@@ -182,7 +174,7 @@ export function NativeDappBrowserWorkspace() {
 
   useEffect(() => {
     if (item?.method === 'wallet_switchEthereumChain') {
-      const requested = networkFromChainId(requestData(item)?.chainId)
+      const requested = nativeDappNetworkFromChainId(requestData(item)?.chainId)
       if (requested) { networkIdRef.current = requested.chainId; setNetworkId(requested.chainId) }
     }
   }, [item?.id])
@@ -217,7 +209,7 @@ export function NativeDappBrowserWorkspace() {
   async function rejectRequest() {
     if (!item || busy) return
     setBusy(true); setError('')
-    const unsupportedChain = item.method === 'wallet_switchEthereumChain' && !networkFromChainId(requestData(item)?.chainId)
+    const unsupportedChain = item.method === 'wallet_switchEthereumChain' && !nativeDappNetworkFromChainId(requestData(item)?.chainId)
     try { await respond({ id: item.id, error: unsupportedChain
       ? { code: 4902, message: 'This network is not available in PDAO Wallet.' }
       : { code: 4001, message: 'The request was rejected in PDAO Wallet.' } }); setNotice('Request rejected.') }
@@ -251,7 +243,7 @@ export function NativeDappBrowserWorkspace() {
       if (typeof transaction.to !== 'string') throw new Error('Contract creation requests are not supported in this browser.')
       const data = transaction.data === undefined ? undefined : typeof transaction.data === 'string' ? transaction.data : (() => { throw new Error('The contract action data is invalid.') })()
       const call = inspectEvmDappCall(data)
-      const requestChain = networkFromChainId(transaction.chainId)
+      const requestChain = nativeDappNetworkFromChainId(transaction.chainId)
       if (transaction.chainId !== undefined && (!requestChain || requestChain.id !== network.id)) throw new Error('The request network changed. Switch networks and request a new transaction.')
       const amount = formatUnits(hexValue(transaction.value ?? '0x0'), 18)
       const intent = nativeIntent(`dapp:${item.id}`, 'evm', selectedWallet.evmAddress, transaction.to, amount, network.id, data)
@@ -452,7 +444,7 @@ export function NativeDappBrowserWorkspace() {
         <p className="dapp-approval-caption">Only this public address is shared with the website. Signing needs a separate approval.</p>
       </>}
       {item.method === 'wallet_switchEthereumChain' && <>
-        <div className="dapp-approval-facts"><div><span>Website requested</span><b>{networkFromChainId(requestData(item)?.chainId)?.label ?? 'Unsupported network'}</b></div></div>
+        <div className="dapp-approval-facts"><div><span>Website requested</span><b>{nativeDappNetworkFromChainId(requestData(item)?.chainId)?.label ?? 'Unsupported network'}</b></div></div>
         <p className="dapp-approval-caption">{network ? `PDAO will switch this website session to ${network.label}.` : 'This network is not available in PDAO Wallet.'}</p>
       </>}
       {item.method === 'eth_sendTransaction' && <>
