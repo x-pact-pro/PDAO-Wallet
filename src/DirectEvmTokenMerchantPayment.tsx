@@ -21,8 +21,8 @@ import {
 import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
 
 type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'evm' }> }
-const chainIds: Record<DirectEvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237' }
-const networkLabels: Record<DirectEvmNetwork, string> = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood Chain' }
+const chainIds: Record<DirectEvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237', arc: '0x13b2' }
+const networkLabels: Record<DirectEvmNetwork, string> = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood Chain', arc: 'Arc' }
 const explorers: Partial<Record<DirectEvmNetwork, string>> = {
   ethereum: 'https://etherscan.io/tx/', base: 'https://basescan.org/tx/', arbitrum: 'https://arbiscan.io/tx/',
 }

@@ -41,6 +41,6 @@ window.PDAO_CONFIG = Object.freeze({
   }),
   // Checkout stays unavailable until each chain has a verified, secret-free deployment receipt.
   directPayment: Object.freeze({
-    evm: Object.freeze({ ethereum: null, base: null, arbitrum: null, robinhood: null }),
+    evm: Object.freeze({ ethereum: null, base: null, arbitrum: null, robinhood: null, arc: null }),
   }),
 })

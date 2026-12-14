@@ -23,11 +23,11 @@ import DirectEvmTokenMerchantPayment from './DirectEvmTokenMerchantPayment'
 type EvmNetwork = (typeof DIRECT_EVM_NETWORKS)[number]
 type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'evm' }> }
 const short = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)}`
-const chainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237' }
-const networkLabels: Record<EvmNetwork, string> = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood Chain' }
+const chainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237', arc: '0x13b2' }
+const networkLabels: Record<EvmNetwork, string> = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood Chain', arc: 'Arc' }
 const explorers: Record<EvmNetwork, string | null> = {
   ethereum: 'https://etherscan.io/tx/', base: 'https://basescan.org/tx/',
-  arbitrum: 'https://arbiscan.io/tx/', robinhood: null,
+  arbitrum: 'https://arbiscan.io/tx/', robinhood: null, arc: null,
 }
 
 function userMessage(reason: unknown): string {

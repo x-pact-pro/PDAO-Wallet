@@ -104,15 +104,18 @@ Do not add a permissive default route. The CloudFormation handler runtime is
 Node.js 24; keep it aligned with the deployed Lambda runtime policy.
 
 The Descope API Resource for this gateway has already been created. Its URI
-must match the stack output `AgentApiUrl`. The currently verified production
-Resource is version 3 and contains `agent.identity.read`, `bots.config.read`,
-and `bots.config.write`. There are no Inbound Apps or policy rules yet, so no
-client can receive those bot scopes. Create a confidential Inbound App using
-the Client Credentials grant for each agent. Associate only this Resource and
-grant only the needed bot read/write permissions. Each client must keep its secret on a trusted server;
-never run Client Credentials from the browser or ship its secret to an app.
-Keep the bot routes unavailable until positive and negative scoped-token tests
-prove the read/write boundary.
+must match the stack output `AgentApiUrl`. The verified Production Resource is
+version 3 and contains `agent.identity.read`, `bots.config.read`, and
+`bots.config.write`. A confidential Inbound App named `PDAO Wallet` now exists
+and is marked verified, but its permissions still include `full_access`; its
+`profile` and `email` scope mappings are identity claims, not bot API scopes.
+There is no app-to-Resource policy rule, so this Inbound App is not authorized
+to receive bot configuration access yet. Reduce its grant to only the bot
+read/write scopes and create a policy targeting this Resource before enabling
+it. Each client must keep its secret on a trusted server; never run Client
+Credentials from the browser or ship its secret to an app. Keep the bot routes
+unavailable until positive and negative scoped-token tests prove the
+read/write boundary.
 The current Bots UI still stores preferences locally; it does not claim remote
 Descope-protected settings. Before enabling an agent client, verify its policy
 and use an API Gateway-compatible JWT template.
@@ -120,6 +123,15 @@ The project issuer is
 `https://api.descope.com/<project-id>`. Do not weaken the authorizer or accept
 the Descope project ID as a substitute audience. A configured resource alone
 does not prove client authorization or a working token flow.
+
+Live verification on 14 December 2026 found CloudFormation stack
+`pdao-wallet-agent-gateway` in `UPDATE_COMPLETE`. Public `/health` returned
+200, while identity and bot list/read/write/delete routes returned 401 without
+a token (6/6 unauthenticated boundary checks passed). This verifies rejection
+without credentials only; it does not verify an authorized client. Do not
+enable the product's Descope state or report remote bot settings as available
+until a bot-only Inbound App policy exists and valid-scope positive/negative
+tests pass.
 
 ## Deploy
 

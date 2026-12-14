@@ -1,7 +1,7 @@
 import { Interface, ZeroAddress, getBytes, parseEther, sha256 } from 'ethers'
 import { describe, expect, it } from 'vitest'
 import {
-  DIRECT_EVM_ROUTER_ABI, PDAO_EVM_DIRECT_PAYMENT_TREASURY, attachNativePending,
+  DIRECT_EVM_NETWORKS, DIRECT_EVM_ROUTER_ABI, PDAO_EVM_DIRECT_PAYMENT_TREASURY, attachNativePending,
   createDirectEvmCall, directEvmAvailableNetworks, directEvmFeeFor, directEvmRouterConfig, newDirectEvmPaymentInput,
   parseDirectEvmAmount, readDirectEvmPending, saveDirectEvmPending, createDirectEvmPending,
   verifyDirectEvmSettlement, type DirectEvmDeployment, type DirectEvmPaymentReview,
@@ -104,12 +104,17 @@ describe('direct EVM merchant payments', () => {
 
   it('exposes only receipt-shaped configs for the exact chain and shared treasury', () => {
     const config = { ...deployment, allowedTokens: [] }
+    const arcConfig = { ...config, network: 'arc' as const, chainId: 5042 }
+    expect(DIRECT_EVM_NETWORKS).toEqual(['ethereum', 'base', 'arbitrum', 'robinhood', 'arc'])
     expect(directEvmRouterConfig('base', config)).toMatchObject({ router, network: 'base', chainId: 8453 })
+    expect(directEvmRouterConfig('arc', arcConfig)).toMatchObject({ router, network: 'arc', chainId: 5042 })
+    expect(directEvmRouterConfig('arc', { ...arcConfig, chainId: 4663 })).toBeNull()
     expect(directEvmRouterConfig('ethereum', config)).toBeNull()
     expect(directEvmRouterConfig('base', { ...config, feeRecipient: payer })).toBeNull()
     expect(directEvmRouterConfig('base', { ...config, verification: 'pending' })).toBeNull()
     expect(directEvmRouterConfig('base', { ...config, runtimeBytecodeSha256: 'not-a-hash' })).toBeNull()
-    expect(directEvmAvailableNetworks({ evm: { base: config } })).toEqual(['base'])
+    expect(directEvmAvailableNetworks({ evm: { base: config, arc: arcConfig } })).toEqual(['base', 'arc'])
+    expect(directEvmAvailableNetworks({ evm: { arc: null } })).toEqual([])
     expect(directEvmAvailableNetworks({ evm: {} })).toEqual([])
   })
 

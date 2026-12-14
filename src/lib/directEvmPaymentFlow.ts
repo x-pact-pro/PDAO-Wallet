@@ -3,7 +3,7 @@ import type { EvmNetwork, NativeReview, NativeRpc } from './nativeSend'
 import { nativeIntent, prepareNativeReview } from './nativeSend'
 
 export const PDAO_EVM_DIRECT_PAYMENT_TREASURY = '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F'
-export const DIRECT_EVM_NETWORKS = ['ethereum', 'base', 'arbitrum', 'robinhood'] as const satisfies readonly EvmNetwork[]
+export const DIRECT_EVM_NETWORKS = ['ethereum', 'base', 'arbitrum', 'robinhood', 'arc'] as const satisfies readonly EvmNetwork[]
 export const DIRECT_EVM_FEE_BPS = 1_000n
 export const directEvmPaymentPendingKey = 'pdao-direct-evm-payment-pending-v1'
 
@@ -26,7 +26,7 @@ const erc20Interface = new Interface([
   'function approve(address,uint256) returns (bool)',
   'event Approval(address indexed owner,address indexed spender,uint256 value)',
 ])
-const chainIds: Record<(typeof DIRECT_EVM_NETWORKS)[number], number> = { ethereum: 1, base: 8453, arbitrum: 42161, robinhood: 4663 }
+const chainIds: Record<(typeof DIRECT_EVM_NETWORKS)[number], number> = { ethereum: 1, base: 8453, arbitrum: 42161, robinhood: 4663, arc: 5042 }
 const maxUint256 = (1n << 256n) - 1n
 export type DirectEvmNetwork = (typeof DIRECT_EVM_NETWORKS)[number]
 

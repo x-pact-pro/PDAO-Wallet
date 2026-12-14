@@ -13,10 +13,10 @@ interface Window {
     walletApi: { origin: string; alchemyEvmTradeRpc?: boolean; jupiterTradeRpc?: boolean; jupiterApi?: boolean }
     publicRpc: { ethereumRpc: string; robinhoodRpc: string; arcRpc: string }
     directPayment: {
-      evm: Partial<Record<'ethereum' | 'base' | 'arbitrum' | 'robinhood', null | {
+      evm: Partial<Record<'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc', null | {
         schema: 'pdao-direct-payment-router-deployment/v1'
         verification: 'verified'
-        network: 'ethereum' | 'base' | 'arbitrum' | 'robinhood'
+        network: 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc'
         chainId: number
         router: string
         feeRecipient: string
