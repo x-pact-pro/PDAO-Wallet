@@ -16,6 +16,38 @@ env:
   PDAO_RELEASE_RUN_NUMBER: ${{ github.run_number }}
 
 jobs:
+  fee-collection-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: contracts/fee-collection
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: contracts/fee-collection/package-lock.json
+      - name: Enforce shared Node.js runtime
+        working-directory: .
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Install locked contract toolchain
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compile and run adversarial contract tests
+        run: |
+          npm run compile
+          npm test
+      - name: Audit contract and test dependencies
+        run: |
+          npm audit --omit=dev --audit-level=low
+          npm audit --audit-level=moderate
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

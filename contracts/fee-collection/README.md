@@ -1,0 +1,61 @@
+# PDAO Direct-Payment Fee Collection
+
+This isolated package prepares public, direct-to-merchant checkout for the EVM networks already supported by PDAO Wallet. It is deliberately separate from Agent Exchange, MagicBlock PrivatePAY/x402, swaps, and generic wallet sends.
+
+## Fee terms
+
+- The merchant-entered amount is the merchant's principal.
+- The buyer pays the principal plus a fixed 10% PDAO fee. The fee rounds up to the smallest asset unit, so no payment can bypass the fee through fractional rounding.
+- The merchant and fee treasury receive their amounts in the same on-chain transaction. If either transfer fails, both transfers revert.
+- ERC-20 payments are limited to the constructor's immutable token allowlist. The initial list is copied from the wallet's exact-address official-asset registry; unknown symbols, custom tokens, and unreviewed addresses cannot be charged through the router.
+- The allowlist cannot be changed after deployment. To support another asset, verify it and deploy a new router version rather than adding an admin switch to a live router.
+- The contract holds no funds after a successful payment, has no administrator, has no upgrade path, and has no fee-withdraw function.
+- The buyer pays network gas separately to the chain. Gas is not PDAO revenue and cannot be collected by this contract.
+
+## Networks
+
+The EVM bytecode can be deployed independently to the wallet's five supported EVM chain IDs: Ethereum `1`, Base `8453`, Arbitrum `42161`, Robinhood Chain `4663`, and Arc `5042`. Each deployment requires a separately confirmed PDAO fee recipient for that network. The package allowlists USDC, USDT, WETH and WBTC only where the wallet registry has an exact verified address; Robinhood Chain currently has no ERC-20 allowlist and therefore supports native currency only. No recipient is inferred from a Solana swap treasury.
+
+The contract checks that allowlisted ERC-20 transfers change recipient balances by the exact requested amounts. That catches common transfer-tax behavior. Token contracts remain external code, so a future asset must be checked against its issuer and live bytecode before it is added to a later deployment's list.
+
+The EVM router does not handle Solana. The separate Solana payment route is a wallet-signed transaction with two native SOL or SPL `TransferChecked` instructions; it needs its own implementation and transaction-level tests before it is treated as ready. Token-2022 fee-bearing assets need a verified fee instruction and are not treated as ordinary SPL tokens.
+
+## Build and local tests
+
+```sh
+npm ci
+npm test
+npm run compile
+```
+
+The tests use only a local simulated chain and mock tokens. They do not deploy or send a funded transaction to a public chain.
+
+## Public-chain deployment
+
+Run one chain at a time after reviewing the matching fee recipient and funding the deployment wallet with that chain's native gas token:
+
+```sh
+npm run deploy:evm -- --network base --confirm-mainnet 8453
+```
+
+The script asks for the Alchemy API key and deployment private key with terminal echo disabled. It never writes either value to disk or prints them. It refuses a chain mismatch, requires typing the selected chain ID and a second confirmation for the exact asset list, checks deployed bytecode and all constructor values, and writes a secret-free receipt under the ignored `deployment-results/` directory. The deployment signer is an externally controlled account, not a “contract key”; the deployed router has no owner key.
+
+If the RPC connection fails after the deployment transaction is mined, the script keeps a `pending` receipt to prevent duplicate deployments. Retry verification without a signer or new transaction:
+
+```sh
+npm run verify:evm -- --network base --confirm-mainnet 8453
+```
+
+This asks only for the Alchemy API key, checks the saved address against the compiled runtime template (while masking only Solidity's immutable byte ranges), then verifies the fee recipient and every allowlisted token on-chain before marking the receipt verified.
+
+Do not run a mainnet deployment until the fee-recipient address has been independently checked for that chain. Do not place private keys in `.env`, source files, screenshots, chat, or the deployment receipt. Prefer a hardware wallet or a separately managed deployment signer where supported by the operator's tooling.
+
+## Wallet integration gate
+
+The payment screen must stay fail-closed until the deployment receipt for its exact chain is reviewed and the router address is added to the first-party runtime configuration. The signed review must show merchant principal, 10% fee, total, token/network, merchant address, PDAO recipient, expiry, and the gas estimate. Never reuse the router for PrivatePAY/x402 or Agent Exchange settlement.
+
+The router intentionally has no key-based cryptographic approval path: the payer signs the exact on-chain transaction in their wallet. OpenZeppelin `Math`, `SafeERC20`, and `ReentrancyGuard` provide arithmetic and token-call protections. The official OpenZeppelin MCP generator did not cover this permissionless, fixed-configuration payment router; it returned an owner-controlled starter contract and suggested its `dev` package line. OpenZeppelin's release guidance identifies `latest` as audited and `dev` as final but unaudited; the package registry currently resolves those tags to 5.6.1 and 5.7.0 respectively. This package stays pinned to audited `@openzeppelin/contracts` 5.6.1 and the tested no-owner design.
+
+## Later prediction-market launchpad
+
+Keep the launchpad and its market contracts as a separate protocol layer. The payment router is for merchant checkout only; it must not hold market collateral or decide market outcomes. A later prediction-market design should define market creation permissions, collateral and outcome accounting, resolution sources, disputes, cancellations, and fee handling in its own contracts and review. The shared pieces can be the network registry, verified-token source, and wallet transaction-review UI; settlement state and funds stay isolated per protocol.

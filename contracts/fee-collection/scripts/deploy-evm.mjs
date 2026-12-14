@@ -1,0 +1,198 @@
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { stdin, stdout } from 'node:process'
+import { createInterface } from 'node:readline/promises'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
+import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
+
+const chains = {
+  ethereum: { chainId: 1, alchemy: 'eth-mainnet' },
+  base: { chainId: 8453, alchemy: 'base-mainnet' },
+  arbitrum: { chainId: 42161, alchemy: 'arb-mainnet' },
+  robinhood: { chainId: 4663, alchemy: 'robinhood-mainnet' },
+  arc: { chainId: 5042, alchemy: 'arc-mainnet' },
+}
+
+function option(name) {
+  const index = process.argv.indexOf(name)
+  return index === -1 ? undefined : process.argv[index + 1]
+}
+
+function safeError(error, secrets) {
+  let message = error instanceof Error ? error.message : String(error)
+  for (const secret of secrets) if (secret) message = message.split(secret).join('[REDACTED]')
+  return message.replace(/https:\/\/[^\s"']+/g, (url) => url.replace(/\/v2\/[^/?\s]+/i, '/v2/[REDACTED]'))
+}
+
+async function ask(question) {
+  const interface_ = createInterface({ input: stdin, output: stdout })
+  try { return (await interface_.question(question)).trim() }
+  finally { interface_.close() }
+}
+
+async function askSecret(question) {
+  if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
+    throw new Error('Run this command in a real terminal so the private input can stay hidden.')
+  }
+  stdout.write(question)
+  stdin.setRawMode(true)
+  stdin.resume()
+  return new Promise((resolve, reject) => {
+    let value = ''
+    function finish(error) {
+      stdin.off('data', onData)
+      stdin.setRawMode(false)
+      stdout.write('\n')
+      if (error) reject(error)
+      else resolve(value.trim())
+    }
+    function onData(chunk) {
+      const input = chunk.toString('utf8')
+      if (input === '\u0003') return finish(new Error('Cancelled.'))
+      if (input === '\r' || input === '\n') return finish()
+      if (input === '\u007f' || input === '\b') {
+        value = value.slice(0, -1)
+        return
+      }
+      if (input >= ' ' && input <= '~') value += input
+    }
+    stdin.on('data', onData)
+  })
+}
+
+const networkName = option('--network')
+const chain = chains[networkName]
+if (!chain) {
+  console.error(`Choose one supported network: ${Object.keys(chains).join(', ')}.`)
+  process.exit(2)
+}
+if (option('--confirm-mainnet') !== String(chain.chainId)) {
+  console.error(`This script can sign a public-chain deployment only when --confirm-mainnet ${chain.chainId} is supplied.`)
+  process.exit(2)
+}
+
+const packageDir = path.dirname(fileURLToPath(import.meta.url))
+const artifactPath = path.join(packageDir, '..', 'artifacts/contracts/PdaoDirectPaymentRouter.sol/PdaoDirectPaymentRouter.json')
+const allowlistPath = path.join(packageDir, '..', 'config/evm-payment-token-allowlist.json')
+const outputDir = path.join(packageDir, '..', 'deployment-results')
+const receiptPath = path.join(outputDir, `${chain.chainId}.json`)
+if (!existsSync(artifactPath)) {
+  console.error('Contract artifacts are missing. Run npm run compile first.')
+  process.exit(2)
+}
+if (!existsSync(allowlistPath)) {
+  console.error('The reviewed chain-specific token allowlist is missing.')
+  process.exit(2)
+}
+if (existsSync(receiptPath)) {
+  console.error(`A local deployment receipt already exists for chain ${chain.chainId}; refusing to create a duplicate.`)
+  process.exit(2)
+}
+
+let deployerPrivateKey = ''
+let alchemyKey = ''
+const secrets = []
+let provider
+try {
+  const allowlistConfig = JSON.parse(readFileSync(allowlistPath, 'utf8'))
+  const configuredTokens = allowlistConfig[networkName]
+  if (!Array.isArray(configuredTokens) || configuredTokens.length > 32) throw new Error('No valid token allowlist exists for this network.')
+  const paymentTokens = configuredTokens.map(({ address }) => getAddress(address))
+  if (new Set(paymentTokens.map((address) => address.toLowerCase())).size !== paymentTokens.length) throw new Error('The token allowlist contains duplicates.')
+
+  const treasuryInput = await ask(`Verified PDAO fee recipient for ${networkName} (public address): `)
+  const feeRecipient = getAddress(treasuryInput)
+  if (feeRecipient === '0x0000000000000000000000000000000000000000') throw new Error('Fee recipient cannot be the zero address.')
+  console.log('Immutable ERC-20 allowlist for this deployment:')
+  for (const [index, token] of configuredTokens.entries()) console.log(`  ${token.symbol}: ${paymentTokens[index]}`)
+  if (configuredTokens.length === 0) console.log('  (none; native currency only)')
+  const typedChainId = await ask(`This is a MAINNET deployment on chain ${chain.chainId}. Type ${chain.chainId} to continue: `)
+  if (typedChainId !== String(chain.chainId)) throw new Error('Chain ID confirmation did not match; no transaction was sent.')
+  const typedAllowlist = await ask(`Type ALLOWLIST:${chain.chainId} to approve these exact token addresses: `)
+  if (typedAllowlist !== `ALLOWLIST:${chain.chainId}`) throw new Error('Token allowlist confirmation did not match; no transaction was sent.')
+
+  deployerPrivateKey = await askSecret('Deployment signer private key (hidden; never saved): ')
+  alchemyKey = await askSecret('Alchemy API key (hidden; never saved): ')
+  secrets.push(deployerPrivateKey, alchemyKey)
+  if (!/^0x[0-9a-fA-F]{64}$/.test(deployerPrivateKey)) throw new Error('The signer key format is invalid.')
+  if (!/^[A-Za-z0-9_-]{12,200}$/.test(alchemyKey)) throw new Error('The Alchemy API key format is invalid.')
+
+  provider = new JsonRpcProvider(
+    `https://${chain.alchemy}.g.alchemy.com/v2/${alchemyKey}`,
+    Network.from(chain.chainId),
+    { staticNetwork: true },
+  )
+  const actualNetwork = await provider.getNetwork()
+  if (actualNetwork.chainId !== BigInt(chain.chainId)) throw new Error(`RPC chain mismatch: expected ${chain.chainId}.`)
+  const signer = new Wallet(deployerPrivateKey, provider)
+  const balance = await provider.getBalance(signer.address)
+  if (balance === 0n) throw new Error('The deployment signer has no native token for gas on this network.')
+
+  const artifact = JSON.parse(readFileSync(artifactPath, 'utf8'))
+  const factory = new ContractFactory(artifact.abi, artifact.bytecode, signer)
+  const contract = await factory.deploy(feeRecipient, paymentTokens)
+  const transaction = contract.deploymentTransaction()
+  if (!transaction) throw new Error('Deployment transaction was not created.')
+  console.log(`Deployment transaction: ${transaction.hash}`)
+  const mined = await transaction.wait(1)
+  if (!mined || mined.status !== 1) throw new Error('Deployment did not succeed on-chain.')
+  const deployedAddress = await contract.getAddress()
+
+  mkdirSync(outputDir, { recursive: true, mode: 0o700 })
+  chmodSync(outputDir, 0o700)
+  const manifest = {
+    schema: 'pdao-direct-payment-router-deployment/v1',
+    contract: 'PdaoDirectPaymentRouter',
+    chain: networkName,
+    chainId: chain.chainId,
+    address: deployedAddress,
+    feeRecipient,
+    feeBps: 1_000,
+    allowedTokens: configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] })),
+    allowlistSha256: createHash('sha256').update(JSON.stringify(configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] })))).digest('hex'),
+    transactionHash: transaction.hash,
+    blockNumber: mined.blockNumber,
+    verification: 'pending',
+    deployedAt: new Date().toISOString(),
+  }
+  writeFileSync(receiptPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+  chmodSync(receiptPath, 0o600)
+
+  const verify = new Contract(deployedAddress, artifact.abi, provider)
+  const deployedCode = await provider.getCode(deployedAddress)
+  const runtimeBytecodeSha256 = createHash('sha256').update(getBytes(deployedCode)).digest('hex')
+  const sourceArtifactRuntimeKeccak256 = keccak256(normalizeRuntimeCode(artifact, artifact.deployedBytecode))
+  if (deployedCode === '0x' || !matchesRuntimeTemplate(artifact, deployedCode)) {
+    throw new Error('Deployed runtime code did not match the compiled contract artifact.')
+  }
+  if (getAddress(await verify.feeRecipient()) !== feeRecipient || await verify.FEE_BPS() !== 1_000n ||
+      await verify.paymentTokenCount() !== BigInt(paymentTokens.length)) {
+    throw new Error('On-chain constructor configuration did not match the reviewed deployment values.')
+  }
+  for (let i = 0; i < paymentTokens.length; i += 1) {
+    if (getAddress(await verify.paymentTokens(i)) !== paymentTokens[i] || !(await verify.isPaymentToken(paymentTokens[i]))) {
+      throw new Error(`On-chain token allowlist entry ${i} did not match the reviewed deployment values.`)
+    }
+  }
+
+  manifest.verification = 'verified'
+  manifest.runtimeBytecodeSha256 = runtimeBytecodeSha256
+  manifest.sourceArtifactRuntimeKeccak256 = sourceArtifactRuntimeKeccak256
+  manifest.verifiedAt = new Date().toISOString()
+  writeFileSync(receiptPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(receiptPath, 0o600)
+  console.log(`Verified router: ${deployedAddress}`)
+  console.log(`Secret-free receipt: ${receiptPath}`)
+  console.log(`Runtime bytecode SHA-256: ${manifest.runtimeBytecodeSha256}`)
+  console.log('The deployment signer and Alchemy key were not saved or printed.')
+} catch (error) {
+  console.error(`Deployment stopped: ${safeError(error, secrets)}`)
+  process.exitCode = 1
+} finally {
+  if (provider) await provider.destroy().catch(() => {})
+  deployerPrivateKey = ''
+  alchemyKey = ''
+  secrets.fill('')
+}
