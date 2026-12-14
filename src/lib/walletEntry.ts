@@ -67,3 +67,16 @@ export function readWalletEntry(hash: string): WalletEntry | undefined {
     ? { kind: 'jupiter', mint: counter === 'PDAO' ? SOL_PDAO_ADDRESS : SOL_USDC_ADDRESS, side: buy ? 'buy' : 'sell', amount }
     : { kind: 'ethereum', direction: buy ? 'ETH to USDC' : 'USDC to ETH', amount }
 }
+
+/** Reown WalletKit web-wallet redirects deliver the dapp URI as /wc?uri=<encoded wc: URI>. */
+export function readWalletConnectRedirectUri(pathname: string, search: string): string | undefined {
+  if (pathname !== '/wc') return
+  if (search.length > 2_048) throw new Error('The WalletConnect link is too long.')
+  const params = new URLSearchParams(search)
+  if (params.size !== 1 || !params.has('uri')) throw new Error('The WalletConnect link is incomplete.')
+  const uri = params.get('uri') ?? ''
+  if (uri.length > 1_024 || !/^wc:[a-f0-9]{64}@2\?[^\s#]{1,900}$/i.test(uri)) {
+    throw new Error('The WalletConnect app link is invalid.')
+  }
+  return uri
+}

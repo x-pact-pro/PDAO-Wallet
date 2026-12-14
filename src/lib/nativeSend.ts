@@ -215,10 +215,23 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     throw new Error('No mainnet RPC is available for submission.')
   }
 
+  /** Select one verified EVM Mainnet endpoint before sending; never fail over after submission. */
+  async function broadcastEvmRawTransaction(network: EvmNetwork, wire: string): Promise<string> {
+    const endpointsForNetwork = endpointList('evm', network)
+    for (const endpoint of endpointsForNetwork) {
+      try {
+        if (quantity(await call(endpoint, 'eth_chainId', [])) !== BigInt(evmChainIds[network])) continue
+      } catch { continue }
+      const result = await call(endpoint, 'eth_sendRawTransaction', [wire])
+      return nativeReference('evm', result)
+    }
+    throw new Error('No supported EVM Mainnet RPC is available for this request.')
+  }
+
   function readSolanaTransfer<T>(method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false) {
     return read('solana', method, params, decode, tryOtherNodesOnNull, true)
   }
-  return { read, readSolanaTransfer, broadcaster }
+  return { read, readSolanaTransfer, broadcaster, broadcastEvmRawTransaction }
 }
 
 /** Prefer the server-held Alchemy credential when a Wallet API session is available.

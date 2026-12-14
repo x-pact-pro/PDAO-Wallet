@@ -30,11 +30,14 @@ describe('inbound WalletConnect permissions', () => {
     }, { evmAddress: evm })).toThrow('unsupported wallet action (eth_sign)')
   })
 
-  it('never grants transaction submission through inbound DApp sessions', () => {
-    expect(() => buildPdaoWalletKitNamespaces({
-      requiredNamespaces: { eip155: { chains: ['eip155:1'], methods: ['eth_sendTransaction'], events: [] } },
-      optionalNamespaces: {},
-    }, { evmAddress: evm })).toThrow('unsupported wallet action (eth_sendTransaction)')
+  it('grants EVM transaction requests only when they are explicitly requested by the app', () => {
+    const proposal = {
+      requiredNamespaces: { eip155: { chains: ['eip155:1'], methods: ['eth_accounts'], events: [] } },
+      optionalNamespaces: { eip155: { chains: ['eip155:1'], methods: ['eth_sendTransaction'], events: [] } },
+    }
+    expect(buildPdaoWalletKitNamespaces(proposal, { evmAddress: evm }).eip155?.methods).toEqual(['eth_accounts'])
+    expect(buildPdaoWalletKitNamespaces(proposal, { evmAddress: evm }, ['eip155']).eip155?.methods)
+      .toEqual(['eth_accounts', 'eth_sendTransaction'])
   })
 
   it('rejects required networks outside the configured Mainnet set', () => {

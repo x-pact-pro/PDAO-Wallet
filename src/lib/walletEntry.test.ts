@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { sectionFromHash } from './sections'
 import { swapDisplayUnits } from './swapAmounts'
 import { SOL_PDAO_ADDRESS, SOL_USDC_ADDRESS } from './tradeTokens'
-import { readWalletEntry } from './walletEntry'
+import { readWalletConnectRedirectUri, readWalletEntry } from './walletEntry'
 
 const trade = (network: string, from: string, to: string, amount: string) =>
   `#trade?network=${network}&from=${from}&to=${to}&amount=${amount}`
@@ -87,5 +87,22 @@ describe('native send and payment fragments', () => {
   it.each(['#help', '#help?support', '#help?privacy', '#help?terms'])('routes the in-app resource link %s without an action intent', hash => {
     expect(readWalletEntry(hash)).toBeUndefined()
     expect(sectionFromHash(hash)).toBe('help')
+  })
+})
+
+describe('WalletConnect web-wallet redirects', () => {
+  const uri = `wc:${'a'.repeat(64)}@2?relay-protocol=irn&symKey=${'b'.repeat(64)}`
+  it('accepts only a single valid pairing URI on the callback path', () => {
+    expect(readWalletConnectRedirectUri('/wc', `?uri=${encodeURIComponent(uri)}`)).toBe(uri)
+    expect(readWalletConnectRedirectUri('/', `?uri=${encodeURIComponent(uri)}`)).toBeUndefined()
+  })
+
+  it.each([
+    ['/wc', ''],
+    ['/wc', `?uri=${encodeURIComponent(uri)}&redirect=https://evil.example`],
+    ['/wc', `?uri=${encodeURIComponent('https://evil.example/')}`],
+    ['/wc', `?uri=${encodeURIComponent(`wc:${'a'.repeat(64)}@2?${'x'.repeat(1_000)}`)}`],
+  ])('rejects malformed or oversized callback parameters', (path, search) => {
+    expect(() => readWalletConnectRedirectUri(path, search)).toThrow()
   })
 })

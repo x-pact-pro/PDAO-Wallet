@@ -82,7 +82,7 @@ import { sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { HelpCenter } from './HelpCenter'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
-import { readWalletEntry } from './lib/walletEntry'
+import { readWalletConnectRedirectUri, readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, signInTradeVenue, type SignInSection } from './lib/signInDestination'
 import { initializeMobileWalletAdapter, isBrowserWalletImportIntent, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
@@ -196,11 +196,22 @@ function App() {
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
   const browserWalletImportIntent = isBrowserWalletImportIntent(window.location.search)
-  const [routeHash, setRouteHash] = useState(() => window.location.hash)
+  const [walletConnectRedirect] = useState(() => {
+    try { return { uri: readWalletConnectRedirectUri(window.location.pathname, window.location.search), error: '' } }
+    catch (reason) { return { uri: undefined, error: reason instanceof Error ? reason.message : 'The WalletConnect link is invalid.' } }
+  })
+  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : window.location.hash)
   const section = sectionFromHash(routeHash)
-  const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
+  const entry = useMemo(() => walletConnectRedirect.error
+    ? { kind: 'invalid' as const, reason: walletConnectRedirect.error }
+    : readWalletEntry(routeHash), [routeHash, walletConnectRedirect])
+  useEffect(() => {
+    if (!walletConnectRedirect.uri) return
+    // WalletConnect URIs are pairing secrets. Remove them from the visible URL and browser history immediately.
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}#wallet`)
+  }, [walletConnectRedirect.uri])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
+  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -806,7 +817,7 @@ function App() {
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
         <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId}
-          initialUri={entry?.kind === 'walletconnect-pairing' ? entry.uri : undefined} onToast={setToast} />
+          initialUri={walletConnectRedirect.uri ?? (entry?.kind === 'walletconnect-pairing' ? entry.uri : undefined)} onToast={setToast} />
         <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         <div className={`workspace-stage workspace-stage-${section}`}>

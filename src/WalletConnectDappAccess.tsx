@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { Check, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
 import type { TypedDataField } from 'ethers'
 import type { WalletKitTypes } from '@reown/walletkit'
@@ -6,6 +7,11 @@ import type { WalletRecord } from './lib/walletVault'
 import { walletConnectApprovalKey, resolveWalletConnectApproval, type PendingWalletConnectApproval } from './lib/walletConnectApprovalQueue'
 import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/walletConnectMessage'
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
+import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
+import {
+  parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, submitWalletConnectEvmTransaction,
+  walletConnectNetwork, walletConnectTransactionSummary, type WalletConnectEvmReview,
+} from './lib/walletConnectTransaction'
 import './WalletConnectDappAccess.css'
 
 type WalletKitClient = Awaited<ReturnType<typeof import('./lib/walletConnectWalletKitClient').createPdaoWalletKitClient>>
@@ -28,7 +34,10 @@ function requestChain(value: unknown) {
 }
 
 function displayRequestChain(value: unknown) {
-  try { return requestChain(value) } catch { return 'Unsupported network' }
+  try {
+    const network = walletConnectNetwork(requestChain(value))
+    return { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood', arc: 'Arc' }[network]
+  } catch { return 'Unsupported network' }
 }
 
 function readTypedData(value: unknown, chain: string) {
@@ -79,6 +88,8 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   initialUri?: string
   onToast?: (message: string) => void
 }) {
+  const { getAccessTokenSilently } = useAuth0()
+  const rpc = useMemo(() => createAlchemyFirstNativeRpc(getAccessTokenSilently), [getAccessTokenSilently])
   const [records, setRecords] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -90,6 +101,8 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const [processingApprovalKey, setProcessingApprovalKey] = useState('')
   const processingApprovalRef = useRef('')
   const [selectedOptionalScopes, setSelectedOptionalScopes] = useState<string[]>([])
+  const [transactionReview, setTransactionReview] = useState<WalletConnectEvmReview>()
+  const [transactionPreparationError, setTransactionPreparationError] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [sessions, setSessions] = useState<Record<string, { topic: string; name: string; url: string; chains: string[] }>>({})
@@ -114,6 +127,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     if (personalMessage === undefined) return false
     try { walletConnectMessageBytes(personalMessage); return true } catch { return false }
   }, [personalMessage])
+  const transactionSummary = transactionReview ? walletConnectTransactionSummary(transactionReview) : undefined
 
   useEffect(() => { if (initialUri) setPairingUri(initialUri) }, [initialUri])
 
@@ -169,6 +183,32 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   }, [walletUnlocked, walletId])
 
   useEffect(() => { setSelectedOptionalScopes([]) }, [pendingProposal?.id])
+
+  useEffect(() => {
+    if (pendingMethod !== 'eth_sendTransaction' || !pendingRequest || !selected) {
+      setTransactionReview(undefined)
+      setTransactionPreparationError('')
+      return
+    }
+    let active = true
+    setTransactionReview(undefined)
+    setTransactionPreparationError('Reviewing the transaction and estimated network fee…')
+    void (async () => {
+      try {
+        const chain = requestChain(pendingRequest.params.chainId)
+        const network = walletConnectNetwork(chain)
+        const request = parseWalletConnectEvmRequest(pendingRequest.params.request, selected.evmAddress, chain)
+        const review = await prepareWalletConnectEvmReview(rpc, network, request)
+        if (active) { setTransactionReview(review); setTransactionPreparationError('') }
+      } catch (reason) {
+        if (active) {
+          setTransactionReview(undefined)
+          setTransactionPreparationError(reason instanceof Error ? reason.message : 'The transaction could not be reviewed safely.')
+        }
+      }
+    })()
+    return () => { active = false }
+  }, [pendingMethod, pendingRequest?.id, pendingRequest?.topic, pendingRequest?.params.chainId, pendingRequest?.params.request, selected?.evmAddress, rpc])
 
   useEffect(() => {
     let active = true
@@ -331,9 +371,20 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
         if (params.length !== 2 || typeof params[0] !== 'string' || params[0].toLowerCase() !== selected.evmAddress.toLowerCase()) throw new Error('The typed-data request names a different wallet address.')
         const typed = readTypedData(params[1], chain)
         result = await vault.signNativeEvmTypedData(selected, undefined, typed.domain, typed.types, typed.value)
+      } else if (method === 'eth_sendTransaction') {
+        const review = transactionReview
+        if (!review || review.network !== walletConnectNetwork(chain)) throw new Error(transactionPreparationError || 'Wait for the transaction review to finish.')
+        const submission = await submitWalletConnectEvmTransaction({
+          rpc, review, wallet: selected, topic: pendingRequest.topic, requestId: pendingRequest.id,
+          storage: window.localStorage,
+        })
+        result = submission.transactionHash
+        setStatus(submission.status === 'accepted'
+          ? `Transaction submitted · ${submission.transactionHash}`
+          : `The transaction’s network status is unclear. Check the transaction before trying again · ${submission.transactionHash}`)
       } else throw new Error('This wallet only approves reviewed message-signing requests from connected apps.')
       await kit.respondSessionRequest({ topic: pendingRequest.topic, response: { id: pendingRequest.id, jsonrpc: '2.0', result } })
-      setStatus('The reviewed message was signed and returned to the connected app.')
+      if (method !== 'eth_sendTransaction') setStatus('The reviewed message was signed and returned to the connected app.')
     }, reason => reason instanceof Error ? reason.message : 'Could not approve this app request.')
   }
 
@@ -385,7 +436,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <button className="wc-dapp-close" type="button" aria-label="Close connection request" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectProposal()}><X size={17} /></button>
       <span className="wc-dapp-dialog-icon"><Link2 size={20} /></span><h2 id="wc-proposal-title">Review app connection</h2>
       <p><b>{pendingProposal.params.proposer.metadata.name || 'Web3 app'}</b><br />{safeOrigin(pendingProposal.params.proposer.metadata.url) ? <a href={safeOrigin(pendingProposal.params.proposer.metadata.url)} target="_blank" rel="noopener noreferrer">{safeOrigin(pendingProposal.params.proposer.metadata.url)}</a> : 'Website address not provided'}</p>
-      <p>This connection can read the selected address and request message signatures. PDAO does not approve transactions or token transfers through this connection.</p>
+      <p>This connection can read the selected address and request signatures or transactions. Every request is reviewed separately and needs your approval.</p>
       <div className="wc-dapp-permissions">
         <b>Required access</b>
         <span>{Object.entries(pendingProposal.params.requiredNamespaces).map(([name, scope]) => `${name}: ${(scope.chains ?? []).join(', ') || 'network not specified'}`).join(' · ') || 'No required access'}</span>
@@ -404,14 +455,31 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
 
     {pendingRequest && <div className="wc-dapp-overlay" role="presentation"><section className="wc-dapp-dialog" role="dialog" aria-modal="true" aria-labelledby="wc-request-title">
       <button className="wc-dapp-close" type="button" aria-label="Close signing request" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}><X size={17} /></button>
-      <span className="wc-dapp-dialog-icon"><ShieldCheck size={20} /></span><h2 id="wc-request-title">Review signing request</h2>
+      <span className="wc-dapp-dialog-icon"><ShieldCheck size={20} /></span><h2 id="wc-request-title">Review app request</h2>
       <p><b>{sessions[pendingRequest.topic]?.name ?? 'Connected app'}</b><br /><span>{sessions[pendingRequest.topic]?.url ?? 'Website address not provided'}</span></p>
       <p>Network: {displayRequestChain(pendingRequest.params.chainId)}<br />Wallet: <bdi>{selectedAddress}</bdi></p>
       {!walletUnlocked && <div className="wc-dapp-modal-unlock"><label>Unlock this wallet to review the request<input type="password" value={passphrase} autoComplete="current-password" onChange={event => setPassphrase(event.target.value)} /></label><button type="button" className="button-secondary" disabled={!passphrase} onClick={() => void unlockAndEnable()}><LockKeyhole size={15} /> Unlock wallet</button></div>}
       {pendingMethod === 'personal_sign' && <pre className="wc-dapp-message">{personalMessage === undefined ? 'The request names a different wallet address or contains invalid data.' : previewWalletConnectMessage(personalMessage)}</pre>}
       {pendingMethod === 'eth_signTypedData_v4' && <pre className="wc-dapp-message">{typedData.preview}</pre>}
-      {!['personal_sign', 'eth_signTypedData_v4'].includes(pendingMethod) && <p className="wc-dapp-error">PDAO cannot approve this request method.</p>}
-      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={Boolean(processingApprovalKey) || !walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || !['personal_sign', 'eth_signTypedData_v4'].includes(pendingMethod)}><Check size={15} /> Approve signature</button></div>
+      {pendingMethod === 'eth_sendTransaction' && transactionReview && transactionSummary && <div className="wc-dapp-transaction-review">
+        <b>Transaction review</b>
+        <span>{transactionReview.to ? 'Recipient' : 'Contract creation'}: <bdi>{transactionReview.to ?? 'New contract'}</bdi></span>
+        <span>Amount: {transactionSummary.nativeValue} {transactionSummary.nativeSymbol}</span>
+        <span>Network fee up to: {transactionSummary.maximumNetworkFee} {transactionSummary.nativeSymbol}</span>
+        <strong>Total that may leave this wallet: {transactionSummary.maximumDebit} {transactionSummary.nativeSymbol}</strong>
+        {transactionSummary.dataBytes > 0 && <p>This app also asks to run a contract action. Check its details if you do not recognize the app or action.</p>}
+        <details><summary>Transaction details</summary>
+          <span>Network: {displayRequestChain(pendingRequest.params.chainId)}</span>
+          <span>Gas limit: {transactionSummary.gasLimit}</span>
+          <span>Maximum gas price: {transactionSummary.maxFeePerGasGwei} Gwei</span>
+          {transactionSummary.accessListEntries > 0 && <span>Access-list entries: {transactionSummary.accessListEntries}</span>}
+          <span>Data size: {transactionSummary.dataBytes} bytes · action code {transactionSummary.selector}</span>
+          <pre className="wc-dapp-message">{transactionReview.data}</pre>
+        </details>
+      </div>}
+      {pendingMethod === 'eth_sendTransaction' && transactionPreparationError && <p className="wc-dapp-error" role="status">{transactionPreparationError}</p>}
+      {!['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction'].includes(pendingMethod) && <p className="wc-dapp-error">PDAO cannot approve this request method.</p>}
+      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={Boolean(processingApprovalKey) || !walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || (pendingMethod === 'eth_sendTransaction' && !transactionReview) || !['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction'].includes(pendingMethod)}><Check size={15} /> {pendingMethod === 'eth_sendTransaction' ? 'Approve and send' : 'Approve signature'}</button></div>
       {error && <p className="wc-dapp-error" role="alert">{error}</p>}
     </section></div>}
   </>

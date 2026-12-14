@@ -26,8 +26,8 @@ function max(...values: bigint[]) {
   return values.reduce((highest, value) => value > highest ? value : highest, 0n)
 }
 
-export async function reviewEvmFees(network: string, read: EvmFeeRpcRead): Promise<EvmFeeReview> {
-  if (network !== 'arc') {
+export async function reviewEvmFees(network: string, read: EvmFeeRpcRead, forceEip1559 = false): Promise<EvmFeeReview> {
+  if (network !== 'arc' && !forceEip1559) {
     const gasPrice = quantity(await read('eth_gasPrice', []), 'gas price')
     if (gasPrice === 0n) throw new Error('The source chain returned a zero gas price.')
     return Object.freeze({ type: 0, gasPrice })
@@ -41,12 +41,13 @@ export async function reviewEvmFees(network: string, read: EvmFeeRpcRead): Promi
   const baseFeePerGas = quantity(record(blockResult).baseFeePerGas, 'base fee')
   const maxPriorityFeePerGas = quantity(priorityResult, 'priority fee')
   const suggestedGasPrice = quantity(gasPriceResult, 'gas price')
-  if (maxPriorityFeePerGas === 0n) throw new Error('Arc did not return a positive priority fee.')
+  if (maxPriorityFeePerGas === 0n) throw new Error('The network did not return a positive priority fee.')
   const recommendedMaxFee = baseFeePerGas * 2n + maxPriorityFeePerGas
-  if (recommendedMaxFee > maxUint256) throw new Error('Arc returned an out-of-range fee recommendation.')
-  const maxFeePerGas = max(recommendedMaxFee, suggestedGasPrice, ARC_MIN_MAX_FEE_PER_GAS)
+  if (recommendedMaxFee > maxUint256) throw new Error('The network returned an out-of-range fee recommendation.')
+  const networkFloor = network === 'arc' ? ARC_MIN_MAX_FEE_PER_GAS : 0n
+  const maxFeePerGas = max(recommendedMaxFee, suggestedGasPrice, networkFloor)
   if (maxFeePerGas > maxUint256 || maxPriorityFeePerGas > maxFeePerGas) {
-    throw new Error('Arc returned an invalid EIP-1559 fee recommendation.')
+    throw new Error('The network returned an invalid EIP-1559 fee recommendation.')
   }
   return Object.freeze({ type: 2, maxFeePerGas, maxPriorityFeePerGas })
 }
