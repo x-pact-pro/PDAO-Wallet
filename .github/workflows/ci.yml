@@ -300,6 +300,7 @@ jobs:
         id: package_apk
         run: |
           set -euo pipefail
+          export PDAO_ANDROID_QA_INSTALL=true
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
           npm ci --no-audit
@@ -399,6 +400,7 @@ jobs:
       - name: Run installed wallet smoke with loopback-only networking
         run: |
           set -euo pipefail
+          export PDAO_ANDROID_QA_INSTALL=true
           echo 'Disk before emulator boot'
           df -h "$RUNNER_TEMP/pdao-android-user/avd"
           sudo ip netns add pdao-candidate
@@ -414,6 +416,7 @@ jobs:
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
+            "PDAO_ANDROID_QA_INSTALL=$PDAO_ANDROID_QA_INSTALL" \
             bash scripts/android-candidate-smoke.sh run
           {
             echo '### Offline Android candidate smoke'

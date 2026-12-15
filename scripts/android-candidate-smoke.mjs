@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const appId = 'com.pdaowallet'
+const appId = process.env.PDAO_ANDROID_QA_INSTALL === 'true' ? 'com.pdaowallet.qa' : 'com.pdaowallet'
+const activityClass = 'com.pdaowallet.MainActivity'
 const localOrigin = 'https://localhost'
 const guestParser = fileURLToPath(new URL('./android-smoke-guest.py', import.meta.url))
 function runAdb(args, timeout) {
@@ -79,8 +80,9 @@ async function evaluateWithin(fn, args, timeout) {
   return result.value
 }
 
-function isWalletActivity(component) {
-  return component === `${appId}/.MainActivity` || component === `${appId}/${appId}.MainActivity`
+export function isWalletActivity(component, packageId = appId) {
+  return component === `${packageId}/.MainActivity` || component === `${packageId}/${activityClass}` ||
+    component === `${packageId}/${packageId}.MainActivity`
 }
 
 function focusedWindows(displayDump) {

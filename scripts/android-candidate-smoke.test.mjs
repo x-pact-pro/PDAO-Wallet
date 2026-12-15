@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
+import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState, isWalletActivity,
   nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
@@ -24,6 +24,12 @@ test('uses the visible native Chromium target rectangle inside the exact CI fore
   assert.equal(focusedWalletWindow('  mCurrentFocus=Window{afef u0 StatusBar}'), null)
   assert.equal(nativeWebViewBounds(page, windows, focus.replace('b5f04af', 'ffff')), null)
   assert.equal(nativeWebViewBounds(page, windows, null), null)
+})
+
+test('recognizes isolated QA package activity while retaining the production package convention', () => {
+  assert.equal(isWalletActivity('com.pdaowallet/.MainActivity', 'com.pdaowallet'), true)
+  assert.equal(isWalletActivity('com.pdaowallet.qa/com.pdaowallet.MainActivity', 'com.pdaowallet.qa'), true)
+  assert.equal(isWalletActivity('com.pdaowallet/com.pdaowallet.MainActivity', 'com.pdaowallet.qa'), false)
 })
 
 test('rejects detached, hidden, missing, nonintegral and out-of-window WebViews', () => {
