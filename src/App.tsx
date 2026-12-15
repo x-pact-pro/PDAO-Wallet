@@ -988,14 +988,14 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
-      <span className="pdao-entry-network"><i /> YOUR CRYPTO, YOUR WAY</span>
+      <span className="pdao-entry-network"><i /> YOUR CRYPTO, ONE WALLET</span>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <span className="pdao-entry-eyebrow"><span /> THE WALLET BUILT AROUND YOU</span>
-        <h1 id="wallet-entry-title">Every move, <em>made simpler.</em></h1>
-        <p>See your assets, swap across supported networks, and manage your crypto—all from one easy-to-use wallet.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Your keys stay on your device. Every transaction is yours to approve.</span></div>
+        <span className="pdao-entry-eyebrow"><span /> MARKETS · SWAPS · YOUR ASSETS</span>
+        <h1 id="wallet-entry-title">Your next move<br /><em>starts here.</em></h1>
+        <p>Explore crypto markets, swap tokens across supported networks, and manage your assets—all from your PDAO Wallet.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Your keys stay with you. You approve every transaction.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
