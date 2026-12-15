@@ -991,17 +991,17 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Welcome to<br /><em>PDAO Wallet.</em></h1>
-        <p>Sign in, create a wallet, or import an existing wallet.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Review transaction details before approving.</span></div>
+        <h1 id="wallet-entry-title">Get started</h1>
+        <p>Choose how to access your wallet.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Check the network, recipient, and amount before approving.</span></div>
         <div className="pdao-entry-actions">
-          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
+          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect existing wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
           <div className="pdao-entry-local" role="group" aria-label="On-device wallet actions">
             <button type="button" onClick={onCreateWallet}><KeyRound size={15} /> Create wallet</button>
             <button type="button" onClick={onRestoreWallet}><RotateCcw size={15} /> Import wallet</button>
           </div>
-          <button className="pdao-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in <ArrowRight size={14} /></button>
+          <button className="pdao-entry-guest" type="button" onClick={onEnter}>Continue without signing in <ArrowRight size={14} /></button>
         </div>
       </div>
       <div className="pdao-entry-visual" aria-hidden="true">
