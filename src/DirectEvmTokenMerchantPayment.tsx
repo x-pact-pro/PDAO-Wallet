@@ -13,7 +13,9 @@ import {
   assertDirectEvmRouter, clearDirectEvmTokenPending, createDirectEvmTokenPending,
   directEvmAvailableNetworks, directEvmRouterConfig, directEvmTokenPaymentBlocksNewTransactions,
   directEvmTokenPaymentPendingKey,
+  finalizeDirectEvmTokenPending,
   formatDirectEvmTokenAmount, newDirectEvmTokenPaymentInput, prepareDirectEvmTokenPayment,
+  matchesDirectEvmTokenNativePending,
   readDirectEvmPending, readDirectEvmTokenPending, saveDirectEvmTokenPending, updateDirectEvmTokenPending,
   verifyDirectEvmSettlement, verifyDirectEvmTokenApproval,
   type DirectEvmNetwork, type DirectEvmTokenPaymentPending, type DirectEvmTokenPaymentReview,
@@ -98,17 +100,27 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
   useEffect(() => {
     const sync = () => {
       try {
-        const saved = readDirectEvmTokenPending(window.localStorage)
-        setPending(saved)
+        let saved = readDirectEvmTokenPending(window.localStorage)
         if (!saved) return
+        const native = readNativePending(window.localStorage)
+        if (native && saved.nativePendingId === null && matchesDirectEvmTokenNativePending(saved, native)) {
+          saved = updateDirectEvmTokenPending(saved, saved.stage, native.id)
+          saveDirectEvmTokenPending(window.localStorage, saved)
+        }
+        setPending(saved)
         setNetwork(saved.network)
         setTokenAddress(saved.tokenAddress)
         setMerchant(saved.merchant)
         setAmount(formatDirectEvmTokenAmount(BigInt(saved.principal), saved.decimals))
-        const native = readNativePending(window.localStorage)
         const ownsNative = native?.id === saved.nativePendingId && native.chain === 'evm' && native.network === saved.network
         if (native && !ownsNative) throw new Error('Another wallet transaction must be resolved before recovering this token payment.')
-        if (ownsNative) {
+        if (saved.stage === 'confirmed') {
+          setHash(saved.transactionHash ?? '')
+          setStatus('confirmed')
+        } else if (saved.stage === 'failed') {
+          setHash(saved.transactionHash ?? '')
+          setStatus('failed')
+        } else if (ownsNative) {
           setHash(native.reference ?? '')
           setStatus('pending')
         } else if (saved.stage === 'reset-approval' || saved.stage === 'approve' || saved.stage === 'pay') {
@@ -116,9 +128,7 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
           saveDirectEvmTokenPending(window.localStorage, restored)
           setPending(restored)
           setStatus('pending')
-        } else if (saved.stage === 'confirmed') setStatus('confirmed')
-        else if (saved.stage === 'failed') setStatus('failed')
-        else { setHash(''); setStatus('pending') }
+        } else { setHash(''); setStatus('pending') }
       } catch (reason) { setError(reason instanceof Error ? reason.message : 'Saved payment recovery could not be read.') }
     }
     sync()
@@ -212,8 +222,7 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
 
   async function refresh(saved: DirectEvmTokenPaymentPending, suppliedHash?: string) {
     const native = readNativePending(window.localStorage)
-    if (!native || native.id !== saved.nativePendingId || native.chain !== 'evm' || native.network !== saved.network ||
-        native.from.toLowerCase() !== saved.payer.toLowerCase() || native.units !== '0') {
+    if (!native || native.id !== saved.nativePendingId || !matchesDirectEvmTokenNativePending(saved, native)) {
       throw new Error('The saved wallet transaction does not match this token payment. Do not send another transaction.')
     }
     const result: NativeObservation = await observeNativeTransfer(rpc, native, suppliedHash)
@@ -225,9 +234,8 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
     if (result.pending.reference) { setHash(result.pending.reference); setRecoveryHash('') }
     if (result.status === 'pending' || result.status === 'expired-unverified') { setStatus(result.status); return }
     if (result.status === 'failed') {
-      await navigator.locks.request(walletTransactionSubmitLockKey, () => clearNativePending(window.localStorage, native.id))
-      const failed = updateDirectEvmTokenPending(saved, 'failed', null)
-      saveDirectEvmTokenPending(window.localStorage, failed)
+      const failed = await navigator.locks.request(walletTransactionSubmitLockKey, () =>
+        finalizeDirectEvmTokenPending(window.localStorage, saved, native.id, 'failed', result.pending.reference ?? saved.transactionHash))
       setPending(failed); setStatus('failed')
       window.dispatchEvent(new Event(directEvmTokenPaymentPendingKey))
       return
@@ -237,9 +245,8 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
       const currentDeployment = directEvmRouterConfig(saved.network)
       if (!currentDeployment || currentDeployment.router.toLowerCase() !== saved.router.toLowerCase()) throw new Error('The verified checkout router is unavailable for receipt verification.')
       await verifyDirectEvmSettlement(rpc, currentDeployment, saved, result.pending.reference!, saved.tokenAddress)
-      await navigator.locks.request(walletTransactionSubmitLockKey, () => clearNativePending(window.localStorage, native.id))
-      const complete = updateDirectEvmTokenPending(saved, 'confirmed', null)
-      saveDirectEvmTokenPending(window.localStorage, complete)
+      const complete = await navigator.locks.request(walletTransactionSubmitLockKey, () =>
+        finalizeDirectEvmTokenPending(window.localStorage, saved, native.id, 'confirmed', result.pending.reference!))
       setPending(complete); setStatus('confirmed')
       window.dispatchEvent(new Event(directEvmTokenPaymentPendingKey))
       return

@@ -1,6 +1,6 @@
 import { Interface, ZeroAddress, formatEther, formatUnits, getAddress, getBytes, parseEther, parseUnits, sha256 } from 'ethers'
-import type { EvmNetwork, NativeReview, NativeRpc } from './nativeSend'
-import { nativeIntent, prepareNativeReview } from './nativeSend'
+import type { EvmNetwork, NativePending, NativeReview, NativeRpc } from './nativeSend'
+import { clearNativePending, nativeIntent, prepareNativeReview, readNativePending } from './nativeSend'
 
 export const PDAO_EVM_DIRECT_PAYMENT_TREASURY = '0x1c3D6757651B617D7e5c08aE6F7a7F65eEafD75F'
 export const DIRECT_EVM_NETWORKS = ['ethereum', 'base', 'arbitrum', 'robinhood', 'arc'] as const satisfies readonly EvmNetwork[]
@@ -88,6 +88,7 @@ export type DirectEvmTokenPaymentPending = Readonly<{
   schema: 'pdao-direct-evm-token-payment-pending/v1'
   id: string
   nativePendingId: string | null
+  transactionHash: string | null
   stage: DirectEvmTokenPaymentStage
   network: DirectEvmNetwork
   router: string
@@ -448,6 +449,7 @@ export function createDirectEvmTokenPending(
 ): DirectEvmTokenPaymentPending {
   return Object.freeze({
     schema: 'pdao-direct-evm-token-payment-pending/v1', id: crypto.randomUUID(), nativePendingId: null, stage: 'review',
+    transactionHash: null,
     network: input.network, router: deployment.router, payer: review.input.payer, merchant: review.input.merchant,
     tokenAddress: review.token.address, symbol: review.token.symbol, decimals: review.token.decimals,
     orderId: input.orderId.toLowerCase(), deadline: input.deadline, principal: review.principal.toString(),
@@ -455,14 +457,33 @@ export function createDirectEvmTokenPending(
   })
 }
 
+export function matchesDirectEvmTokenNativePending(
+  payment: DirectEvmTokenPaymentPending, native: NativePending,
+): boolean {
+  try {
+    if (!['reset-approval', 'approve', 'pay'].includes(payment.stage) || native.chain !== 'evm' ||
+        native.network !== payment.network || native.from.toLowerCase() !== payment.payer.toLowerCase() || native.units !== '0') return false
+    const expectedTo = payment.stage === 'pay' ? payment.router : payment.tokenAddress
+    const expectedData = payment.stage === 'pay'
+      ? routerInterface.encodeFunctionData('payToken', [payment.tokenAddress, payment.merchant, BigInt(payment.principal), payment.orderId, payment.deadline])
+      : erc20Interface.encodeFunctionData('approve', [payment.router, payment.stage === 'reset-approval' ? 0n : BigInt(payment.total)])
+    return native.to.toLowerCase() === expectedTo.toLowerCase() && typeof native.data === 'string' &&
+      native.data.toLowerCase() === expectedData.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export function updateDirectEvmTokenPending(
-  pending: DirectEvmTokenPaymentPending, stage: DirectEvmTokenPaymentStage, nativePendingId = pending.nativePendingId,
+  pending: DirectEvmTokenPaymentPending, stage: DirectEvmTokenPaymentStage,
+  nativePendingId = pending.nativePendingId, transactionHash = pending.transactionHash,
 ): DirectEvmTokenPaymentPending {
   if (!['reset-approval', 'approve', 'pay', 'review', 'payment-ready', 'confirmed', 'failed'].includes(stage) ||
-      (nativePendingId !== null && (!nativePendingId || typeof nativePendingId !== 'string'))) {
+      (nativePendingId !== null && (!nativePendingId || typeof nativePendingId !== 'string')) ||
+      (transactionHash !== null && (typeof transactionHash !== 'string' || !/^0x[\da-f]{64}$/i.test(transactionHash)))) {
     throw new Error('The saved token payment recovery stage is invalid.')
   }
-  return Object.freeze({ ...pending, stage, nativePendingId })
+  return Object.freeze({ ...pending, stage, nativePendingId, transactionHash: transactionHash?.toLowerCase() ?? null })
 }
 
 export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmTokenPaymentPending | null {
@@ -470,8 +491,10 @@ export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmT
   if (raw === null) return null
   const row = object(JSON.parse(raw))
   const stages: DirectEvmTokenPaymentStage[] = ['reset-approval', 'approve', 'pay', 'review', 'payment-ready', 'confirmed', 'failed']
+  const transactionHash = row.transactionHash ?? null
   if (row.schema !== 'pdao-direct-evm-token-payment-pending/v1' || typeof row.id !== 'string' || !row.id ||
       (row.nativePendingId !== null && (typeof row.nativePendingId !== 'string' || !row.nativePendingId)) ||
+      (transactionHash !== null && (typeof transactionHash !== 'string' || !/^0x[\da-f]{64}$/i.test(transactionHash))) ||
       !stages.includes(row.stage) || !DIRECT_EVM_NETWORKS.includes(row.network) ||
       !Number.isSafeInteger(row.decimals) || row.decimals < 0 || row.decimals > 36 ||
       typeof row.symbol !== 'string' || !/^[A-Z0-9]{2,12}$/.test(row.symbol) ||
@@ -491,6 +514,7 @@ export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmT
     throw new Error('The saved token payment recovery data is inconsistent. Do not start another payment yet.')
   }
   return Object.freeze({ schema: row.schema, id: row.id, nativePendingId: row.nativePendingId, stage: row.stage,
+    transactionHash: transactionHash?.toLowerCase() ?? null,
     network: row.network, router, payer, merchant, tokenAddress, symbol: row.symbol, decimals: row.decimals,
     orderId: row.orderId.toLowerCase(), deadline: row.deadline, principal: row.principal, fee: row.fee,
     total: row.total, createdAt: row.createdAt })
@@ -498,6 +522,25 @@ export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmT
 
 export function saveDirectEvmTokenPending(storage: DirectEvmStorage, pending: DirectEvmTokenPaymentPending): void {
   storage.setItem(directEvmTokenPaymentPendingKey, JSON.stringify(pending))
+}
+
+/** Call while holding walletTransactionSubmitLockKey; terminal state is durable before native recovery is removed. */
+export function finalizeDirectEvmTokenPending(
+  storage: DirectEvmStorage, expected: DirectEvmTokenPaymentPending, nativePendingId: string,
+  stage: 'confirmed' | 'failed', transactionHash: string | null,
+): DirectEvmTokenPaymentPending {
+  const current = readDirectEvmTokenPending(storage)
+  const native = readNativePending(storage)
+  if (!current || JSON.stringify(current) !== JSON.stringify(expected) || current.nativePendingId !== nativePendingId ||
+      !native || native.id !== nativePendingId || !matchesDirectEvmTokenNativePending(current, native)) {
+    throw new Error('The saved token payment changed. Check its current status before continuing.')
+  }
+  const terminal = updateDirectEvmTokenPending(current, stage, native.id, transactionHash)
+  saveDirectEvmTokenPending(storage, terminal)
+  clearNativePending(storage, native.id)
+  const complete = updateDirectEvmTokenPending(terminal, stage, null, terminal.transactionHash)
+  saveDirectEvmTokenPending(storage, complete)
+  return complete
 }
 
 export function clearDirectEvmTokenPending(storage: DirectEvmStorage, id: string): void {

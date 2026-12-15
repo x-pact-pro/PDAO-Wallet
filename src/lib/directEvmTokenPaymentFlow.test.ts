@@ -2,13 +2,15 @@ import { Interface, ZeroAddress, getBytes, parseUnits, sha256 } from 'ethers'
 import { describe, expect, it } from 'vitest'
 import {
   DIRECT_EVM_ROUTER_ABI, PDAO_EVM_DIRECT_PAYMENT_TREASURY, createDirectEvmTokenCall,
-  createDirectEvmTokenPending, directEvmTokenPaymentBlocksNewTransactions,
+  createDirectEvmTokenPending, directEvmTokenPaymentBlocksNewTransactions, finalizeDirectEvmTokenPending,
   directEvmTokenPaymentPendingKey, formatDirectEvmTokenAmount, newDirectEvmTokenPaymentInput,
+  matchesDirectEvmTokenNativePending,
   prepareDirectEvmTokenPayment, readDirectEvmTokenPending, saveDirectEvmTokenPending,
   updateDirectEvmTokenPending, verifyDirectEvmSettlement, verifyDirectEvmTokenApproval,
   type DirectEvmDeployment,
 } from './directEvmPaymentFlow'
-import { createNativeRpc } from './nativeSend'
+import { createNativeRpc, nativePendingKey } from './nativeSend'
+import type { NativePending } from './nativeSend'
 
 const payer = '0x1111111111111111111111111111111111111111'
 const merchant = '0x2222222222222222222222222222222222222222'
@@ -152,9 +154,17 @@ describe('direct EVM token checkout', () => {
     saveDirectEvmTokenPending(state, payment)
     expect(readDirectEvmTokenPending(state)).toMatchObject({ stage: 'review', tokenAddress: token, symbol: 'USDC', total: '1100000' })
     expect(directEvmTokenPaymentBlocksNewTransactions(state)).toBe(true)
-    const complete = updateDirectEvmTokenPending(payment, 'confirmed')
+    const transactionHash = `0x${'ef'.repeat(32)}`
+    const complete = updateDirectEvmTokenPending(payment, 'confirmed', null, transactionHash)
     saveDirectEvmTokenPending(state, complete)
     expect(directEvmTokenPaymentBlocksNewTransactions(state)).toBe(false)
+    expect(readDirectEvmTokenPending(state)?.transactionHash).toBe(transactionHash)
+    const legacy = { ...payment } as Record<string, unknown>
+    delete legacy.transactionHash
+    state.setItem(directEvmTokenPaymentPendingKey, JSON.stringify(legacy))
+    expect(readDirectEvmTokenPending(state)?.transactionHash).toBeNull()
+    state.setItem(directEvmTokenPaymentPendingKey, JSON.stringify({ ...payment, transactionHash: '0x1234' }))
+    expect(() => readDirectEvmTokenPending(state)).toThrow(/saved token payment/)
     state.setItem(directEvmTokenPaymentPendingKey, JSON.stringify({ ...payment, total: '1200000' }))
     expect(() => readDirectEvmTokenPending(state)).toThrow(/saved token payment/)
 
@@ -169,5 +179,75 @@ describe('direct EVM token checkout', () => {
     // The helper checks the event asset against the expected token after revalidating router settings.
     await expect(verifyDirectEvmSettlement(settleFixture.rpc, deployment, payment, settlementHash, token)).resolves.toBeUndefined()
     await expect(verifyDirectEvmSettlement(settleFixture.rpc, deployment, payment, settlementHash, ZeroAddress)).rejects.toThrow(/does not match/)
+  })
+
+  it('recovers a native transaction only when the saved token intent matches exactly', async () => {
+    const paymentInput = newDirectEvmTokenPaymentInput('base', payer, merchant, '1', token)
+    const hash = `0x${'12'.repeat(32)}`
+    const cases = [
+      { stage: 'reset-approval' as const, allowance: 7_000_000n, to: token },
+      { stage: 'approve' as const, allowance: 0n, to: token },
+      { stage: 'pay' as const, allowance: 1_100_000n, to: router },
+    ]
+
+    for (const scenario of cases) {
+      const f = fixture({ allowance: scenario.allowance })
+      const review = await prepareDirectEvmTokenPayment(f.rpc, paymentInput, base)
+      const payment = updateDirectEvmTokenPending(createDirectEvmTokenPending(paymentInput, base, review), scenario.stage)
+      const data = scenario.stage === 'pay'
+        ? routerInterface.encodeFunctionData('payToken', [payment.tokenAddress, payment.merchant, BigInt(payment.principal), payment.orderId, payment.deadline])
+        : tokenInterface.encodeFunctionData('approve', [payment.router, scenario.stage === 'reset-approval' ? 0n : BigInt(payment.total)])
+      const native: NativePending = {
+        id: `native-${scenario.stage}`, chain: 'evm', network: 'base', from: payer, to: scenario.to, units: '0',
+        nonce: 4, lastValidBlockHeight: null, reference: hash, acknowledged: false, externalEvm: false, data,
+      }
+      expect(matchesDirectEvmTokenNativePending(payment, native)).toBe(true)
+      expect(matchesDirectEvmTokenNativePending(payment, { ...native, network: 'ethereum' })).toBe(false)
+      expect(matchesDirectEvmTokenNativePending(payment, { ...native, from: merchant })).toBe(false)
+      expect(matchesDirectEvmTokenNativePending(payment, { ...native, to: merchant })).toBe(false)
+      expect(matchesDirectEvmTokenNativePending(payment, { ...native, data: '0x1234' })).toBe(false)
+    }
+  })
+
+  it('persists terminal state before removing the matching native recovery record', async () => {
+    const values = new Map<string, string>()
+    const events: string[] = []
+    const state = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        events.push(key === directEvmTokenPaymentPendingKey ? 'save-token' : 'save-native')
+        values.set(key, value)
+      },
+      removeItem: (key: string) => {
+        events.push(key === nativePendingKey ? 'clear-native' : 'clear-token')
+        values.delete(key)
+      },
+    }
+    const input = newDirectEvmTokenPaymentInput('base', payer, merchant, '1', token)
+    const f = fixture({ allowance: 1_100_000n })
+    const review = await prepareDirectEvmTokenPayment(f.rpc, input, base)
+    const pendingId = 'native-pay'
+    const pending = updateDirectEvmTokenPending(createDirectEvmTokenPending(input, base, review), 'pay', pendingId)
+    const hash = `0x${'34'.repeat(32)}`
+    const native: NativePending = {
+      id: pendingId, chain: 'evm', network: 'base', from: payer, to: router, units: '0',
+      nonce: 4, lastValidBlockHeight: null, reference: hash, acknowledged: false, externalEvm: false,
+      data: routerInterface.encodeFunctionData('payToken', [token, merchant, BigInt(pending.principal), pending.orderId, pending.deadline]),
+    }
+    saveDirectEvmTokenPending(state, pending)
+    state.setItem(nativePendingKey, JSON.stringify(native))
+    state.setItem(nativePendingKey, JSON.stringify({ ...native, data: '0x1234' }))
+    events.length = 0
+    expect(() => finalizeDirectEvmTokenPending(state, pending, pendingId, 'confirmed', hash)).toThrow(/saved token payment changed/)
+    expect(events).toEqual([])
+    expect(readDirectEvmTokenPending(state)?.stage).toBe('pay')
+
+    state.setItem(nativePendingKey, JSON.stringify(native))
+    events.length = 0
+    const complete = finalizeDirectEvmTokenPending(state, pending, pendingId, 'confirmed', hash)
+    expect(events).toEqual(['save-token', 'clear-native', 'save-token'])
+    expect(complete).toMatchObject({ stage: 'confirmed', nativePendingId: null, transactionHash: hash })
+    expect(readDirectEvmTokenPending(state)).toMatchObject({ stage: 'confirmed', transactionHash: hash })
+    expect(state.getItem(nativePendingKey)).toBeNull()
   })
 })
