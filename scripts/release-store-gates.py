@@ -36,7 +36,12 @@ REQUIRED = {
 def evaluate_gates(env: Mapping[str, str]) -> dict[str, bool]:
     gates = {name: all(env.get(key) for key in required) for name, required in REQUIRED.items()}
     gates["amo_ready"] = gates["amo_ready"] and env.get("AMO_NETWORK_BLOCK_CLEARED") == "true"
-    gates["chrome_ready"] = gates["chrome_ready"] and env.get("PDAO_CHROME_STORE_PUBLISH", "").lower() == "true"
+    gates["non_chrome_release_gates_cleared"] = env.get("PDAO_NON_CHROME_RELEASE_GATES_CLEARED", "").lower() == "true"
+    gates["chrome_ready"] = (
+        gates["chrome_ready"]
+        and env.get("PDAO_CHROME_STORE_PUBLISH", "").lower() == "true"
+        and gates["non_chrome_release_gates_cleared"]
+    )
     return gates
 
 
@@ -45,7 +50,7 @@ def missing_channels(gates: Mapping[str, bool]) -> list[str]:
     return [
         name.removesuffix("_ready")
         for name, ready in gates.items()
-        if name != "appgallery_candidate_ready" and not ready
+        if name not in {"appgallery_candidate_ready", "non_chrome_release_gates_cleared"} and not ready
     ]
 
 
