@@ -279,8 +279,8 @@ function tap({ x, y, label }, sendInput = adb) {
   console.log(`Android tap ${label} at ${x},${y}`)
 }
 
-export function guestHierarchy(xml, frame, timeout = 5_000) {
-  const check = spawnSync('python3', [guestParser], { input: xml, encoding: 'utf8', timeout })
+export function guestHierarchy(xml, frame, timeout = 5_000, packageId = appId) {
+  const check = spawnSync('python3', [guestParser, packageId], { input: xml, encoding: 'utf8', timeout })
   if (check.error && check.error.code !== 'ETIMEDOUT') throw new Error('Could not run Android accessibility parser')
   if (check.error) return { stage: 'parser-timeout' }
   if (check.status !== 0) return { stage: 'invalid-hierarchy' }

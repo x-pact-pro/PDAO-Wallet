@@ -117,6 +117,12 @@ test('classifies blank and malformed hierarchies without including the hierarchy
   assert.deepEqual(guestHierarchy(xml(button), { ...frame, bottom: 1400 }), { stage: 'guest-outside-webview' })
 })
 
+test('reads the isolated QA package from Android accessibility hierarchy', () => {
+  const qaXml = xml(button).replaceAll('com.pdaowallet', 'com.pdaowallet.qa')
+  assert.equal(guestHierarchy(qaXml, frame, 5_000, 'com.pdaowallet.qa').stage, 'ready')
+  assert.equal(guestHierarchy(qaXml, frame, 5_000, 'com.pdaowallet').stage, 'guest-absent')
+})
+
 test('failure diagnostics distinguish an unmounted document and visible guest UI using only fixed labels', () => {
   const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
   const document = {

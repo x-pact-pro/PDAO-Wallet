@@ -16,7 +16,7 @@ def bounds(node):
 
 
 def guest_bounds(tree):
-    package = "com.pdaowallet"
+    package = sys.argv[1] if len(sys.argv) > 1 else "com.pdaowallet"
     label = "Explore privately without sign-in"
     candidates = {}
     for view in tree.iter("node"):
