@@ -28,6 +28,7 @@
       "glob": "14.0.9"
     },
     "cookie": "0.7.2",
-    "diff": "8.0.3"
+    "diff": "8.0.3",
+    "elliptic": "file:../../vendor/elliptic"
   }
 }
