@@ -2,6 +2,7 @@ import { getAddress } from 'ethers/address'
 import { tokenImageUrl } from './contractPrices'
 import { createJupiterApi } from './jupiterApi'
 import { parseLaunchTokenInput } from './launchTokenInput'
+import { getOfficialAsset } from './officialAssets'
 
 export type TradeToken = {
   chain: 'ethereum' | 'solana'
@@ -9,6 +10,7 @@ export type TradeToken = {
   symbol: string
   name: string
   image?: string
+  officialAuthority?: string
   verified?: boolean
   recent?: boolean
   organicScoreLabel?: 'high' | 'medium' | 'low' | 'unknown'
@@ -36,6 +38,7 @@ export const CURATED_TRADE_TOKENS: readonly TradeToken[] = [
   { chain: 'ethereum', address: ETH_USDC_ADDRESS, symbol: 'USDC', name: 'USD Coin', image: usdcImage },
   { chain: 'ethereum', address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', symbol: 'WETH', name: 'Wrapped Ether', image: `${imageBase}/2518/small/weth.png` },
   { chain: 'ethereum', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', symbol: 'USDT', name: 'Tether USD', image: `${imageBase}/325/small/Tether.png` },
+  { chain: 'ethereum', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', symbol: 'WBTC', name: 'Wrapped Bitcoin', image: `${imageBase}/7598/small/wrapped_bitcoin_wbtc.png` },
   { chain: 'solana', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', symbol: 'USDT', name: 'Tether USD', image: `${imageBase}/325/small/Tether.png` },
   { chain: 'solana', address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', symbol: 'JUP', name: 'Jupiter', image: `${imageBase}/34188/small/jup.png` },
   { chain: 'solana', address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', symbol: 'BONK', name: 'Bonk', image: `${imageBase}/28600/small/bonk.jpg` },
@@ -91,13 +94,15 @@ export function scopedTradeToken(value: unknown, scope: TradeTokenScope): TradeT
   const allowed = scope.restrictByChain?.[token.chain]
   if (allowed !== undefined && !allowed.some(address => canonicalAddress(token.chain, address) === token.address)) return
   const known = getCatalogTradeToken(token.chain, token.address)
+  const official = getOfficialAsset(token.chain === 'solana' ? 'solana-mainnet' : 'ethereum-mainnet', token.address)
+  const addOfficialAuthority = (asset: TradeToken) => official ? { ...asset, officialAuthority: official.authority } : asset
   if (scope.tokens !== undefined) {
     const declared = scope.tokens.find(entry => entry.chain === token.chain && canonicalAddress(entry.chain, entry.address) === token.address)
     const metadata = normalizeToken(declared)
     if (!metadata) return
-    return known?.image && !metadata.image ? { ...metadata, image: known.image } : metadata
+    return addOfficialAuthority(known?.image && !metadata.image ? { ...metadata, image: known.image } : metadata)
   }
-  return known ?? token
+  return addOfficialAuthority(known ?? token)
 }
 
 export function pastedTradeToken(input: string): TradeToken | undefined {

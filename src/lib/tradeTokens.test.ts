@@ -24,7 +24,7 @@ describe('picker address policy', () => {
   it('indexes all catalog entries by canonical chain and address, including both USDC logos', () => {
     for (const token of CURATED_TRADE_TOKENS) {
       expect(getCatalogTradeToken(token.chain, token.address)).toEqual(token)
-      expect(scopedTradeToken(token, both)).toEqual(token)
+      expect(scopedTradeToken(token, both)).toMatchObject(token)
       if (token.image) expect(token.image).toMatch(/^https:\/\/coin-images\.coingecko\.com\//)
     }
     expect(getCatalogTradeToken('ethereum', ETH_USDC_ADDRESS.toLowerCase())).toEqual(usdc)
@@ -32,10 +32,23 @@ describe('picker address policy', () => {
     expect(getCatalogTradeToken('ethereum', SOL_USDC_ADDRESS)).toBeUndefined()
     expect(pickerTokens({ chains: ['solana'] }, '', [], []).map(token => token.symbol)).toEqual(['SOL', 'USDC', 'USDT', 'JUP', 'BONK', 'PDAO'])
   })
+  it('marks only exact official mainnet contracts and distinguishes official identity from listing verification', () => {
+    const officialSolUsdc = scopedTradeToken(getCatalogTradeToken('solana', SOL_USDC_ADDRESS), both)
+    expect(officialSolUsdc?.officialAuthority).toBe('Circle')
+    expect(officialSolUsdc?.verified).toBeUndefined()
+
+    const officialEthUsdc = scopedTradeToken(usdc, both)
+    expect(officialEthUsdc?.officialAuthority).toBe('Circle')
+    const lookalike = scopedTradeToken({ ...usdc, address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb49' }, both)
+    expect(lookalike?.officialAuthority).toBeUndefined()
+
+    const bitcoin = pickerTokens({ chains: ['ethereum'] }, 'WBTC', [], [])[0]
+    expect(bitcoin).toMatchObject({ symbol: 'WBTC', officialAuthority: 'WBTC Network' })
+  })
   it('applies chains, caller whitelist and per-chain limits together on every path', () => {
     const fixed = { ...mixed, tokens: [eth, usdc, weth] }
-    expect(pickerTokens(fixed, '', [weth, pump], [weth, pump])).toEqual([eth, usdc])
-    expect(pickerTokens(fixed, ETH_USDC_ADDRESS.toLowerCase(), [], [])).toEqual([usdc])
+    expect(pickerTokens(fixed, '', [weth, pump], [weth, pump])).toMatchObject([eth, { ...usdc, officialAuthority: 'Circle' }])
+    expect(pickerTokens(fixed, ETH_USDC_ADDRESS.toLowerCase(), [], [])).toMatchObject([{ ...usdc, officialAuthority: 'Circle' }])
     for (const q of ['', 'WETH', weth.address, pumpMint, `https://pump.fun/coin/${pumpMint}`]) {
       expect(pickerTokens(fixed, q, [weth, pump], [pump], true)).toEqual([])
     }
@@ -53,9 +66,9 @@ describe('picker address policy', () => {
   })
   it('preserves declared metadata and prevents stored or discovered rows from impersonating native USDC', () => {
     const poisoned = { ...usdc, name: 'Impersonator', symbol: 'BAD', image }
-    expect(scopedTradeToken(poisoned, both)).toEqual(usdc)
+    expect(scopedTradeToken(poisoned, both)).toMatchObject({ ...usdc, officialAuthority: 'Circle' })
     expect(scopedTradeToken(poisoned, { ...both, tokens: [{ ...usdc, name: 'Circle USDC', image: undefined }] }))
-      .toEqual({ ...usdc, name: 'Circle USDC' })
+      .toMatchObject({ ...usdc, name: 'Circle USDC', officialAuthority: 'Circle' })
     expect(parseFavoriteTokens(JSON.stringify([poisoned, usdc]))).toEqual([usdc])
   })
   it('rejects mixed-checksum Ethereum typos, wrong networks and untrusted share URLs', () => {

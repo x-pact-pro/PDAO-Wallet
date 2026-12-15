@@ -1,6 +1,6 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ChevronLeft, Search, Star } from 'lucide-react'
+import { BadgeCheck, ChevronLeft, Search, Star } from 'lucide-react'
 import { TokenArtwork } from './TokenDiscovery'
 import {
   FAVORITES_STORAGE_KEY, parseFavoriteTokens, pastedTradeToken, pickerTokens, scopedTradeToken,
@@ -160,10 +160,11 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
             <button type="button" className="trade-picker-select" onClick={() => {
               const checked = scopedTradeToken(token, scope)
               if (checked) onSelect(checked)
-            }} aria-label={`${token.symbol}, ${token.name}, ${chainName[token.chain]}${token.verified ? ', verified listing' : ''}${token.riskFlag ? ', review risk' : ''}, address ${token.address}`}>
+            }} aria-label={`${token.symbol}, ${token.name}, ${chainName[token.chain]}${token.officialAuthority ? `, official ${token.officialAuthority} asset` : ''}${token.verified ? ', verified listing' : ''}${token.riskFlag ? ', review risk' : ''}, address ${token.address}`}>
               <TokenArtwork image={token.image} label={token.symbol} address={token.address} />
               <span className="trade-picker-identity"><strong>{token.symbol}</strong>
                 <span>{token.name} <span aria-hidden="true">·</span> {chainName[token.chain]}
+                  {token.officialAuthority && <span className="trade-token-badge trade-token-official" title={`Official ${token.officialAuthority} address`}><BadgeCheck size={11} aria-hidden="true" /> Official</span>}
                   {token.verified && <span className="trade-token-badge trade-token-verified">Verified listing</span>}
                   {token.recent && <span className="trade-token-badge trade-token-recent">Recently added</span>}
                   {token.riskFlag && <span className="trade-token-badge trade-token-risk">Review risk</span>}

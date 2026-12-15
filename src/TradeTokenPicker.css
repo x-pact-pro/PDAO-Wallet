@@ -104,6 +104,7 @@
 .trade-picker-identity strong { font-size: 1rem; line-height: 1.25; }
 .trade-picker-identity > span { font-size: .85rem; color: #c4cbd4; }
 .trade-token-badge { display: inline-block; margin-inline-start: .35rem; padding: .08rem .38rem; border-radius: 999px; font-size: .68rem; font-weight: 700; vertical-align: .08em; }
+.trade-token-official { display: inline-flex; align-items: center; gap: .18rem; color: #f5d98f; background: rgb(184 137 50 / 18%); }
 .trade-token-verified { color: #8ff0c0; background: rgb(31 159 104 / 18%); }
 .trade-token-recent { color: #c7d8ff; background: rgb(74 111 199 / 22%); }
 .trade-token-risk { color: #ffd1d1; background: rgb(190 47 66 / 28%); }
