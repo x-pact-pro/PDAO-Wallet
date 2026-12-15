@@ -305,6 +305,7 @@ public final class NativeDappBrowser extends Plugin {
                 setStatus("This site’s security certificate could not be verified.");
             }
         });
+        root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1f));
         dialog.setContentView(root);
         dialog.setOnKeyListener((ignored, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
