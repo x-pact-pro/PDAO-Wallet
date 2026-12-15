@@ -1191,6 +1191,7 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
       scope: "external_direct",
       idempotency_key_format: "uuidv4",
       payer_binding: "required_for_paid_checkout",
+      terms_hash_binding: "required_for_keyed_paid_checkout",
       replay: "original_quote_or_status",
     });
     const sellerCreateKey = "6ba7b811-9dad-41d1-80b4-00c04fd430c8";
@@ -1200,10 +1201,17 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     assert.equal(staleSellerCreate.statusCode, 409);
     assert.equal(JSON.parse(staleSellerCreate.body).code, "SERVICE_LINK_TERMS_CHANGED");
     const sellerCreateBody = { service_id: service.id, input: { subject: "recoverable seller fixture" }, payer: sellerPayer, expected_terms_hash: sellerOffer.terms_hash };
-    const sellerCreated = await request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders);
+    const [sellerCreated, concurrentSellerReplay] = await Promise.all([
+      request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders),
+      request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders),
+    ]);
     assert.equal(sellerCreated.statusCode, 201);
+    assert.equal(concurrentSellerReplay.statusCode, 201);
     const sellerCreatedBody = JSON.parse(sellerCreated.body);
     const sellerIntent = sellerCreatedBody.payment_intent;
+    const concurrentSellerBody = JSON.parse(concurrentSellerReplay.body);
+    assert.equal(concurrentSellerBody.job_id, sellerCreatedBody.job_id);
+    assert.equal(concurrentSellerBody.payment_intent.quoteId, sellerIntent.quoteId);
     assert.equal(sellerIntent.asset, "USDC");
     assert.equal(sellerIntent.decimals, 6);
     assert.equal(sellerIntent.recipient, treasury);
@@ -1224,6 +1232,11 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     }, sellerCreateHeaders);
     assert.equal(sellerConflict.statusCode, 409);
     assert.equal(JSON.parse(sellerConflict.body).code, "JOB_CREATE_CONFLICT");
+    const missingOfferHash = await request("/api/external/jobs", "POST", {
+      service_id: service.id, input: { subject: "missing offer hash" }, payer: sellerPayer,
+    }, { "Idempotency-Key": "6ba7b812-9dad-41d1-80b4-00c04fd430c8" });
+    assert.equal(missingOfferHash.statusCode, 400);
+    assert.equal(JSON.parse(missingOfferHash.body).code, "JOB_EXPECTED_TERMS_HASH_REQUIRED");
     const directPaidInvoke = await request("/api/agents/invoke", "POST", { agentId: registeredBody.id, tool: "read", arguments: { subject: "bypass-attempt" } });
     assert.equal(directPaidInvoke.statusCode, 402);
     assert.match(directPaidInvoke.body, /quote and finalized payment/);

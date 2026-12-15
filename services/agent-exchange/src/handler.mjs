@@ -1019,7 +1019,7 @@ function openapi() {
                   input: { type: "object" },
                   payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "External seller checkout currently supports direct USDC only. Keyed PrivatePAY v1 for external sellers is disabled. The direct response includes the frozen commerce_pricing breakdown before signing." },
                   payer: { type: "string", description: "Solana payer address; required when using an idempotency key for a paid seller checkout." },
-                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Optional SHA-256 hash from the published seller offer. When supplied, creation fails if the seller price or recipients changed." },
+                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 hash from the published seller offer. Required with Idempotency-Key for paid seller checkout; creation fails if the price, fees, payout, or recipients changed." },
                 },
                 additionalProperties: false,
               },
@@ -3307,6 +3307,7 @@ function errorResponse(error) {
     "JOB_CREATE_CONFLICT",
     "JOB_INVALID_IDEMPOTENCY_KEY",
     "JOB_IDEMPOTENCY_PAYER_REQUIRED",
+    "JOB_EXPECTED_TERMS_HASH_REQUIRED",
     "SERVICE_LINK_TERMS_CHANGED",
     "INVALID_EXPECTED_TERMS_HASH",
     "INVALID_SELLER_PAYER",
@@ -3710,8 +3711,12 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
   const requestedKey = String(idempotencyKey || "").trim();
   if (requestedKey && normalizedPaymentMode !== "direct")
     throw Object.assign(new Error("External seller creation keys are supported for direct USDC checkout only"), { statusCode: 400 });
+  if (requestedKey && !service.price)
+    throw Object.assign(new Error("External seller creation keys are supported for paid checkout only"), { statusCode: 400 });
   if (requestedKey && !privatePayIdempotencyKeyPattern.test(requestedKey))
     throw Object.assign(new Error("Idempotency-Key must be a UUIDv4"), { statusCode: 400, code: "JOB_INVALID_IDEMPOTENCY_KEY" });
+  if (requestedKey && !submittedTermsHash)
+    throw Object.assign(new Error("A seller offer terms hash is required with an idempotency key"), { statusCode: 400, code: "JOB_EXPECTED_TERMS_HASH_REQUIRED" });
   const payingWallet = String(payer || "").trim();
   if (requestedKey && service.price && !payingWallet)
     throw Object.assign(new Error("A Solana payer is required for recoverable seller checkout"), { statusCode: 400, code: "JOB_IDEMPOTENCY_PAYER_REQUIRED" });
@@ -3765,20 +3770,22 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     } : {}),
     ...(holderAccess ? { access_method: "pdao_holder_rewards", pdao_entitlement: pdaoEntitlement } : {}),
   };
-  try {
-    await storage.put("Jobs", id, job, true);
-  } catch (error) {
-    if (!requestedKey) throw error;
-    const existing = await storage.get("Jobs", id);
-    if (!existing) throw error;
-    return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+  if (service.free || holderAccess) {
+    try {
+      await storage.put("Jobs", id, job, true);
+    } catch (error) {
+      if (!requestedKey) throw error;
+      const existing = await storage.get("Jobs", id);
+      if (!existing) throw error;
+      return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+    }
+    return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   }
-  if (service.free || holderAccess) return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig } = offerSnapshot;
   // The provider price is paid to the provider. Marketplace and route fees
   // are added to the buyer total instead of silently reducing payout.
   const sellerNet = grossAmount;
-  const quote = { created_at: now(), quote_id: `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
+  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}) };
   quote.settlement_route = normalizedPaymentMode === "privatepay" ? "privatepay-x402" : "solana-direct";
   quote.magicblock_fee_amount = 0;
@@ -3793,9 +3800,15 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     totalBaseUnits: String(quote.amountAtomic),
   });
   job.platform_fee_bps = policy.platform_fee_bps;
-  await storage.put("Quotes", quote.quote_id, quote, true);
   job.quote_id = quote.quote_id;
-  await storage.put("Jobs", id, job);
+  try {
+    await storage.putExternalJobAndQuote(job, quote);
+  } catch (error) {
+    if (!requestedKey) throw error;
+    const existing = await storage.get("Jobs", id);
+    if (!existing) throw error;
+    return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+  }
   if (normalizedPaymentMode === "privatepay") {
     const privatePayment = await createPrivatePayJobChallenge({
       jobId: job.id,
@@ -6306,7 +6319,7 @@ async function handle(e) {
   if (method === "GET" && path === "/api/jobs/privatepay/idempotency")
     return json({ version: 1, scope: "privatepay", idempotency_key_format: "uuidv4", payer_scoped: true, replay: "original_quote_or_status" });
   if (method === "GET" && path === "/api/external/jobs/idempotency")
-    return json({ version: 1, scope: "external_direct", idempotency_key_format: "uuidv4", payer_binding: "required_for_paid_checkout", replay: "original_quote_or_status" });
+    return json({ version: 1, scope: "external_direct", idempotency_key_format: "uuidv4", payer_binding: "required_for_paid_checkout", terms_hash_binding: "required_for_keyed_paid_checkout", replay: "original_quote_or_status" });
   const job = path.match(/^\/api\/jobs\/([^/]+)$/);
   if (method === "GET" && job) {
     const item = await (await store()).get("Jobs", job[1]);
