@@ -133,6 +133,29 @@ describe('local wallet import and export helpers', () => {
       .rejects.toThrow('at least 12 characters')
   })
 
+  it('imports encrypted EVM keystore JSON and exports an independently encrypted keystore', async () => {
+    const fixtureWallet = Wallet.createRandom()
+    const importPassword = 'test-only imported keystore password'
+    const exportPassword = 'test-only exported keystore password'
+    const encryptedInput = await fixtureWallet.encrypt(importPassword)
+    const record = await saveWalletPrivateKey('evm', encryptedInput, vaultPassphrase, importPassword)
+
+    expect(record.evmAddress.toLowerCase()).toBe(fixtureWallet.address.toLowerCase())
+    expect(record.solanaAddress).toBe('')
+    expect(JSON.stringify(record)).not.toContain(fixtureWallet.privateKey)
+    expect(JSON.stringify(record)).not.toContain(encryptedInput)
+    await expect(saveWalletPrivateKey('evm', encryptedInput, vaultPassphrase))
+      .rejects.toThrow('password for this EVM keystore')
+    await expect(saveWalletPrivateKey('evm', encryptedInput, vaultPassphrase, 'incorrect test-only password'))
+      .rejects.toThrow('Could not decrypt this EVM keystore')
+
+    const encryptedExport = await exportWalletPrivateKey(record, vaultPassphrase, 'evm', 'json', exportPassword)
+    const restored = await Wallet.fromEncryptedJson(encryptedExport, exportPassword)
+    expect(restored.privateKey).toBe(fixtureWallet.privateKey)
+    await expect(exportWalletPrivateKey(record, vaultPassphrase, 'evm', 'json', 'short'))
+      .rejects.toThrow('at least 12 characters')
+  })
+
   it('round-trips a Solana Base58 secret key and a JSON seed-byte-array import', async () => {
     const base58Fixture = await Keypair.generate()
     const base58Record = await saveWalletPrivateKey('solana', bs58.encode(base58Fixture.secretKey), vaultPassphrase)
@@ -149,6 +172,10 @@ describe('local wallet import and export helpers', () => {
     expect(seedRecord.solanaAddress).toBe(seedKeypair.publicKey.toBase58())
     expect(await exportWalletPrivateKey(seedRecord, vaultPassphrase, 'solana'))
       .toBe(bs58.encode(seedKeypair.secretKey))
+    const exportedJson = await exportWalletPrivateKey(seedRecord, vaultPassphrase, 'solana', 'json')
+    expect(JSON.parse(exportedJson)).toEqual([...seedKeypair.secretKey])
+    const restoredJsonRecord = await saveWalletPrivateKey('solana', exportedJson, vaultPassphrase)
+    expect(restoredJsonRecord.solanaAddress).toBe(seedKeypair.publicKey.toBase58())
     await expect(saveWalletPrivateKey('solana', 'not-a-valid-key', vaultPassphrase))
       .rejects.toThrow('valid Solana private key')
     await expect(exportWalletPrivateKey(seedRecord, vaultPassphrase, 'evm'))

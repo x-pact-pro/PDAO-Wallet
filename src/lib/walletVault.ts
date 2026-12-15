@@ -231,6 +231,27 @@ function normalizeEvmPrivateKey(input: string): { privateKey: string; address: s
   }
 }
 
+const MAX_EVM_KEYSTORE_JSON_LENGTH = 128 * 1024
+
+async function parseEvmPrivateKey(input: string, keystorePassword = ''): Promise<{ privateKey: string; address: string }> {
+  const value = input.trim()
+  if (!value.startsWith('{')) return normalizeEvmPrivateKey(value)
+  if (value.length > MAX_EVM_KEYSTORE_JSON_LENGTH) throw new Error('The EVM keystore file is too large.')
+  if (!keystorePassword) throw new Error('Enter the password for this EVM keystore file.')
+  try {
+    const decrypted = await Wallet.fromEncryptedJson(value, keystorePassword)
+    const normalized = normalizeEvmPrivateKey(decrypted.privateKey)
+    if (decrypted.address.toLowerCase() !== normalized.address.toLowerCase()) {
+      throw new Error('Keystore address mismatch.')
+    }
+    return normalized
+  } catch {
+    throw new Error('Could not decrypt this EVM keystore. Check the JSON file and its password.')
+  }
+}
+
+export type WalletPrivateKeyExportFormat = 'native' | 'json'
+
 async function decryptWalletPayloadWithKey(record: WalletRecord, key: CryptoKey): Promise<WalletPayload> {
   let plaintext: Uint8Array | undefined
   let ciphertext: Uint8Array | undefined
@@ -325,7 +346,9 @@ export async function saveWallet(phraseInput: string, passphrase: string, mnemon
   }
 }
 
-export async function saveWalletPrivateKey(chain: 'solana' | 'evm', privateKeyInput: string, passphrase: string): Promise<WalletRecord> {
+export async function saveWalletPrivateKey(
+  chain: 'solana' | 'evm', privateKeyInput: string, passphrase: string, keystorePassword = '',
+): Promise<WalletRecord> {
   if (passphrase.length < 12) throw new Error('Choose an unlock passphrase with at least 12 characters.')
   let payload: WalletPayload
   let addresses: Pick<WalletRecord, 'solanaAddress' | 'evmAddress'>
@@ -336,7 +359,7 @@ export async function saveWalletPrivateKey(chain: 'solana' | 'evm', privateKeyIn
       payload = { kind: 'solana-private-key', privateKey: bytesToBase64(secret) }
     } finally { secret.fill(0) }
   } else {
-    const normalized = normalizeEvmPrivateKey(privateKeyInput)
+    const normalized = await parseEvmPrivateKey(privateKeyInput, keystorePassword)
     addresses = { solanaAddress: '', evmAddress: normalized.address }
     payload = { kind: 'evm-private-key', privateKey: normalized.privateKey }
   }
@@ -425,20 +448,29 @@ function evmSigner(record: WalletRecord, payload: WalletPayload) {
   return signer
 }
 
-export async function exportWalletPrivateKey(record: WalletRecord, passphrase: string, chain: 'solana' | 'evm'): Promise<string> {
+export async function exportWalletPrivateKey(
+  record: WalletRecord,
+  passphrase: string,
+  chain: 'solana' | 'evm',
+  format: WalletPrivateKeyExportFormat = 'native',
+  keystorePassword = '',
+): Promise<string> {
   const payload = await decryptWalletPayload(record, passphrase)
   if (chain === 'solana') {
     const seed = await deriveSolanaSigningSeed(record, passphrase)
     let exportedSecret: Uint8Array | undefined
     try {
       exportedSecret = (await Keypair.fromSeed(seed)).secretKey
-      return bs58.encode(exportedSecret)
+      return format === 'json' ? JSON.stringify(Array.from(exportedSecret)) : bs58.encode(exportedSecret)
     } finally {
       seed.fill(0)
       exportedSecret?.fill(0)
     }
   }
-  return evmSigner(record, payload).privateKey
+  const privateKey = evmSigner(record, payload).privateKey
+  if (format === 'native') return privateKey
+  if (keystorePassword.length < 12) throw new Error('Choose an export password with at least 12 characters for the encrypted keystore.')
+  return new Wallet(privateKey).encrypt(keystorePassword)
 }
 
 export async function exportWalletRecoveryPhrase(record: WalletRecord, passphrase: string): Promise<{ phrase: string; mnemonicPassphrase: string }> {

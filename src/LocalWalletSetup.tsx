@@ -39,7 +39,11 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const [mnemonicPassphrase, setMnemonicPassphrase] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [privateKeyInput, setPrivateKeyInput] = useState('')
+  const [keystorePassword, setKeystorePassword] = useState('')
   const [keyChain, setKeyChain] = useState<'solana' | 'evm'>('solana')
+  const [keyExportFormat, setKeyExportFormat] = useState<'native' | 'json'>('native')
+  const [exportKeystorePassword, setExportKeystorePassword] = useState('')
+  const [exportKeystorePasswordConfirmation, setExportKeystorePasswordConfirmation] = useState('')
   const [exportedKey, setExportedKey] = useState('')
   const [exportedPhrase, setExportedPhrase] = useState('')
   const [exportedMnemonicPassphrase, setExportedMnemonicPassphrase] = useState('')
@@ -72,6 +76,9 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     setMnemonicPassphrase('')
     setPassphrase('')
     setPrivateKeyInput('')
+    setKeystorePassword('')
+    setExportKeystorePassword('')
+    setExportKeystorePasswordConfirmation('')
     setExportedKey('')
     setExportedPhrase('')
     setExportedMnemonicPassphrase('')
@@ -104,9 +111,16 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
   }
 
-  const canSubmit = flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) &&
-    (flow === 'unlock' || exportConfirmed) : passphrase.length >= 12 &&
-      (flow === 'create' ? backupConfirmed : flow === 'import' ? checkRecoveryPhrase(phrase) : Boolean(privateKeyInput.trim()))
+  const importingEvmKeystore = flow === 'import-key' && keyChain === 'evm' && privateKeyInput.trimStart().startsWith('{')
+  const exportingEncryptedKeystore = flow === 'export-key' && action.mode === 'export-key' && action.chain === 'evm' && keyExportFormat === 'json'
+  const canSubmit = flow === 'unlock' ? Boolean(passphrase)
+    : flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) && exportConfirmed &&
+      (!exportingEncryptedKeystore || (exportKeystorePassword.length >= 12 &&
+        exportKeystorePassword === exportKeystorePasswordConfirmation))
+      : passphrase.length >= 12 &&
+        (flow === 'create' ? backupConfirmed
+          : flow === 'import' ? checkRecoveryPhrase(phrase)
+            : Boolean(privateKeyInput.trim()) && (!importingEvmKeystore || Boolean(keystorePassword)))
 
   async function submitWallet(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -122,9 +136,12 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
         await unlockWallet(action.record, passphrase)
         onUnlocked?.(action.record)
       } else if (action.mode === 'export-key') {
-        const value = await exportWalletPrivateKey(action.record, passphrase, action.chain)
+        const value = await exportWalletPrivateKey(action.record, passphrase, action.chain, keyExportFormat,
+          exportingEncryptedKeystore ? exportKeystorePassword : undefined)
         setExportedKey(value)
         setPassphrase('')
+        setExportKeystorePassword('')
+        setExportKeystorePasswordConfirmation('')
         setExportConfirmed(false)
         setCopied(false)
         if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
@@ -144,7 +161,7 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
         }, 30_000)
         return
       } else if (action.mode === 'import-key') {
-        const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase)
+        const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase, keystorePassword)
         clearSensitiveState()
         onSaved(record)
       } else {
@@ -220,8 +237,8 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
             <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, you must keep it with your recovery words to restore the same addresses.</p>
           </>}
           {flow === 'import' && <>
-            <label className="modal-field">Recovery phrase<textarea value={phrase} onChange={event => setPhrase(event.target.value)}
-              placeholder="Enter your BIP39 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label>
+            <label className="modal-field">Recovery phrase<input type="password" value={phrase} onChange={event => setPhrase(event.target.value)}
+              placeholder="Enter your BIP39 recovery words" autoComplete="off" spellCheck={false} /></label>
             <p className={`phrase-validity ${phrase.trim() ? checkRecoveryPhrase(phrase) ? 'valid' : 'invalid' : ''}`}>
               {phrase.trim() ? checkRecoveryPhrase(phrase)
                 ? `${phrase.trim().split(/\s+/u).length} words · ${RECOVERY_PHRASE_LANGUAGES.find(language => language.id === getRecoveryPhraseLanguage(phrase))?.label} BIP39 phrase verified`
@@ -238,25 +255,42 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
             <label className="modal-field">Network<select value={keyChain} onChange={event => setKeyChain(event.target.value as 'solana' | 'evm')}>
               <option value="solana">Solana</option><option value="evm">Ethereum and EVM networks</option>
             </select></label>
-            <label className="modal-field">Private key<input type="password" autoComplete="off" spellCheck={false}
+            <label className="modal-field">{keyChain === 'solana' ? 'Solana private key' : 'EVM private key or keystore JSON'}<input type="password" autoComplete="off" spellCheck={false}
               value={privateKeyInput} onChange={event => setPrivateKeyInput(event.target.value)}
-              placeholder={keyChain === 'solana' ? 'Base58 secret key or JSON byte array' : '64 hexadecimal characters'} /></label>
+              placeholder={keyChain === 'solana' ? 'Base58 secret key or JSON byte array' : '0x-prefixed private key or encrypted keystore JSON'} /></label>
+            {importingEvmKeystore && <label className="modal-field">Keystore password<input type="password" autoComplete="off" spellCheck={false}
+              value={keystorePassword} onChange={event => setKeystorePassword(event.target.value)} placeholder="Password used to encrypt this EVM keystore" /></label>}
           </>}
           {flow === 'export-key' && <>
-            <p className="modal-copy">Anyone who sees this key can control the wallet’s funds. Export only on a trusted device and store it offline.</p>
+            <p className="modal-copy">Export only on a trusted device. Raw keys give full wallet control; encrypted EVM keystores also require their export password.</p>
+            {!exportedKey && <label className="modal-field">Export format<select value={keyExportFormat} onChange={event => {
+              setKeyExportFormat(event.target.value as 'native' | 'json')
+              setExportKeystorePassword('')
+              setExportKeystorePasswordConfirmation('')
+            }}>
+              {action.chain === 'solana'
+                ? <><option value="native">Base58 private key</option><option value="json">JSON byte array</option></>
+                : <><option value="native">Raw private key</option><option value="json">Encrypted EVM keystore JSON</option></>}
+            </select></label>}
+            {exportingEncryptedKeystore && !exportedKey && <>
+              <label className="modal-field">Export password<input type="password" autoComplete="new-password" spellCheck={false}
+                value={exportKeystorePassword} onChange={event => setExportKeystorePassword(event.target.value)} placeholder="At least 12 characters" /></label>
+              <label className="modal-field">Confirm export password<input type="password" autoComplete="new-password" spellCheck={false}
+                value={exportKeystorePasswordConfirmation} onChange={event => setExportKeystorePasswordConfirmation(event.target.value)} placeholder="Repeat the export password" /></label>
+            </>}
             {!exportedKey && <label className="backup-confirm"><input type="checkbox" checked={exportConfirmed}
               onChange={event => setExportConfirmed(event.target.checked)} />
-              <span>I understand that revealing this private key gives full control of this account.</span>
+              <span>I understand this export contains private wallet material.</span>
             </label>}
             {exportedKey && <>
               <SecretRevealStatus kind="private-key" />
               <SensitiveSecretRegion>
-              <label className="modal-field">Private key<textarea readOnly value={exportedKey} rows={3} spellCheck={false} /></label>
+              <label className="modal-field">{keyExportFormat === 'json' ? action.chain === 'solana' ? 'Solana JSON byte array' : 'Encrypted EVM keystore JSON' : 'Private key'}<textarea readOnly value={exportedKey} rows={5} spellCheck={false} /></label>
               <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedKey)
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the key manually.'))}>
-                {copied ? 'Private key copied' : 'Copy private key'} <ArrowUpRight size={14} />
+                {copied ? 'Export copied' : 'Copy export'} <ArrowUpRight size={14} />
               </button>
-              <p className="passphrase-hint">This key is hidden automatically after 30 seconds or when you close this dialog.</p>
+              <p className="passphrase-hint">This export is hidden automatically after 30 seconds or when you close this dialog. Keep any EVM keystore export password separately.</p>
               </SensitiveSecretRegion>
             </>}
           </>}
