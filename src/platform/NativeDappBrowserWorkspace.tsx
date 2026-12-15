@@ -144,6 +144,13 @@ export function NativeDappBrowserWorkspace() {
   }, [isAndroid])
 
   useEffect(() => {
+    if (!isAndroid) return
+    void nativeDappBrowser.setNetwork({ chainId: networkId }).catch(() => {
+      setError('PDAO could not sync the browser network. Close and reopen the browser before continuing.')
+    })
+  }, [isAndroid, networkId])
+
+  useEffect(() => {
     setReview(null); setSolanaReview(null); setAcknowledgedUnknownProgram(false); setAcknowledgedEvmCall(false); setPassphrase(''); setError('')
     if (!item || item.method !== 'pdao_solana_sign_transaction' && item.method !== 'pdao_solana_sign_and_send_transaction') return
     const payload = requestData(item)
@@ -171,13 +178,6 @@ export function NativeDappBrowserWorkspace() {
     })()
     return () => { active = false }
   }, [item?.id, solanaReviewAttempt, solanaConnection])
-
-  useEffect(() => {
-    if (item?.method === 'wallet_switchEthereumChain') {
-      const requested = nativeDappNetworkFromChainId(requestData(item)?.chainId)
-      if (requested) { networkIdRef.current = requested.chainId; setNetworkId(requested.chainId) }
-    }
-  }, [item?.id])
 
   async function respond(options: Parameters<typeof nativeDappBrowser.respond>[0]) {
     await nativeDappBrowser.respond(options)
@@ -395,7 +395,11 @@ export function NativeDappBrowserWorkspace() {
     const secureUrl = validDappBrowserUrl(url)
     if (!secureUrl) { setError('Enter a valid HTTPS website address.'); return }
     setError(''); setNotice('')
-    try { await nativeDappBrowser.open({ url: secureUrl }); setUrl(secureUrl); setBrowserOpen(true) }
+    try {
+      await nativeDappBrowser.setNetwork({ chainId: networkIdRef.current })
+      await nativeDappBrowser.open({ url: secureUrl })
+      setUrl(secureUrl); setBrowserOpen(true)
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'The secure browser could not be opened.') }
   }
   async function closeBrowser() {

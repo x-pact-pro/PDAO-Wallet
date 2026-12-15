@@ -9,7 +9,10 @@
   const solanaListeners = new Set();
   const solanaAccounts = [];
   let evmAccounts = [];
-  let evmChainId = '0x1';
+  const supportedEvmChainIds = new Set(['0x1', '0x2105', '0xa4b1', '0x1237', '0x13b2']);
+  let evmChainId = supportedEvmChainIds.has(window.__pdaoInitialEvmChainId)
+    ? window.__pdaoInitialEvmChainId
+    : '0x1';
 
   function emit(name, value) {
     for (const listener of listeners.get(name) || []) {
@@ -75,6 +78,15 @@
     operation.resolve(message.result);
   }
   Object.defineProperty(window, '__pdaoWalletReceive', { value: receive, configurable: false, writable: false });
+  Object.defineProperty(window, '__pdaoWalletSetChainId', {
+    value(value) {
+      if (typeof value !== 'string' || !supportedEvmChainIds.has(value) || value === evmChainId) return;
+      evmChainId = value;
+      emit('chainChanged', evmChainId);
+    },
+    configurable: false,
+    writable: false,
+  });
 
   const ethereum = {
     isPDAO: true,

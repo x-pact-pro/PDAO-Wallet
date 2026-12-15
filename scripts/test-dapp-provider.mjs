@@ -13,6 +13,7 @@ class CustomEventMock {
 const bridge = { postMessage(value) { messages.push(JSON.parse(value)) } }
 const windowMock = {
   pdaoDappBridge: bridge,
+  __pdaoInitialEvmChainId: '0x2105',
   addEventListener(type, listener) {
     const listeners = windowListeners.get(type) ?? new Set()
     listeners.add(listener)
@@ -54,6 +55,8 @@ function respond(message, result, extra = {}) {
 
 assert.equal(windowMock.ethereum.isPDAO, true)
 assert.equal(windowMock.ethereum.isMetaMask, false)
+assert.equal(windowMock.ethereum.chainId, '0x2105')
+assert.equal(await windowMock.ethereum.request({ method: 'eth_chainId' }), '0x2105')
 assert.equal(windowEvents.some(event => event.type === 'eip6963:announceProvider'), true)
 
 const accountsChanged = []
@@ -66,11 +69,24 @@ assert.equal(windowMock.ethereum.chainId, '0x2105')
 assert.deepEqual(Array.from(accountsChanged.at(-1)), ['0x1111111111111111111111111111111111111111'])
 assert.equal(await windowMock.ethereum.request({ method: 'eth_chainId' }), '0x2105')
 
+const rejectedSwitch = windowMock.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x1' }] })
+const rejectedSwitchRequest = latestRequest('wallet_switchEthereumChain')
+respond(rejectedSwitchRequest, undefined, { error: { code: 4001, message: 'Rejected' } })
+await assert.rejects(rejectedSwitch, /Rejected/)
+assert.equal(windowMock.ethereum.chainId, '0x2105')
+
 const switchChain = windowMock.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x1' }] })
 const switchRequest = latestRequest('wallet_switchEthereumChain')
 respond(switchRequest, null, { chainId: '0x1' })
 await switchChain
 assert.equal(windowMock.ethereum.chainId, '0x1')
+const chainChanges = []
+windowMock.ethereum.on('chainChanged', value => chainChanges.push(value))
+windowMock.__pdaoWalletSetChainId('0xa4b1')
+assert.equal(windowMock.ethereum.chainId, '0xa4b1')
+assert.deepEqual(chainChanges, ['0xa4b1'])
+windowMock.__pdaoWalletSetChainId('0x5')
+assert.equal(windowMock.ethereum.chainId, '0xa4b1')
 
 const typedSignature = windowMock.ethereum.request({ method: 'eth_signTypedData_v4', params: [
   '0x1111111111111111111111111111111111111111', JSON.stringify({ primaryType: 'Permit' }),

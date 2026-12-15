@@ -29,6 +29,7 @@ export type NativeDappRequestCancelled = Readonly<{
 type NativeDappBrowserPlugin = {
   open(options: { url: string }): Promise<void>
   close(): Promise<void>
+  setNetwork(options: { chainId: string }): Promise<void>
   respond(options: { id: string; result?: unknown; error?: { code: number; message: string }; chainId?: string }): Promise<void>
   addListener(eventName: 'request', listener: (request: NativeDappRequest) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'requestCancelled', listener: (request: NativeDappRequestCancelled) => void): Promise<PluginListenerHandle>

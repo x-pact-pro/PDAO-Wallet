@@ -69,6 +69,7 @@ public final class NativeDappBrowser extends Plugin {
         "pdao_solana_connect", "pdao_solana_sign_message",
         "pdao_solana_sign_transaction", "pdao_solana_sign_and_send_transaction"
     );
+    private static final Set<String> EVM_CHAIN_IDS = Set.of("0x1", "0x2105", "0xa4b1", "0x1237", "0x13b2");
 
     private final Map<String, PendingRequest> pending = new HashMap<>();
     private Dialog dialog;
@@ -79,6 +80,7 @@ public final class NativeDappBrowser extends Plugin {
     private WebView webView;
     private String activeOrigin;
     private String activeUrl;
+    private String selectedEvmChainId = "0x1";
     private String providerScript;
     private ScriptHandler scriptHandler;
     private boolean messageListenerInstalled;
@@ -126,6 +128,12 @@ public final class NativeDappBrowser extends Plugin {
     @PluginMethod
     public void respond(PluginCall call) {
         String id = call.getString("id", "");
+        String requestedChainId = call.getString("chainId");
+        String chainId = requestedChainId == null ? null : requestedChainId.toLowerCase(java.util.Locale.ROOT);
+        if (chainId != null && !EVM_CHAIN_IDS.contains(chainId)) {
+            call.reject("This network is not available in PDAO Wallet.", "unsupported_network");
+            return;
+        }
         getActivity().runOnUiThread(() -> {
             PendingRequest request = pending.remove(id);
             if (request == null || webView == null || !request.origin.equals(activeOrigin) ||
@@ -138,9 +146,36 @@ public final class NativeDappBrowser extends Plugin {
             reply.put("id", id);
             if (call.getData().has("error")) reply.put("error", call.getObject("error", new JSObject()));
             else reply.put("result", call.getData().opt("result"));
-            if (call.getData().has("chainId")) reply.put("chainId", call.getString("chainId"));
+            if (chainId != null) {
+                selectedEvmChainId = chainId;
+                configureOrigin(activeOrigin);
+                reply.put("chainId", chainId);
+            }
             deliverReply(reply);
             if (dialog != null && !dialog.isShowing()) dialog.show();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setNetwork(PluginCall call) {
+        String requested = call.getString("chainId", "");
+        String chainId = requested.toLowerCase(java.util.Locale.ROOT);
+        if (!EVM_CHAIN_IDS.contains(chainId)) {
+            call.reject("This network is not available in PDAO Wallet.", "unsupported_network");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            if (!chainId.equals(selectedEvmChainId)) {
+                selectedEvmChainId = chainId;
+                if (webView != null && activeOrigin != null) {
+                    configureOrigin(activeOrigin);
+                    webView.evaluateJavascript(
+                        "window.__pdaoWalletSetChainId && window.__pdaoWalletSetChainId(" + JSONObject.quote(chainId) + ")",
+                        null
+                    );
+                }
+            }
             call.resolve();
         });
     }
@@ -311,7 +346,9 @@ public final class NativeDappBrowser extends Plugin {
             }
         });
         messageListenerInstalled = true;
-        scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, providerScript, origins);
+        String initialNetwork = "Object.defineProperty(window, '__pdaoInitialEvmChainId', {value: " +
+            JSONObject.quote(selectedEvmChainId) + ", configurable: false});\n";
+        scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, initialNetwork + providerScript, origins);
     }
 
     private void acceptRequest(String raw, String origin) {
