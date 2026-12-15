@@ -992,10 +992,10 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <span className="pdao-entry-eyebrow"><span /> A WALLET BUILT AROUND YOU</span>
-        <h1 id="wallet-entry-title">A better home for<br /><em>your crypto.</em></h1>
-        <p>Manage your digital assets, discover Web3, and make every move with confidence—all from one wallet designed around you.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>You choose how to connect and approve every move.</span></div>
+        <span className="pdao-entry-eyebrow"><span /> CRYPTO, WITHOUT THE CLUTTER</span>
+        <h1 id="wallet-entry-title">Your crypto,<br /><em>made simple.</em></h1>
+        <p>See your assets, manage your wallets, and connect to the apps you use—all in one clear, easy-to-use place.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>You stay in control. Review and approve every transaction.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
