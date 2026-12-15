@@ -29,7 +29,7 @@ describe('routed Trade wallet entry', () => {
     const props = { prices: [], priceState: 'unavailable' as const, connectedWallets: [],
       onNavigate: navigate, initialToken: { mint, side: 'buy' as const } }
     const html = renderToStaticMarkup(<Trade {...props} />)
-    expect(html).toContain('aria-label="Amount to trade" placeholder="0" value=""')
+    expect(html).toMatch(/<input\b(?=[^>]*aria-label="Amount to trade")(?=[^>]*placeholder="0")(?=[^>]*name="trade-amount")[^>]*>/)
     expect(html).toContain('Automatic · Recommended')
     expect(html).toContain('checked=""')
     expect(html).not.toContain('aria-label="Price tolerance"')
@@ -43,7 +43,7 @@ describe('routed Trade wallet entry', () => {
   it.each([0, 50, 100, 750, 9990])('retains a Pump draft’s chosen %i bps when opening Swap', slippageBps => {
     const html = renderToStaticMarkup(<Trade prices={[]} priceState="unavailable" onNavigate={vi.fn()} connectedWallets={[]}
       initialToken={{ mint, side: 'buy', amount: '0.005', slippageBps }} />)
-    expect(html).toContain('aria-label="Amount to trade" placeholder="0" value="0.005"')
+    expect(html).toMatch(/<input\b(?=[^>]*aria-label="Amount to trade")(?=[^>]*placeholder="0")(?=[^>]*name="trade-amount")(?=[^>]*value="0\.005")[^>]*>/)
     expect(html).toContain(`value="${slippageBps}"`)
     expect(html).toContain(mint)
   })

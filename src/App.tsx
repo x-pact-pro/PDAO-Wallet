@@ -1882,7 +1882,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     <div className="swap-leg">
       <span className="swap-leg-label">You pay</span>
       <div className="swap-leg-row">
-        <input inputMode="decimal" autoComplete="off" maxLength={40} disabled={Boolean(busy)} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" placeholder="0" />
+        <input inputMode="decimal" autoComplete="off" maxLength={40} disabled={Boolean(busy)} value={amount} aria-label="Amount to trade" placeholder="0" name="trade-amount" onChange={event => { setAmount(event.target.value); clearQuote() }} />
         {assetButton('pay', inputToken, from, inputMint)}
       </div>
       <div className="swap-leg-meta">
@@ -2993,7 +2993,7 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
       }}><span aria-hidden="true">{emoji}</span>{label}</button>)}
     </div>}
     <form className="ask-compose" onSubmit={event => void ask(event)}>
-      <textarea ref={composer} aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
+      <textarea ref={composer} name="pdao-agent-question" aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
         placeholder="Ask a question…" rows={compact ? 2 : 3} maxLength={1200} disabled={busy} />
       <div><span><ShieldCheck size={14} /> Keep wallet secrets out of your message.</span>
         <button className="button-primary" type="submit" disabled={!question.trim() || busy || talking || (researchTopic !== null && researchTopic.trim().length < 2)}>

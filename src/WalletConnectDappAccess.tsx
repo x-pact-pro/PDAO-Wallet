@@ -433,15 +433,15 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <div id="wc-dapp-content" className="wc-dapp-content" hidden={!dappAccessOpen}>
       <p className="wc-dapp-intro">Pair securely, then review each request before approving it.</p>
       {!configuredProject ? <p className="wc-dapp-notice">App connections are not available in this release.</p> : <>
-        <div className="wc-dapp-controls">
-          <label>Wallet<select value={walletId} disabled={Object.keys(sessions).length > 0 || approvalQueue.length > 0} onChange={event => { setWalletId(event.target.value); setWalletUnlocked(false); setKit(undefined); setKitWalletId('') }}>
+        <form className="wc-dapp-controls" autoComplete="off" onSubmit={event => { event.preventDefault(); void unlockAndEnable() }}>
+          <label>Wallet<select name="walletconnect-evm-wallet" value={walletId} disabled={Object.keys(sessions).length > 0 || approvalQueue.length > 0} onChange={event => { setWalletId(event.target.value); setWalletUnlocked(false); setKit(undefined); setKitWalletId('') }}>
             <option value="">Choose an EVM wallet</option>{records.map(record => <option key={record.id} value={record.id}>PDAO Wallet · {record.evmAddress.slice(0, 6)}…{record.evmAddress.slice(-4)}</option>)}
           </select></label>
-          {!walletUnlocked && <label>Wallet passphrase<input type="password" value={passphrase} autoComplete="current-password" onChange={event => setPassphrase(event.target.value)} /></label>}
-          <button type="button" className="button-secondary" onClick={() => void unlockAndEnable()} disabled={!selected || (!walletUnlocked && !passphrase)}>
+          {!walletUnlocked && <label>Wallet passphrase<input type="password" name="walletconnect-passphrase" value={passphrase} autoComplete="off" onChange={event => setPassphrase(event.target.value)} /></label>}
+          <button type="submit" className="button-secondary" disabled={!selected || (!walletUnlocked && !passphrase)}>
             <LockKeyhole size={15} /> {kit && kitWalletId === walletId ? 'Unlock app connections' : 'Unlock and enable'}
           </button>
-        </div>
+        </form>
         {kit && kitWalletId === walletId && <form className="wc-dapp-pair" onSubmit={event => { event.preventDefault(); void pair() }}>
           <label>WalletConnect app link<input value={pairingUri} maxLength={1024} autoComplete="off" spellCheck={false} placeholder="Paste a link copied from the app’s Connect Wallet screen" onChange={event => setPairingUri(event.target.value)} /></label>
           <button type="submit" className="button-primary" disabled={!pairingUri.trim()}><Link2 size={15} /> Connect app</button>
@@ -482,7 +482,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <span className="wc-dapp-dialog-icon"><ShieldCheck size={20} /></span><h2 id="wc-request-title">Review app request</h2>
       <p><b>{sessions[pendingRequest.topic]?.name ?? 'Connected app'}</b><br /><span>{sessions[pendingRequest.topic]?.url ?? 'Website address not provided'}</span></p>
       <p>Network: {displayRequestChain(pendingRequest.params.chainId)}<br />Wallet: <bdi>{selectedAddress}</bdi></p>
-      {!walletUnlocked && <div className="wc-dapp-modal-unlock"><label>Unlock this wallet to review the request<input type="password" value={passphrase} autoComplete="current-password" onChange={event => setPassphrase(event.target.value)} /></label><button type="button" className="button-secondary" disabled={!passphrase} onClick={() => void unlockAndEnable()}><LockKeyhole size={15} /> Unlock wallet</button></div>}
+      {!walletUnlocked && <form className="wc-dapp-modal-unlock" autoComplete="off" onSubmit={event => { event.preventDefault(); void unlockAndEnable() }}><label>Unlock this wallet to review the request<input type="password" name="walletconnect-passphrase" value={passphrase} autoComplete="off" onChange={event => setPassphrase(event.target.value)} /></label><button type="submit" className="button-secondary" disabled={!passphrase}><LockKeyhole size={15} /> Unlock wallet</button></form>}
       {pendingMethod === 'personal_sign' && <pre className="wc-dapp-message">{personalMessage === undefined ? 'The request names a different wallet address or contains invalid data.' : previewWalletConnectMessage(personalMessage)}</pre>}
       {pendingMethod === 'eth_signTypedData_v4' && <pre className="wc-dapp-message">{typedData.preview}</pre>}
       {pendingMethod === 'eth_sendTransaction' && transactionReview && transactionSummary && <div className="wc-dapp-transaction-review">
