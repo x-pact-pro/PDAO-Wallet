@@ -342,7 +342,8 @@ public final class NativeDappBrowser extends Plugin {
         WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME, origins, new WebMessageListener() {
             @Override public void onPostMessage(@NonNull WebView view, @NonNull WebMessageCompat message,
                     @NonNull Uri sourceOrigin, boolean isMainFrame, @NonNull JavaScriptReplyProxy replyProxy) {
-                if (!isMainFrame || !origin.equals(safeOrigin(sourceOrigin.toString())) || !origin.equals(activeOrigin)) return;
+                if (!DappBrowserBridgePolicy.acceptsMainFrameMessage(
+                    origin, activeOrigin, safeOrigin(sourceOrigin.toString()), isMainFrame)) return;
                 acceptRequest(message.getData(), origin);
             }
         });
