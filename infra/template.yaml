@@ -42,7 +42,7 @@ Resources:
       IdentitySource:
         - $request.header.Authorization
       JwtConfiguration:
-        Issuer: !Sub 'https://api.descope.com/${DescopeProjectId}'
+        Issuer: !Sub 'https://api.descope.com/v1/apps/${DescopeProjectId}'
         Audience:
           - !Sub 'https://${AgentApi}.execute-api.${AWS::Region}.amazonaws.com'
 
@@ -184,8 +184,12 @@ Resources:
             return null;
           }
           function getScopeSet(claims) {
-            const raw = claims.scope ?? claims.scp ?? '';
-            return new Set(Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean) : []);
+            const scopes = new Set();
+            for (const raw of [claims.scope, claims.scp, claims.scopes]) {
+              const values = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/\s+/) : [];
+              for (const value of values) if (typeof value === 'string' && value.trim()) scopes.add(value.trim());
+            }
+            return scopes;
           }
           const itemKey = (botId, suffix) => `BOT#${botId}#${suffix}`;
           const readItem = async (agentSub, resourceKey) => {
@@ -305,8 +309,6 @@ Resources:
       RouteKey: GET /v1/agent/identity
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - agent.identity.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotListRoute:
@@ -316,8 +318,6 @@ Resources:
       RouteKey: GET /v1/bots
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotSettingsGetRoute:
@@ -327,8 +327,6 @@ Resources:
       RouteKey: GET /v1/bots/{botId}/settings
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotSettingsPutRoute:
@@ -338,8 +336,6 @@ Resources:
       RouteKey: PUT /v1/bots/{botId}/settings
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.write
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotSettingsDeleteRoute:
@@ -349,8 +345,6 @@ Resources:
       RouteKey: DELETE /v1/bots/{botId}/settings
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.write
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotFileListRoute:
@@ -360,8 +354,6 @@ Resources:
       RouteKey: GET /v1/bots/{botId}/files
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotFileGetRoute:
@@ -371,8 +363,6 @@ Resources:
       RouteKey: GET /v1/bots/{botId}/files/{fileName}
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.read
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotFilePutRoute:
@@ -382,8 +372,6 @@ Resources:
       RouteKey: PUT /v1/bots/{botId}/files/{fileName}
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.write
       Target: !Sub 'integrations/${AgentIntegration}'
 
   BotFileDeleteRoute:
@@ -393,8 +381,6 @@ Resources:
       RouteKey: DELETE /v1/bots/{botId}/files/{fileName}
       AuthorizationType: JWT
       AuthorizerId: !Ref AgentAuthorizer
-      AuthorizationScopes:
-        - bots.config.write
       Target: !Sub 'integrations/${AgentIntegration}'
 
   HealthRoute:
@@ -428,7 +414,7 @@ Outputs:
     Description: API URL and the exact audience URI to register as a Descope API Resource.
     Value: !Sub 'https://${AgentApi}.execute-api.${AWS::Region}.amazonaws.com'
   DescopeIssuer:
-    Value: !Sub 'https://api.descope.com/${DescopeProjectId}'
+    Value: !Sub 'https://api.descope.com/v1/apps/${DescopeProjectId}'
   AgentIdentityScope:
     Value: agent.identity.read
   BotConfigReadScope:
