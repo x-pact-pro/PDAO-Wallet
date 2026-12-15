@@ -988,14 +988,12 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
-      <span className="pdao-entry-network"><i /> WELCOME</span>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <span className="pdao-entry-eyebrow"><span /> CRYPTO, WITHOUT THE CLUTTER</span>
-        <h1 id="wallet-entry-title">Your crypto,<br /><em>made simple.</em></h1>
-        <p>See your assets, manage your wallets, and connect to the apps you use—all in one clear, easy-to-use place.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>You stay in control. Review and approve every transaction.</span></div>
+        <h1 id="wallet-entry-title">Welcome to<br /><em>PDAO Wallet.</em></h1>
+        <p>Sign in, create a wallet, or import an existing wallet.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Review transaction details before approving.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
@@ -1016,12 +1014,10 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <SpatialTesseract />
           <div className="pdao-entry-core-caption">PDAO <i /> WALLET</div>
         </div>
-        <div className="pdao-entry-float float-market"><small>MARKETS</small><b><i /> EXPLORE</b></div>
-        <div className="pdao-entry-float float-vault"><small>YOUR KEYS</small><b><LockKeyhole size={12} /> STAY WITH YOU</b></div>
       </div>
     </section>
     <footer className="pdao-entry-footer">
-      <span><b>PDAO WALLET</b><i /> YOUR ASSETS · YOUR CONTROL</span>
+      <span><b>PDAO WALLET</b></span>
       <span><a href="#help?privacy" onClick={event => { event.preventDefault(); onOpenHelp('privacy') }}>Privacy</a><a href="#help?terms" onClick={event => { event.preventDefault(); onOpenHelp('terms') }}>Terms</a></span>
     </footer>
   </main>
