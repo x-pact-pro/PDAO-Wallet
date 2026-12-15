@@ -1,5 +1,14 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: PDAO Wallet agent identity and bot configuration API protected by Descope JWT audience and scopes.
+Description: PDAO Wallet agent identity and bot configuration API — uses Descope JWT audience, bot-only scopes, and exact client binding.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref:
+      - at: infra/README.md
+        has: Agent gateway architecture, authorization boundaries, and deployment constraints
+        scope: PDAO Wallet agent identity and bot configuration API
 
 Parameters:
   DescopeProjectId:
@@ -7,6 +16,12 @@ Parameters:
     Default: P3LeEm9CWaHUiGrt0hNS1Xglk2Mt
     AllowedPattern: '[A-Za-z0-9]+'
     Description: Public Descope project identifier (not a management key).
+  BotConfigClientId:
+    Type: String
+    MinLength: 1
+    MaxLength: 256
+    AllowedPattern: '^[A-Za-z0-9._:-]+$'
+    Description: Exact OAuth client ID allowed to read or manage bot configuration.
   WalletOrigin:
     Type: String
     Default: https://pdaowallet.com
@@ -107,6 +122,7 @@ Resources:
       Environment:
         Variables:
           BOT_CONFIG_TABLE: !Ref AgentBotConfigTable
+          BOT_CONFIG_CLIENT_ID: !Ref BotConfigClientId
       Code:
         ZipFile: |
           const { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, QueryCommand } = require('@aws-sdk/client-dynamodb');
@@ -210,6 +226,7 @@ Resources:
             }
             const route = path.match(/^\/v1\/bots(?:\/([^/]+)(?:\/settings|\/files(?:\/([^/]+))?)?)?$/);
             if (!route) return reply(404, { error: 'Not found.' });
+            if ((path === '/v1/bots' || path.startsWith('/v1/bots/')) && (!process.env.BOT_CONFIG_CLIENT_ID || claims.azp !== process.env.BOT_CONFIG_CLIENT_ID)) return reply(403, { error: 'Bot settings access is not authorized.' });
             const botId = route[1] ? decodePathValue(route[1]) : null;
             const fileName = route[2] ? decodePathValue(route[2]) : null;
             if (botId === false || (botId !== null && !validId(botId))) return reply(400, { error: 'Invalid bot id.' });

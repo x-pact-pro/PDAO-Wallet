@@ -45,7 +45,7 @@ class QueryCommand extends Command {}
 
 const sandbox = {
   exports: {},
-  process: { env: { BOT_CONFIG_TABLE: 'test-bot-config' } },
+  process: { env: { BOT_CONFIG_TABLE: 'test-bot-config', BOT_CONFIG_CLIENT_ID: 'pdao-bot-client' } },
   Buffer,
   console: { error() {} },
   require(name) {
@@ -55,13 +55,13 @@ const sandbox = {
 }
 vm.runInNewContext(source.join('\n'), sandbox)
 const handler = sandbox.exports.handler
-const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body, headers = { 'content-type': 'application/json' }, queryStringParameters } = {}) => handler({
+const invoke = (method, rawPath, { agent = 'agent-one', azp = 'pdao-bot-client', scope = '', body, headers = { 'content-type': 'application/json' }, queryStringParameters } = {}) => handler({
   rawPath,
   headers,
   body: body === undefined ? undefined : JSON.stringify(body),
   isBase64Encoded: false,
   queryStringParameters,
-  requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, scope } } } },
+  requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, ...(azp === null ? {} : { azp }), scope } } } },
 })
 const json = result => JSON.parse(result.body)
 const validSettings = {
@@ -83,6 +83,8 @@ assert.equal((await handler({ rawPath: '/v1/bots' })).statusCode, 401)
 assert.equal((await invoke('GET', '/v1/agent/identity')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/agent/identity', { scope: 'agent.identity.read' })).statusCode, 200)
 assert.equal((await invoke('GET', '/v1/bots')).statusCode, 403)
+assert.equal((await invoke('GET', '/v1/bots', { azp: 'different-client', scope: 'bots.config.read' })).statusCode, 403)
+assert.equal((await invoke('GET', '/v1/bots', { azp: null, scope: 'bots.config.read' })).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', '/v1/bots/sk_live_12345678/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', `/v1/bots/${'a'.repeat(64)}/settings`, { scope: 'bots.config.read' })).statusCode, 400)
@@ -103,6 +105,9 @@ assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.confi
 response = await invoke('GET', '/v1/bots/main/settings', { scope: 'bots.config.read' })
 assert.equal(response.statusCode, 200)
 assert.deepEqual(JSON.parse(JSON.stringify(json(response).settings)), validSettings)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { azp: 'different-client', scope: 'bots.config.write', body: { name: 'Other client write' } })).statusCode, 403)
+response = await invoke('GET', '/v1/bots/main/settings', { scope: 'bots.config.read' })
+assert.deepEqual(JSON.parse(JSON.stringify(json(response).settings)), validSettings, 'a different OAuth client cannot overwrite bot settings')
 assert.equal((await invoke('GET', '/v1/bots/main/settings', { agent: 'agent-two', scope: 'bots.config.read' })).statusCode, 404)
 assert.equal((await invoke('GET', '/v1/bots', { scope: 'bots.config.read', queryStringParameters: { cursor: 'eyJvd25lciI6Im90aGVyIn0' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.read', body: validSettings })).statusCode, 403)
@@ -181,6 +186,8 @@ for (const [route, scope] of [
 }
 assert.match(template, /DeletionPolicy: Retain\s+UpdateReplacePolicy: Retain\s+Properties:\s+TableName: pdao-wallet-agent-bot-config/)
 assert.match(template, /PointInTimeRecoveryEnabled: true/)
+assert.match(template, /BOT_CONFIG_CLIENT_ID: !Ref BotConfigClientId/)
+assert.ok(template.includes("AllowedPattern: '^[A-Za-z0-9._:-]+$'"), 'bot client ID parameter validates its format')
 assert.match(template, /DeletionProtectionEnabled: true/)
 assert.match(template, /AgentStage:[\s\S]*?DefaultRouteSettings:\s+ThrottlingBurstLimit: 40\s+ThrottlingRateLimit: 20/)
 assert.match(template, /AllowMethods:[\s\S]*?- PUT[\s\S]*?- DELETE/)
