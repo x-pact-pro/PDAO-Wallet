@@ -81,9 +81,8 @@ The API uses API Gateway's native JWT authorizer with the Descope project
 issuer and the exact API Gateway URL as its audience. The identity route
 requires `agent.identity.read`. Bot configuration routes require
 `bots.config.read` or `bots.config.write`; the Lambda checks the scope again
-before accessing data. Bot routes also require the exact `azp` client ID
-configured as `BotConfigClientId`, matching the client-specific Descope
-Permit policy. DynamoDB records are partitioned by the authenticated
+before accessing data. Descope's client-specific Permit policy restricts
+these bot scopes to the approved Inbound App. DynamoDB records are partitioned by the authenticated
 Descope subject, encrypted at rest, protected by point-in-time recovery and
 deletion protection, and retained if the stack is removed.
 
@@ -155,7 +154,7 @@ aws cloudformation deploy \
   --stack-name pdao-wallet-agent-gateway \
   --region us-east-1 \
   --capabilities CAPABILITY_NAMED_IAM \
-  --parameter-overrides WalletOrigin=https://pdaowallet.com BotConfigClientId=<PDAO-Wallet-Inbound-client-ID>
+  --parameter-overrides WalletOrigin=https://pdaowallet.com
 ```
 
 Before deploying, review a CloudFormation change set and confirm it updates
