@@ -120,13 +120,17 @@ const legacyEvents = []
 legacySolana.on('connect', key => legacyEvents.push(['connect', key.toBase58()]))
 legacySolana.on('accountChanged', key => legacyEvents.push(['accountChanged', key?.toBase58() ?? null]))
 legacySolana.on('disconnect', () => legacyEvents.push(['disconnect']))
+const requestsBeforeConnect = messages.length
 const legacyConnect = legacySolana.connect()
+const simultaneousWalletStandardConnect = wallet.features['standard:connect'].connect()
+assert.equal(messages.length, requestsBeforeConnect + 1)
 const legacyConnectRequest = latestRequest('pdao_solana_connect')
 respond(legacyConnectRequest, { address: '11111111111111111111111111111111' })
-const legacyConnected = await legacyConnect
+const [legacyConnected, simultaneousStandardAccount] = await Promise.all([legacyConnect, simultaneousWalletStandardConnect])
 assert.equal(legacySolana.isConnected, true)
 assert.equal(legacySolana.publicKey.toBase58(), legacyConnected.publicKey.toBase58())
 assert.equal(new PublicKey(legacySolana.publicKey).toBase58(), '11111111111111111111111111111111')
+assert.equal(simultaneousStandardAccount.accounts[0].address, legacyConnected.publicKey.toBase58())
 assert.deepEqual(legacyEvents, [['connect', '11111111111111111111111111111111']])
 
 const connectSolana = wallet.features['standard:connect'].connect()

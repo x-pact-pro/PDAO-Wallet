@@ -11,6 +11,7 @@
   const solanaAccounts = [];
   const MAX_SOLANA_TRANSACTION_BYTES = 16 * 1024;
   const MAX_SOLANA_MESSAGE_BYTES = 32 * 1024;
+  let solanaConnectPromise = null;
   let evmAccounts = [];
   const supportedEvmChainIds = new Set(['0x1', '0x2105', '0xa4b1', '0x1237', '0x13b2']);
   let evmChainId = supportedEvmChainIds.has(window.__pdaoInitialEvmChainId)
@@ -70,9 +71,11 @@
       emit('chainChanged', evmChainId);
     } else if (operation.method === 'pdao_solana_connect') {
       if (message.result && typeof message.result.address === 'string') {
+        const wasConnected = solanaAccounts.length > 0;
         const account = makeSolanaAccount(message.result.address);
         solanaAccounts.splice(0, solanaAccounts.length, account);
         notifySolanaAccounts();
+        if (!wasConnected) emitLegacySolana('connect', makeLegacyPublicKey(account));
       }
     } else if (operation.method === 'pdao_solana_disconnect') {
       clearSolanaAccount();
@@ -160,6 +163,23 @@
       emitLegacySolana('accountChanged', null);
       emitLegacySolana('disconnect');
     }
+  }
+  function connectSolanaAccount() {
+    if (solanaAccounts[0]) return Promise.resolve(solanaAccounts[0]);
+    if (solanaConnectPromise) return solanaConnectPromise;
+    const attempt = request('pdao_solana_connect').then((result) => {
+      if (!result || typeof result.address !== 'string') throw new Error('PDAO did not return a Solana account.');
+      if (!solanaAccounts[0]) {
+        const account = makeSolanaAccount(result.address);
+        solanaAccounts.splice(0, solanaAccounts.length, account);
+        notifySolanaAccounts();
+      }
+      return solanaAccounts[0];
+    }).finally(() => {
+      if (solanaConnectPromise === attempt) solanaConnectPromise = null;
+    });
+    solanaConnectPromise = attempt;
+    return attempt;
   }
   function requireSolanaAccount(account) {
     if (!solanaAccounts.some((entry) => entry.address === account?.address)) {
@@ -270,16 +290,8 @@
       if (options?.onlyIfTrusted) {
         throw Object.assign(new Error('PDAO Wallet has not approved this website.'), { code: 4100 });
       }
-      const result = await request('pdao_solana_connect');
-      const account = result && typeof result.address === 'string' ? makeSolanaAccount(result.address) : solanaAccounts[0];
-      if (!account) throw new Error('PDAO did not return a Solana account.');
-      if (!solanaAccounts[0]) {
-        solanaAccounts.splice(0, solanaAccounts.length, account);
-        notifySolanaAccounts();
-      }
-      const key = makeLegacyPublicKey(solanaAccounts[0]);
-      emitLegacySolana('connect', key);
-      return { publicKey: key };
+      const account = await connectSolanaAccount();
+      return { publicKey: makeLegacyPublicKey(account) };
     },
     async disconnect() { clearSolanaAccount(); },
     async signMessage(message) {
@@ -338,11 +350,7 @@
       'standard:connect': { version: '1.0.0', async connect(input = {}) {
         if (input.silent && !solanaAccounts.length) return { accounts: [] };
         if (solanaAccounts.length) return { accounts: solanaAccounts.slice() };
-        const result = await request('pdao_solana_connect');
-        if (!result || typeof result.address !== 'string') throw new Error('PDAO did not return a Solana account.');
-        const account = makeSolanaAccount(result.address);
-        solanaAccounts.splice(0, solanaAccounts.length, account);
-        notifySolanaAccounts();
+        const account = await connectSolanaAccount();
         return { accounts: [account] };
       } },
       'standard:disconnect': { version: '1.0.0', async disconnect() {
