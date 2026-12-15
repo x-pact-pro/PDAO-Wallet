@@ -24,6 +24,10 @@
   align-items: center;
 }
 .swap-toolbar { gap: .75rem; justify-content: space-between; margin-bottom: 1.05rem; }
+/* The trade surface uses backdrop filters that create stacking contexts.
+   Raise the toolbar while its route menu has focus so the menu stays above
+   the swap composer on narrow mobile screens. */
+.workspace-stage-trade .swap-toolbar:focus-within { position: relative; z-index: 20; }
 .swap-modes { gap: 1.15rem; }
 .swap-modes button {
   min-height: 44px;

@@ -33,5 +33,7 @@ describe('TradeTokenPicker customer copy', () => {
     expect(html).toContain('Review risk')
     expect(html).not.toContain('Jupiter')
     expect(html).not.toContain('organicScoreLabel')
+    expect(html).toContain('D6Qn4G…pump')
+    expect(html).toContain('address D6Qn4GGYgrZsJ9WBS4w1rNe7eHjg4pdfkWkkscvXpump')
   })
 })

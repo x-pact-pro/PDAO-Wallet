@@ -22,6 +22,10 @@ function storedFavorites() {
   try { return parseFavoriteTokens(window.localStorage.getItem(FAVORITES_STORAGE_KEY)) } catch { return [] }
 }
 
+function shortAddress(address: string) {
+  return address.length > 14 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address
+}
+
 export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, onClose, title = 'Select token' }: TradeTokenPickerProps) {
   const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -53,7 +57,10 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
     if (!node) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     node.showModal()
-    search.current?.focus({ preventScroll: true })
+    // Keep the native mobile keyboard closed until the user chooses to search.
+    // The close button is first in the dialog, so showModal() gives touch users
+    // a useful initial focus target without covering the token list.
+    if (!window.matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true })
     return () => {
       node.close()
       if (opener?.isConnected) opener.focus({ preventScroll: true })
@@ -153,7 +160,7 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
             <button type="button" className="trade-picker-select" onClick={() => {
               const checked = scopedTradeToken(token, scope)
               if (checked) onSelect(checked)
-            }}>
+            }} aria-label={`${token.symbol}, ${token.name}, ${chainName[token.chain]}${token.verified ? ', verified listing' : ''}${token.riskFlag ? ', review risk' : ''}, address ${token.address}`}>
               <TokenArtwork image={token.image} label={token.symbol} address={token.address} />
               <span className="trade-picker-identity"><strong>{token.symbol}</strong>
                 <span>{token.name} <span aria-hidden="true">·</span> {chainName[token.chain]}
@@ -161,7 +168,7 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
                   {token.recent && <span className="trade-token-badge trade-token-recent">Recently added</span>}
                   {token.riskFlag && <span className="trade-token-badge trade-token-risk">Review risk</span>}
                 </span>
-                <small dir="ltr">{token.address}</small></span>
+                <small dir="ltr" title={token.address} aria-hidden="true">{shortAddress(token.address)}</small></span>
             </button>
             <button className="trade-picker-favorite" type="button" aria-pressed={isFavorite}
               aria-label={`${isFavorite ? 'Remove from favorites' : 'Add to favorites'} ${token.symbol} ${chainName[token.chain]} ${token.address}`}
