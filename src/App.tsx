@@ -988,14 +988,14 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
-      <span className="pdao-entry-network"><i /> ONE WALLET · MANY NETWORKS</span>
+      <span className="pdao-entry-network"><i /> YOUR CRYPTO, YOUR WAY</span>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <span className="pdao-entry-eyebrow"><span /> WELCOME TO PDAO WALLET</span>
-        <h1 id="wallet-entry-title">Your crypto, <em>in one place.</em></h1>
-        <p>Track your tokens, swap across supported networks, and connect to Web3 apps from one wallet.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Your keys stay on your device. Every transaction needs your approval.</span></div>
+        <span className="pdao-entry-eyebrow"><span /> THE WALLET BUILT AROUND YOU</span>
+        <h1 id="wallet-entry-title">Every move, <em>made simpler.</em></h1>
+        <p>See your assets, swap across supported networks, and manage your crypto—all from one easy-to-use wallet.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Your keys stay on your device. Every transaction is yours to approve.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
@@ -1021,7 +1021,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
       </div>
     </section>
     <footer className="pdao-entry-footer">
-      <span><b>PDAO WALLET</b><i /> SELF-CUSTODY ACROSS CHAINS</span>
+      <span><b>PDAO WALLET</b><i /> YOUR ASSETS · YOUR CONTROL</span>
       <span><a href="#help?privacy" onClick={event => { event.preventDefault(); onOpenHelp('privacy') }}>Privacy</a><a href="#help?terms" onClick={event => { event.preventDefault(); onOpenHelp('terms') }}>Terms</a></span>
     </footer>
   </main>
