@@ -7,7 +7,10 @@
   const pending = new Map();
   const listeners = new Map();
   const solanaListeners = new Set();
+  const legacySolanaListeners = new Map();
   const solanaAccounts = [];
+  const MAX_SOLANA_TRANSACTION_BYTES = 16 * 1024;
+  const MAX_SOLANA_MESSAGE_BYTES = 32 * 1024;
   let evmAccounts = [];
   const supportedEvmChainIds = new Set(['0x1', '0x2105', '0xa4b1', '0x1237', '0x13b2']);
   let evmChainId = supportedEvmChainIds.has(window.__pdaoInitialEvmChainId)
@@ -72,8 +75,7 @@
         notifySolanaAccounts();
       }
     } else if (operation.method === 'pdao_solana_disconnect') {
-      solanaAccounts.splice(0, solanaAccounts.length);
-      notifySolanaAccounts();
+      clearSolanaAccount();
     }
     operation.resolve(message.result);
   }
@@ -145,10 +147,186 @@
     const change = { accounts: solanaAccounts.slice() };
     for (const listener of solanaListeners) { try { listener(change); } catch (_) {} }
   }
+  function emitLegacySolana(name, value) {
+    for (const listener of legacySolanaListeners.get(name) || []) {
+      try { listener(value); } catch (_) { /* isolate page listeners */ }
+    }
+  }
+  function clearSolanaAccount() {
+    const wasConnected = solanaAccounts.length > 0;
+    solanaAccounts.splice(0, solanaAccounts.length);
+    notifySolanaAccounts();
+    if (wasConnected) {
+      emitLegacySolana('accountChanged', null);
+      emitLegacySolana('disconnect');
+    }
+  }
   function requireSolanaAccount(account) {
     if (!solanaAccounts.some((entry) => entry.address === account?.address)) {
       throw new Error('Connect this PDAO account to the website first.');
     }
+  }
+  function makeLegacyPublicKey(account) {
+    const key = account.publicKey.slice();
+    Object.defineProperties(key, {
+      toBase58: { value: () => account.address },
+      toString: { value: () => account.address },
+      toJSON: { value: () => account.address },
+      toBytes: { value: () => key.slice() },
+      toBuffer: { value: () => key.slice() },
+      equals: { value(other) {
+        try {
+          const otherBytes = other instanceof Uint8Array
+            ? other
+            : typeof other?.toBytes === 'function' ? other.toBytes() : null;
+          return otherBytes instanceof Uint8Array && key.length === otherBytes.length &&
+            key.every((value, index) => value === otherBytes[index]);
+        } catch (_) { return false; }
+      } },
+    });
+    return key;
+  }
+  async function serializeSolanaTransaction(transaction) {
+    if (!transaction || typeof transaction.serialize !== 'function') {
+      throw new Error('This website supplied an unsupported Solana transaction.');
+    }
+    let serialized;
+    try {
+      serialized = await transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
+    } catch (error) {
+      try { serialized = await transaction.serialize(); }
+      catch (_) { throw error; }
+    }
+    const bytes = new Uint8Array(serialized);
+    if (bytes.length === 0 || bytes.length > MAX_SOLANA_TRANSACTION_BYTES) {
+      throw new Error('This Solana transaction is outside the supported size limit.');
+    }
+    return bytes;
+  }
+  function readShortVec(bytes) {
+    let value = 0;
+    let shift = 0;
+    let offset = 0;
+    while (offset < bytes.length && offset < 3) {
+      const next = bytes[offset++];
+      value |= (next & 0x7f) << shift;
+      if ((next & 0x80) === 0) return { value, offset };
+      shift += 7;
+    }
+    throw new Error('The website returned an invalid Solana transaction.');
+  }
+  function sameBytes(left, right) {
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+  }
+  function applySignedSolanaTransaction(transaction, originalBytes, signedBytes) {
+    const originalCount = readShortVec(originalBytes);
+    const signedCount = readShortVec(signedBytes);
+    if (originalCount.value < 1 || originalCount.value !== signedCount.value) {
+      throw new Error('The signed transaction has an unexpected signer count.');
+    }
+    const signatureBytes = originalCount.value * 64;
+    const signedMessageOffset = signedCount.offset + signatureBytes;
+    if (signedBytes.length < signedMessageOffset) throw new Error('The signed transaction is incomplete.');
+    const originalMessage = originalBytes.subarray(originalCount.offset + signatureBytes);
+    const signedMessage = signedBytes.subarray(signedMessageOffset);
+    if (!sameBytes(originalMessage, signedMessage)) throw new Error('The signed transaction changed the website transaction.');
+
+    const signatures = transaction.signatures;
+    if (!Array.isArray(signatures) || signatures.length !== originalCount.value) {
+      throw new Error('This Solana transaction type cannot receive the signed result safely.');
+    }
+    for (let index = 0; index < signatures.length; index += 1) {
+      const signature = signedBytes.slice(signedCount.offset + index * 64, signedCount.offset + (index + 1) * 64);
+      if (signature.length !== 64) throw new Error('The signed transaction has an invalid signature.');
+      if (signatures[index] && typeof signatures[index] === 'object' && 'signature' in signatures[index]) {
+        signatures[index].signature = signature;
+      } else {
+        signatures[index] = signature;
+      }
+    }
+    return transaction;
+  }
+  async function legacySignTransaction(transaction) {
+    const account = solanaAccounts[0];
+    requireSolanaAccount(account);
+    const originalBytes = await serializeSolanaTransaction(transaction);
+    const result = await request('pdao_solana_sign_transaction', [{
+      account: account.address,
+      transaction: encode64(originalBytes),
+      chain: 'solana:mainnet',
+    }]);
+    if (!result || typeof result.signedTransaction !== 'string') throw new Error('PDAO did not return a signed Solana transaction.');
+    const signedBytes = decode64(result.signedTransaction);
+    return applySignedSolanaTransaction(transaction, originalBytes, signedBytes);
+  }
+  const legacySolanaProvider = {
+    isPDAO: true,
+    isPhantom: false,
+    isSolflare: false,
+    get isConnected() { return solanaAccounts.length > 0; },
+    get publicKey() { return solanaAccounts[0] ? makeLegacyPublicKey(solanaAccounts[0]) : null; },
+    async connect(options = {}) {
+      if (solanaAccounts[0]) return { publicKey: makeLegacyPublicKey(solanaAccounts[0]) };
+      if (options?.onlyIfTrusted) {
+        throw Object.assign(new Error('PDAO Wallet has not approved this website.'), { code: 4100 });
+      }
+      const result = await request('pdao_solana_connect');
+      const account = result && typeof result.address === 'string' ? makeSolanaAccount(result.address) : solanaAccounts[0];
+      if (!account) throw new Error('PDAO did not return a Solana account.');
+      if (!solanaAccounts[0]) {
+        solanaAccounts.splice(0, solanaAccounts.length, account);
+        notifySolanaAccounts();
+      }
+      const key = makeLegacyPublicKey(solanaAccounts[0]);
+      emitLegacySolana('connect', key);
+      return { publicKey: key };
+    },
+    async disconnect() { clearSolanaAccount(); },
+    async signMessage(message) {
+      const account = solanaAccounts[0];
+      requireSolanaAccount(account);
+      if (!(message instanceof Uint8Array) || message.byteLength > MAX_SOLANA_MESSAGE_BYTES) {
+        throw new Error('The website supplied an invalid or oversized message.');
+      }
+      const result = await request('pdao_solana_sign_message', [{ account: account.address, message: encode64(message) }]);
+      const signature = decode64(result.signature);
+      if (signature.length !== 64) throw new Error('PDAO returned an invalid Solana message signature.');
+      return { signature, publicKey: makeLegacyPublicKey(account) };
+    },
+    signTransaction: legacySignTransaction,
+    async signAllTransactions(transactions) {
+      if (!Array.isArray(transactions) || transactions.length === 0 || transactions.length > 10) {
+        throw new Error('PDAO can review between 1 and 10 transactions at a time.');
+      }
+      const signed = [];
+      for (const transaction of transactions) signed.push(await legacySignTransaction(transaction));
+      return signed;
+    },
+    async signAndSendTransaction(transaction) {
+      const account = solanaAccounts[0];
+      requireSolanaAccount(account);
+      const bytes = await serializeSolanaTransaction(transaction);
+      const result = await request('pdao_solana_sign_and_send_transaction', [{
+        account: account.address,
+        transaction: encode64(bytes),
+        chain: 'solana:mainnet',
+      }]);
+      if (!result || typeof result.signature !== 'string') throw new Error('PDAO did not return a Solana transaction signature.');
+      decode58(result.signature);
+      return { signature: result.signature };
+    },
+    on(name, listener) {
+      if (typeof listener !== 'function') return legacySolanaProvider;
+      const group = legacySolanaListeners.get(name) || new Set();
+      group.add(listener); legacySolanaListeners.set(name, group);
+      return legacySolanaProvider;
+    },
+    removeListener(name, listener) { legacySolanaListeners.get(name)?.delete(listener); return legacySolanaProvider; },
+    off(name, listener) { return legacySolanaProvider.removeListener(name, listener); },
+  };
+  window.pdaoSolana = legacySolanaProvider;
+  if (!window.solana) {
+    Object.defineProperty(window, 'solana', { value: legacySolanaProvider, configurable: true, writable: false });
   }
   const wallet = Object.freeze({
     version: '1.0.0',
@@ -159,6 +337,7 @@
     features: {
       'standard:connect': { version: '1.0.0', async connect(input = {}) {
         if (input.silent && !solanaAccounts.length) return { accounts: [] };
+        if (solanaAccounts.length) return { accounts: solanaAccounts.slice() };
         const result = await request('pdao_solana_connect');
         if (!result || typeof result.address !== 'string') throw new Error('PDAO did not return a Solana account.');
         const account = makeSolanaAccount(result.address);
@@ -167,8 +346,7 @@
         return { accounts: [account] };
       } },
       'standard:disconnect': { version: '1.0.0', async disconnect() {
-        solanaAccounts.splice(0, solanaAccounts.length);
-        notifySolanaAccounts();
+        clearSolanaAccount();
       } },
       'standard:events': { version: '1.0.0', on(event, listener) {
         if (event !== 'change' || typeof listener !== 'function') return () => {};
