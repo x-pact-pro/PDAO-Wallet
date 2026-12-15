@@ -37,12 +37,21 @@ describe('PdaoDirectPaymentRouter', function () {
     await expect(factory.deploy(predictedRouter, [])).to.be.revertedWithCustomError(factory, 'InvalidAddress')
   })
 
+  it('rejects an allowlisted token contract as the fee recipient', async function () {
+    const token = await ethers.deployContract('MockERC20')
+    const tokenAddress = await token.getAddress()
+    const factory = await ethers.getContractFactory('PdaoDirectPaymentRouter')
+
+    await expect(factory.deploy(tokenAddress, [tokenAddress]))
+      .to.be.revertedWithCustomError(factory, 'InvalidAddress')
+  })
+
   it('rejects zero, code-free, duplicate, and oversized ERC-20 allowlists at construction', async function () {
     const [, , , other] = await ethers.getSigners()
     const token = await ethers.deployContract('MockERC20')
     const factory = await ethers.getContractFactory('PdaoDirectPaymentRouter')
     await expect(factory.deploy(other.address, [ethers.ZeroAddress])).to.be.revertedWithCustomError(factory, 'UnsupportedToken')
-    await expect(factory.deploy(other.address, [other.address])).to.be.revertedWithCustomError(factory, 'UnsupportedToken')
+    await expect(factory.deploy(other.address, [other.address])).to.be.revertedWithCustomError(factory, 'InvalidAddress')
     await expect(factory.deploy(other.address, [await token.getAddress(), await token.getAddress()]))
       .to.be.revertedWithCustomError(factory, 'UnsupportedToken')
     await expect(factory.deploy(other.address, Array(33).fill(other.address)))
@@ -238,6 +247,23 @@ describe('PdaoDirectPaymentRouter', function () {
     expect(await token.balanceOf(treasury.address)).to.equal(fee)
     expect(await token.balanceOf(payer.address)).to.equal(0n)
     expect(await token.balanceOf(await router.getAddress())).to.equal(0n)
+  })
+
+  it('rejects sending an ERC-20 payment to the token contract itself', async function () {
+    const token = await ethers.deployContract('MockERC20')
+    const tokenAddress = await token.getAddress()
+    const { payer, router, deadline } = await fixture([tokenAddress])
+    const principal = 20_000n
+    const total = principal + 2_000n
+    const orderId = ethers.id('token-contract-as-merchant')
+    await token.mint(payer.address, total)
+    await token.connect(payer).approve(await router.getAddress(), total)
+
+    await expect(router.connect(payer).payToken(tokenAddress, tokenAddress, principal, orderId, deadline))
+      .to.be.revertedWithCustomError(router, 'InvalidAddress')
+    expect(await token.balanceOf(payer.address)).to.equal(total)
+    expect(await token.balanceOf(tokenAddress)).to.equal(0n)
+    expect(await router.paidOrderIds(payer.address, orderId)).to.equal(false)
   })
 
   it('reverts and rolls back fee-on-transfer assets instead of underpaying either recipient', async function () {

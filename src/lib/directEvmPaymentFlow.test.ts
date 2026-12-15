@@ -2,7 +2,7 @@ import { Interface, ZeroAddress, getBytes, parseEther, sha256 } from 'ethers'
 import { describe, expect, it } from 'vitest'
 import {
   DIRECT_EVM_NETWORKS, DIRECT_EVM_ROUTER_ABI, PDAO_EVM_DIRECT_PAYMENT_TREASURY, attachNativePending,
-  createDirectEvmCall, directEvmAvailableNetworks, directEvmFeeFor, directEvmRouterConfig, newDirectEvmPaymentInput,
+  createDirectEvmCall, createDirectEvmTokenCall, directEvmAvailableNetworks, directEvmFeeFor, directEvmRouterConfig, newDirectEvmPaymentInput,
   parseDirectEvmAmount, readDirectEvmPending, saveDirectEvmPending, createDirectEvmPending,
   verifyDirectEvmSettlement, type DirectEvmDeployment, type DirectEvmPaymentReview,
 } from './directEvmPaymentFlow'
@@ -100,6 +100,15 @@ describe('direct EVM merchant payments', () => {
     expect(() => createDirectEvmCall({ ...input, merchant: router }, deployment)).toThrow('different')
     expect(() => createDirectEvmCall({ ...input, network: 'ethereum' }, deployment)).toThrow('does not match')
     expect(() => createDirectEvmCall({ ...input, deadline: 1 }, deployment)).toThrow('expired')
+  })
+
+  it('rejects a token contract as the merchant address before building ERC-20 calldata', () => {
+    const tokenAddress = '0x4444444444444444444444444444444444444444'
+    const token = { symbol: 'USDC', address: tokenAddress, decimals: 6 }
+    const configured = { ...deployment, allowedTokens: [token] }
+    const input = { network: 'base' as const, payer, merchant: tokenAddress, amount: '1', tokenAddress,
+      orderId, deadline: Math.floor(Date.now() / 1000) + 600 }
+    expect(() => createDirectEvmTokenCall(input, configured, token)).toThrow('different from the selected token contract')
   })
 
   it('exposes only receipt-shaped configs for the exact chain and shared treasury', () => {

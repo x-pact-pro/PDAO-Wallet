@@ -303,6 +303,7 @@ export function createDirectEvmTokenCall(input: DirectEvmTokenPaymentInput, depl
   if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) {
     throw new Error('Choose a paying wallet and merchant address that are both different from the PDAO fee address and each other.')
   }
+  if (merchant === tokenAddress) throw new Error('Choose a merchant address different from the selected token contract.')
   const principal = parseDirectEvmTokenAmount(input.amount, token.decimals)
   const fee = directEvmFeeFor(principal)
   if (principal > maxUint256 - fee) throw new Error('The payment amount exceeds the network limit.')

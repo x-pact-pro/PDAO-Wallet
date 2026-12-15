@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
-import { assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
+import { assertEvmFeeRecipientNotPaymentToken, assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
 import { buildPreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
@@ -110,6 +110,7 @@ try {
     readEvmFeeRecipient(feeRecipientPath),
     readExistingEvmDeploymentReceipts(outputDir, Object.values(chains).map(({ chainId }) => chainId)),
   )
+  assertEvmFeeRecipientNotPaymentToken(feeRecipient, paymentTokens)
   console.log(`Shared PDAO fee recipient for every EVM network: ${feeRecipient}`)
   const typedRecipient = await ask('Type the full shared fee-recipient address to confirm: ')
   if (getAddress(typedRecipient) !== feeRecipient) throw new Error('Fee-recipient confirmation did not match; no transaction was sent.')

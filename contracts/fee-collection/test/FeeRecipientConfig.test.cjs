@@ -3,9 +3,10 @@ const { expect } = require('chai')
 describe('shared EVM fee-recipient configuration', function () {
   let parseEvmFeeRecipientConfig
   let assertSharedEvmFeeRecipient
+  let assertEvmFeeRecipientNotPaymentToken
 
   before(async function () {
-    ({ parseEvmFeeRecipientConfig, assertSharedEvmFeeRecipient } = await import('../scripts/fee-recipient.mjs'))
+    ({ parseEvmFeeRecipientConfig, assertSharedEvmFeeRecipient, assertEvmFeeRecipientNotPaymentToken } = await import('../scripts/fee-recipient.mjs'))
   })
 
   it('normalizes the one configured address for every supported EVM chain', function () {
@@ -45,5 +46,13 @@ describe('shared EVM fee-recipient configuration', function () {
     expect(() => assertSharedEvmFeeRecipient(recipient, [
       { chainId: 1, feeRecipient: '0x000000000000000000000000000000000000bEEF' },
     ])).to.throw('differs from the existing deployment receipt on chain 1')
+  })
+
+  it('rejects a shared fee recipient that is also an allowlisted token contract', function () {
+    const recipient = '0x000000000000000000000000000000000000dEaD'
+    const token = '0x000000000000000000000000000000000000aaaa'
+    expect(assertEvmFeeRecipientNotPaymentToken(recipient, [token])).to.equal(recipient)
+    expect(() => assertEvmFeeRecipientNotPaymentToken(token, [token]))
+      .to.throw('cannot be an allowlisted payment-token contract')
   })
 })

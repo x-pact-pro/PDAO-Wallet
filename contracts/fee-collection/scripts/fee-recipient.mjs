@@ -65,3 +65,17 @@ export function assertSharedEvmFeeRecipient(recipient, receipts) {
   }
   return expected
 }
+
+export function assertEvmFeeRecipientNotPaymentToken(recipient, paymentTokens) {
+  const expected = parseEvmFeeRecipientConfig({ schema: 'pdao-fee-recipient/v1', evmFeeRecipient: recipient })
+  if (!Array.isArray(paymentTokens)) throw new Error('The EVM payment-token allowlist is invalid.')
+  for (const token of paymentTokens) {
+    let normalized
+    try { normalized = getAddress(token) }
+    catch { throw new Error('The EVM payment-token allowlist contains an invalid address.') }
+    if (normalized === expected) {
+      throw new Error('The EVM fee recipient cannot be an allowlisted payment-token contract.')
+    }
+  }
+  return expected
+}

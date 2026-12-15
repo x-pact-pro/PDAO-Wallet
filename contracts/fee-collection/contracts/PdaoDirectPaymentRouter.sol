@@ -60,6 +60,7 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
         for (uint256 i; i < MAX_ALLOWED_TOKENS; ++i) {
             if (i == paymentTokens_.length) break;
             address token = paymentTokens_[i];
+            if (token == feeRecipient_) revert InvalidAddress();
             if (token == address(0) || token.code.length == 0 || isPaymentToken[token]) revert UnsupportedToken();
             isPaymentToken[token] = true;
             paymentTokens.push(token);
@@ -108,6 +109,7 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
         uint64 deadline
     ) external nonReentrant returns (uint256 pdaoFee) {
         _validate(merchant, merchantPrincipal, orderId, deadline);
+        if (merchant == address(token)) revert InvalidAddress();
         if (!isPaymentToken[address(token)]) revert UnsupportedToken();
         pdaoFee = feeFor(merchantPrincipal);
         if (merchantPrincipal > type(uint256).max - pdaoFee) revert AmountOverflow();
