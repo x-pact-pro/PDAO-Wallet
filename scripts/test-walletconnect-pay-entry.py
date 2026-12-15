@@ -197,7 +197,7 @@ for await (const line of createInterface({input:process.stdin})) {
             page.set_default_timeout(60000)
             expect.set_options(timeout=60000)
             page.goto(origin, wait_until='commit')
-            page.get_by_role('button', name='Explore privately without sign-in').click()
+            page.get_by_role('button', name='Continue without signing in').click()
             panel = enter(page)
             expect(panel.get_by_role('button', name='Create a PDAO wallet')).to_be_visible()
             assert not options and not approvals and not submits
@@ -269,7 +269,7 @@ for await (const line of createInterface({input:process.stdin})) {
                 expect(panel.get_by_text('Payment outcome is unknown.', exact=False)).to_be_visible()
             assert submits == [payment] and not statuses
             page.reload(wait_until='commit')
-            guest = page.get_by_role('button', name='Explore privately without sign-in')
+            guest = page.get_by_role('button', name='Continue without signing in')
             guest.or_(page.get_by_role('button', name='Open navigation')).first.wait_for(state='visible')
             if guest.is_visible():
                 guest.click()

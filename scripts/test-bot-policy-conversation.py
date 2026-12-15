@@ -101,7 +101,7 @@ with serve_build() as origin, sync_playwright() as playwright:
     page = context.new_page()
     expect.set_options(timeout=20000)
     page.goto(origin, wait_until='domcontentloaded', timeout=60000)
-    page.get_by_role('button', name='Explore privately without sign-in').click()
+    page.get_by_role('button', name='Continue without signing in').click()
     page.locator('#wallet-navigation').get_by_role('button', name='Bots', exact=True).click()
     expect(page).to_have_url(origin + '/#bots')
     assistant = page.get_by_role('region', name='Trading assistant', exact=True)

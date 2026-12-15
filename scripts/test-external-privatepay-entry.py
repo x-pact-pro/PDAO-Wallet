@@ -172,7 +172,7 @@ def navigate(page, name):
 
 def enter_guest(page):
     page.goto(ORIGIN + '/', wait_until='domcontentloaded')
-    guest = page.get_by_role('button', name='Explore privately without sign-in')
+    guest = page.get_by_role('button', name='Continue without signing in')
     menu = page.get_by_role('button', name='Open navigation', exact=True)
     guest.or_(menu).first.wait_for(state='visible')
     if guest.is_visible():

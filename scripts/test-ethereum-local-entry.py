@@ -162,7 +162,7 @@ def guests(browser, install=False):
     page.on('pageerror', lambda error: page_errors.append(str(error)[:110]))
     page.set_default_timeout(60000)
     page.goto(origin, wait_until='commit')
-    button(page, 'Explore privately without sign-in').click()
+    button(page, 'Continue without signing in').click()
     return ctx, page
 
 

@@ -86,7 +86,7 @@ with sync_playwright() as pw:
             tx.onerror = () => reject(tx.error);
           };
         })""", owner)
-        page.get_by_role("button", name="Explore privately without sign-in").click()
+        page.get_by_role("button", name="Continue without signing in").click()
         ledger = page.get_by_role("region", name="Balances by network")
         more = ledger.get_by_role("button", name="Load more Ethereum tokens")
         expect(more).to_be_enabled()

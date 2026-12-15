@@ -233,7 +233,7 @@ def run(dist, output, gateway=None, extension=False):
                 assert page.evaluate('chrome.runtime.id') == extension_id
                 report['installedExtensionId'] = extension_id
             if not authenticated:
-                page.get_by_role('button', name='Explore privately without sign-in').click()
+                page.get_by_role('button', name='Continue without signing in').click()
             page.get_by_role('button', name='Choose a connection').click()
             page.get_by_role('button', name=re.compile('QA Solana.*Detected')).click()
             expect(page.get_by_role('heading', name='Connected accounts')).to_be_visible()

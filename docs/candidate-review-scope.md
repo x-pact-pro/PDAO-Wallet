@@ -39,7 +39,7 @@ Use the candidate's `release-manifest.json` as the source-build identity, then r
 
 ## User acceptance and endpoint ownership
 
-**Founder web entry.** Open `https://pdaowallet.com/#trade` and choose **Explore privately without sign-in**. On 23 November 2026 at 23:57 UTC, all 115 files checked on the d2 default origin matched job 137's `web.zip` (SHA-256 `7747b4d23216087840a06fc366980592d0255e53b46d6678e8e99af1a679f152`). The apex and `www.pdaowallet.com` each served matching HTML, runtime config and main entry `assets/index-BvIaDaYA.js` (SHA-256 `182617b63f800fd41f86fa3110fbd72d52c64c85e1853163546c6d990270c7bc`).
+**Founder web entry.** Open `https://pdaowallet.com/#trade` and choose **Continue without signing in**. On 23 November 2026 at 23:57 UTC, all 115 files checked on the d2 default origin matched job 137's `web.zip` (SHA-256 `7747b4d23216087840a06fc366980592d0255e53b46d6678e8e99af1a679f152`). The apex and `www.pdaowallet.com` each served matching HTML, runtime config and main entry `assets/index-BvIaDaYA.js` (SHA-256 `182617b63f800fd41f86fa3110fbd72d52c64c85e1853163546c6d990270c7bc`).
 
 On the apex, fresh Chrome guests at 320, 390 and 1366 px previewed 0.005 SOL into both USDC and PDAO. All six estimates matched their Jupiter responses, which contained no taker or transaction. Opening and cancelling Create and Restore preserved the pair and amount in all twelve checks. These sessions ended before wallet connection, signing or submission.
 

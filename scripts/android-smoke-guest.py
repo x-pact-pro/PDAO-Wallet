@@ -17,7 +17,7 @@ def bounds(node):
 
 def guest_bounds(tree):
     package = sys.argv[1] if len(sys.argv) > 1 else "com.pdaowallet"
-    label = "Explore privately without sign-in"
+    label = "Continue without signing in"
     candidates = {}
     for view in tree.iter("node"):
         if (view.get("package") != package or view.get("class") != "android.webkit.WebView"

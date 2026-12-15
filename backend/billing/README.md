@@ -15,7 +15,7 @@ From the wallet root with Node.js 24.23.0 and the installed lockfile dependencie
 PDAO_BILLING_SIMULATION=1 node scripts/billing-simulation.mjs
 ```
 
-Open `http://127.0.0.1:5174`, choose **Explore privately without sign-in**, open
+Open `http://127.0.0.1:5174`, choose **Continue without signing in**, open
 **Ask PDAO** or **Bots → Policy**, then open **Plans and usage**. The panel says
 **Local billing SIMULATION**. Choose test account A or B. Select an offer to
 preview its exact test USDC price, period, included units, allowance and reset.

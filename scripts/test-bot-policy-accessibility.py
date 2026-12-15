@@ -62,7 +62,7 @@ def check(browser, origin, width, evidence):
     read_policy = lambda: page.evaluate("key => JSON.parse(localStorage.getItem(key))", key)
     try:
         page.goto(origin, wait_until="commit", timeout=90_000)
-        page.get_by_role("button", name="Explore privately without sign-in").click(timeout=90_000)
+        page.get_by_role("button", name="Continue without signing in").click(timeout=90_000)
         open_section("Bots")
         expect(page).to_have_url(origin + "/#bots")
         tabs = page.get_by_role("tablist", name="Bot workspace")
