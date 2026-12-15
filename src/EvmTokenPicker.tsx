@@ -44,7 +44,9 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
     const node = dialog.current
     if (!node || node.open) return
     node.showModal()
-    search.current?.focus({ preventScroll: true })
+    // Keep the native touch keyboard closed until the user chooses to search.
+    // The close button is first in the dialog and receives the initial focus.
+    if (!window.matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true })
     return () => {
       if (node.open) node.close()
     }
@@ -71,6 +73,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
     <button type="button" className="lifi-token-trigger" disabled={disabled}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined}
       aria-labelledby={`${selectionId}-label ${selectionId}`}
+      title={token ? `Token contract: ${token.address}` : network}
       onClick={() => { setQuery(''); setOpen(true) }}>
       <TokenArtwork image={token?.logoURI} label={token?.symbol ?? '?'} address={token?.address ?? EVM_NATIVE_TOKEN_ADDRESS} />
       <span id={selectionId} className="lifi-token-trigger-copy">
@@ -110,12 +113,13 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
       {query.trim() && <ul className="evm-token-results" aria-label={`Token results on ${network}`}>
         {matches.map(candidate => <li key={`${candidate.chainId}:${candidate.address.toLowerCase()}`}>
           <button type="button" className="evm-token-result"
-            onClick={() => choose(candidate)}>
+            onClick={() => choose(candidate)}
+            aria-label={`${candidate.symbol}, ${candidate.name}, ${network}${candidate.verificationStatus === 'verified' ? ', verified by LI.FI' : candidate.verificationStatus === 'unverified' ? ', unverified' : ''}, address ${candidate.address}`}>
             <TokenArtwork image={candidate.logoURI} label={candidate.symbol} address={candidate.address} />
             <span className="evm-token-result-copy">
               <strong>{candidate.symbol}</strong>
               <span>{candidate.name}</span>
-              <small dir="ltr">{candidate.address}</small>
+              <small dir="ltr" title={candidate.address} aria-hidden="true">{shortAddress(candidate.address)}</small>
             </span>
             <span className="evm-token-status-badges">
               <VerificationMark status={candidate.verificationStatus} />
