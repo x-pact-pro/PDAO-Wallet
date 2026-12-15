@@ -121,7 +121,8 @@ test('failure diagnostics distinguish an unmounted document and visible guest UI
   const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
   const document = {
     readyState: 'complete', visibilityState: 'visible',
-    querySelector: () => null, getElementById: () => ({ childElementCount: 0 }),
+    querySelector: () => null,
+    getElementById: () => ({ childElementCount: 0 }),
   }
   const globals = {
     document, location: { origin: 'https://localhost', pathname: '/', hash: '#unrecognized-private-content' },
@@ -132,7 +133,9 @@ test('failure diagnostics distinguish an unmounted document and visible guest UI
     bundled: true, route: 'other', state: 'complete', visible: true, android: true,
     configLoaded: true, mounted: false, welcome: false, guestButton: false, guestButtonVisible: false,
   })
-  document.querySelector = () => ({ querySelector: () => button })
+  document.querySelector = selector => selector === '.welcome-screen'
+    ? { querySelector: nested => nested === 'button.pdao-entry-guest' ? button : null }
+    : null
   document.getElementById = () => ({ childElementCount: 2 })
   globals.location.hash = ''
   assert.deepEqual(read(), {

@@ -496,7 +496,7 @@ async function connectInspector(url, timeout = 5000) {
 // Keep diagnostics independent of the gesture. Report only fixed state flags.
 export function guestViewState() {
   const welcome = document.querySelector('.welcome-screen')
-  const button = welcome?.querySelector('button.wallet-entry-guest')
+  const button = welcome?.querySelector('button.pdao-entry-guest')
   const rect = button?.getBoundingClientRect()
   return {
     bundled: location.origin === 'https://localhost' && ['/', '/index.html'].includes(location.pathname),
