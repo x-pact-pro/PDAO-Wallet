@@ -19,10 +19,10 @@ function shortAddress(address: string) {
 }
 
 function VerificationMark({ status }: { status?: LifiEvmToken['verificationStatus'] }) {
-  if (status === 'verified') return <span className="evm-token-verified" aria-label="Verified by LI.FI" title="Verified by LI.FI">
-    <BadgeCheck size={15} aria-hidden="true" /> Verified
+  if (status === 'verified') return <span className="evm-token-verified" aria-label="Listed token" title="Listed token">
+    <BadgeCheck size={15} aria-hidden="true" /> Listed
   </span>
-  if (status === 'unverified') return <span className="evm-token-unverified">Unverified</span>
+  if (status === 'unverified') return <span className="evm-token-unverified">Check address</span>
   return null
 }
 
@@ -92,7 +92,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <p className="evm-token-help" id={helpId}>Search the supported LI.FI token list by name, symbol, or contract address. Logos and verification labels come from LI.FI and are not issuer endorsements.</p>
+      <p className="evm-token-help" id={helpId}>Search tokens by name, symbol, or contract address. Names and logos help identify tokens; a listing is not an issuer endorsement. Check the network and full contract address before trading.</p>
       <search className="evm-token-search">
         <label htmlFor={searchId}>Find a token</label>
         <div className="evm-token-search-control">
@@ -114,7 +114,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
         {matches.map(candidate => <li key={`${candidate.chainId}:${candidate.address.toLowerCase()}`}>
           <button type="button" className="evm-token-result"
             onClick={() => choose(candidate)}
-            aria-label={`${candidate.symbol}, ${candidate.name}, ${network}${candidate.verificationStatus === 'verified' ? ', verified by LI.FI' : candidate.verificationStatus === 'unverified' ? ', unverified' : ''}, address ${candidate.address}`}>
+            aria-label={`${candidate.symbol}, ${candidate.name}, ${network}${candidate.verificationStatus === 'verified' ? ', listed token' : candidate.verificationStatus === 'unverified' ? ', check the full contract address' : ''}, address ${candidate.address}`}>
             <TokenArtwork image={candidate.logoURI} label={candidate.symbol} address={candidate.address} />
             <span className="evm-token-result-copy">
               <strong>{candidate.symbol}</strong>

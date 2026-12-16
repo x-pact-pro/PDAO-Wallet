@@ -218,7 +218,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
           setFromTokenAddress(initialPair.pay.address)
           setToTokenAddress(initialPair.receive.address)
           setError(!fromSupported(initialPair.pay.address) || !toSupported(initialPair.receive.address)
-            ? 'The selected EVM pair is not fully available in the verified LI.FI token lists. Choose verified tokens shown below before requesting a quote.'
+            ? 'That token pair is not available for a quote on both networks. Choose tokens marked “Listed” for each side. The requested pair has not been replaced.'
             : '')
         } else {
           setFromTokenAddress(current => current && fromSupported(current)
@@ -227,7 +227,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
             ? current : combined[toChainId]?.[0]?.address ?? '')
         }
       })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Could not load verified EVM tokens.') })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Could not load token information for those networks.') })
     return () => { active = false }
   }, [fromChainId, toChainId, chains, initialPair?.pay.address, initialPair?.receive.address])
 
@@ -675,8 +675,8 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     } finally { setBusy(false) }
   }
 
-  return <section className="card-surface lifi-evm-desk" aria-label="LI.FI multi-chain EVM trading">
-    <header className="eth-swap-heading"><h2>Multi-chain EVM trade</h2><p>Swap or bridge across supported EVM Mainnets, with wallet approval on the source chain.</p></header>
+  return <section className="card-surface lifi-evm-desk" aria-label="Swap or bridge across networks">
+    <header className="eth-swap-heading"><h2>Swap or bridge</h2><p>Move tokens between supported networks. Review the route, minimum receive, and fees before approving.</p></header>
     {chainError && <p role="alert" className="form-error">{chainError}</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="lifi-form-grid">
@@ -693,17 +693,17 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         tokens={tokens[toChainId] ?? []} disabled={busy || executionPending}
         onSelect={token => { clearReview(); setToTokenAddress(token.address) }} />
       {initialPair && (!fromToken || !toToken) && <p className="lifi-pair-warning" role="status">
-        Selected pair {initialPair.pay.symbol} → {initialPair.receive.symbol} could not be matched to the verified LI.FI list. Select a listed token for each side; the requested pair was not silently replaced.
+        The requested pair {initialPair.pay.symbol} → {initialPair.receive.symbol} is not available on both selected networks. Choose a listed token for each side; the requested pair has not been replaced.
       </p>}
       <label>Amount<input disabled={busy || executionPending} inputMode="decimal" autoComplete="off" value={amount} onChange={event => { clearReview(); setAmount(event.target.value) }} placeholder="0.0" /></label>
-      <label>Slippage tolerance (%)<input disabled={busy || executionPending} inputMode="decimal" value={slippage} onChange={event => { clearReview(); setSlippage(event.target.value) }} /></label>
+      <label>Maximum price change (%)<input disabled={busy || executionPending} inputMode="decimal" value={slippage} onChange={event => { clearReview(); setSlippage(event.target.value) }} /></label>
       <label className="lifi-wallet-select">Paying wallet<select disabled={busy || executionPending} value={walletId} onChange={event => { clearReview(); setWalletId(event.target.value) }}>
-        <option value="">Select EVM wallet</option>
+        <option value="">Select wallet</option>
         {wallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name} · {wallet.address}</option>)}
       </select></label>
     </div>
     {selected?.external && !walletIsOnSource && fromChain && <p role="status">Switch the connected wallet to {fromChain.name}. This form will not switch networks or sign on another chain.</p>}
-    {!selected && <div className="lifi-wallet-actions"><button type="button" className="button-secondary" onClick={onOpenWallets}>Connect an EVM wallet</button>
+    {!selected && <div className="lifi-wallet-actions"><button type="button" className="button-secondary" onClick={onOpenWallets}>Connect wallet</button>
       <LocalWalletSetup compact={wallets.length > 0} onConnect={wallets.length ? undefined : onOpenWallets} onSaved={record => {
         setWalletRecords(rows => [...rows.filter(row => row.id !== record.id), record])
         setWalletId(`local:${record.id}`)
@@ -714,7 +714,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
           : !isAuthenticated ? 'Sign in to review route'
           : !selected ? 'Connect EVM wallet'
             : !fromChain || !toChain ? (chainError || 'Loading supported networks…')
-              : !fromToken || !toToken ? 'Choose verified tokens'
+            : !fromToken || !toToken ? 'Choose listed tokens'
                 : !fromAmount ? 'Enter amount to review'
                   : !walletIsOnSource && fromChain ? `Switch to ${fromChain.name} to review`
                     : 'Review route'}
@@ -739,9 +739,9 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         <dt>Estimated receive</dt><dd>{humanAmount(quote.estimate.toAmount, toToken)} {toToken.symbol} on {toChain?.name}</dd>
         <dt>Minimum receive</dt><dd>{humanAmount(quote.estimate.toAmountMin, toToken)} {toToken.symbol}</dd>
         <dt>Route</dt><dd>{quote.tool}</dd>
-        <dt>Maximum source gas</dt><dd>{sourceGasFee || '—'} {fromChain?.nativeToken.symbol}</dd>
+        <dt>Maximum network fee</dt><dd>{sourceGasFee || '—'} {fromChain?.nativeToken.symbol}</dd>
         <dt>Estimated network fees</dt><dd>{quote.estimate.gasCosts?.map(cost => `${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'See maximum source gas'}</dd>
-        <dt>Provider fees</dt><dd>{quote.estimate.feeCosts?.map(cost => `${cost.name}: ${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'None listed'}</dd>
+        <dt>Service fees</dt><dd>{quote.estimate.feeCosts?.map(cost => `${cost.name}: ${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'None listed'}</dd>
       </dl>
       {fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase() && <p>Token approval is limited to the quoted amount and spender.</p>}
       {needsApproval && !approvalHash
@@ -763,6 +763,6 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
       {transactionHash && fromChain?.metamask.blockExplorerUrls[0] && <a href={`${fromChain.metamask.blockExplorerUrls[0].replace(/\/$/, '')}/tx/${transactionHash}`} target="_blank" rel="noreferrer">View source transaction</a>}
     </section>}
     {status && !transactionHash && <p role="status">{status}</p>}
-    <p className="lifi-trust-note">Quotes and verified token lists come from LI.FI. The connected wallet signs the source-chain transaction. Marketplace service lookups and Solana USDC payments are separate from trading.</p>
+    <p className="lifi-trust-note">Names and logos help identify tokens; they do not confirm issuer approval. Check the selected networks, contract addresses, route, amount, minimum receive, and fees in your wallet before signing.</p>
   </section>
 }
