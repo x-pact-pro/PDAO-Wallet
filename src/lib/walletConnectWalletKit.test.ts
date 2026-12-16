@@ -27,7 +27,7 @@ describe('inbound WalletConnect permissions', () => {
     expect(() => buildPdaoWalletKitNamespaces({
       requiredNamespaces: { eip155: { chains: ['eip155:1'], methods: ['eth_sign'], events: [] } },
       optionalNamespaces: {},
-    }, { evmAddress: evm })).toThrow('unsupported wallet action (eth_sign)')
+    }, { evmAddress: evm })).toThrow('action that this wallet cannot support')
   })
 
   it('grants EVM transaction requests only when they are explicitly requested by the app', () => {
@@ -44,7 +44,7 @@ describe('inbound WalletConnect permissions', () => {
     expect(() => buildPdaoWalletKitNamespaces({
       requiredNamespaces: { eip155: { chains: ['eip155:11155111'], methods: ['eth_accounts'], events: [] } },
       optionalNamespaces: {},
-    }, { evmAddress: evm })).toThrow('unsupported network (eip155:11155111)')
+    }, { evmAddress: evm })).toThrow('network that this wallet cannot use')
   })
 
   it('requires an explicit chain instead of silently sharing Ethereum mainnet', () => {
@@ -60,7 +60,7 @@ describe('inbound WalletConnect permissions', () => {
         chains: [PDAO_WALLETKIT_CHAINS.solana], methods: ['solana_signMessage'], events: ['accountsChanged'],
       } },
       optionalNamespaces: {},
-    }, { solanaAddress: solana })).toThrow('unsupported Solana action (solana_signMessage)')
+    }, { solanaAddress: solana })).toThrow('Solana action that this wallet cannot support')
   })
 
   it('refuses signing scopes when the selected local wallet is missing', () => {
@@ -112,7 +112,7 @@ describe('inbound WalletConnect permissions', () => {
     expect(walletKitRequestDetails({ method: 'personal_sign', params: ['hello', evm] })).toEqual({
       method: 'personal_sign', params: ['hello', evm],
     })
-    expect(() => walletKitRequestDetails({ method: 'wallet_addEthereumChain', params: [{}] })).toThrow('does not support')
+    expect(() => walletKitRequestDetails({ method: 'wallet_addEthereumChain', params: [{}] })).toThrow('does not support one of the actions')
     expect(() => walletKitRequestDetails({ method: 'personal_sign', params: Array(11).fill('x') })).toThrow('invalid wallet request')
   })
 })

@@ -32,8 +32,8 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'Get started',
-  'Choose how to access your wallet.',
+  'Access your wallet',
+  'Sign in or choose a wallet action.',
 ]) {
   if (!customerWelcome.includes(message)) throw new Error(`Missing customer welcome message: ${message}`)
 }

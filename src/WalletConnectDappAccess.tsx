@@ -7,6 +7,7 @@ import type { WalletRecord } from './lib/walletVault'
 import { walletConnectApprovalKey, resolveWalletConnectApproval, type PendingWalletConnectApproval } from './lib/walletConnectApprovalQueue'
 import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/walletConnectMessage'
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
+import { displayWalletKitActions, displayWalletKitNetworks } from './lib/walletConnectPermissionCopy'
 import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import {
   isWalletConnectSessionTopicRetired, parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, pruneWalletConnectTransactionJournal,
@@ -306,7 +307,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const unlockAndEnable = async () => {
     setError(''); setStatus('')
     try {
-      if (!selected || !configuredProject) throw new Error('Choose an EVM wallet and confirm WalletConnect is configured for this release.')
+      if (!selected || !configuredProject) throw new Error('Choose an EVM wallet. App connections are unavailable in this version.')
       if (!walletUnlocked) {
         if (!passphrase) throw new Error('Enter this wallet’s passphrase to unlock its encrypted session store.')
         const { unlockWallet } = await import('./lib/walletVault')
@@ -350,7 +351,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       if (!kit || kitWalletId !== walletId) throw new Error('Unlock the selected EVM wallet before connecting an app.')
       const { isWalletSessionUnlocked } = await import('./lib/walletVault')
       if (!isWalletSessionUnlocked(walletId)) throw new Error('Unlock this wallet again before connecting an app.')
-      if (!/^wc:[a-f0-9]{64}@2\?/.test(pairingUri.trim())) throw new Error('Paste a WalletConnect app link to continue.')
+      if (!/^wc:[a-f0-9]{64}@2\?/.test(pairingUri.trim())) throw new Error('Paste a valid connection link from the app or website.')
       await kit.pair({ uri: pairingUri.trim() })
       setPairingUri('')
       setStatus('Connection request received. Review the app and requested access before approving it.')
@@ -467,11 +468,11 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
           </button>
         </form>
         {kit && kitWalletId === walletId && <form className="wc-dapp-pair" onSubmit={event => { event.preventDefault(); void pair() }}>
-          <label>WalletConnect app link<input value={pairingUri} maxLength={1024} autoComplete="off" spellCheck={false} placeholder="Paste a link copied from the app’s Connect Wallet screen" onChange={event => setPairingUri(event.target.value)} /></label>
+          <label>App or website link<input value={pairingUri} maxLength={1024} autoComplete="off" spellCheck={false} placeholder="Paste the connection link from the app or website" onChange={event => setPairingUri(event.target.value)} /></label>
           <button type="submit" className="button-primary" disabled={!pairingUri.trim()}><Link2 size={15} /> Connect app</button>
         </form>}
         {Object.values(sessions).map(session => <article className="wc-dapp-session" key={session.topic}>
-          <span><ShieldCheck size={17} /><b>{session.name}</b><small>{session.url || 'Website address not provided'} · {session.chains.join(', ') || 'Network not listed'}</small></span>
+          <span><ShieldCheck size={17} /><b>{session.name}</b><small>{session.url || 'Website address not provided'} · {displayWalletKitNetworks(session.chains)}</small></span>
           <button type="button" className="button-secondary" onClick={() => void disconnect(session.topic)}><Unplug size={14} /> Disconnect</button>
         </article>)}
       </>}
@@ -487,13 +488,13 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <p>This connection can read the selected address and request signatures or transactions. Every request is reviewed separately and needs your approval.</p>
       <div className="wc-dapp-permissions">
         <b>Required access</b>
-        <span>{Object.entries(pendingProposal.params.requiredNamespaces).map(([name, scope]) => `${name}: ${(scope.chains ?? []).join(', ') || 'network not specified'}`).join(' · ') || 'No required access'}</span>
-        <span>{Object.values(pendingProposal.params.requiredNamespaces).flatMap(scope => scope.methods).join(', ') || 'None'}</span>
+        <span>Networks: {displayWalletKitNetworks(Object.values(pendingProposal.params.requiredNamespaces).flatMap(scope => scope.chains ?? []))}</span>
+        <span>Actions: {displayWalletKitActions(Object.values(pendingProposal.params.requiredNamespaces).flatMap(scope => scope.methods ?? []))}</span>
         {listPdaoWalletKitOptionalScopes(pendingProposal).length > 0 && <>
           <b>Optional access (off unless selected)</b>
           {listPdaoWalletKitOptionalScopes(pendingProposal).map(scope => <label className="wc-dapp-optional" key={scope.key}>
             <input type="checkbox" disabled={!scope.supported} checked={selectedOptionalScopes.includes(scope.key)} onChange={event => setSelectedOptionalScopes(current => event.target.checked ? [...current, scope.key] : current.filter(key => key !== scope.key))} />
-            <span>{scope.key}: {scope.chains.join(', ') || 'requested networks'} · {scope.methods.join(', ') || 'no actions'}{!scope.supported ? ' · unavailable' : ''}</span>
+            <span>{displayWalletKitNetworks(scope.chains)} · {displayWalletKitActions(scope.methods)}{!scope.supported ? ' · Unavailable on this wallet' : ''}</span>
           </label>)}
         </>}
       </div>
