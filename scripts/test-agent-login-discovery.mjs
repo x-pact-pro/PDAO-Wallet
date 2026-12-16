@@ -22,7 +22,7 @@ const expected = new Map([
     organization: { name: 'PDAO Wallet', domain: 'pdaowallet.com' },
     web: {},
   }],
-  ['oauth-protected-resource', {
+  ['oauth-protected-resource.json', {
     resource: 'https://pdaowallet.com',
     authorization_servers: ['https://api.descope.com/v1/apps/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt'],
   }],
@@ -37,7 +37,10 @@ for (const [name, value] of expected) {
 for (const name of expected.keys()) {
   assert.ok(amplifyConfig.includes(`- '.well-known/${name}'`), `Amplify must retain .well-known/${name} in the deployment artifact`)
 }
-assert.ok(hostingHeaders.includes("pattern: '/.well-known/oauth-protected-resource'"), 'Amplify must serve OAuth resource metadata at its required path')
-assert.ok(hostingHeaders.includes("value: 'application/json; charset=utf-8'"), 'OAuth resource metadata must have an application/json content type')
+const oauthRoute = '/.well-known/oauth-protected-resource /.well-known/oauth-protected-resource.json 200'
+const redirects = await readFile(resolve(root, '../public/_redirects'), 'utf8')
+assert.ok(redirects.split(/\r?\n/).includes(oauthRoute), 'The exact OAuth metadata path must rewrite to its JSON asset before the SPA fallback')
+assert.ok(redirects.indexOf(oauthRoute) < redirects.indexOf('/* /index.html 200'), 'OAuth metadata rewrite must precede the SPA fallback')
+assert.ok(!hostingHeaders.includes("pattern: '/.well-known/oauth-protected-resource'"), 'Content-Type must come from the JSON asset, not a hosting header override')
 
 console.log(`Descope Agent Login discovery ${mode === '--dist' ? 'build ' : ''}checks passed`)

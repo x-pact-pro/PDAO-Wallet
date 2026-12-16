@@ -24,6 +24,11 @@ BRANCH = "main"
 DOMAIN_HOSTS = ("https://pdaowallet.com", "https://www.pdaowallet.com")
 POLL_SECONDS = 15
 JOB_TIMEOUT_SECONDS = 30 * 60
+PUBLIC_DISCOVERY_FILES = (
+    (".well-known/poppy.json", ".well-known/poppy.json"),
+    (".well-known/poppy-0.3.json", ".well-known/poppy-0.3.json"),
+    (".well-known/oauth-protected-resource.json", ".well-known/oauth-protected-resource"),
+)
 
 amplify = boto3.client("amplify", region_name=REGION)
 
@@ -165,7 +170,7 @@ def deploy_verified_zip(archive_path: Path, reason: str) -> str:
     return job_id
 
 
-def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: str) -> tuple[str, str]:
+def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: str) -> tuple[str, str, dict[str, str]]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("commit") != commit:
         raise RuntimeError("CI release manifest does not match the verified release commit.")
@@ -179,14 +184,20 @@ def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: st
 
     with ZipFile(archive_path) as archive:
         names = set(archive.namelist())
-        if "pdao-config.js" not in names or "index.html" not in names:
-            raise RuntimeError("Verified web ZIP is missing its entry page or public runtime configuration.")
+        required = {"pdao-config.js", "index.html", *(item[0] for item in PUBLIC_DISCOVERY_FILES)}
+        missing = sorted(required - names)
+        if missing:
+            raise RuntimeError("Verified web ZIP is missing required release files: " + ", ".join(missing))
         config = archive.read("pdao-config.js")
         index = archive.read("index.html")
-    return hashlib.sha256(config).hexdigest(), hashlib.sha256(index).hexdigest()
+        discovery = {
+            public_path: hashlib.sha256(archive.read(archive_path)).hexdigest()
+            for archive_path, public_path in PUBLIC_DISCOVERY_FILES
+        }
+    return hashlib.sha256(config).hexdigest(), hashlib.sha256(index).hexdigest(), discovery
 
 
-def verify_public_content(expected_config: str, expected_index: str, commit: str) -> None:
+def verify_public_content(expected_config: str, expected_index: str, expected_discovery: dict[str, str], commit: str) -> None:
     last_error = "public config has not propagated"
     for attempt in range(1, 13):
         for host in DOMAIN_HOSTS:
@@ -194,6 +205,7 @@ def verify_public_content(expected_config: str, expected_index: str, commit: str
                 for path, expected in (
                     ("pdao-config.js", expected_config),
                     ("index.html", expected_index),
+                    *expected_discovery.items(),
                 ):
                     request = Request(
                         f"{host}/{path}?release={commit}",
@@ -201,12 +213,16 @@ def verify_public_content(expected_config: str, expected_index: str, commit: str
                     )
                     with urlopen(request, timeout=20) as response:
                         content = response.read()
+                        content_type = response.headers.get("Content-Type", "")
                     actual = hashlib.sha256(content).hexdigest()
                     if actual != expected:
                         last_error = f"{host}/{path} served an unexpected release digest"
                         break
+                    if path in expected_discovery and "application/json" not in content_type.lower():
+                        last_error = f"{host}/{path} served {content_type or 'no Content-Type'} instead of application/json"
+                        break
                 else:
-                    print(f"Verified {host} serves the exact CI entry page and public configuration.")
+                    print(f"Verified {host} serves the exact CI entry page, public configuration, and Descope metadata.")
                     continue
                 break
             except (URLError, TimeoutError) as error:
@@ -215,7 +231,7 @@ def verify_public_content(expected_config: str, expected_index: str, commit: str
         else:
             return
         time.sleep(min(10, attempt))
-    raise RuntimeError(f"Public runtime configuration verification failed: {last_error}.")
+    raise RuntimeError(f"Public release content verification failed: {last_error}.")
 
 
 def verify_public_config(expected_digest: str, commit: str) -> None:
@@ -243,10 +259,10 @@ def verify_public_config(expected_digest: str, commit: str) -> None:
 
 
 def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str) -> None:
-    expected_config, expected_index = verify_candidate_archive(archive_path, manifest_path, commit)
+    expected_config, expected_index, expected_discovery = verify_candidate_archive(archive_path, manifest_path, commit)
     job_id = deploy_verified_zip(archive_path, reason)
     wait_for_job(DOMAIN_APP, job_id)
-    verify_public_content(expected_config, expected_index, commit)
+    verify_public_content(expected_config, expected_index, expected_discovery, commit)
 
 
 def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
