@@ -25,7 +25,7 @@ frontend:
       - '.well-known/assetlinks.json'
       - '.well-known/poppy.json'
       - '.well-known/poppy-0.3.json'
-      - '.well-known/oauth-protected-resource'
+      - '.well-known/oauth-protected-resource.json'
   cache:
     paths:
       - node_modules/**/*

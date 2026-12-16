@@ -46,18 +46,91 @@ class AmplifyReleaseProvenanceTests(unittest.TestCase):
             with ZipFile(archive_path, "w") as archive:
                 archive.writestr("pdao-config.js", "window.PDAO_CONFIG = {};")
                 archive.writestr("index.html", "<!doctype html>")
+                for member_path, _ in DEPLOY.PUBLIC_DISCOVERY_FILES:
+                    archive.writestr(member_path, '{"resource":"https://pdaowallet.com"}')
             digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
             manifest_path.write_text(json.dumps({
                 "commit": commit,
                 "artifacts": [{"file": "web.zip", "sha256": digest}],
             }))
 
-            config_digest, index_digest = DEPLOY.verify_candidate_archive(
+            config_digest, index_digest, discovery_digests = DEPLOY.verify_candidate_archive(
                 archive_path, manifest_path, commit,
             )
 
             self.assertEqual(config_digest, hashlib.sha256(b"window.PDAO_CONFIG = {};").hexdigest())
             self.assertEqual(index_digest, hashlib.sha256(b"<!doctype html>").hexdigest())
+            self.assertEqual(
+                discovery_digests,
+                {public_path: hashlib.sha256(b'{"resource":"https://pdaowallet.com"}').hexdigest()
+                 for _, public_path in DEPLOY.PUBLIC_DISCOVERY_FILES},
+            )
+
+    def test_ci_web_zip_must_include_every_agent_discovery_asset(self):
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "web.zip"
+            manifest_path = Path(directory) / "release-manifest.json"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("pdao-config.js", "window.PDAO_CONFIG = {};")
+                archive.writestr("index.html", "<!doctype html>")
+            manifest_path.write_text(json.dumps({
+                "commit": commit,
+                "artifacts": [{"file": "web.zip", "sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest()}],
+            }))
+            with self.assertRaisesRegex(RuntimeError, "well-known"):
+                DEPLOY.verify_candidate_archive(archive_path, manifest_path, commit)
+
+    def test_public_verifier_rejects_spa_fallback_for_oauth_metadata(self):
+        bodies = {
+            "pdao-config.js": b"config",
+            "index.html": b"index",
+            ".well-known/poppy.json": b'{"version":"1"}',
+            ".well-known/poppy-0.3.json": b'{"version":"0.3"}',
+            ".well-known/oauth-protected-resource": b'{"resource":"https://pdaowallet.com"}',
+        }
+        expected_discovery = {
+            path: hashlib.sha256(bodies[path]).hexdigest()
+            for path in bodies if path.startswith(".well-known/")
+        }
+
+        class Response:
+            def __init__(self, body, content_type):
+                self.body = body
+                self.headers = {"Content-Type": content_type}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return self.body
+
+        oauth_body = b"<!doctype html><title>wallet</title>"
+        oauth_content_type = "text/html"
+
+        def fake_urlopen(request, timeout=20):
+            path = request.full_url.split("?", 1)[0].removeprefix("https://pdaowallet.com/")
+            if path == ".well-known/oauth-protected-resource":
+                return Response(oauth_body, oauth_content_type)
+            return Response(bodies[path], "application/json" if path.startswith(".well-known/") else "text/plain")
+
+        cases = (
+            (b"<!doctype html><title>wallet</title>", "text/html", "unexpected release digest"),
+            (bodies[".well-known/oauth-protected-resource"], "text/html", "text/html instead of application/json"),
+        )
+        for oauth_body, oauth_content_type, expected_error in cases:
+            with self.subTest(expected_error=expected_error):
+                with patch.object(DEPLOY, "urlopen", side_effect=fake_urlopen), patch.object(DEPLOY.time, "sleep"):
+                    with self.assertRaisesRegex(RuntimeError, expected_error):
+                        DEPLOY.verify_public_content(
+                            hashlib.sha256(bodies["pdao-config.js"]).hexdigest(),
+                            hashlib.sha256(bodies["index.html"]).hexdigest(),
+                            expected_discovery,
+                            "a" * 40,
+                        )
 
     def test_candidate_manifest_rejects_a_different_commit(self):
         with tempfile.TemporaryDirectory() as directory:
