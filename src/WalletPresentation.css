@@ -1761,6 +1761,19 @@ dialog.wallet-modal .modal-actions {
   gap: .75rem;
 }
 
+.phrase-confirmation {
+  margin: 14px 0 0;
+  padding: 12px;
+  border: 1px solid rgba(188, 204, 222, .11);
+  border-radius: 9px;
+  background: rgba(3, 9, 15, .18);
+}
+.phrase-confirmation legend { padding: 0 5px; color: #dce5ec; font-size: 10px; }
+.phrase-confirmation > p:first-of-type { margin: 3px 0 0; color: #9baab8; font-size: 9px; line-height: 1.5; }
+.phrase-confirmation .modal-field { margin-top: 10px; }
+.phrase-confirmation .phrase-validity { min-height: 1.5em; margin-top: 9px; }
+.phrase-check-start { min-height: 40px; margin-top: 12px; }
+
 dialog.wallet-modal .modal-field select {
   width: 100%;
   min-height: 40px;

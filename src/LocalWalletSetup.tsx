@@ -9,6 +9,7 @@ import {
   type RecoveryPhraseLanguage,
   type RecoveryPhraseWordCount,
 } from './lib/mnemonic'
+import { createRecoveryPhraseConfirmationPositions, isRecoveryPhraseBackupConfirmed, verifyRecoveryPhraseConfirmation } from './lib/recoveryPhraseConfirmation'
 import type { WalletRecord } from './lib/walletVault'
 
 export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonElement } |
@@ -36,7 +37,12 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const [phraseLanguage, setPhraseLanguage] = useState<RecoveryPhraseLanguage>('english')
   const [phraseWordCount, setPhraseWordCount] = useState<RecoveryPhraseWordCount>(12)
   const [phrase, setPhrase] = useState(() => flow === 'create' ? createRecoveryPhrase(12, 'english') : '')
+  const [confirmationPositions, setConfirmationPositions] = useState(() =>
+    flow === 'create' ? createRecoveryPhraseConfirmationPositions(phrase.trim().split(/\s+/u).length) : [])
+  const [confirmationAnswers, setConfirmationAnswers] = useState<string[]>(['', '', ''])
   const [mnemonicPassphrase, setMnemonicPassphrase] = useState('')
+  const [mnemonicPassphraseConfirmation, setMnemonicPassphraseConfirmation] = useState('')
+  const [backupCheckStarted, setBackupCheckStarted] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [privateKeyInput, setPrivateKeyInput] = useState('')
   const [keystorePassword, setKeystorePassword] = useState('')
@@ -48,7 +54,6 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const [exportedPhrase, setExportedPhrase] = useState('')
   const [exportedMnemonicPassphrase, setExportedMnemonicPassphrase] = useState('')
   const [exportConfirmed, setExportConfirmed] = useState(false)
-  const [backupConfirmed, setBackupConfirmed] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,6 +79,8 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   function clearSensitiveState() {
     setPhrase('')
     setMnemonicPassphrase('')
+    setMnemonicPassphraseConfirmation('')
+    setBackupCheckStarted(false)
     setPassphrase('')
     setPrivateKeyInput('')
     setKeystorePassword('')
@@ -82,6 +89,7 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     setExportedKey('')
     setExportedPhrase('')
     setExportedMnemonicPassphrase('')
+    setConfirmationAnswers(['', '', ''])
   }
 
   function closeFlow() {
@@ -113,6 +121,15 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
 
   const importingEvmKeystore = flow === 'import-key' && keyChain === 'evm' && privateKeyInput.trimStart().startsWith('{')
   const exportingEncryptedKeystore = flow === 'export-key' && action.mode === 'export-key' && action.chain === 'evm' && keyExportFormat === 'json'
+  const backupWordsConfirmed = verifyRecoveryPhraseConfirmation(phrase, confirmationPositions, confirmationAnswers)
+  const backupConfirmed = flow === 'create' && isRecoveryPhraseBackupConfirmed({
+    challengeStarted: backupCheckStarted,
+    phrase,
+    positions: confirmationPositions,
+    answers: confirmationAnswers,
+    bip39Passphrase: mnemonicPassphrase,
+    bip39PassphraseConfirmation: mnemonicPassphraseConfirmation,
+  })
   const canSubmit = flow === 'unlock' ? Boolean(passphrase)
     : flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) && exportConfirmed &&
       (!exportingEncryptedKeystore || (exportKeystorePassword.length >= 12 &&
@@ -203,38 +220,82 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
             <div className="wallet-recovery-options">
               <label className="modal-field">Phrase language<select value={phraseLanguage} onChange={event => {
                 const language = event.target.value as RecoveryPhraseLanguage
+                const nextPhrase = createRecoveryPhrase(phraseWordCount, language)
                 setPhraseLanguage(language)
-                setPhrase(createRecoveryPhrase(phraseWordCount, language))
-                setBackupConfirmed(false)
+                setPhrase(nextPhrase)
+                setConfirmationPositions(createRecoveryPhraseConfirmationPositions(nextPhrase.trim().split(/\s+/u).length))
+                setConfirmationAnswers(['', '', ''])
+                setBackupCheckStarted(false)
                 setCopied(false)
               }}>
                 {RECOVERY_PHRASE_LANGUAGES.map(language => <option key={language.id} value={language.id}>{language.label}</option>)}
               </select></label>
               <label className="modal-field">Word count<select value={phraseWordCount} onChange={event => {
                 const count = Number(event.target.value) as RecoveryPhraseWordCount
+                const nextPhrase = createRecoveryPhrase(count, phraseLanguage)
                 setPhraseWordCount(count)
-                setPhrase(createRecoveryPhrase(count, phraseLanguage))
-                setBackupConfirmed(false)
+                setPhrase(nextPhrase)
+                setConfirmationPositions(createRecoveryPhraseConfirmationPositions(nextPhrase.trim().split(/\s+/u).length))
+                setConfirmationAnswers(['', '', ''])
+                setBackupCheckStarted(false)
                 setCopied(false)
               }}>
                 {[12, 15, 18, 21, 24].map(count => <option key={count} value={count}>{count} words</option>)}
               </select></label>
             </div>
-            <div className="phrase-grid">{phrase.normalize('NFKD').trim().split(/\s+/u).map((word, index) => <div key={`${word}-${index}`}>
-              <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
-            </div>)}</div>
-            <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
-              .then(() => setCopied(true))
-              .catch(() => setError('Clipboard access failed. Write the words down manually.'))}>
-              {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
-            </button>
-            <label className="backup-confirm"><input type="checkbox" checked={backupConfirmed} onChange={event => setBackupConfirmed(event.target.checked)} />
-              <span>I’ve stored these words and any optional BIP39 passphrase offline.</span>
-            </label>
+            {!backupCheckStarted && <>
+              <div className="phrase-grid">{phrase.normalize('NFKD').trim().split(/\s+/u).map((word, index) => <div key={`${word}-${index}`}>
+                <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
+              </div>)}</div>
+              <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
+                .then(() => setCopied(true))
+                .catch(() => setError('Clipboard access failed. Write the words down manually.'))}>
+                {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
+              </button>
+            </>}
             <label className="modal-field">BIP39 passphrase (optional)<input type="password" autoComplete="off" spellCheck={false}
-              value={mnemonicPassphrase} onChange={event => setMnemonicPassphrase(event.target.value)}
+              value={mnemonicPassphrase} onChange={event => {
+                setMnemonicPassphrase(event.target.value)
+                setMnemonicPassphraseConfirmation('')
+                setBackupCheckStarted(false)
+                setConfirmationAnswers(['', '', ''])
+              }}
               placeholder="Extra phrase used by some wallets" /></label>
-            <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, you must keep it with your recovery words to restore the same addresses.</p>
+            {mnemonicPassphrase && <label className="modal-field">Confirm BIP39 passphrase<input type="password" autoComplete="off" spellCheck={false}
+              aria-invalid={Boolean(mnemonicPassphraseConfirmation && mnemonicPassphrase !== mnemonicPassphraseConfirmation)}
+              value={mnemonicPassphraseConfirmation} onChange={event => setMnemonicPassphraseConfirmation(event.target.value)}
+              placeholder="Enter the same extra phrase again" />
+              {mnemonicPassphrase !== mnemonicPassphraseConfirmation && <span className="phrase-validity invalid" role="status">Enter the same BIP39 passphrase to continue.</span>}
+            </label>}
+            <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, keep it with your recovery words to restore the same addresses.</p>
+            {!backupCheckStarted
+              ? <button type="button" className="button-secondary phrase-check-start"
+                  disabled={Boolean(mnemonicPassphrase) && mnemonicPassphrase !== mnemonicPassphraseConfirmation}
+                  onClick={() => { setBackupCheckStarted(true); setConfirmationAnswers(['', '', '']) }}>
+                  Hide phrase and verify backup
+                </button>
+              : <fieldset className="phrase-confirmation" aria-describedby="phrase-confirmation-help">
+                <legend>Verify your backup</legend>
+                <p id="phrase-confirmation-help">Using your offline backup, enter the three requested words. The recovery phrase stays hidden during this check.</p>
+                {confirmationPositions.map((position, index) => <label className="modal-field" key={position}>
+                  Word {position + 1}
+                  <input type="text" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                    aria-label={`Recovery word ${position + 1}`}
+                    value={confirmationAnswers[index] ?? ''}
+                    onChange={event => setConfirmationAnswers(current => current.map((answer, answerIndex) =>
+                      answerIndex === index ? event.target.value : answer))} />
+                </label>)}
+                <p className={`phrase-validity ${backupConfirmed ? 'valid' : mnemonicPassphrase && mnemonicPassphrase !== mnemonicPassphraseConfirmation || confirmationAnswers.some(Boolean) ? 'invalid' : ''}`} aria-live="polite">
+                  {backupConfirmed ? 'Backup confirmed.' : mnemonicPassphrase && mnemonicPassphrase !== mnemonicPassphraseConfirmation
+                    ? 'BIP39 passphrases do not match.'
+                    : confirmationAnswers.some(Boolean) && !backupWordsConfirmed ? 'Those words do not match yet.'
+                      : 'Your wallet cannot be saved until all three words match.'}
+                </p>
+                <button type="button" className="phrase-copy" onClick={() => {
+                  setBackupCheckStarted(false)
+                  setConfirmationAnswers(['', '', ''])
+                }}>Show recovery phrase again</button>
+              </fieldset>}
           </>}
           {flow === 'import' && <>
             <label className="modal-field">Recovery phrase<input type="password" value={phrase} onChange={event => setPhrase(event.target.value)}
