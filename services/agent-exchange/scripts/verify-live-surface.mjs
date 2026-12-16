@@ -18,6 +18,42 @@ async function read(path) {
   throw new Error(`${path} unavailable after 3 attempts: ${lastError?.cause?.code || lastError?.message || "unknown error"}`);
 }
 
+async function readAutopilotStatusAfterDeployment() {
+  const path = "/api/privatepay/autopilot/status";
+  const deadline = Date.now() + 90_000;
+  let lastObservation = "no response";
+
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${base}${path}`, {
+        headers: { "cache-control": "no-cache" },
+        signal: AbortSignal.timeout(5_000),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        lastObservation = `HTTP ${response.status}`;
+      } else {
+        const status = JSON.parse(text);
+        const internalFields = ["custody", "storage", "policy_limits", "policy_requires_explicit_network_asset_recipient_allowlists", "reusable_x402_credentials"];
+        const hasPublicContract = status && typeof status === "object" && !Array.isArray(status)
+          && typeof status.enabled === "boolean"
+          && typeof status.configured === "boolean"
+          && typeof status.storage_available === "boolean"
+          && Array.isArray(status.blockers)
+          && internalFields.every((field) => !Object.hasOwn(status, field));
+        if (hasPublicContract) return status;
+        lastObservation = "HTTP 200 with a stale or incomplete public status response";
+      }
+    } catch (error) {
+      lastObservation = error?.cause?.code || error?.name || "request failed";
+    }
+
+    if (Date.now() + 2_000 < deadline) await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+
+  throw new Error(`${path} did not reach the current public status contract within 90 seconds (${lastObservation})`);
+}
+
 const health = (await read("/api/health")).json();
 assert.equal(health.status, "ok");
 assert.equal(health.marketplace, "active");
@@ -33,7 +69,8 @@ assert.equal(privatePayService.marketplace?.service_count, 26, "PrivatePAY marke
 assert.equal(privatePayService.marketplace?.x402_available_for_paid_services?.length, 23, "PrivatePAY x402 availability must be limited to paid services");
 assert.deepEqual(services.payment?.methods, ["direct_usdc", "privatepay_x402"], "payment methods must expose direct USDC and PrivatePAY x402");
 const privatePayStatus = (await read("/api/privatepay/status")).json();
-const autopilotStatus = (await read("/api/privatepay/autopilot/status")).json();
+// API Gateway auto-deploy is asynchronous; wait for its new public contract instead of rolling back on a stale response.
+const autopilotStatus = await readAutopilotStatusAfterDeployment();
 assert.equal(privatePayStatus.payment_ingress_configured, true, "PrivatePAY payment ingress is not configured");
 assert.equal(privatePayStatus.merchant_accounts_delegated, true, "PrivatePAY merchant accounts are not delegated");
 const delegatedAccounts = privatePayStatus.merchant_account_delegation?.accounts;
