@@ -1,0 +1,11 @@
+{
+  "protocol_version": "1.0",
+  "supported_versions": {
+    "0.3": "https://pdaowallet.com/.well-known/poppy-0.3.json"
+  },
+  "organization": {
+    "name": "PDAO Wallet",
+    "domain": "pdaowallet.com"
+  },
+  "web": {}
+}
