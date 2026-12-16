@@ -2152,8 +2152,8 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
     <details className="wallet-disclosure card-surface" onToggle={event => setPrivacyToolsOpen(event.currentTarget.open)}>
       <summary>
-        <img src={`${import.meta.env.BASE_URL}assets/helius-privacy-icon.svg`} width="28" height="20" alt="" />
-        <span>Helius Privacy Rings transactions</span>
+        <LockKeyhole size={20} aria-hidden="true" />
+        <span>Privacy tools</span>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       {privacyToolsOpen && <Suspense fallback={<p role="status">Opening privacy transactions…</p>}>

@@ -78,12 +78,6 @@
   line-height: 1.4;
 }
 
-.bot-privacy-brand img {
-  display: block;
-  flex: none;
-  object-fit: contain;
-}
-
 .bot-privacy-modes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
