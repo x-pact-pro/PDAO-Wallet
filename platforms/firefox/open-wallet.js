@@ -52,26 +52,30 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'PDAO_FIREFOX_AUTH_EXPECT') {
     const expected = callbackExpectation(message)
     if (!trustedExtensionPage(sender) || !Number.isInteger(message.tabId) || !CALLBACKS.has(message.path) || !expected) {
-      return { registered: false }
+      return Promise.resolve({ registered: false })
     }
     for (const [key, value] of expectedCallbacks) if (value.expiresAt < Date.now()) expectedCallbacks.delete(key)
-    if (expectedCallbacks.size >= MAX_EXPECTED_CALLBACKS) return { registered: false }
-    expectedCallbacks.set(`${message.tabId}:${message.path}`, { expected, expiresAt: Date.now() + AUTH_TIMEOUT_MS })
-    return { registered: true }
+    const key = `${message.tabId}:${message.path}`
+    if (!expectedCallbacks.has(key) && expectedCallbacks.size >= MAX_EXPECTED_CALLBACKS) return Promise.resolve({ registered: false })
+    expectedCallbacks.set(key, { expected, expiresAt: Date.now() + AUTH_TIMEOUT_MS })
+    return Promise.resolve({ registered: true })
   }
-  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK' || !trustedCallback(message.callbackUrl, sender)) return { handled: false }
+  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK' || !trustedCallback(message.callbackUrl, sender)) {
+    return Promise.resolve({ handled: false })
+  }
   const callback = new URL(message.callbackUrl)
   const key = `${sender.tab.id}:${callback.pathname}`
   const expected = expectedCallbacks.get(key)
   const actual = callback.pathname === '/auth/callback'
     ? callback.searchParams.get('state')
     : callback.searchParams.get('pdao_cex_attempt')
-  if (!expected || expected.expiresAt < Date.now() || actual !== expected.expected) return { handled: false }
+  if (!expected || expected.expiresAt < Date.now() || actual !== expected.expected) {
+    return Promise.resolve({ handled: false })
+  }
   expectedCallbacks.delete(key)
-  void browser.runtime.sendMessage({
+  return browser.runtime.sendMessage({
     type: 'PDAO_FIREFOX_AUTH_RESULT',
     callbackUrl: message.callbackUrl,
     tabId: sender.tab.id,
-  })
-  return { handled: true }
+  }).then(() => ({ handled: true }), () => ({ handled: false }))
 })

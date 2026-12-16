@@ -187,17 +187,36 @@ describe('WalletConnect transaction submission journal', () => {
     expect(findWalletConnectTransactionJournal(storage, 'topic-2', 5, review.requestDigest)?.status).toBe('accepted')
   })
 
-  it('supports more than one hundred requests and prunes only retired session topics', async () => {
+  it('supports more than one hundred requests and prunes only accepted records for this wallet', async () => {
     const wallet = Wallet.createRandom()
     const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
     const storage = new MemoryStorage()
     for (let index = 0; index < 120; index++) {
-      beginWalletConnectTransactionJournal(storage, `retired-${index}`, index, review, `0x${index.toString(16).padStart(64, '0')}`)
+      beginWalletConnectTransactionJournal(storage, `retired-${index}`, index, review, `0x${index.toString(16).padStart(64, '0')}`, 'wallet-a')
+      updateWalletConnectTransactionJournal(storage, `retired-${index}`, index, 'accepted', 'wallet-a')
     }
-    beginWalletConnectTransactionJournal(storage, 'active-topic', 121, review, `0x${'e'.repeat(64)}`)
-    expect(pruneWalletConnectTransactionJournal(storage, ['active-topic'])).toBe(120)
-    expect(findWalletConnectTransactionJournal(storage, 'active-topic', 121, review.requestDigest)?.status).toBe('pending')
-    expect(findWalletConnectTransactionJournal(storage, 'retired-0', 0, review.requestDigest)).toBeUndefined()
-    expect(beginWalletConnectTransactionJournal(storage, 'active-topic', 122, review, `0x${'f'.repeat(64)}`).reused).toBe(false)
+    beginWalletConnectTransactionJournal(storage, 'active-topic', 121, review, `0x${'e'.repeat(64)}`, 'wallet-a')
+    beginWalletConnectTransactionJournal(storage, 'other-wallet-topic', 1, review, `0x${'b'.repeat(64)}`, 'wallet-b')
+    expect(pruneWalletConnectTransactionJournal(storage, ['active-topic'], 'wallet-a')).toBe(120)
+    expect(findWalletConnectTransactionJournal(storage, 'active-topic', 121, review.requestDigest, 'wallet-a')?.status).toBe('pending')
+    expect(findWalletConnectTransactionJournal(storage, 'retired-0', 0, review.requestDigest, 'wallet-a')).toBeUndefined()
+    expect(findWalletConnectTransactionJournal(storage, 'other-wallet-topic', 1, review.requestDigest, 'wallet-b')?.status).toBe('pending')
+    expect(beginWalletConnectTransactionJournal(storage, 'active-topic', 122, review, `0x${'f'.repeat(64)}`, 'wallet-a').reused).toBe(false)
+  })
+
+  it('keeps pending references during session deletion and consults the legacy journal during migration', async () => {
+    const wallet = Wallet.createRandom()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
+    const storage = new MemoryStorage()
+    beginWalletConnectTransactionJournal(storage, 'in-flight-topic', 7, review, `0x${'7'.repeat(64)}`, 'wallet-a')
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(0)
+    updateWalletConnectTransactionJournal(storage, 'in-flight-topic', 7, 'accepted', 'wallet-a')
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(1)
+
+    beginWalletConnectTransactionJournal(storage, 'legacy-topic', 8, review, `0x${'8'.repeat(64)}`)
+    expect(findWalletConnectTransactionJournal(storage, 'legacy-topic', 8, review.requestDigest, 'wallet-a')?.transactionHash)
+      .toBe(`0x${'8'.repeat(64)}`)
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(0)
+    expect(findWalletConnectTransactionJournal(storage, 'legacy-topic', 8, review.requestDigest)?.status).toBe('pending')
   })
 })
