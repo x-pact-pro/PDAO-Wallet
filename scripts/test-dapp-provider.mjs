@@ -150,6 +150,26 @@ const legacyMessageResult = await legacyMessage
 assert.deepEqual(Array.from(legacyMessageResult.signature), Array.from(messageSignature))
 assert.equal(legacyMessageResult.publicKey.toBase58(), account.address)
 
+const legacyMessageCount = messages.length
+await assert.rejects(legacySolana.signMessage(new Uint8Array(16_385)), /oversized message/)
+assert.equal(messages.length, legacyMessageCount, 'Oversized legacy messages must not reach the wallet bridge')
+const legacyBoundaryMessage = new Uint8Array(16_384).fill(9)
+const legacyBoundarySign = legacySolana.signMessage(legacyBoundaryMessage)
+const legacyBoundaryRequest = latestRequest('pdao_solana_sign_message')
+assert.equal(Buffer.from(legacyBoundaryRequest.params[0].message, 'base64').byteLength, 16_384)
+respond(legacyBoundaryRequest, { signature: Buffer.from(new Uint8Array(64).fill(7)).toString('base64') })
+assert.equal((await legacyBoundarySign).signature.length, 64)
+
+const standardMessageCount = messages.length
+await assert.rejects(wallet.features['solana:signMessage'].signMessage({ account, message: new Uint8Array(16_385) }), /oversized message/)
+assert.equal(messages.length, standardMessageCount, 'Oversized standard messages must not reach the wallet bridge')
+const standardBoundaryMessage = new Uint8Array(16_384).fill(8)
+const standardBoundarySign = wallet.features['solana:signMessage'].signMessage({ account, message: standardBoundaryMessage })
+const standardBoundaryRequest = latestRequest('pdao_solana_sign_message')
+assert.equal(Buffer.from(standardBoundaryRequest.params[0].message, 'base64').byteLength, 16_384)
+respond(standardBoundaryRequest, { signature: Buffer.from(new Uint8Array(64).fill(5)).toString('base64') })
+assert.equal((await standardBoundarySign)[0].signature.length, 64)
+
 function legacyTransaction(message) {
   const signatures = [{ signature: null, publicKey: legacySolana.publicKey }]
   return {

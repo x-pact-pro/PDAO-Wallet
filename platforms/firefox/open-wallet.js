@@ -3,6 +3,27 @@ browser.action.onClicked.addListener(() => {
 })
 
 const CALLBACKS = new Set(['/auth/callback', '/coinbase-import'])
+const AUTH_TIMEOUT_MS = 9 * 60 * 1000
+const MAX_EXPECTED_CALLBACKS = 8
+const expectedCallbacks = new Map()
+
+browser.tabs.onRemoved.addListener(tabId => {
+  const prefix = `${tabId}:`
+  for (const key of expectedCallbacks.keys()) if (key.startsWith(prefix)) expectedCallbacks.delete(key)
+})
+
+function trustedExtensionPage(sender) {
+  if (sender.frameId !== 0 || sender.id !== browser.runtime.id || typeof sender.url !== 'string') return false
+  try { return new URL(sender.url).origin === new URL(browser.runtime.getURL('')).origin } catch { return false }
+}
+
+function callbackExpectation(message) {
+  if (message.path === '/auth/callback' && typeof message.expected === 'string' &&
+      message.expected.length >= 1 && message.expected.length <= 1024) return message.expected
+  if (message.path === '/coinbase-import' && typeof message.expected === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(message.expected)) return message.expected
+  return undefined
+}
 
 function trustedCallback(rawUrl, sender) {
   if (typeof rawUrl !== 'string' || rawUrl.length > 8192 || sender.frameId !== 0 ||
@@ -28,10 +49,33 @@ function trustedCallback(rawUrl, sender) {
 }
 
 browser.runtime.onMessage.addListener((message, sender) => {
-  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK' || !trustedCallback(message.callbackUrl, sender)) return undefined
+  if (message?.type === 'PDAO_FIREFOX_AUTH_EXPECT') {
+    const expected = callbackExpectation(message)
+    if (!trustedExtensionPage(sender) || !Number.isInteger(message.tabId) || !CALLBACKS.has(message.path) || !expected) {
+      return Promise.resolve({ registered: false })
+    }
+    for (const [key, value] of expectedCallbacks) if (value.expiresAt < Date.now()) expectedCallbacks.delete(key)
+    const key = `${message.tabId}:${message.path}`
+    if (!expectedCallbacks.has(key) && expectedCallbacks.size >= MAX_EXPECTED_CALLBACKS) return Promise.resolve({ registered: false })
+    expectedCallbacks.set(key, { expected, expiresAt: Date.now() + AUTH_TIMEOUT_MS })
+    return Promise.resolve({ registered: true })
+  }
+  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK' || !trustedCallback(message.callbackUrl, sender)) {
+    return Promise.resolve({ handled: false })
+  }
+  const callback = new URL(message.callbackUrl)
+  const key = `${sender.tab.id}:${callback.pathname}`
+  const expected = expectedCallbacks.get(key)
+  const actual = callback.pathname === '/auth/callback'
+    ? callback.searchParams.get('state')
+    : callback.searchParams.get('pdao_cex_attempt')
+  if (!expected || expected.expiresAt < Date.now() || actual !== expected.expected) {
+    return Promise.resolve({ handled: false })
+  }
+  expectedCallbacks.delete(key)
   return browser.runtime.sendMessage({
     type: 'PDAO_FIREFOX_AUTH_RESULT',
     callbackUrl: message.callbackUrl,
     tabId: sender.tab.id,
-  })
+  }).then(() => ({ handled: true }), () => ({ handled: false }))
 })
