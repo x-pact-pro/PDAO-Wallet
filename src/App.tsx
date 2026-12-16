@@ -973,40 +973,24 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
-      <span className="pdao-entry-network"><i /> SELF-CUSTODY · MULTI-CHAIN</span>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <span className="pdao-entry-eyebrow"><span /> YOUR ASSETS. YOUR DECISIONS.</span>
-        <h1 id="wallet-entry-title">A clearer view of <em>your wallet.</em></h1>
-        <p>One calm workspace for your wallets, balances, markets, and swaps. Connect a wallet, restore your own, or explore privately.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Wallet keys stay on your device. Every transaction needs your approval.</span></div>
+        <h1 id="wallet-entry-title">Access your wallet</h1>
+        <p>Connect a wallet, sign in, or create a new one.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Check the network, recipient, and amount before approving.</span></div>
         <div className="pdao-entry-actions">
-          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect a wallet <ArrowRight size={16} /></button>
+          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect existing wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
           <div className="pdao-entry-local" role="group" aria-label="On-device wallet actions">
             <button type="button" onClick={onCreateWallet}><KeyRound size={15} /> Create wallet</button>
             <button type="button" onClick={onRestoreWallet}><RotateCcw size={15} /> Import wallet</button>
           </div>
-          <button className="pdao-entry-guest" type="button" onClick={onEnter}>Explore privately without sign-in <ArrowRight size={14} /></button>
+          <button className="pdao-entry-guest" type="button" onClick={onEnter}>Continue without signing in <ArrowRight size={14} /></button>
         </div>
-      </div>
-      <div className="pdao-entry-visual" aria-hidden="true">
-        <div className="pdao-entry-glass-plane plane-back" />
-        <div className="pdao-entry-glass-plane plane-front" />
-        <div className="pdao-entry-orbit orbit-horizontal" />
-        <div className="pdao-entry-orbit orbit-vertical" />
-        <div className="pdao-entry-core">
-          <div className="pdao-entry-core-label"><span>05</span> SPATIAL CORE</div>
-          <SpatialTesseract />
-          <div className="pdao-entry-core-caption">PDAO <i /> WALLET</div>
-        </div>
-        <div className="pdao-entry-float float-market"><small>MARKET VIEW</small><b><i /> READY</b></div>
-        <div className="pdao-entry-float float-vault"><small>LOCAL VAULT</small><b><LockKeyhole size={12} /> ENCRYPTED</b></div>
       </div>
     </section>
     <footer className="pdao-entry-footer">
-      <span><b>PDAO WALLET</b><i /> SELF-CUSTODY ACROSS CHAINS</span>
       <span><a href="#help?privacy" onClick={event => { event.preventDefault(); onOpenHelp('privacy') }}>Privacy</a><a href="#help?terms" onClick={event => { event.preventDefault(); onOpenHelp('terms') }}>Terms</a></span>
     </footer>
   </main>
