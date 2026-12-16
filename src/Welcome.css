@@ -1,7 +1,8 @@
 .pdao-entry-page {
   min-height: 100svh;
   padding: 0 clamp(20px, 6vw, 86px);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--text);
   background:
     radial-gradient(ellipse 58% 58% at 82% 42%, rgb(200 40 62 / 18%), transparent 73%),
@@ -75,17 +76,25 @@
 .pdao-entry-grid {
   position: relative;
   z-index: 1;
-  min-height: min(690px, calc(100svh - 140px));
+  width: min(100%, 520px);
+  min-height: calc(100svh - 140px);
+  margin-inline: auto;
+  flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, .94fr) minmax(360px, 1.06fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: clamp(20px, 5vw, 72px);
-  padding-block: 35px;
+  gap: 0;
+  padding-block: 28px;
 }
 
 .pdao-entry-copy {
-  max-width: 570px;
-  padding-block: 12px;
+  width: 100%;
+  max-width: none;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgb(255 255 255 / 5%), rgb(255 255 255 / 2%));
+  box-shadow: 0 24px 70px rgb(0 0 0 / 25%);
   animation: pdao-entry-rise .75s cubic-bezier(.2, .75, .2, 1) both;
 }
 
@@ -101,11 +110,11 @@
 .pdao-entry-eyebrow span { width: 5px; height: 5px; }
 
 .pdao-entry-copy h1 {
-  max-width: 640px;
-  margin: 20px 0 15px;
+  max-width: none;
+  margin: 0 0 8px;
   color: #f8f0f2;
-  font: 400 clamp(43px, 6.2vw, 78px)/.98 var(--serif);
-  letter-spacing: -.055em;
+  font: 600 clamp(27px, 5vw, 34px)/1.2 'DM Sans', Inter, system-ui, sans-serif;
+  letter-spacing: -.03em;
 }
 
 .pdao-entry-copy h1 em {
@@ -116,28 +125,28 @@
 }
 
 .pdao-entry-copy > p {
-  max-width: 465px;
+  max-width: none;
   margin: 0;
   color: #b8aeb7;
-  font-size: 13px;
-  line-height: 1.8;
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .pdao-entry-security {
-  max-width: 470px;
+  max-width: none;
   margin-top: 18px;
   display: flex;
   align-items: flex-start;
   gap: 9px;
   color: #a99ea7;
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.65;
 }
 
 .pdao-entry-security svg { flex: none; color: #ed7888; }
 
 .pdao-entry-actions {
-  width: min(100%, 460px);
+  width: 100%;
   margin-top: 23px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -396,11 +405,7 @@
 }
 
 @media (max-width: 840px) {
-  .pdao-entry-grid { grid-template-columns: minmax(0, .9fr) minmax(290px, 1.1fr); gap: 18px; }
-  .pdao-entry-copy h1 { font-size: clamp(40px, 6vw, 58px); }
-  .pdao-entry-visual { min-height: 430px; }
-  .pdao-entry-core { width: min(83%, 340px); }
-  .pdao-entry-float { transform: scale(.9); }
+  .pdao-entry-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 650px) {
@@ -413,29 +418,19 @@
     gap: 0;
     padding-block: 25px 10px;
   }
-  .pdao-entry-copy { padding: 0; }
-  .pdao-entry-copy h1 { max-width: 520px; margin: 14px 0 9px; font-size: clamp(42px, 11vw, 64px); }
-  .pdao-entry-copy > p { max-width: 480px; font-size: 12px; }
+  .pdao-entry-copy { padding: 20px; }
+  .pdao-entry-copy h1 { max-width: none; margin: 0 0 8px; font-size: clamp(27px, 8vw, 34px); }
+  .pdao-entry-copy > p { max-width: none; font-size: 13px; }
   .pdao-entry-security { margin-top: 12px; }
-  .pdao-entry-actions { margin-top: 16px; }
-  .pdao-entry-visual { min-height: 320px; margin-top: 8px; }
-  .pdao-entry-glass-plane { width: min(76%, 340px); border-radius: 32px; }
-  .pdao-entry-orbit { width: min(90%, 390px); }
-  .pdao-entry-core { width: min(69%, 290px); padding: 12px; border-radius: 22px; }
-  .pdao-entry-page .spatial-tesseract { inline-size: min(100%, 13rem); }
-  .pdao-entry-float { min-width: 96px; padding: 8px 9px; }
-  .float-market { top: 15%; left: 1%; }
-  .float-vault { right: 0; bottom: 13%; }
-  .pdao-entry-footer { min-height: 45px; font-size: 6px; }
+  .pdao-entry-actions { margin-top: 16px; grid-template-columns: minmax(0, 1fr); }
+  .pdao-entry-actions button { min-height: 48px; padding-inline: 13px; font-size: 12px; }
+  .pdao-entry-footer { min-height: 45px; font-size: 10px; letter-spacing: .04em; }
 }
 
 @media (max-width: 390px) {
   .pdao-entry-page { padding-inline: 13px; }
-  .pdao-entry-network { font-size: 6px; letter-spacing: .06em; }
-  .pdao-entry-actions { gap: 6px; }
-  .pdao-entry-actions button { min-height: 44px; padding-inline: 8px; font-size: 9px; }
-  .pdao-entry-visual { min-height: 285px; }
-  .pdao-entry-footer > span:first-child { gap: 6px; letter-spacing: .06em; }
+  .pdao-entry-actions { gap: 7px; }
+  .pdao-entry-actions button { min-height: 48px; padding-inline: 11px; font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -67,7 +67,7 @@ test('two visible wallet entries fail and incomplete wallet metadata cannot reso
   }
 })
 
-const label = 'Explore privately without sign-in'
+const label = 'Continue without signing in'
 const button = `<node class="android.widget.Button" package="com.pdaowallet" enabled="true" clickable="true" text="${label}" content-desc="" bounds="[100,1350][980,1480]"/>`
 const xml = content => `<hierarchy><node class="android.webkit.WebView" package="com.pdaowallet" bounds="[0,70][1080,2230]">${content}</node></hierarchy>`
 const frame = walletWindowFrame(windows, focus)
