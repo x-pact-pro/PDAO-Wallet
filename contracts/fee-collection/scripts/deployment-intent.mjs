@@ -1,6 +1,25 @@
 import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { getAddress, getCreateAddress, Transaction } from 'ethers'
+import { getAddress, getCreateAddress, keccak256, Transaction } from 'ethers'
+
+export function buildDeploymentConfirmation({ chainId, deployer, nonce, initCode }) {
+  if (!Number.isSafeInteger(chainId) || chainId <= 0 || !Number.isSafeInteger(nonce) || nonce < 0) {
+    throw new Error('Deployment confirmation requires a valid chain ID and deployer nonce.')
+  }
+  const predictedAddress = getCreateAddress({ from: getAddress(deployer), nonce })
+  const initCodeHash = keccak256(initCode)
+  return {
+    predictedAddress,
+    initCodeHash,
+    phrase: `DEPLOY:${chainId}:${predictedAddress}:${initCodeHash.slice(2, 14)}`,
+  }
+}
+
+export function assertDeploymentConfirmation(typed, expected) {
+  if (typeof expected !== 'string' || typed !== expected) {
+    throw new Error('Final deployment confirmation did not match; no transaction was signed or sent.')
+  }
+}
 
 export function buildPreparedDeploymentReceipt({
   chain,

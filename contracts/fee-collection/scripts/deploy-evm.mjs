@@ -4,9 +4,9 @@ import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, getAddress, getBytes, keccak256 } from 'ethers'
+import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, formatEther, getAddress, getBytes, keccak256 } from 'ethers'
 import { assertEvmFeeRecipientNotPaymentToken, assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
-import { buildPreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
+import { assertDeploymentConfirmation, buildDeploymentConfirmation, buildPreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
 const chains = {
@@ -146,6 +146,30 @@ try {
   if (populatedRequest.chainId !== BigInt(chain.chainId) || populatedRequest.to != null || BigInt(populatedRequest.value ?? 0) !== 0n) {
     throw new Error('Prepared deployment transaction does not match the selected mainnet.')
   }
+
+  const estimatedGas = await provider.estimateGas({ ...populatedRequest, from: signer.address })
+  const gasLimit = (estimatedGas * 120n + 99n) / 100n
+  const feeData = await provider.getFeeData()
+  const feePerGasCap = populatedRequest.maxFeePerGas ?? feeData.maxFeePerGas ?? populatedRequest.gasPrice ?? feeData.gasPrice
+  if (feePerGasCap == null) throw new Error('The RPC did not provide an execution-fee estimate; no transaction was signed or sent.')
+  populatedRequest.gasLimit = gasLimit
+  const baseExecutionFeeCap = gasLimit * feePerGasCap
+  if (balance < baseExecutionFeeCap) throw new Error('The deployment signer balance is below the estimated execution-fee cap.')
+
+  const confirmation = buildDeploymentConfirmation({
+    chainId: chain.chainId,
+    deployer: signer.address,
+    nonce: populatedRequest.nonce,
+    initCode: deploymentRequest.data,
+  })
+  console.log(`Deployment signer: ${signer.address}`)
+  console.log(`Predicted router: ${confirmation.predictedAddress}`)
+  console.log(`Estimated gas limit with 20% margin: ${gasLimit}`)
+  console.log(`Estimated execution-fee cap: ${formatEther(baseExecutionFeeCap)} native token (rollup data fees may be additional).`)
+  console.log(`Deployment init-code hash: ${confirmation.initCodeHash}`)
+  const finalApproval = await ask(`Type ${confirmation.phrase} to authorize signing and broadcasting this exact deployment: `)
+  assertDeploymentConfirmation(finalApproval, confirmation.phrase)
+
   signedDeploymentTransaction = await signer.signTransaction(populatedRequest)
   const normalizedAllowedTokens = configuredTokens.map(({ symbol }, index) => ({ symbol, address: paymentTokens[index] }))
   const manifest = buildPreparedDeploymentReceipt({
