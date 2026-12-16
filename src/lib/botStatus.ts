@@ -14,7 +14,7 @@ type ReadOptions = { signal?: AbortSignal; fetcher?: typeof fetch }
 export type PrivatePayAutopilotStatus = {
   enabled: boolean
   configured: boolean
-  storage: 'mongodb' | 'unavailable'
+  storage_available: boolean
   blockers: string[]
 }
 
@@ -49,15 +49,15 @@ function nonemptyString(value: unknown): value is string {
 
 function parseAutopilot(value: unknown): PrivatePayAutopilotStatus | undefined {
   if (!record(value)) return undefined
-  const { enabled, configured, storage, blockers } = value
+  const { enabled, configured, storage_available, blockers } = value
   if (
     typeof enabled !== 'boolean' || typeof configured !== 'boolean' ||
-    (storage !== 'mongodb' && storage !== 'unavailable') ||
+    typeof storage_available !== 'boolean' ||
     !Array.isArray(blockers) || !blockers.every(nonemptyString) ||
-    enabled !== (configured && storage === 'mongodb') ||
+    enabled !== (configured && storage_available) ||
     enabled !== (blockers.length === 0)
   ) return undefined
-  return { enabled, configured, storage, blockers }
+  return { enabled, configured, storage_available, blockers }
 }
 
 function catalogService(value: unknown): value is BotCatalogService {

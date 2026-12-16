@@ -80,7 +80,7 @@ def run(dist):
             expect.set_options(timeout=30_000)
             page = context.new_page()
             page.goto(origin + '/#markets', wait_until='domcontentloaded')
-            page.get_by_role('button', name='Explore privately without sign-in').click()
+            page.get_by_role('button', name='Continue without signing in').click()
             panel = page.get_by_role('region', name='Find a token by address')
             details = panel.get_by_role('article', name='Token details')
             lookup = panel.get_by_role('button', name='Look up token')

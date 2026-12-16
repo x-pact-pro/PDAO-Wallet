@@ -52,11 +52,11 @@ function fixture(network: EvmNetwork = 'ethereum') {
   const event = new EventEmitter()
   const approval = deferred<Session>()
   const sessions = new Map<string, Session>()
-  const keys = [pairingTopic]
+  const keys: string[] = []
   const expiresAt = (Math.floor(Date.now() / 1000) + 299) * 1000
   const uri = `wc:${pairingTopic}@2?relay-protocol=irn&symKey=${'c'.repeat(64)}&expiryTimestamp=${expiresAt / 1000}`
   const client = {
-    connect: vi.fn(async () => ({ uri, approval: () => approval.promise })),
+    connect: vi.fn(async () => { keys.push(pairingTopic); return { uri, approval: () => approval.promise } }),
     session: { getAll: () => [...sessions.values()] },
     disconnect: vi.fn(async ({ topic }: { topic: string }) => { sessions.delete(topic) }),
     request: vi.fn<(notice: Request) => Promise<unknown>>(async () => hash),
@@ -70,7 +70,7 @@ function fixture(network: EvmNetwork = 'ethereum') {
   const controller = new AbortController()
   const initialize = vi.fn<Initialize>(async () => client as unknown as Awaited<ReturnType<Initialize>>)
   const options = {
-    appOrigin: 'https://wallet.example', projectId: 'abc1'.repeat(8), network, signal: controller.signal,
+    appOrigin: 'https://wallet.example', projectId: 'abc1'.repeat(8), walletId: 'pdao-test-wallet', network, signal: controller.signal,
     showPairing: vi.fn<(uri: string, expiresAt: number) => void>(), hidePairing: vi.fn(),
     openWalletForRequest: vi.fn(),
     readEthereum: vi.fn(async (method: keyof typeof reads, _params: unknown[]) => reads[method]),
@@ -81,10 +81,16 @@ function fixture(network: EvmNetwork = 'ethereum') {
       expiry: Math.floor(Date.now() / 1000) + 600, ...overrides,
     }
     sessions.set(session.topic, session)
+    if (!keys.includes(session.pairingTopic)) keys.push(session.pairingTopic)
     approval.resolve(session)
   }
   const begin = () => connectWalletConnectSigner(options, initialize)
-  const connect = async (overrides?: Partial<Session>) => { const started = begin(); settle(overrides); return started }
+  const connect = async (overrides?: Partial<Session>) => {
+    const started = begin()
+    await vi.waitFor(() => expect(options.showPairing).toHaveBeenCalledOnce())
+    settle(overrides)
+    return started
+  }
   return { begin, connect, client, controller, event, expiresAt, initialize, options, settle, sessions, uri, chainId, scope, transfer, hex, network }
 }
 
@@ -96,7 +102,7 @@ describe('WalletConnect EVM Mainnet signer', () => {
     expect(f.initialize).not.toHaveBeenCalled()
     const connecting = f.begin()
     await vi.waitFor(() => expect(f.options.showPairing).toHaveBeenCalledWith(f.uri, f.expiresAt))
-    expect(f.initialize).toHaveBeenCalledWith(f.options.projectId, f.options.appOrigin)
+    expect(f.initialize).toHaveBeenCalledWith(f.options.projectId, f.options.appOrigin, f.options.walletId)
     expect(f.client.connect).toHaveBeenCalledExactlyOnceWith({
       optionalNamespaces: { eip155: { chains: [chainId], methods: ['eth_sendTransaction'], events: scope.events } },
     })
@@ -110,6 +116,19 @@ describe('WalletConnect EVM Mainnet signer', () => {
     expect(f.client.request).not.toHaveBeenCalled()
     expect(f.options.readEthereum).not.toHaveBeenCalled()
     await handle.close()
+  })
+
+  it('restores one active, narrowly scoped encrypted session without starting a second pairing', async () => {
+    const f = fixture()
+    f.settle()
+    const handle = await f.begin()
+
+    expect(f.initialize).toHaveBeenCalledWith(f.options.projectId, f.options.appOrigin, f.options.walletId)
+    expect(f.client.connect).not.toHaveBeenCalled()
+    expect(f.options.showPairing).not.toHaveBeenCalled()
+    await expect(connectEvmWallet(handle.option)).resolves.toMatchObject({ chain: 'evm', chainId: '0x1', address: account })
+    await handle.close()
+    expect(f.client.disconnect).toHaveBeenCalledWith({ topic: sessionTopic, reason: { code: 6000, message: 'User disconnected.' } })
   })
 
   it.each(['base', 'arbitrum'] as const)('supports reviewed transactions on the explicitly selected %s Mainnet', async network => {
@@ -219,7 +238,7 @@ describe('WalletConnect EVM Mainnet signer', () => {
     const aborted = expect(f.begin()).rejects.toMatchObject({ name: 'AbortError' })
     f.controller.abort()
     await aborted
-    late.resolve(await f.initialize(f.options.projectId, f.options.appOrigin))
+    late.resolve(await f.initialize(f.options.projectId, f.options.appOrigin, f.options.walletId))
     await vi.waitFor(() => expect(f.client.core.relayer.transportClose).toHaveBeenCalledOnce())
     expect(f.client.connect).not.toHaveBeenCalled()
     expect(f.options.showPairing).not.toHaveBeenCalled()

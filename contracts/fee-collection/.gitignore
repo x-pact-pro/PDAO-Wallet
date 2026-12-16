@@ -1,0 +1,9 @@
+node_modules/
+artifacts/
+cache/
+typechain-types/
+types/
+deployment-results/
+.env
+.env.*
+!*.example

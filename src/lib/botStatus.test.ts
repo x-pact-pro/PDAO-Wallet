@@ -7,7 +7,7 @@ import {
 const enabledAutopilot = {
   enabled: true,
   configured: true,
-  storage: 'mongodb',
+  storage_available: true,
   blockers: [],
   custody: 'delegated_agent_session_key',
   reusable_x402_credentials: false,
@@ -20,10 +20,10 @@ describe('PrivatePAY Autopilot status', () => {
   it('labels setup readiness without claiming a payment was executed', () => {
     expect(privatePaySetupLabel({ state: 'loading' })).toBe('Checking PrivatePAY setup…')
     expect(privatePaySetupLabel({
-      state: 'ready', value: { enabled: true, configured: true, storage: 'mongodb', blockers: [] },
+      state: 'ready', value: { enabled: true, configured: true, storage_available: true, blockers: [] },
     })).toBe('Configuration ready')
     expect(privatePaySetupLabel({
-      state: 'ready', value: { enabled: false, configured: false, storage: 'mongodb', blockers: ['disabled'] },
+      state: 'ready', value: { enabled: false, configured: false, storage_available: true, blockers: ['disabled'] },
     })).toBe('Configuration incomplete')
     expect(privatePaySetupLabel({ state: 'unavailable', reason: 'http', status: 503 })).toBe('Could not complete the request. Try again.')
   })
@@ -44,7 +44,7 @@ describe('PrivatePAY Autopilot status', () => {
     const fetcher = vi.fn(async () => Response.json(enabledAutopilot))
     expect(await readPrivatePayAutopilot({ fetcher })).toEqual({
       state: 'ready',
-      value: { enabled: true, configured: true, storage: 'mongodb', blockers: [] },
+      value: { enabled: true, configured: true, storage_available: true, blockers: [] },
     })
     expect(fetcher).toHaveBeenCalledWith(
       'https://agent.pdaowallet.com/api/privatepay/autopilot/status',
@@ -54,8 +54,8 @@ describe('PrivatePAY Autopilot status', () => {
   })
 
   it.each([
-    { enabled: false, configured: false, storage: 'mongodb', blockers: ['explicit autopilot activation is disabled'] },
-    { enabled: false, configured: true, storage: 'unavailable', blockers: ['MongoDB storage is not configured'] },
+    { enabled: false, configured: false, storage_available: true, blockers: ['explicit autopilot activation is disabled'] },
+    { enabled: false, configured: true, storage_available: false, blockers: ['Account storage is unavailable'] },
   ])('keeps disabled or missing-storage status and blockers', async status => {
     const fetcher = vi.fn(async () => Response.json(status))
     expect(await readPrivatePayAutopilot({ fetcher })).toEqual({ state: 'ready', value: status })
@@ -63,7 +63,7 @@ describe('PrivatePAY Autopilot status', () => {
 
   it.each([
     { enabled: true, operational: true, activation_blockers: [] },
-    { ...enabledAutopilot, storage: 'unavailable' },
+    { ...enabledAutopilot, storage_available: false },
     { ...enabledAutopilot, blockers: [false] },
     { ...enabledAutopilot, blockers: ['Cannot activate'] },
   ])('rejects missing, contradictory or malformed status data', async status => {

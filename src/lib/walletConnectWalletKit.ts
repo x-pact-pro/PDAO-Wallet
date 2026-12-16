@@ -6,7 +6,7 @@ export const PDAO_WALLETKIT_CHAINS = {
 } as const
 
 const evmMethods = new Set([
-  'eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'personal_sign', 'eth_signTypedData_v4',
+  'eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction',
 ])
 const evmEvents = new Set(['accountsChanged', 'chainChanged'])
 // PDAO's current inbound approval UI has no Solana request handler. Never advertise methods it cannot serve.

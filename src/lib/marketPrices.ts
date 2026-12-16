@@ -102,7 +102,7 @@ export function effectiveMarket(market: Market, now = Date.now()): Market {
   return { ...market, priceUsd, observedAt, status }
 }
 export function marketStatusLabel(status: MarketStatus) {
-  return { verified: 'Cross-checked', 'single-source': 'One source', divergent: 'Prices disagree', stale: 'Stale price', unavailable: 'Price unavailable' }[status]
+  return { verified: 'Current', 'single-source': 'Current', divergent: 'Prices differ', stale: 'Out of date', unavailable: 'Unavailable' }[status]
 }
 export function marketHoldingUsd(amount: string | null, market: Market | undefined, now = Date.now()) {
   if (amount === null || !/^\d+(?:\.\d+)?$/.test(amount) || !market) return null

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState,
+import { classifyTarget, focusedWalletWindow, guestDumpStage, guestHierarchy, guestMeasurementStage, guestPoint, guestViewState, isWalletActivity,
   nativeFocusDiagnostics, nativeWebViewBounds, offlinePrivatePayGuestGate, walletWindowFrame } from './android-candidate-smoke.mjs'
 import { runInNewContext } from 'node:vm'
 
@@ -24,6 +24,12 @@ test('uses the visible native Chromium target rectangle inside the exact CI fore
   assert.equal(focusedWalletWindow('  mCurrentFocus=Window{afef u0 StatusBar}'), null)
   assert.equal(nativeWebViewBounds(page, windows, focus.replace('b5f04af', 'ffff')), null)
   assert.equal(nativeWebViewBounds(page, windows, null), null)
+})
+
+test('recognizes isolated QA package activity while retaining the production package convention', () => {
+  assert.equal(isWalletActivity('com.pdaowallet/.MainActivity', 'com.pdaowallet'), true)
+  assert.equal(isWalletActivity('com.pdaowallet.qa/com.pdaowallet.MainActivity', 'com.pdaowallet.qa'), true)
+  assert.equal(isWalletActivity('com.pdaowallet/com.pdaowallet.MainActivity', 'com.pdaowallet.qa'), false)
 })
 
 test('rejects detached, hidden, missing, nonintegral and out-of-window WebViews', () => {
@@ -111,11 +117,18 @@ test('classifies blank and malformed hierarchies without including the hierarchy
   assert.deepEqual(guestHierarchy(xml(button), { ...frame, bottom: 1400 }), { stage: 'guest-outside-webview' })
 })
 
+test('reads the isolated QA package from Android accessibility hierarchy', () => {
+  const qaXml = xml(button).replaceAll('com.pdaowallet', 'com.pdaowallet.qa')
+  assert.equal(guestHierarchy(qaXml, frame, 5_000, 'com.pdaowallet.qa').stage, 'ready')
+  assert.equal(guestHierarchy(qaXml, frame, 5_000, 'com.pdaowallet').stage, 'guest-absent')
+})
+
 test('failure diagnostics distinguish an unmounted document and visible guest UI using only fixed labels', () => {
   const button = { textContent: 'private content', getBoundingClientRect: () => ({ width: 82, height: 24 }) }
   const document = {
     readyState: 'complete', visibilityState: 'visible',
-    querySelector: () => null, getElementById: () => ({ childElementCount: 0 }),
+    querySelector: () => null,
+    getElementById: () => ({ childElementCount: 0 }),
   }
   const globals = {
     document, location: { origin: 'https://localhost', pathname: '/', hash: '#unrecognized-private-content' },
@@ -126,7 +139,9 @@ test('failure diagnostics distinguish an unmounted document and visible guest UI
     bundled: true, route: 'other', state: 'complete', visible: true, android: true,
     configLoaded: true, mounted: false, welcome: false, guestButton: false, guestButtonVisible: false,
   })
-  document.querySelector = () => ({ querySelector: () => button })
+  document.querySelector = selector => selector === '.welcome-screen'
+    ? { querySelector: nested => nested === 'button.pdao-entry-guest' ? button : null }
+    : null
   document.getElementById = () => ({ childElementCount: 2 })
   globals.location.hash = ''
   assert.deepEqual(read(), {

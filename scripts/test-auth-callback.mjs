@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { isNativeAuthCallback, webAuthRedirectUri } from '../src/lib/authCallback.ts'
 import {
-  chromeAuthRedirectUri, extensionAuthRedirectUri, isChromeExtensionRuntime, isExtensionRuntime,
+  chromeAuthRedirectUri, extensionAuthRedirectUri, isChromeExtensionRuntime, isExtensionRuntime, isFirefoxAndroidExtensionRuntime,
   openChromeAuthUrl, openExtensionAuthUrl,
 } from '../src/lib/chromeAuth.ts'
 import { finishManualSignIn, signInSection } from '../src/lib/signInDestination.ts'
@@ -52,6 +53,11 @@ assert.equal(createHash('sha1').update(firefoxManifest.browser_specific_settings
   '704ca187eca8e2f38b2f77f9e55aaa295e52d542')
 assert.equal(firefoxManifest.background.scripts.includes('open-wallet.js'), true)
 assert.equal('service_worker' in firefoxManifest.background, false)
+assert.deepEqual(firefoxManifest.content_scripts, [{
+  matches: ['https://pdaowallet.com/auth/callback*', 'https://pdaowallet.com/coinbase-import*'],
+  js: ['auth-callback.js'], run_at: 'document_start',
+}])
+assert.ok(firefoxManifest.host_permissions.includes('https://pdaowallet.com/*'))
 assert.ok(!firefoxManifest.host_permissions.some(origin => /api\.(?:exchange\.coinbase|kraken)\.com/.test(origin)),
   'Firefox must not request unused direct Coinbase or Kraken API access')
 assert.match(firefoxRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
@@ -69,6 +75,63 @@ assert.ok(chromeManifest.permissions.includes('activeTab'))
 assert.deepEqual(chromeManifest.optional_permissions, ['scripting'])
 assert.ok(chromeManifest.side_panel.default_path === 'index.html')
 assert.ok(!chromeManifest.optional_host_permissions.some(origin => origin.includes('pdaowallet.com')))
+
+let firefoxBackgroundListener
+const forwardedFirefoxCallbacks = []
+const firefoxBackground = fs.readFileSync(new URL('../platforms/firefox/open-wallet.js', import.meta.url), 'utf8')
+runInNewContext(firefoxBackground, { URL, Set, Number, browser: {
+  action: { onClicked: { addListener: () => {} } },
+  tabs: { create: async () => ({ id: 1 }) },
+  runtime: {
+    getURL: path => `moz-extension://test/${path}`,
+    onMessage: { addListener: listener => { firefoxBackgroundListener = listener } },
+    sendMessage: async message => { forwardedFirefoxCallbacks.push(message) },
+  },
+} })
+const androidCallbackUrl = 'https://pdaowallet.com/auth/callback?code=single-use&state=state-value'
+await firefoxBackgroundListener({ type: 'PDAO_FIREFOX_AUTH_CALLBACK', callbackUrl: androidCallbackUrl }, {
+  frameId: 0, tab: { id: 17 }, url: androidCallbackUrl,
+})
+assert.deepEqual(JSON.parse(JSON.stringify(forwardedFirefoxCallbacks)), [{
+  type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: androidCallbackUrl, tabId: 17,
+}])
+for (const [callbackUrl, sender] of [
+  [androidCallbackUrl, { frameId: 1, tab: { id: 17 }, url: androidCallbackUrl }],
+  [androidCallbackUrl, { frameId: 0, tab: { id: 17 }, url: 'https://evil.example/auth/callback' }],
+  ['https://pdaowallet.com/auth/callback?code=a&code=b&state=s', { frameId: 0, tab: { id: 17 }, url: 'https://pdaowallet.com/auth/callback' }],
+  ['https://pdaowallet.com/auth/callback?code=a&error=access_denied&state=s', { frameId: 0, tab: { id: 17 }, url: 'https://pdaowallet.com/auth/callback' }],
+  ['https://pdaowallet.com/coinbase-import?pdao_cex_attempt=not-a-uuid&pdao_cex_proof=bad', { frameId: 0, tab: { id: 17 }, url: 'https://pdaowallet.com/coinbase-import' }],
+]) {
+  await firefoxBackgroundListener({ type: 'PDAO_FIREFOX_AUTH_CALLBACK', callbackUrl }, sender)
+}
+assert.equal(forwardedFirefoxCallbacks.length, 1, 'Reject forged, duplicated, subframe, and malformed returns')
+const androidCoinbaseUrl = 'https://pdaowallet.com/coinbase-import?pdao_cex_attempt=123e4567-e89b-42d3-a456-426614174000&pdao_cex_proof=' + 'A'.repeat(43)
+await firefoxBackgroundListener({ type: 'PDAO_FIREFOX_AUTH_CALLBACK', callbackUrl: androidCoinbaseUrl }, {
+  frameId: 0, tab: { id: 18 }, url: 'https://pdaowallet.com/coinbase-import',
+})
+assert.equal(forwardedFirefoxCallbacks[1].callbackUrl, androidCoinbaseUrl)
+
+let contentScriptStopped = false
+let sanitizedHistoryPath
+let contentMessage
+const contentChildren = []
+const mockElement = () => ({ textContent: '', replaceChildren: (...children) => contentChildren.push(...children) })
+const contentDocument = {
+  body: { replaceChildren: (...children) => contentChildren.push(...children) },
+  createElement: mockElement,
+  documentElement: { appendChild: element => element },
+}
+runInNewContext(fs.readFileSync(new URL('../platforms/firefox/auth-callback.js', import.meta.url), 'utf8'), {
+  window: { location: { href: androidCallbackUrl, pathname: '/auth/callback' }, stop: () => { contentScriptStopped = true } },
+  history: { replaceState: (_state, _title, path) => { sanitizedHistoryPath = path } },
+  browser: { runtime: { sendMessage: async message => { contentMessage = message } } },
+  document: contentDocument,
+})
+await new Promise(resolve => setImmediate(resolve))
+assert.equal(contentScriptStopped, true)
+assert.equal(sanitizedHistoryPath, '/auth/callback')
+assert.equal(contentMessage.callbackUrl, androidCallbackUrl, 'Forward the original callback after removing its query from tab history')
+assert.equal(contentChildren[0].textContent, 'Return to PDAO Wallet')
 
 const originAdditions = {
   callbacks: ['https://pdaowallet.com/auth/callback', 'https://firefox-extension.example/callback', 'https://chrome-extension.example/callback'],
@@ -167,6 +230,78 @@ assert.equal(extensionAuthRedirectUri(), 'https://704ca187eca8e2f38b2f77f9e55aaa
 assert.equal(await openExtensionAuthUrl('https://tenant.example/authorize'), nextCallback)
 nextCallback = 'https://attacker.example/callback?code=example&state=transaction'
 await assert.rejects(openExtensionAuthUrl('https://tenant.example/authorize'), /Unexpected Auth0 extension callback/)
+globalThis.browser = undefined
+
+const androidMessageListeners = new Set()
+const androidTabRemovalListeners = new Set()
+const androidOpenedTabs = []
+const androidRemovedTabs = []
+const firefoxAndroidId = 'firefox-extension-id'
+globalThis.browser = {
+  runtime: {
+    id: firefoxAndroidId,
+    sendMessage: async () => undefined,
+    onMessage: {
+      addListener: listener => androidMessageListeners.add(listener),
+      removeListener: listener => androidMessageListeners.delete(listener),
+    },
+  },
+  tabs: {
+    create: async options => {
+      const id = androidOpenedTabs.length + 1
+      androidOpenedTabs.push({ id, ...options })
+      return { id }
+    },
+    remove: async id => {
+      androidRemovedTabs.push(id)
+      for (const listener of androidTabRemovalListeners) listener(id)
+    },
+    onRemoved: {
+      addListener: listener => androidTabRemovalListeners.add(listener),
+      removeListener: listener => androidTabRemovalListeners.delete(listener),
+    },
+  },
+}
+globalThis.window = { location: { protocol: 'moz-extension:' }, PDAO_CONFIG: { auth0: { callbackPath: '/auth/callback' } } }
+assert.equal(isFirefoxAndroidExtensionRuntime(), true)
+assert.equal(extensionAuthRedirectUri(), 'https://pdaowallet.com/auth/callback')
+assert.equal(extensionAuthRedirectUri('coinbase-import'), 'https://pdaowallet.com/coinbase-import')
+assert.equal(extensionAuthRedirectUri(''), 'https://pdaowallet.com/')
+const androidSignIn = openExtensionAuthUrl('https://tenant.example/authorize')
+await new Promise(resolve => setImmediate(resolve))
+assert.equal(androidOpenedTabs[0].url, 'https://tenant.example/authorize')
+const androidAuthCallback = 'https://pdaowallet.com/auth/callback?code=android-code&state=transaction'
+for (const [message, sender] of [
+  [{ type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: androidAuthCallback, tabId: 1 }, { id: 'other-extension' }],
+  [{ type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: androidAuthCallback, tabId: 2 }, { id: firefoxAndroidId }],
+]) for (const listener of androidMessageListeners) listener(message, sender)
+for (const listener of androidMessageListeners) listener(
+  { type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: androidAuthCallback, tabId: 1 },
+  { id: firefoxAndroidId },
+)
+assert.equal(await androidSignIn, androidAuthCallback)
+assert.deepEqual(androidRemovedTabs, [1])
+
+const invalidAndroidSignIn = openExtensionAuthUrl('https://tenant.example/authorize')
+await new Promise(resolve => setImmediate(resolve))
+for (const listener of androidMessageListeners) listener(
+  { type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: 'https://attacker.example/auth/callback?code=bad&state=transaction', tabId: 2 },
+  { id: firefoxAndroidId },
+)
+await assert.rejects(invalidAndroidSignIn, /Unexpected Auth0 extension callback/)
+
+const androidCoinbase = openExtensionAuthUrl('https://wallet.example/coinbase-consent', 'coinbase-import')
+await new Promise(resolve => setImmediate(resolve))
+const coinbaseReturn = 'https://pdaowallet.com/coinbase-import?pdao_cex_attempt=123e4567-e89b-42d3-a456-426614174000&pdao_cex_proof=' + 'A'.repeat(43)
+for (const listener of androidMessageListeners) listener(
+  { type: 'PDAO_FIREFOX_AUTH_RESULT', callbackUrl: coinbaseReturn, tabId: 3 },
+  { id: firefoxAndroidId },
+)
+assert.equal(await androidCoinbase, coinbaseReturn)
+
+const androidLogout = await openExtensionAuthUrl('https://tenant.example/v2/logout?client_id=wallet', '')
+assert.equal(androidLogout, 'https://pdaowallet.com/')
+assert.equal(androidOpenedTabs[3].url, 'https://tenant.example/v2/logout?client_id=wallet')
 globalThis.browser = undefined
 assert.equal(signInSection(undefined), 'overview')
 assert.equal(signInSection({ returnTo: 'https://other.example/', walletSection: 'markets' }), 'overview')

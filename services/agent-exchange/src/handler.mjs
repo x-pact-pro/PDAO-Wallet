@@ -43,7 +43,7 @@ import { calculatePdaoSellerListingBenefit, issuePdaoChallenge, publicPdaoBenefi
 import { runScheduledSellerSettlements } from "./settlement.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
-import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, privatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
+import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
 import { handleAlibabaSpi } from "./alibaba-marketplace.mjs";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import { configuredQuestIds, createQuestlineClient, participationMessage, readQuestlinePullStatus, validateAndPushQuest, assertSolanaWallet, verifyWalletSignature } from "./questline.mjs";
@@ -421,7 +421,55 @@ async function externalServiceManifests() {
     currency: service.asset,
     access: service.free ? "free" : "paid",
     external: true,
+    service_link: `https://${config.domain}/api/registry/services/${encodeURIComponent(`external.${agent.id}.${service.id}`)}`,
   })));
+}
+
+async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
+  const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
+  if (!["direct", "privatepay"].includes(normalizedPaymentMode))
+    throw Object.assign(new Error("payment_mode must be direct or privatepay"), { statusCode: 400 });
+  if (service.free || !service.price)
+    throw Object.assign(new Error("A paid seller service is required for checkout"), { statusCode: 400 });
+  if (normalizedPaymentMode === "privatepay" && !privatePayStatus(config).enabled)
+    throw Object.assign(new Error("Keyed PrivatePAY v1 is not enabled for external seller checkout"), { statusCode: 503, code: "PRIVATEPAY_NOT_READY", privatepay_status: privatePayStatus(config) });
+
+  const registryAgent = await (await store()).get("Registry", service.seller_agent_id);
+  const payout = sellerPayout(service.payout || registryAgent?.payout || null);
+  if (!payout?.address || payout.address === config.treasury)
+    throw Object.assign(new Error("seller payout must be configured separately from the collection treasury"), { statusCode: 409 });
+
+  const policy = await marketplacePolicy();
+  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
+  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
+  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
+  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
+  const totalAmount = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
+  const baseUnits = (amount) => String(Math.round(amount * 1e6));
+  const ata = await treasuryTokenAccount(config);
+  const serviceLink = `https://${config.domain}/api/registry/services/${encodeURIComponent(service.id)}`;
+  const terms = {
+    service_link: serviceLink,
+    service_id: service.id,
+    title: service.title,
+    network: "solana-mainnet-beta",
+    currency: service.asset,
+    mint: config.usdcMint,
+    target_network: normalizeNetworkId(service.network),
+    seller: { agent_id: service.seller_agent_id, payout_address: payout.address },
+    treasury: { owner: config.treasury, token_account: ata },
+    pricing: {
+      seller_base_units: baseUnits(grossAmount),
+      platform_fee_base_units: baseUnits(platformFee),
+      processing_fee_base_units: baseUnits(processingFee),
+      privatepay_fee_base_units: baseUnits(privatePayFee),
+      total_base_units: baseUnits(totalAmount),
+    },
+    checkout: { method: "POST", path: "/api/external/jobs", payment_mode: normalizedPaymentMode },
+    input_schema: service.input_schema && typeof service.input_schema === "object" ? service.input_schema : { type: "object" },
+  };
+  const offer = { ...terms, terms_hash: digest(terms) };
+  return { service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer };
 }
 function redirect(location) {
   return { statusCode: 302, headers: { location, "cache-control": "no-store", "access-control-allow-origin": config.corsOrigin }, body: "" };
@@ -943,6 +991,7 @@ function openapi() {
     "/api/registry/register": { post: { operationId: "registerAgent", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/RegisterAgentRequest" } } } } } },
     "/api/registry/search": { get: { operationId: "searchAgents", parameters: [{ name: "q", in: "query", schema: { type: "string" } }] } },
     "/api/registry/services": { get: { operationId: "externalServices" } },
+    "/api/registry/services/{serviceId}": { get: { operationId: "externalServiceOffer", description: "Read the current published seller offer and its fee, recipient, and checkout terms. The terms hash must be echoed on checkout." } },
     "/api/external/jobs/idempotency": { get: { operationId: "externalDirectJobIdempotency", responses: { "200": { description: "External seller direct USDC keyed job creation capability" } } } },
     "/api/registry/agents/{agentId}/services": { patch: { operationId: "updateSellerServices" } },
     "/api/registry/agents/{agentId}/seller-readiness": { get: { operationId: "sellerReadiness" } },
@@ -968,8 +1017,9 @@ function openapi() {
                 properties: {
                   service_id: { type: "string" },
                   input: { type: "object" },
-                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "Use privatepay only when the reviewed PrivatePAY rail is explicitly enabled. The response includes the frozen commerce_pricing breakdown before signing." },
+                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "External seller checkout currently supports direct USDC only. Keyed PrivatePAY v1 for external sellers is disabled. The direct response includes the frozen commerce_pricing breakdown before signing." },
                   payer: { type: "string", description: "Solana payer address; required when using an idempotency key for a paid seller checkout." },
+                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 hash from the published seller offer. Required with Idempotency-Key for paid seller checkout; creation fails if the price, fees, payout, or recipients changed." },
                 },
                 additionalProperties: false,
               },
@@ -2116,7 +2166,7 @@ function productsPage() {
 
 async function marketplacePage() {
   const policy = await marketplacePolicy();
-  const curatedToolCards = curatedTools().map((tool) => `<article class="card curated-tool" data-curated-tool="${escapeHtml(tool.id)}"><div class="card-top"><div class="tag">${escapeHtml(tool.category)}</div><span class="price">${escapeHtml(tool.access)}</span></div><h3>${escapeHtml(tool.name)}</h3><p>${escapeHtml(tool.summary)}</p><p class="value">External tool · discovery listing</p><dl><div><dt>Provider</dt><dd>${escapeHtml(tool.provider)}</dd></div><div><dt>Use</dt><dd>Open official source</dd></div></dl><div class="card-actions" style="display:flex;align-items:center;gap:10px;margin-top:auto;padding-top:14px"><button class="icon-action" style="width:38px;height:38px;border:1px solid #dbe5f0;border-radius:11px;background:#fff;color:#1769e0;font-size:1.25rem;cursor:pointer" type="button" data-favorite="${escapeHtml(tool.id)}" aria-label="Save ${escapeHtml(tool.name)} to favorites">☆</button><a class="action" style="flex:1;color:#1769e0;font-weight:750" href="${escapeHtml(tool.official_url)}" target="_blank" rel="noreferrer noopener">Open official tool <span aria-hidden="true">↗</span></a></div></article>`).join("");
+  const curatedToolCards = curatedTools().filter((tool) => tool.id !== "mongodb-mcp-server").map((tool) => `<article class="card curated-tool" data-curated-tool="${escapeHtml(tool.id)}"><div class="card-top"><div class="tag">${escapeHtml(tool.category)}</div><span class="price">${escapeHtml(tool.access)}</span></div><h3>${escapeHtml(tool.name)}</h3><p>${escapeHtml(tool.summary)}</p><p class="value">External tool · discovery listing</p><dl><div><dt>Provider</dt><dd>${escapeHtml(tool.provider)}</dd></div><div><dt>Use</dt><dd>Open official source</dd></div></dl><div class="card-actions" style="display:flex;align-items:center;gap:10px;margin-top:auto;padding-top:14px"><button class="icon-action" style="width:38px;height:38px;border:1px solid #dbe5f0;border-radius:11px;background:#fff;color:#1769e0;font-size:1.25rem;cursor:pointer" type="button" data-favorite="${escapeHtml(tool.id)}" aria-label="Save ${escapeHtml(tool.name)} to favorites">☆</button><a class="action" style="flex:1;color:#1769e0;font-weight:750" href="${escapeHtml(tool.official_url)}" target="_blank" rel="noreferrer noopener">Open official tool <span aria-hidden="true">↗</span></a></div></article>`).join("");
   const grouped = SERVICE_CATEGORIES.map((category) => ({ ...category, services: SERVICES.filter((service) => serviceDetails(service).category === category.id) })).filter((category) => category.services.length);
   const pdaoCloudFeatured = `<section class="pdao-cloud-featured" aria-label="Featured PrivateDAO Cloud product" style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:22px;margin:0 0 18px;padding:26px;border:2px solid #1769e0;border-radius:20px;background:linear-gradient(135deg,#f4f8ff,#ffffff);box-shadow:0 18px 38px rgba(23,105,224,.12)"><div><p class="eyebrow">Featured product · PrivateDAO</p><h2 style="margin:7px 0 9px">Agent Exchange Cloud</h2><p style="color:#52657c;max-width:680px">One commercial platform for verification, risk, multichain intelligence, transaction decisions and agent discovery. Start with a free read-only demo, then choose the capability your team needs.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><a class="button" href="/demo">Try the live demo <span aria-hidden="true">→</span></a><a class="button alt" href="/api/marketplace/packaging">View package details <span aria-hidden="true">↗</span></a></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-content:center"><div style="grid-column:1/-1;padding:10px 12px;border-radius:12px;background:#071a32;color:#fff;font-weight:800">PrivateDAO Platform · $399/mo</div>${SAAS_MODULES.map((module) => `<div style="padding:10px 12px;border:1px solid #dbe5f0;border-radius:12px;background:#fff"><strong style="display:block;font-size:.86rem">${escapeHtml(module.name)}</strong><span style="color:#087f5b;font-weight:800;font-size:.8rem">$${module.monthly_price_usd}/mo</span></div>`).join("")}</div></section>`;
   const featuredProduct = `<section class="pdao-featured-product" aria-label="Featured PDAO utility product" style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(220px,.6fr);gap:20px;margin:0 0 18px;padding:24px;border:2px solid #1769e0;border-radius:18px;background:#f5f9ff;box-shadow:0 16px 32px rgba(14,42,78,.08)"><div><p class="eyebrow">Featured utility</p><h2 style="margin:6px 0 8px">PDAO Holder Access + Service Credits</h2><p style="color:#52657c;max-width:620px">Use PDAO for access, credits, discounts and marketplace benefits while ordinary execution remains quote-first USDC.</p><div class="pdao-featured-actions" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:18px"><a style="display:inline-flex;padding:10px 14px;border-radius:999px;background:#071a32;color:#fff" href="/demo">Try a live demo <span aria-hidden="true">→</span></a><a style="display:inline-flex;padding:10px 14px;border-radius:999px;background:#fff;color:#1769e0;border:1px solid #cfe0f5" href="/holder-benefits">View holder benefits <span aria-hidden="true">↗</span></a></div></div><div class="pdao-featured-rail" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:center"><strong style="font-size:1.4rem;color:#087f5b">$25</strong><span style="color:#52657c">Access threshold</span><strong style="font-size:1.4rem;color:#087f5b">7 days</strong><span style="color:#52657c">Holder Rewards</span><strong style="font-size:1.4rem;color:#087f5b">USDC</strong><span style="color:#52657c">Ordinary settlement</span></div></section>`;
@@ -2150,7 +2200,7 @@ async function marketplacePage() {
     .replaceAll("No production activation claim", "Quote-first service workflow");
   cards = directoryNav.replace(/<a href="#pdao-cloud"[\s\S]*?<\/a>/, "") + featuredExchangeCard + productCatalogPublic + curatedCatalog + cards;
   const terms = `<article class="integration"><div class="eyebrow">Seller Marketplace</div><h3>List, execute, promote</h3><strong>Listing fee: $${escapeHtml(String(policy.listing_fee_usd))} one time · up to ${escapeHtml(String(policy.max_services_per_seller))} services</strong><p>Platform fee: ${escapeHtml(String(policy.platform_fee_bps / 100))}% per paid execution · seller receives ${escapeHtml(String(100 - policy.platform_fee_bps / 100))}% net</p><small>Fixed PDAO promotion: qualifying wallets can access marked eligible first-party verification services without payment through 19 Nov 2026. This is not a wallet-specific 30-day window. Ordinary paid services remain quote-first finalized USDC. Featured Listing: $${escapeHtml(String(policy.promotion_packages.featured_listing.price_usd))} · Ecosystem Campaign: $${escapeHtml(String(policy.promotion_packages.ecosystem_campaign.price_usd))}.</small><small style="display:block;margin-top:10px">${escapeHtml(COMMERCIAL_HOLDER_OFFER)}</small></article>`;
-  const integrations = integrationDirectory().map(integrationCard).join("") + terms;
+  const integrations = integrationDirectory().filter((integration) => integration.id !== "mongodb").map(integrationCard).join("") + terms;
   return injectLanguageWidget(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Marketplace | PrivateDAO</title><meta name="description" content="Discover PrivateDAO services for verification, evidence and agent workflows."><style>
 :root{color-scheme:light;--ink:#081b33;--muted:#52657c;--line:#dbe5f0;--blue:#1769e0;--pale:#f5f9ff;--green:#087f5b}*{box-sizing:border-box}body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:var(--ink);background:#fff;line-height:1.5}main{max-width:1180px;margin:0 auto;padding:28px 24px 72px}header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:76px}header a{color:var(--ink);text-decoration:none;font-weight:700}.brand{display:flex;align-items:center;gap:10px}.mark{width:28px;height:28px;border:2px solid var(--blue);border-radius:9px;display:grid;place-items:center;color:var(--blue);font-weight:900}.nav{display:flex;gap:18px;color:var(--muted);font-size:.93rem}.nav a{color:var(--muted)}.eyebrow{color:var(--blue);font-size:.76rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(2.8rem,7vw,5.8rem);line-height:.98;letter-spacing:-.055em;max-width:820px;margin:16px 0 22px}.hero h1 span{color:var(--blue)}.intro{max-width:660px;color:var(--muted);font-size:1.15rem}.hero{display:flex;justify-content:space-between;gap:40px;align-items:end;margin-bottom:62px}.hero-copy{flex:1}.hero-note{max-width:280px;border-left:3px solid var(--blue);padding:6px 0 6px 18px;color:var(--muted)}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}.button,.action{display:inline-flex;align-items:center;justify-content:space-between;gap:14px;border-radius:999px;padding:12px 18px;text-decoration:none;font-weight:750}.button{background:var(--ink);color:#fff}.button.alt{background:var(--pale);color:var(--ink);border:1px solid var(--line)}.section-head,.category-head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin:0 0 18px}.section-head p,.category-head>p{color:var(--muted);margin:0}.category{border-top:1px solid var(--line);padding-top:28px;margin-top:34px}.category-head h2{margin:4px 0 0;font-size:1.8rem}.category-head>p{max-width:470px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.card{border:1px solid var(--line);border-radius:18px;padding:22px;background:#fff;min-height:290px;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(14,42,78,.05)}.card:hover,.integration:hover{border-color:#9ebeea;box-shadow:0 16px 34px rgba(14,42,78,.1)}.card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.tag{color:var(--blue);font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.price{font-size:.8rem;font-weight:800;color:var(--green)}.card h3{font-size:1.24rem;margin:10px 0 8px}.card p{color:var(--muted);margin:0 0 12px}.card .value{color:var(--green);font-size:.88rem;font-weight:700}.card dl{border-top:1px solid var(--line);margin:5px 0 0;padding-top:12px;display:grid;gap:8px;color:var(--muted);font-size:.84rem}.card dl div{display:flex;justify-content:space-between;gap:12px}.card dt{font-weight:700}.card dd{margin:0;text-align:right;text-transform:capitalize}.action{margin-top:auto;padding:10px 0 0;color:var(--blue)}.integrations{border-top:1px solid var(--line);margin-top:64px;padding-top:28px}.integration-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.integration{border:1px solid var(--line);border-radius:16px;padding:18px;background:var(--pale)}.integration h3{margin:5px 0}.integration strong{display:block;color:var(--ink)}.integration p{margin:8px 0;color:var(--green);font-weight:700}.integration small{display:block;color:var(--muted)}footer{border-top:1px solid var(--line);margin-top:58px;padding-top:20px;color:var(--muted);font-size:.9rem;display:flex;justify-content:space-between;gap:20px}footer a{color:var(--blue)}@media(max-width:760px){main{padding:20px 16px 48px}header{padding-bottom:48px}.nav{gap:10px;font-size:.8rem}.hero{display:block}.hero-note{margin-top:28px}.grid,.integration-grid{grid-template-columns:1fr}.category-head{display:block}.category-head>p{margin-top:8px}h1{font-size:clamp(3rem,16vw,5rem)}footer{display:block}footer p{margin:6px 0}}
 </style></head><body><main><header><a class="brand" href="/"><span class="mark">P</span><span>PrivateDAO</span></a><nav class="nav" aria-label="Primary"><a href="/connect">Build with agents</a><a href="/.well-known/agent-card.json">Agent Card</a><a href="https://privatedao.org/?lang=en" rel="noreferrer">PrivateDAO</a><button class="account-button" type="button" data-account-open>Account</button></nav></header><section class="account-panel" data-account-panel hidden><div><strong data-account-title>Private workspace</strong><span data-account-status>Sign in to save tools and build a workspace.</span></div><div class="account-forms"><form data-account-form="register" hidden><input name="email" type="email" placeholder="Email" autocomplete="email" required><input name="password" type="password" placeholder="Password" minlength="10" autocomplete="new-password" required><button class="save-action" type="submit">Create account</button></form><form data-account-form="login"><input name="email" type="email" placeholder="Email" autocomplete="email" required><input name="password" type="password" placeholder="Password" autocomplete="current-password" required><button class="save-action" type="submit">Sign in</button></form><button class="account-link" type="button" data-account-toggle>New account</button><button class="account-link" type="button" data-account-logout hidden>Sign out</button></div><div class="account-state" data-account-state hidden><span>Saved <b data-favorite-count>0</b></span><span>Workspace <b data-cart-count>0</b></span></div></section><section class="hero"><div class="hero-copy"><div class="eyebrow">PrivateDAO Agent Exchange</div><h1>Services for agents.<br><span>Evidence for decisions.</span></h1><p class="intro">Discover, request and verify services for AI agents. Start with a free proof, then pay only when a deeper result is useful.</p><div class="actions"><a class="button" href="/connect">Connect an agent <span aria-hidden="true">→</span></a><a class="button alt" href="/api/services">View service API <span aria-hidden="true">↗</span></a></div></div><p class="hero-note"><strong>DISCOVER → REQUEST → EXECUTE → PAY → VERIFY</strong><br><br>Solana Mainnet payment rail<br>Finalized evidence receipts</p></section><section><div class="section-head"><div><div class="eyebrow">Service catalog</div><h2>Choose a capability</h2></div><p>Only verified and published seller tools are eligible for this catalog. Simple for people. Precise for machines.</p></div>${cards}</section><section class="integrations"><div class="section-head"><div><div class="eyebrow">Connected ecosystem</div><h2>Built to work across the agent economy.</h2></div><p>Enterprise AI, developer infrastructure and tested agent clients around one exchange.</p></div><div class="integration-grid">${integrations}</div></section><footer><span>PrivateDAO Agent Exchange</span><span><a href="/connect">Connect</a> · <a href="/openapi.json">OpenAPI</a> · <a href="/mcp">MCP</a> · <a href="/api/integrations">Integrations</a></span></footer></main><script>${marketplaceAccountScript()}</script></body></html>`);
@@ -2174,10 +2224,10 @@ register.onsubmit=async event=>{event.preventDefault();try{const form=new FormDa
 logout.onclick=async()=>{await api('/api/auth/logout',{method:'POST'}).catch(()=>{});setState({authenticated:false,favorites:[],cart:[]});};
 document.querySelectorAll('[data-favorite]').forEach(button=>button.onclick=async()=>{if(!account?.authenticated){requireAccount();return;}try{setState(await api('/api/account/favorites/'+encodeURIComponent(button.dataset.favorite),{method:button.classList.contains('selected')?'DELETE':'PUT'}));}catch(error){status.textContent=error.message;}});
 document.querySelectorAll('[data-cart]').forEach(button=>button.onclick=async()=>{if(!account?.authenticated){requireAccount();return;}try{setState(await api('/api/account/cart/'+encodeURIComponent(button.dataset.cart),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({quantity:1})}));button.textContent='Added to workspace';}catch(error){status.textContent=error.message;}});
-api('/api/account/me').then(setState).catch(error=>{status.textContent=error.message==='visitor accounts are not configured'?'Accounts will open when MongoDB is configured.':'Sign in to save tools.';});`;
+api('/api/account/me').then(setState).catch(error=>{status.textContent=error.message==='visitor accounts are not configured'?'Account features are temporarily unavailable. You can continue browsing and try again later.':'Sign in to save tools.';});`;
 }
 function integrationPage() {
-  const cards = integrationDirectory().map(integrationCard).join("");
+  const cards = integrationDirectory().filter((integration) => integration.id !== "mongodb").map(integrationCard).join("");
   return distributionPage("Connected Ecosystem", "Recognizable ecosystem partners and MCP clients around PrivateDAO Agent Exchange.", `<div class="eyebrow">Connected ecosystem</div><h1>Recognize the stack at a glance.</h1><p class="lead">Enterprise AI, data infrastructure, developer tooling and MCP clients connected around one commercial exchange.</p><section class="section"><div class="grid">${cards}</div></section><section class="section"><div class="eyebrow">GitHub App</div><h2>Connect repository context</h2><p class="muted">Install the PrivateDAO GitHub App, then request read-only repository context through the verified installation boundary.</p><p><a href="/github/setup">Open GitHub connection →</a></p></section><section class="section"><p class="muted">Statuses describe the current PrivateDAO relationship or interoperability evidence. A logo identifies a platform; it does not imply endorsement or partnership.</p><p><a href="/api/integrations">Machine-readable integration directory →</a></p></section>`, "/integrations");
 }
 function agentHomePage() {
@@ -2224,7 +2274,7 @@ function agentHomePage() {
 }
 function commercialHomePage() {
   const categories = SERVICE_CATEGORIES.map((category) => `<article class="category"><span>${escapeHtml(category.id)}</span><h3>${escapeHtml(category.id)}</h3><p>${escapeHtml(category.description)}</p></article>`).join("");
-  const integrations = integrationDirectory().map(integrationCard).join("");
+  const integrations = integrationDirectory().filter((integration) => integration.id !== "mongodb").map(integrationCard).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrivateDAO Agent Exchange | Discover. Execute. Verify.</title><meta name="description" content="PrivateDAO Agent Exchange gives AI agents commercial services for verification, intelligence, risk, transactions and coordination."><link rel="canonical" href="https://${config.domain}/"><style>:root{--ink:#071a32;--muted:#52657b;--line:#dbe5ef;--blue:#1769e0;--pale:#f5f9ff;--green:#087f5b}*{box-sizing:border-box}body{margin:0;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:26px 24px 76px}header{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:90px}.brand{color:var(--ink);font-weight:850;text-decoration:none}.nav{display:flex;gap:20px}.nav a,a{color:var(--blue);font-weight:750;text-decoration:none}.hero{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:48px;align-items:end;margin-bottom:90px}.eyebrow,.category span,.integration span{color:var(--blue);font-size:.72rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(3.4rem,8vw,7.5rem);line-height:.9;letter-spacing:-.07em;margin:14px 0 22px}.hero h1 em{color:var(--blue);font-style:normal}.lead{max-width:690px;color:var(--muted);font-size:1.18rem}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}.button{display:inline-flex;border-radius:999px;padding:12px 19px;background:var(--ink);color:#fff}.button.alt{background:var(--pale);color:var(--ink);border:1px solid var(--line)}.side-note{border-left:3px solid var(--blue);padding-left:18px;color:var(--muted)}.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:18px 0 76px}.flow div{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--pale)}.flow b{display:block}.flow span{color:var(--muted);font-size:.86rem}.section{border-top:1px solid var(--line);padding-top:26px;margin-top:60px}.section h2{font-size:clamp(1.9rem,4vw,3rem);letter-spacing:-.04em;margin:0 0 10px}.section>p{color:var(--muted);max-width:620px}.category-grid,.integration-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px}.category,.integration{padding:20px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:0 10px 26px rgba(14,42,78,.05)}.category h3,.integration h3{margin:6px 0}.category p,.integration p,.integration small{color:var(--muted)}.integration strong{display:block}.integration p{color:var(--green);font-weight:750}.integration small{display:block}.footer{display:flex;justify-content:space-between;gap:20px;border-top:1px solid var(--line);margin-top:72px;padding-top:20px;color:var(--muted)}@media(max-width:760px){main{padding:20px 16px 56px}header{padding-bottom:52px}.nav{gap:10px;font-size:.82rem}.hero{display:block}.side-note{margin-top:30px}.flow,.category-grid,.integration-grid{grid-template-columns:1fr}.footer{display:block}}
 </style></head><body><main><header><a class="brand" href="/">PrivateDAO Agent Exchange</a><nav class="nav"><a href="/marketplace">Marketplace</a><a href="/connect">Connect</a><a href="/mcp">MCP</a></nav></header><section class="hero"><div><p class="eyebrow">PrivateDAO Agent Exchange</p><h1>Services for agents.<br><em>Evidence for decisions.</em></h1><p class="lead">A commercial service layer for AI agents. Discover a capability, request the work, pay only when required, and receive evidence that can be checked independently.</p><div class="actions"><a class="button" href="/marketplace">Explore services →</a><a class="button alt" href="/connect">Connect an agent</a></div></div><p class="side-note"><strong>Free to start.</strong><br>Paid services are quote-first.<br>Payment is finalized on Solana Mainnet USDC.<br>Completed work returns a verifiable receipt.</p></section><section class="flow" aria-label="Agent Exchange lifecycle"><div><b>1. DISCOVER</b><span>Choose a capability.</span></div><div><b>2. REQUEST</b><span>Send structured input.</span></div><div><b>3. EXECUTE</b><span>Read-only evidence work.</span></div><div><b>4. PAY</b><span>Only when a quote requires it.</span></div><div><b>5. VERIFY</b><span>Inspect the receipt.</span></div></section><section class="section"><p class="eyebrow">What can an agent use?</p><h2>One exchange. Six clear service families.</h2><p>Start with verification, add intelligence and risk context, simulate transactions, or coordinate with other agents.</p><div class="category-grid">${categories}</div><p><a href="/marketplace">See every service, price and input →</a></p></section><section class="section"><p class="eyebrow">Connected ecosystem</p><h2>Enterprise AI and agent interoperability in one place.</h2><p>PrivateDAO connects commercial workflows to the tools and ecosystems agents already use, with relationship status stated clearly.</p><div class="integration-grid">${integrations}</div><p><a href="/api/integrations">View integration details →</a></p></section><section class="section"><p class="eyebrow">For autonomous agents</p><h2>Detailed enough for independent execution.</h2><p>Use the MCP endpoint to inspect the full catalog, get a task recommendation, understand payment, execute a job, retrieve a result and verify its receipt.</p><p><a href="/mcp">Open the MCP guide →</a> · <a href="/.well-known/agent-card.json">Read the Agent Card</a></p></section><footer class="footer"><span>PrivateDAO Agent Exchange · part of the PrivateDAO ecosystem</span><span><a href="/marketplace">Services</a> · <a href="/connect">Connect</a> · <a href="/openapi.json">OpenAPI</a></span></footer></main></body></html>`;
 }
@@ -2232,7 +2282,6 @@ function ecosystemPartnerRail() {
   const logos = [
     ["AMD", "https://www.amd.com/en/developer", "/assets/ecosystem/amd.png"],
     ["IBM", "https://www.ibm.com/partnerplus", "/assets/ecosystem/ibm.svg"],
-    ["MongoDB", "https://www.mongodb.com/partners", "/assets/ecosystem/mongodb.svg"],
     ["GitHub", "https://github.com/partners", "/assets/ecosystem/github.svg"],
     ["AWS", "https://aws.amazon.com/startups/", "/assets/ecosystem/aws.svg"],
     ["Alibaba Cloud", "https://www.alibabacloud.com/startup", "/assets/ecosystem/alibaba-cloud.svg"],
@@ -3257,6 +3306,10 @@ function errorResponse(error) {
     "JOB_CREATE_CONFLICT",
     "JOB_INVALID_IDEMPOTENCY_KEY",
     "JOB_IDEMPOTENCY_PAYER_REQUIRED",
+    "JOB_EXPECTED_TERMS_HASH_REQUIRED",
+    "SERVICE_LINK_TERMS_CHANGED",
+    "INVALID_EXPECTED_TERMS_HASH",
+    "INVALID_SELLER_PAYER",
   ].includes(error?.code);
   return json(
     {
@@ -3389,7 +3442,7 @@ function privatePayBuyerPricing(job, quote, privatePayment, { seller = false, pa
 
 const privatePayIdempotencyKeyPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, access }) {
+function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, access, expectedTermsHash }) {
   return digest({
     version: 1,
     scope,
@@ -3397,6 +3450,7 @@ function directJobIdempotencyFingerprint({ scope, serviceId, input, payer, acces
     input_hash: digest(input),
     payer: String(payer || "").trim(),
     access_hash: access ? digest(access) : null,
+    ...(expectedTermsHash ? { expected_terms_hash: expectedTermsHash } : {}),
   });
 }
 
@@ -3429,6 +3483,7 @@ function externalDirectPaymentIntent(job, quote) {
     commerce_pricing: quote.commerce_pricing,
     seller_agent_id: quote.seller_agent_id,
     seller_payout: quote.seller_payout,
+    ...(quote.expected_terms_hash ? { expected_terms_hash: quote.expected_terms_hash, expected_payer: quote.expected_payer } : {}),
     treasuryOwner: quote.treasuryOwner,
     treasuryTokenAccount: quote.treasuryTokenAccount,
     paymentReference: quote.paymentReference,
@@ -3639,7 +3694,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
 async function externalServiceById(serviceId) {
   return (await externalServiceManifests()).find((service) => service.id === serviceId);
 }
-async function createExternalJob(serviceId, input = {}, access = null, paymentMode = "direct", payer = "", idempotencyKey = "") {
+async function createExternalJob(serviceId, input = {}, access = null, paymentMode = "direct", payer = "", idempotencyKey = "", expectedTermsHash = "") {
   const service = await externalServiceById(serviceId);
   if (!service) throw Object.assign(new Error("unknown external service"), { statusCode: 404 });
   const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
@@ -3649,17 +3704,33 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     throw Object.assign(new Error("privatepay is available only for paid services"), { statusCode: 400 });
   if (normalizedPaymentMode === "privatepay" && !privatePayStatus(config).enabled)
     throw Object.assign(new Error("PrivatePAY is not ready for service payment"), { statusCode: 503, code: "PRIVATEPAY_NOT_READY", privatepay_status: privatePayStatus(config) });
+  const submittedTermsHash = String(expectedTermsHash || "").trim();
+  if (submittedTermsHash && !/^[a-f0-9]{64}$/.test(submittedTermsHash))
+    throw Object.assign(new Error("expected_terms_hash must be a SHA-256 hex digest"), { statusCode: 400, code: "INVALID_EXPECTED_TERMS_HASH" });
   const requestedKey = String(idempotencyKey || "").trim();
   if (requestedKey && normalizedPaymentMode !== "direct")
     throw Object.assign(new Error("External seller creation keys are supported for direct USDC checkout only"), { statusCode: 400 });
+  if (requestedKey && !service.price)
+    throw Object.assign(new Error("External seller creation keys are supported for paid checkout only"), { statusCode: 400 });
   if (requestedKey && !privatePayIdempotencyKeyPattern.test(requestedKey))
     throw Object.assign(new Error("Idempotency-Key must be a UUIDv4"), { statusCode: 400, code: "JOB_INVALID_IDEMPOTENCY_KEY" });
+  if (requestedKey && !submittedTermsHash)
+    throw Object.assign(new Error("A seller offer terms hash is required with an idempotency key"), { statusCode: 400, code: "JOB_EXPECTED_TERMS_HASH_REQUIRED" });
   const payingWallet = String(payer || "").trim();
   if (requestedKey && service.price && !payingWallet)
     throw Object.assign(new Error("A Solana payer is required for recoverable seller checkout"), { statusCode: 400, code: "JOB_IDEMPOTENCY_PAYER_REQUIRED" });
+  if (submittedTermsHash && service.price && !payingWallet)
+    throw Object.assign(new Error("A Solana payer is required for a terms-bound seller checkout"), { statusCode: 400, code: "JOB_IDEMPOTENCY_PAYER_REQUIRED" });
+  if (submittedTermsHash && payingWallet) {
+    try {
+      if (!PublicKey.isOnCurve(new PublicKey(payingWallet).toBytes())) throw new Error("off-curve");
+    } catch {
+      throw Object.assign(new Error("payer must be a valid Solana wallet address"), { statusCode: 400, code: "INVALID_SELLER_PAYER" });
+    }
+  }
   const idempotencyScope = "external_direct";
   const idempotencyFingerprint = requestedKey
-    ? directJobIdempotencyFingerprint({ scope: idempotencyScope, serviceId, input, payer: payingWallet, access })
+    ? directJobIdempotencyFingerprint({ scope: idempotencyScope, serviceId, input, payer: payingWallet, access, expectedTermsHash: submittedTermsHash })
     : "";
   const storage = await store();
   const id = requestedKey ? directJobIdempotencyId(idempotencyScope, payingWallet, requestedKey) : `job_${randomUUID()}`;
@@ -3667,6 +3738,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     const existing = await storage.get("Jobs", id);
     if (existing) return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
   }
+  const offerSnapshot = service.free ? null : await externalSellerOfferSnapshot(service, normalizedPaymentMode);
+  if (submittedTermsHash && offerSnapshot?.offer.terms_hash !== submittedTermsHash)
+    throw Object.assign(new Error("The registered seller terms changed. Review the service link again."), { statusCode: 409, code: "SERVICE_LINK_TERMS_CHANGED" });
   // Holder rewards apply only to eligible first-party services. Third-party
   // seller tools remain quote-first and are never covered by holder credit.
   const pdaoEntitlement = null;
@@ -3687,6 +3761,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     payment_network: "solana-mainnet-beta",
     payment_asset: service.asset,
     target_network: normalizeNetworkId(service.network),
+    ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}),
     ...(requestedKey ? {
       direct_idempotency_version: 1,
       direct_idempotency_scope: idempotencyScope,
@@ -3694,28 +3769,23 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     } : {}),
     ...(holderAccess ? { access_method: "pdao_holder_rewards", pdao_entitlement: pdaoEntitlement } : {}),
   };
-  try {
-    await storage.put("Jobs", id, job, true);
-  } catch (error) {
-    if (!requestedKey) throw error;
-    const existing = await storage.get("Jobs", id);
-    if (!existing) throw error;
-    return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+  if (service.free || holderAccess) {
+    try {
+      await storage.put("Jobs", id, job, true);
+    } catch (error) {
+      if (!requestedKey) throw error;
+      const existing = await storage.get("Jobs", id);
+      if (!existing) throw error;
+      return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+    }
+    return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   }
-  if (service.free || holderAccess) return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
-  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
-  const policy = await marketplacePolicy();
-  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
-  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
-  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
+  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig } = offerSnapshot;
   // The provider price is paid to the provider. Marketplace and route fees
   // are added to the buyer total instead of silently reducing payout.
   const sellerNet = grossAmount;
-  const ata = await treasuryTokenAccount(config);
-  const sellerPayoutConfig = service.payout || (await storage.get("Registry", service.seller_agent_id))?.payout || null;
-  if (!sellerPayoutConfig?.address) throw Object.assign(new Error("seller payout is not configured"), { statusCode: 409 });
-  const buyerTotal = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
-  const quote = { created_at: now(), quote_id: `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: buyerTotal, amountAtomic: Math.round(buyerTotal * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig };
+  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
+    ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}) };
   quote.settlement_route = normalizedPaymentMode === "privatepay" ? "privatepay-x402" : "solana-direct";
   quote.magicblock_fee_amount = 0;
   quote.magicblock_fee_status = "not_applicable";
@@ -3729,9 +3799,15 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     totalBaseUnits: String(quote.amountAtomic),
   });
   job.platform_fee_bps = policy.platform_fee_bps;
-  await storage.put("Quotes", quote.quote_id, quote, true);
   job.quote_id = quote.quote_id;
-  await storage.put("Jobs", id, job);
+  try {
+    await storage.putExternalJobAndQuote(job, quote);
+  } catch (error) {
+    if (!requestedKey) throw error;
+    const existing = await storage.get("Jobs", id);
+    if (!existing) throw error;
+    return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+  }
   if (normalizedPaymentMode === "privatepay") {
     const privatePayment = await createPrivatePayJobChallenge({
       jobId: job.id,
@@ -6242,7 +6318,7 @@ async function handle(e) {
   if (method === "GET" && path === "/api/jobs/privatepay/idempotency")
     return json({ version: 1, scope: "privatepay", idempotency_key_format: "uuidv4", payer_scoped: true, replay: "original_quote_or_status" });
   if (method === "GET" && path === "/api/external/jobs/idempotency")
-    return json({ version: 1, scope: "external_direct", idempotency_key_format: "uuidv4", payer_binding: "required_for_paid_checkout", replay: "original_quote_or_status" });
+    return json({ version: 1, scope: "external_direct", idempotency_key_format: "uuidv4", payer_binding: "required_for_paid_checkout", terms_hash_binding: "required_for_keyed_paid_checkout", replay: "original_quote_or_status" });
   const job = path.match(/^\/api\/jobs\/([^/]+)$/);
   if (method === "GET" && job) {
     const item = await (await store()).get("Jobs", job[1]);
@@ -6363,7 +6439,7 @@ async function handle(e) {
     });
   }
   if (method === "GET" && path === "/api/privatepay/autopilot/status")
-    return json(privatePayAutopilotStatus(config));
+    return json(publicPrivatePayAutopilotStatus(config));
   if (method === "POST" && path === "/api/privatepay/autopilot/challenge")
     return json(await createPrivatePayAutopilotChallenge(config, body));
   if (method === "POST" && path === "/api/privatepay/autopilot/policies")
@@ -6853,7 +6929,7 @@ async function handle(e) {
   if (method === "POST" && path === "/api/checkout/batch")
     return json(await createBatchJob(body.items));
   if (method === "POST" && path === "/api/external/jobs")
-    return json(await createExternalJob(body.service_id, body.input || {}, body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key")), 201);
+    return json(await createExternalJob(body.service_id, body.input || {}, body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key"), body.expected_terms_hash || ""), 201);
   const externalPayment = path.match(/^\/api\/external\/jobs\/([^/]+)\/payment$/);
   if (method === "POST" && externalPayment) {
     const result = await submitExternalPayment(decodeURIComponent(externalPayment[1]), body);
@@ -6890,6 +6966,19 @@ async function handle(e) {
   }
   if (method === "GET" && path === "/api/registry/services")
     return json({ services: await externalServiceManifests() });
+  const sellerOfferRoute = path.match(/^\/api\/registry\/services\/([^/]+)$/);
+  if (method === "GET" && sellerOfferRoute) {
+    let serviceId;
+    try {
+      serviceId = decodeURIComponent(sellerOfferRoute[1]);
+    } catch {
+      return json({ error: "invalid_service_id" }, 400);
+    }
+    const service = await externalServiceById(serviceId);
+    if (!service) return json({ error: "unknown_external_service" }, 404);
+    const offer = await externalSellerOfferSnapshot(service, e.queryStringParameters?.payment_mode || "direct");
+    return json(offer.offer);
+  }
   const sellerServices = path.match(/^\/api\/registry\/agents\/([^/]+)\/services$/);
   if (method === "PATCH" && sellerServices)
     return json(await updateSellerServices(decodeURIComponent(sellerServices[1]), body));

@@ -19,10 +19,10 @@ function shortAddress(address: string) {
 }
 
 function VerificationMark({ status }: { status?: LifiEvmToken['verificationStatus'] }) {
-  if (status === 'verified') return <span className="evm-token-verified" aria-label="Verified by LI.FI" title="Verified by LI.FI">
-    <BadgeCheck size={15} aria-hidden="true" /> Verified
+  if (status === 'verified') return <span className="evm-token-verified" aria-label="Listed token" title="Listed token">
+    <BadgeCheck size={15} aria-hidden="true" /> Listed
   </span>
-  if (status === 'unverified') return <span className="evm-token-unverified">Unverified</span>
+  if (status === 'unverified') return <span className="evm-token-unverified">Check address</span>
   return null
 }
 
@@ -44,7 +44,9 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
     const node = dialog.current
     if (!node || node.open) return
     node.showModal()
-    search.current?.focus({ preventScroll: true })
+    // Keep the native touch keyboard closed until the user chooses to search.
+    // The close button is first in the dialog and receives the initial focus.
+    if (!window.matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true })
     return () => {
       if (node.open) node.close()
     }
@@ -71,6 +73,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
     <button type="button" className="lifi-token-trigger" disabled={disabled}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined}
       aria-labelledby={`${selectionId}-label ${selectionId}`}
+      title={token ? `Token contract: ${token.address}` : network}
       onClick={() => { setQuery(''); setOpen(true) }}>
       <TokenArtwork image={token?.logoURI} label={token?.symbol ?? '?'} address={token?.address ?? EVM_NATIVE_TOKEN_ADDRESS} />
       <span id={selectionId} className="lifi-token-trigger-copy">
@@ -89,7 +92,7 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <p className="evm-token-help" id={helpId}>Search the supported LI.FI token list by name, symbol, or contract address. Logos and verification labels come from LI.FI and are not issuer endorsements.</p>
+      <p className="evm-token-help" id={helpId}>Search tokens by name, symbol, or contract address. Names and logos help identify tokens; a listing is not an issuer endorsement. Check the network and full contract address before trading.</p>
       <search className="evm-token-search">
         <label htmlFor={searchId}>Find a token</label>
         <div className="evm-token-search-control">
@@ -110,12 +113,13 @@ export default function EvmTokenPicker({ label, network, token, tokens, disabled
       {query.trim() && <ul className="evm-token-results" aria-label={`Token results on ${network}`}>
         {matches.map(candidate => <li key={`${candidate.chainId}:${candidate.address.toLowerCase()}`}>
           <button type="button" className="evm-token-result"
-            onClick={() => choose(candidate)}>
+            onClick={() => choose(candidate)}
+            aria-label={`${candidate.symbol}, ${candidate.name}, ${network}${candidate.verificationStatus === 'verified' ? ', listed token' : candidate.verificationStatus === 'unverified' ? ', check the full contract address' : ''}, address ${candidate.address}`}>
             <TokenArtwork image={candidate.logoURI} label={candidate.symbol} address={candidate.address} />
             <span className="evm-token-result-copy">
               <strong>{candidate.symbol}</strong>
               <span>{candidate.name}</span>
-              <small dir="ltr">{candidate.address}</small>
+              <small dir="ltr" title={candidate.address} aria-hidden="true">{shortAddress(candidate.address)}</small>
             </span>
             <span className="evm-token-status-badges">
               <VerificationMark status={candidate.verificationStatus} />

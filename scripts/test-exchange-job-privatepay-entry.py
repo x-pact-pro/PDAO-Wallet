@@ -175,7 +175,7 @@ def intercept(route):
 
 def nav(page,name):
     page.locator('#wallet-navigation, button[aria-label="Open navigation"], .wallet-entry-guest').first.wait_for(state='attached')
-    guest = page.get_by_role('button', name='Explore privately without sign-in')
+    guest = page.get_by_role('button', name='Continue without signing in')
     if guest.is_visible(): guest.click()
     menu = page.get_by_role('button',name='Open navigation')
     if menu.is_visible(): menu.click()
@@ -280,7 +280,7 @@ try:
         context.set_default_timeout(90000); expect.set_options(timeout=90000)
         context.route('**/*',intercept)
         page = context.new_page()
-        page.goto(origin,wait_until='domcontentloaded'); btn(page,'Explore privately without sign-in').click()
+        page.goto(origin,wait_until='domcontentloaded'); btn(page,'Continue without signing in').click()
         restore_wallet(page, ' '.join(['abandon']*11+['about']), payer)
         panel = open_job(page,service,from_payments=True); assert rpc({'stats':True})['createRequests']==0
         btn(panel,'Create private job quote').click(); expect(btn(panel,'Recover original private quote')).to_be_enabled()

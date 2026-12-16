@@ -543,8 +543,8 @@ function EthereumAccountDesk({
             Maximum network fee for this {displayed.action}{' '}
             {show(String(BigInt(displayed.gas) * BigInt(displayed.gasPrice)), 18)} ETH
           </p>
-          <details className="eth-swap-settings" open>
-            <summary>Quote details</summary>
+          <details className="eth-swap-settings">
+            <summary>Advanced transaction details</summary>
             <div className="eth-swap-quote-details">
               {price && <p>Quoted rate {price.quoted} {price.direction}</p>}
               <p>Pool fee {q.fee / 10000}% · pool <bdi>{q.pool}</bdi></p>
@@ -554,8 +554,8 @@ function EthereumAccountDesk({
           </details>
           {displayed.action === 'approval' && (
             <p>
-              Current allowance {show(displayed.allowance, 6)} USDC. Approve exactly {show(q.amount, 6)} USDC for
-              Uniswap SwapRouter02 <bdi>{ETH_SWAP.router}</bdi>. A swap requires a new review and separate confirmation.
+              Current allowance {show(displayed.allowance, 6)} USDC. Approve exactly {show(q.amount, 6)} USDC.
+              This approval is separate from the swap; you’ll review and confirm the swap afterward.
             </p>
           )}
           {!attempt && (

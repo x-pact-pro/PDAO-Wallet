@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Keypair } from "@solana/web3.js";
 import { encodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 
 process.env.NODE_ENV = "test";
@@ -103,12 +104,13 @@ test("external PrivatePAY lifecycle keeps public receipts redacted and provider 
   };
   try {
     resetForTests();
+    const sellerPayout = Keypair.generate().publicKey.toBase58();
     const seller = JSON.parse((await request("/api/registry/register", "POST", { name: "PrivatePAY Seller", mcp_url: "https://example.com/mcp/privatepay" })).body);
     const updated = await request(`/api/registry/agents/${seller.id}/services`, "PATCH", {
       owner_token: seller.owner_token,
       services: [{ id: "read", tool: "read", title: "Private read", description: "Paid read-only tool", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }],
       accepted_assets: ["USDC"],
-      payout: { address: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL", network: "solana-mainnet-beta", asset: "USDC" },
+      payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" },
     });
     assert.equal(updated.statusCode, 200);
     const listing = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: seller.id, owner_token: seller.owner_token, tier: "free", accept_terms: true, terms_version: "seller-marketplace-v1" });

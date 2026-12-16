@@ -109,7 +109,7 @@ function normalizePolicyInput(input = {}) {
 }
 
 async function collections(config) {
-  if (!config.mongoUri) fail("MongoDB is required for PrivatePAY Autopilot", "PRIVATEPAY_AUTOPILOT_STORAGE_UNAVAILABLE", 503);
+  if (!config.mongoUri) fail("Account storage is unavailable", "PRIVATEPAY_AUTOPILOT_STORAGE_UNAVAILABLE", 503);
   const client = await mongoClientFor(config);
   const db = client.db(config.mongoDatabase);
   const [challenges, policies, operations] = ["privatepay_autopilot_challenges", "privatepay_autopilot_policies", "privatepay_autopilot_operations"].map((name) => db.collection(name));
@@ -135,6 +135,16 @@ async function collections(config) {
   return { challenges, policies, operations };
 }
 
+export function publicPrivatePayAutopilotStatus(config) {
+  const status = privatePayAutopilotStatus(config);
+  return {
+    enabled: status.enabled,
+    configured: status.configured,
+    storage_available: status.storage === "mongodb",
+    blockers: status.enabled ? [] : ["Autopilot is not available right now"],
+  };
+}
+
 export function privatePayAutopilotStatus(config) {
   const configured = config.privatePayAutopilotEnabled === true;
   const storage = Boolean(config.mongoUri);
@@ -155,7 +165,7 @@ export function privatePayAutopilotStatus(config) {
 
 function requireEnabled(config) {
   const status = privatePayAutopilotStatus(config);
-  if (!status.enabled) fail("PrivatePAY Autopilot is disabled until MongoDB and the explicit activation flag are configured", "PRIVATEPAY_AUTOPILOT_NOT_READY", 503);
+  if (!status.enabled) fail("PrivatePAY Autopilot is not available in this deployment", "PRIVATEPAY_AUTOPILOT_NOT_READY", 503);
 }
 
 export async function createPrivatePayAutopilotChallenge(config, input = {}) {

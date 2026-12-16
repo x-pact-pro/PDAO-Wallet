@@ -1,3 +1,4 @@
+/* Generated using AppDeploy UI skill */
 .app-shell,
 .welcome-screen {
   --wallet-midnight: var(--ink);
@@ -949,6 +950,14 @@
 }
 
 @media (max-width: 850px) {
+  .app-shell .main-area {
+    height: calc(100vh - var(--wallet-tabs) - 2px);
+    height: calc(100dvh - var(--wallet-tabs) - 2px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
   .app-shell,
   .app-shell.sidebar-collapsed {
     --wallet-sidebar: 0px;
@@ -1265,6 +1274,68 @@
   border-block-start: 1px solid var(--wallet-edge);
 }
 
+.wallet-quick-start {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 2.8vw, 26px);
+  border-color: var(--wallet-edge);
+  background: linear-gradient(140deg, var(--brand-burgundy), var(--wallet-panel) 70%);
+}
+
+.wallet-quick-start-copy {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-inline-size: 0;
+}
+
+.wallet-quick-start-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 46px;
+  block-size: 46px;
+  border: 1px solid var(--wallet-edge);
+  border-radius: 14px;
+  color: var(--wallet-blue);
+  background: var(--wallet-midnight);
+}
+
+.wallet-quick-start h2 {
+  margin: 0 0 5px;
+  color: var(--wallet-silver);
+  font: 400 clamp(1.2rem, 2.4vw, 1.5rem)/1.2 var(--serif);
+}
+
+.wallet-quick-start p {
+  margin: 0;
+  color: var(--wallet-muted);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.wallet-quick-start-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wallet-quick-start-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-inline-size: 0;
+  min-block-size: 48px;
+  padding: 9px 12px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.wallet-quick-start-actions > button svg {
+  flex: none;
+}
+
 .wallet-local-tools {
   padding: 4px clamp(16px, 2.4vw, 28px);
 }
@@ -1286,6 +1357,19 @@
 
 .wallet-local-tools .wallet-buttons button {
   min-block-size: 44px;
+}
+
+@media (max-width: 680px) {
+  .wallet-quick-start-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wallet-quick-start-actions > button {
+    justify-content: flex-start;
+    min-block-size: 46px;
+    padding-inline: 14px;
+    text-align: start;
+  }
 }
 
 .app-shell .bots-intro {
@@ -1567,7 +1651,7 @@
   color: var(--wallet-silver);
 }
 
-.walletconnect-network select {
+.walletconnect-network :is(select, input) {
   inline-size: min(100%, 360px);
   min-block-size: 44px;
 }
@@ -1676,6 +1760,19 @@ dialog.wallet-modal .modal-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .75rem;
 }
+
+.phrase-confirmation {
+  margin: 14px 0 0;
+  padding: 12px;
+  border: 1px solid rgba(188, 204, 222, .11);
+  border-radius: 9px;
+  background: rgba(3, 9, 15, .18);
+}
+.phrase-confirmation legend { padding: 0 5px; color: #dce5ec; font-size: 10px; }
+.phrase-confirmation > p:first-of-type { margin: 3px 0 0; color: #9baab8; font-size: 9px; line-height: 1.5; }
+.phrase-confirmation .modal-field { margin-top: 10px; }
+.phrase-confirmation .phrase-validity { min-height: 1.5em; margin-top: 9px; }
+.phrase-check-start { min-height: 40px; margin-top: 12px; }
 
 dialog.wallet-modal .modal-field select {
   width: 100%;

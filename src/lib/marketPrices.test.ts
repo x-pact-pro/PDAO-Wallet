@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
-import { effectiveMarket, marketChangeHints, marketHoldingUsd, readMarketPrices } from './marketPrices'
+import { effectiveMarket, marketChangeHints, marketHoldingUsd, marketStatusLabel, readMarketPrices } from './marketPrices'
 
 const now = Date.parse('2026-11-22T20:00:00Z')
 function gecko(id = 'solana', symbol = 'sol', price: number | null = 100, at = now) {
@@ -33,6 +33,14 @@ function feeds(rows: unknown, prices: unknown = null) {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); getToken.mockClear() })
 
 describe('USD market observations', () => {
+  it('uses customer-friendly price states without exposing source-count implementation details', () => {
+    expect(['verified', 'single-source'].map(status => marketStatusLabel(status as 'verified' | 'single-source')))
+      .toEqual(['Current', 'Current'])
+    expect(marketStatusLabel('divergent')).toBe('Prices differ')
+    expect(marketStatusLabel('stale')).toBe('Out of date')
+    expect(marketStatusLabel('unavailable')).toBe('Unavailable')
+  })
+
   it('cross-checks fixed top assets through Alchemy and retains CoinGecko market stats', async () => {
     feeds([gecko(), gecko('lookalike-sol', 'sol', 0.41)], [alchemy('SOL')])
     const rows = await readMarketPrices([], undefined, getToken)

@@ -135,7 +135,7 @@ export async function loadLifiEvmTokens(chainIds: number[], signal?: AbortSignal
 export function validateLifiEvmQuote(quote: unknown, input: LifiQuoteValidation): LifiEvmQuote {
   const value = quote as LifiEvmQuote | null
   if (!value || typeof value !== 'object' || !value.estimate || !value.transactionRequest || !value.action)
-    throw new Error('LI.FI did not return a simulated EVM transaction for this route.')
+    throw new Error('The quote could not be verified. Request a new route before signing.')
   const route = value
   if (route.action.fromChainId !== input.fromChainId || route.action.toChainId !== input.toChainId ||
       route.action.fromAmount !== input.fromAmount || route.action.fromAddress?.toLowerCase() !== input.owner.toLowerCase() ||
@@ -147,24 +147,24 @@ export function validateLifiEvmQuote(quote: unknown, input: LifiQuoteValidation)
       !/^[1-9]\d*$/.test(route.estimate.fromAmount) || route.estimate.fromAmount !== input.fromAmount ||
       !/^[1-9]\d*$/.test(route.estimate.toAmount) || !/^[1-9]\d*$/.test(route.estimate.toAmountMin) ||
       BigInt(route.estimate.toAmountMin) > BigInt(route.estimate.toAmount))
-    throw new Error('LI.FI returned route terms that differ from the selected wallet, networks or tokens.')
+    throw new Error('This quote does not match your selected wallet, networks or tokens. Request a new quote.')
   const tx = route.transactionRequest!
   if (!tx.from || tx.from.toLowerCase() !== input.owner.toLowerCase() ||
       tx.chainId !== input.fromChainId || !tx.to || !/^0x[0-9a-fA-F]{40}$/.test(tx.to) ||
       typeof tx.data !== 'string' || !/^0x(?:[0-9a-fA-F]{2})*$/.test(tx.data) || tx.data.length > 262_146)
-    throw new Error('LI.FI returned a transaction for a different account or source network.')
+    throw new Error('This quote does not match your wallet and sending network. No transaction was sent.')
   if (!input.trustedExecutionTargets.some(address => /^0x[0-9a-fA-F]{40}$/.test(address) && address.toLowerCase() === tx.to!.toLowerCase()))
-    throw new Error('LI.FI returned an execution contract that is not in its trusted source-chain registry.')
+    throw new Error('This route could not be verified for safe execution. No transaction was sent.')
   const nativeInput = input.fromToken.address.toLowerCase() === '0x0000000000000000000000000000000000000000'
   if (tx.value !== undefined && (typeof tx.value !== 'string' || !/^(?:0x(?:0|[1-9a-f][0-9a-f]*)|0|[1-9]\d*)$/i.test(tx.value)))
-    throw new Error('LI.FI returned an invalid native-asset value.')
+    throw new Error('This quote contains an invalid payment amount.')
   const transactionValue = tx.value === undefined ? 0n : BigInt(tx.value)
   if ((nativeInput && transactionValue !== BigInt(input.fromAmount)) || (!nativeInput && transactionValue !== 0n))
-    throw new Error('LI.FI returned a source transaction with an unexpected native-asset value.')
+    throw new Error('This quote requests a different payment amount than you entered.')
   if (route.estimate.approvalAddress !== '0x0000000000000000000000000000000000000000' &&
       (!/^0x[0-9a-fA-F]{40}$/.test(route.estimate.approvalAddress) ||
         !input.trustedApprovalSpenders.some(address => address.toLowerCase() === route.estimate.approvalAddress.toLowerCase())))
-    throw new Error('LI.FI returned an invalid token approval address.')
+    throw new Error('The token approval in this quote could not be verified. No transaction was sent.')
   return route
 }
 
@@ -272,7 +272,7 @@ export async function requestLifiEvmQuote(
     slippage: input.slippage,
   }, { ...options, signal: options.signal ?? input.signal })
   if (result.provider !== 'lifi' || result.preparedForUserSigning !== true || result.simulationRequired !== true)
-    throw new Error('The Wallet API did not return a protected, user-reviewed LI.FI quote.')
+    throw new Error('A verified quote is unavailable right now. Try again shortly.')
   return validateLifiEvmQuote(result.quote, input)
 }
 
@@ -293,6 +293,6 @@ export async function readLifiEvmStatus(input: {
       status.txHash?.toLowerCase() !== input.txHash.toLowerCase() ||
       status.fromChainId !== input.fromChainId || status.toChainId !== input.toChainId ||
       status.sending?.txHash?.toLowerCase() !== input.txHash.toLowerCase())
-    throw new Error('LI.FI status does not match the original source transaction.')
+    throw new Error('The route status does not match the transaction you entered.')
   return status
 }

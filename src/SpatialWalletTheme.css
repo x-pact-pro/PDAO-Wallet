@@ -678,14 +678,6 @@
 .tesseract-node-crimson { fill: #ffb3ad; }
 .tesseract-node-cyan { fill: #d7efff; }
 
-.spatial-tesseract-label {
-  position: absolute;
-  inset-block-end: .7rem;
-  color: #d9a6a4;
-  font: 500 .53rem/1 var(--mono);
-  letter-spacing: .16em;
-}
-
 .spatial-action-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

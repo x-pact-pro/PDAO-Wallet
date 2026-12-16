@@ -5,6 +5,7 @@ export const EXCHANGE_ACCOUNT_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const COINBASE_NATIVE_RETURN = 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback'
 export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
 export const COINBASE_FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
+export const COINBASE_FIREFOX_ANDROID_RETURN = 'https://pdaowallet.com/coinbase-import'
 const COINBASE_WEB_RETURNS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
   'https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
   'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
@@ -63,7 +64,7 @@ export function createExchangeAccountClient(input: {
   accountScope: string
   getIdentityToken: (signal: AbortSignal) => Promise<string>
   fetchImpl?: typeof fetch
-  surface?: 'web' | 'android' | 'chrome' | 'firefox'
+  surface?: 'web' | 'android' | 'chrome' | 'firefox' | 'firefox-android'
 }) {
   const call = async (method: 'GET' | 'POST', path: string, signal: AbortSignal, body?: object) => {
     signal.throwIfAborted()

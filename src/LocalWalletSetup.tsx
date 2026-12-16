@@ -9,6 +9,7 @@ import {
   type RecoveryPhraseLanguage,
   type RecoveryPhraseWordCount,
 } from './lib/mnemonic'
+import { createRecoveryPhraseConfirmationPositions, isRecoveryPhraseBackupConfirmed, verifyRecoveryPhraseConfirmation } from './lib/recoveryPhraseConfirmation'
 import type { WalletRecord } from './lib/walletVault'
 
 export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonElement } |
@@ -16,6 +17,15 @@ export type VaultAction = { mode: 'create' | 'import'; launcher: HTMLButtonEleme
   { mode: 'import-key'; launcher: HTMLButtonElement } |
   { mode: 'export-key'; launcher: HTMLButtonElement; record: WalletRecord; chain: 'solana' | 'evm' } |
   { mode: 'export-phrase'; launcher: HTMLButtonElement; record: WalletRecord }
+
+export function SecretRevealStatus({ kind }: { kind: 'private-key' | 'recovery-phrase' }) {
+  const label = kind === 'private-key' ? 'Private key' : 'Recovery phrase'
+  return <p className="sr-only" role="status">{label} revealed for up to 30 seconds.</p>
+}
+
+export function SensitiveSecretRegion({ children }: { children: React.ReactNode }) {
+  return <div className="exported-key" aria-live="off">{children}</div>
+}
 
 export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   action: VaultAction
@@ -27,15 +37,23 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   const [phraseLanguage, setPhraseLanguage] = useState<RecoveryPhraseLanguage>('english')
   const [phraseWordCount, setPhraseWordCount] = useState<RecoveryPhraseWordCount>(12)
   const [phrase, setPhrase] = useState(() => flow === 'create' ? createRecoveryPhrase(12, 'english') : '')
+  const [confirmationPositions, setConfirmationPositions] = useState(() =>
+    flow === 'create' ? createRecoveryPhraseConfirmationPositions(phrase.trim().split(/\s+/u).length) : [])
+  const [confirmationAnswers, setConfirmationAnswers] = useState<string[]>(['', '', ''])
   const [mnemonicPassphrase, setMnemonicPassphrase] = useState('')
+  const [mnemonicPassphraseConfirmation, setMnemonicPassphraseConfirmation] = useState('')
+  const [backupCheckStarted, setBackupCheckStarted] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [privateKeyInput, setPrivateKeyInput] = useState('')
+  const [keystorePassword, setKeystorePassword] = useState('')
   const [keyChain, setKeyChain] = useState<'solana' | 'evm'>('solana')
+  const [keyExportFormat, setKeyExportFormat] = useState<'native' | 'json'>('native')
+  const [exportKeystorePassword, setExportKeystorePassword] = useState('')
+  const [exportKeystorePasswordConfirmation, setExportKeystorePasswordConfirmation] = useState('')
   const [exportedKey, setExportedKey] = useState('')
   const [exportedPhrase, setExportedPhrase] = useState('')
   const [exportedMnemonicPassphrase, setExportedMnemonicPassphrase] = useState('')
   const [exportConfirmed, setExportConfirmed] = useState(false)
-  const [backupConfirmed, setBackupConfirmed] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,11 +79,17 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
   function clearSensitiveState() {
     setPhrase('')
     setMnemonicPassphrase('')
+    setMnemonicPassphraseConfirmation('')
+    setBackupCheckStarted(false)
     setPassphrase('')
     setPrivateKeyInput('')
+    setKeystorePassword('')
+    setExportKeystorePassword('')
+    setExportKeystorePasswordConfirmation('')
     setExportedKey('')
     setExportedPhrase('')
     setExportedMnemonicPassphrase('')
+    setConfirmationAnswers(['', '', ''])
   }
 
   function closeFlow() {
@@ -95,9 +119,25 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
   }
 
-  const canSubmit = flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) &&
-    (flow === 'unlock' || exportConfirmed) : passphrase.length >= 12 &&
-      (flow === 'create' ? backupConfirmed : flow === 'import' ? checkRecoveryPhrase(phrase) : Boolean(privateKeyInput.trim()))
+  const importingEvmKeystore = flow === 'import-key' && keyChain === 'evm' && privateKeyInput.trimStart().startsWith('{')
+  const exportingEncryptedKeystore = flow === 'export-key' && action.mode === 'export-key' && action.chain === 'evm' && keyExportFormat === 'json'
+  const backupWordsConfirmed = verifyRecoveryPhraseConfirmation(phrase, confirmationPositions, confirmationAnswers)
+  const backupConfirmed = flow === 'create' && isRecoveryPhraseBackupConfirmed({
+    challengeStarted: backupCheckStarted,
+    phrase,
+    positions: confirmationPositions,
+    answers: confirmationAnswers,
+    bip39Passphrase: mnemonicPassphrase,
+    bip39PassphraseConfirmation: mnemonicPassphraseConfirmation,
+  })
+  const canSubmit = flow === 'unlock' ? Boolean(passphrase)
+    : flow === 'export-key' || flow === 'export-phrase' ? Boolean(passphrase) && exportConfirmed &&
+      (!exportingEncryptedKeystore || (exportKeystorePassword.length >= 12 &&
+        exportKeystorePassword === exportKeystorePasswordConfirmation))
+      : passphrase.length >= 12 &&
+        (flow === 'create' ? backupConfirmed
+          : flow === 'import' ? checkRecoveryPhrase(phrase)
+            : Boolean(privateKeyInput.trim()) && (!importingEvmKeystore || Boolean(keystorePassword)))
 
   async function submitWallet(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,9 +153,12 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
         await unlockWallet(action.record, passphrase)
         onUnlocked?.(action.record)
       } else if (action.mode === 'export-key') {
-        const value = await exportWalletPrivateKey(action.record, passphrase, action.chain)
+        const value = await exportWalletPrivateKey(action.record, passphrase, action.chain, keyExportFormat,
+          exportingEncryptedKeystore ? exportKeystorePassword : undefined)
         setExportedKey(value)
         setPassphrase('')
+        setExportKeystorePassword('')
+        setExportKeystorePasswordConfirmation('')
         setExportConfirmed(false)
         setCopied(false)
         if (clearExportTimer.current !== undefined) window.clearTimeout(clearExportTimer.current)
@@ -135,7 +178,7 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
         }, 30_000)
         return
       } else if (action.mode === 'import-key') {
-        const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase)
+        const record = await saveWalletPrivateKey(keyChain, privateKeyInput, passphrase, keystorePassword)
         clearSensitiveState()
         onSaved(record)
       } else {
@@ -177,42 +220,86 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
             <div className="wallet-recovery-options">
               <label className="modal-field">Phrase language<select value={phraseLanguage} onChange={event => {
                 const language = event.target.value as RecoveryPhraseLanguage
+                const nextPhrase = createRecoveryPhrase(phraseWordCount, language)
                 setPhraseLanguage(language)
-                setPhrase(createRecoveryPhrase(phraseWordCount, language))
-                setBackupConfirmed(false)
+                setPhrase(nextPhrase)
+                setConfirmationPositions(createRecoveryPhraseConfirmationPositions(nextPhrase.trim().split(/\s+/u).length))
+                setConfirmationAnswers(['', '', ''])
+                setBackupCheckStarted(false)
                 setCopied(false)
               }}>
                 {RECOVERY_PHRASE_LANGUAGES.map(language => <option key={language.id} value={language.id}>{language.label}</option>)}
               </select></label>
               <label className="modal-field">Word count<select value={phraseWordCount} onChange={event => {
                 const count = Number(event.target.value) as RecoveryPhraseWordCount
+                const nextPhrase = createRecoveryPhrase(count, phraseLanguage)
                 setPhraseWordCount(count)
-                setPhrase(createRecoveryPhrase(count, phraseLanguage))
-                setBackupConfirmed(false)
+                setPhrase(nextPhrase)
+                setConfirmationPositions(createRecoveryPhraseConfirmationPositions(nextPhrase.trim().split(/\s+/u).length))
+                setConfirmationAnswers(['', '', ''])
+                setBackupCheckStarted(false)
                 setCopied(false)
               }}>
                 {[12, 15, 18, 21, 24].map(count => <option key={count} value={count}>{count} words</option>)}
               </select></label>
             </div>
-            <div className="phrase-grid">{phrase.normalize('NFKD').trim().split(/\s+/u).map((word, index) => <div key={`${word}-${index}`}>
-              <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
-            </div>)}</div>
-            <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
-              .then(() => setCopied(true))
-              .catch(() => setError('Clipboard access failed. Write the words down manually.'))}>
-              {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
-            </button>
-            <label className="backup-confirm"><input type="checkbox" checked={backupConfirmed} onChange={event => setBackupConfirmed(event.target.checked)} />
-              <span>I’ve stored these words and any optional BIP39 passphrase offline.</span>
-            </label>
+            {!backupCheckStarted && <>
+              <div className="phrase-grid">{phrase.normalize('NFKD').trim().split(/\s+/u).map((word, index) => <div key={`${word}-${index}`}>
+                <small>{String(index + 1).padStart(2, '0')}</small><b>{word}</b>
+              </div>)}</div>
+              <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(phrase)
+                .then(() => setCopied(true))
+                .catch(() => setError('Clipboard access failed. Write the words down manually.'))}>
+                {copied ? 'Recovery phrase copied' : 'Copy recovery phrase'} <ArrowUpRight size={14} />
+              </button>
+            </>}
             <label className="modal-field">BIP39 passphrase (optional)<input type="password" autoComplete="off" spellCheck={false}
-              value={mnemonicPassphrase} onChange={event => setMnemonicPassphrase(event.target.value)}
+              value={mnemonicPassphrase} onChange={event => {
+                setMnemonicPassphrase(event.target.value)
+                setMnemonicPassphraseConfirmation('')
+                setBackupCheckStarted(false)
+                setConfirmationAnswers(['', '', ''])
+              }}
               placeholder="Extra phrase used by some wallets" /></label>
-            <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, you must keep it with your recovery words to restore the same addresses.</p>
+            {mnemonicPassphrase && <label className="modal-field">Confirm BIP39 passphrase<input type="password" autoComplete="off" spellCheck={false}
+              aria-invalid={Boolean(mnemonicPassphraseConfirmation && mnemonicPassphrase !== mnemonicPassphraseConfirmation)}
+              value={mnemonicPassphraseConfirmation} onChange={event => setMnemonicPassphraseConfirmation(event.target.value)}
+              placeholder="Enter the same extra phrase again" />
+              {mnemonicPassphrase !== mnemonicPassphraseConfirmation && <span className="phrase-validity invalid" role="status">Enter the same BIP39 passphrase to continue.</span>}
+            </label>}
+            <p className="passphrase-hint">This is separate from the vault passphrase. If you set it, keep it with your recovery words to restore the same addresses.</p>
+            {!backupCheckStarted
+              ? <button type="button" className="button-secondary phrase-check-start"
+                  disabled={Boolean(mnemonicPassphrase) && mnemonicPassphrase !== mnemonicPassphraseConfirmation}
+                  onClick={() => { setBackupCheckStarted(true); setConfirmationAnswers(['', '', '']) }}>
+                  Hide phrase and verify backup
+                </button>
+              : <fieldset className="phrase-confirmation" aria-describedby="phrase-confirmation-help">
+                <legend>Verify your backup</legend>
+                <p id="phrase-confirmation-help">Using your offline backup, enter the three requested words. The recovery phrase stays hidden during this check.</p>
+                {confirmationPositions.map((position, index) => <label className="modal-field" key={position}>
+                  Word {position + 1}
+                  <input type="text" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                    aria-label={`Recovery word ${position + 1}`}
+                    value={confirmationAnswers[index] ?? ''}
+                    onChange={event => setConfirmationAnswers(current => current.map((answer, answerIndex) =>
+                      answerIndex === index ? event.target.value : answer))} />
+                </label>)}
+                <p className={`phrase-validity ${backupConfirmed ? 'valid' : mnemonicPassphrase && mnemonicPassphrase !== mnemonicPassphraseConfirmation || confirmationAnswers.some(Boolean) ? 'invalid' : ''}`} aria-live="polite">
+                  {backupConfirmed ? 'Backup confirmed.' : mnemonicPassphrase && mnemonicPassphrase !== mnemonicPassphraseConfirmation
+                    ? 'BIP39 passphrases do not match.'
+                    : confirmationAnswers.some(Boolean) && !backupWordsConfirmed ? 'Those words do not match yet.'
+                      : 'Your wallet cannot be saved until all three words match.'}
+                </p>
+                <button type="button" className="phrase-copy" onClick={() => {
+                  setBackupCheckStarted(false)
+                  setConfirmationAnswers(['', '', ''])
+                }}>Show recovery phrase again</button>
+              </fieldset>}
           </>}
           {flow === 'import' && <>
-            <label className="modal-field">Recovery phrase<textarea value={phrase} onChange={event => setPhrase(event.target.value)}
-              placeholder="Enter your BIP39 recovery words" rows={3} autoComplete="off" spellCheck={false} /></label>
+            <label className="modal-field">Recovery phrase<input type="password" value={phrase} onChange={event => setPhrase(event.target.value)}
+              placeholder="Enter your BIP39 recovery words" autoComplete="off" spellCheck={false} /></label>
             <p className={`phrase-validity ${phrase.trim() ? checkRecoveryPhrase(phrase) ? 'valid' : 'invalid' : ''}`}>
               {phrase.trim() ? checkRecoveryPhrase(phrase)
                 ? `${phrase.trim().split(/\s+/u).length} words · ${RECOVERY_PHRASE_LANGUAGES.find(language => language.id === getRecoveryPhraseLanguage(phrase))?.label} BIP39 phrase verified`
@@ -229,24 +316,44 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
             <label className="modal-field">Network<select value={keyChain} onChange={event => setKeyChain(event.target.value as 'solana' | 'evm')}>
               <option value="solana">Solana</option><option value="evm">Ethereum and EVM networks</option>
             </select></label>
-            <label className="modal-field">Private key<input type="password" autoComplete="off" spellCheck={false}
+            <label className="modal-field">{keyChain === 'solana' ? 'Solana private key' : 'EVM private key or keystore JSON'}<input type="password" autoComplete="off" spellCheck={false}
               value={privateKeyInput} onChange={event => setPrivateKeyInput(event.target.value)}
-              placeholder={keyChain === 'solana' ? 'Base58 secret key or JSON byte array' : '64 hexadecimal characters'} /></label>
+              placeholder={keyChain === 'solana' ? 'Base58 secret key or JSON byte array' : '0x-prefixed private key or encrypted keystore JSON'} /></label>
+            {importingEvmKeystore && <label className="modal-field">Keystore password<input type="password" autoComplete="off" spellCheck={false}
+              value={keystorePassword} onChange={event => setKeystorePassword(event.target.value)} placeholder="Password used to encrypt this EVM keystore" /></label>}
           </>}
           {flow === 'export-key' && <>
-            <p className="modal-copy">Anyone who sees this key can control the wallet’s funds. Export only on a trusted device and store it offline.</p>
+            <p className="modal-copy">Export only on a trusted device. Raw keys give full wallet control; encrypted EVM keystores also require their export password.</p>
+            {!exportedKey && <label className="modal-field">Export format<select value={keyExportFormat} onChange={event => {
+              setKeyExportFormat(event.target.value as 'native' | 'json')
+              setExportKeystorePassword('')
+              setExportKeystorePasswordConfirmation('')
+            }}>
+              {action.chain === 'solana'
+                ? <><option value="native">Base58 private key</option><option value="json">JSON byte array</option></>
+                : <><option value="native">Raw private key</option><option value="json">Encrypted EVM keystore JSON</option></>}
+            </select></label>}
+            {exportingEncryptedKeystore && !exportedKey && <>
+              <label className="modal-field">Export password<input type="password" autoComplete="new-password" spellCheck={false}
+                value={exportKeystorePassword} onChange={event => setExportKeystorePassword(event.target.value)} placeholder="At least 12 characters" /></label>
+              <label className="modal-field">Confirm export password<input type="password" autoComplete="new-password" spellCheck={false}
+                value={exportKeystorePasswordConfirmation} onChange={event => setExportKeystorePasswordConfirmation(event.target.value)} placeholder="Repeat the export password" /></label>
+            </>}
             {!exportedKey && <label className="backup-confirm"><input type="checkbox" checked={exportConfirmed}
               onChange={event => setExportConfirmed(event.target.checked)} />
-              <span>I understand that revealing this private key gives full control of this account.</span>
+              <span>I understand this export contains private wallet material.</span>
             </label>}
-            {exportedKey && <div className="exported-key" role="status">
-              <label className="modal-field">Private key<textarea readOnly value={exportedKey} rows={3} spellCheck={false} /></label>
+            {exportedKey && <>
+              <SecretRevealStatus kind="private-key" />
+              <SensitiveSecretRegion>
+              <label className="modal-field">{keyExportFormat === 'json' ? action.chain === 'solana' ? 'Solana JSON byte array' : 'Encrypted EVM keystore JSON' : 'Private key'}<textarea readOnly value={exportedKey} rows={5} spellCheck={false} /></label>
               <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedKey)
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the key manually.'))}>
-                {copied ? 'Private key copied' : 'Copy private key'} <ArrowUpRight size={14} />
+                {copied ? 'Export copied' : 'Copy export'} <ArrowUpRight size={14} />
               </button>
-              <p className="passphrase-hint">This key is hidden automatically after 30 seconds or when you close this dialog.</p>
-            </div>}
+              <p className="passphrase-hint">This export is hidden automatically after 30 seconds or when you close this dialog. Keep any EVM keystore export password separately.</p>
+              </SensitiveSecretRegion>
+            </>}
           </>}
           {flow === 'export-phrase' && <>
             <p className="modal-copy">Anyone who sees these words can recover and control this wallet. Reveal them only on a trusted device, and keep the backup offline.</p>
@@ -254,7 +361,9 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
               onChange={event => setExportConfirmed(event.target.checked)} />
               <span>I understand this recovery phrase gives full control of the wallet.</span>
             </label>}
-            {exportedPhrase && <div className="exported-key" role="status">
+            {exportedPhrase && <>
+              <SecretRevealStatus kind="recovery-phrase" />
+              <SensitiveSecretRegion>
               <label className="modal-field">Recovery phrase<textarea readOnly value={exportedPhrase} rows={3} spellCheck={false} /></label>
               <button type="button" className="phrase-copy" onClick={() => void navigator.clipboard.writeText(exportedPhrase)
                 .then(() => setCopied(true)).catch(() => setError('Clipboard access failed. Select and copy the phrase manually.'))}>
@@ -267,7 +376,8 @@ export function LocalWalletDialog({ action, onClose, onSaved, onUnlocked }: {
                 </button>
               </label>}
               <p className="passphrase-hint">Hidden automatically after 30 seconds or when you close this dialog.</p>
-            </div>}
+              </SensitiveSecretRegion>
+            </>}
           </>}
           <label className="modal-field">{flow === 'create' || flow === 'import' || flow === 'import-key' ? 'Vault passphrase' : 'Confirm vault passphrase'}<input type="password" value={passphrase}
             onChange={event => setPassphrase(event.target.value)} minLength={flow === 'unlock' || flow === 'export-key' || flow === 'export-phrase' ? undefined : 12}

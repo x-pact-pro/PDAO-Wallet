@@ -1,0 +1,239 @@
+/* Generated using AppDeploy UI skill */
+.direct-merchant-payment {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 20px;
+  border: 1px solid rgba(119, 221, 202, .2);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(119, 221, 202, .08), transparent 38%),
+    linear-gradient(145deg, rgba(12, 25, 34, .82), rgba(4, 12, 20, .72));
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .14);
+}
+
+.direct-payment-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.direct-payment-heading h3 {
+  margin: 5px 0 0;
+  color: #edf5f3;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+
+.direct-merchant-payment > p {
+  max-width: 58ch;
+  margin: 0;
+  color: #b1c0c3;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.direct-payment-field {
+  display: grid;
+  gap: 8px;
+  color: #d0dcdd;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.direct-payment-field input,
+.direct-payment-field select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(174, 204, 204, .25);
+  border-radius: 10px;
+  background: #0c1722;
+  color: #edf5f3;
+  font: 14px var(--sans);
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.direct-payment-field input:focus-visible,
+.direct-payment-field select:focus-visible {
+  border-color: #77ddca;
+  outline: none;
+  background: #101e29;
+  box-shadow: 0 0 0 3px rgba(119, 221, 202, .13);
+}
+
+.direct-payment-field input::placeholder { color: #788d93; }
+.direct-payment-field input:disabled,
+.direct-payment-field select:disabled { opacity: .72; }
+
+.direct-payment-review {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(119, 221, 202, .25);
+  border-radius: 13px;
+  background: linear-gradient(155deg, rgba(8, 21, 27, .9), rgba(4, 12, 20, .76));
+}
+
+.direct-payment-review > b {
+  color: #e7f5f0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.direct-payment-review > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  color: #adbec0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.direct-payment-review > span strong {
+  color: #edf5f3;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.direct-payment-review > span.direct-payment-total {
+  margin-top: 2px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(174, 204, 204, .15);
+  color: #e0f4ee;
+  font-size: 14px;
+}
+
+.direct-payment-review > span.direct-payment-total strong {
+  color: #9ce8d5;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.direct-payment-review > .direct-payment-field { gap: 8px; margin-top: 3px; }
+.direct-payment-review > .direct-payment-field input { min-height: 46px; }
+
+.direct-payment-review > button {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 2px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.direct-payment-review > button + button { margin-top: 0; }
+.direct-payment-prepare { width: 100%; min-height: 48px; font-size: 14px; }
+
+.direct-payment-review > p {
+  margin: 0;
+  color: #becbcc;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.direct-payment-review a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #9ce8d5;
+  font-size: 13px;
+}
+
+.direct-payment-more {
+  padding-top: 2px;
+  border-top: 1px solid rgba(174, 204, 204, .12);
+}
+
+.direct-payment-more[open] { display: grid; gap: 7px; }
+
+.direct-payment-more summary {
+  width: fit-content;
+  padding: 9px 0;
+  color: #a8c9c2;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.direct-payment-more > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #adbec0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.direct-payment-more > span strong {
+  color: #edf5f3;
+  font: 12px var(--mono);
+  text-align: right;
+}
+
+.direct-merchant-payment .form-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.direct-merchant-payment .wallet-needed { margin: 0; }
+.direct-merchant-payment .text-action { color: #b8d8d0; font-size: 13px; }
+
+.direct-payment-stack { display: grid; gap: 12px; }
+
+.direct-payment-rail,
+.direct-payment-asset-picker {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid rgba(119, 221, 202, .16);
+  border-radius: 11px;
+  background: rgba(4, 12, 20, .62);
+}
+
+.direct-payment-rail button,
+.direct-payment-asset-picker button {
+  flex: 1;
+  min-height: 42px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #adbec0;
+  font: 550 14px var(--sans);
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+
+.direct-payment-rail button.active,
+.direct-payment-asset-picker button.active {
+  background: rgba(119, 221, 202, .16);
+  color: #e3f6f0;
+}
+
+.direct-payment-rail button:focus-visible,
+.direct-payment-asset-picker button:focus-visible {
+  outline: 2px solid #77ddca;
+  outline-offset: 2px;
+}
+
+@media (max-width: 620px) {
+  .direct-merchant-payment { gap: 14px; padding: 16px; border-radius: 14px; }
+  .direct-payment-heading h3 { font-size: 18px; }
+  .direct-payment-review { gap: 11px; padding: 15px; }
+  .direct-payment-review > span { align-items: flex-start; font-size: 12px; }
+  .direct-payment-review > span strong { max-width: 62%; font-size: 13px; }
+  .direct-payment-review > span.direct-payment-total strong { font-size: 17px; }
+  .direct-payment-more > span { align-items: flex-start; font-size: 11px; }
+  .direct-payment-more > span strong { max-width: 62%; overflow-wrap: anywhere; font-size: 11px; }
+  .direct-payment-review > .direct-payment-field { max-width: none; }
+  .direct-payment-review > .direct-payment-field input { max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .direct-payment-field input,
+  .direct-payment-field select,
+  .direct-payment-rail button,
+  .direct-payment-asset-picker button { transition: none; }
+}

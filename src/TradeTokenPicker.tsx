@@ -1,6 +1,6 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ChevronLeft, Search, Star } from 'lucide-react'
+import { BadgeCheck, ChevronLeft, Search, Star } from 'lucide-react'
 import { TokenArtwork } from './TokenDiscovery'
 import {
   FAVORITES_STORAGE_KEY, parseFavoriteTokens, pastedTradeToken, pickerTokens, scopedTradeToken,
@@ -20,6 +20,10 @@ const chainName = { ethereum: 'Ethereum', solana: 'Solana' }
 
 function storedFavorites() {
   try { return parseFavoriteTokens(window.localStorage.getItem(FAVORITES_STORAGE_KEY)) } catch { return [] }
+}
+
+function shortAddress(address: string) {
+  return address.length > 14 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address
 }
 
 export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, onClose, title = 'Select token' }: TradeTokenPickerProps) {
@@ -53,7 +57,10 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
     if (!node) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     node.showModal()
-    search.current?.focus({ preventScroll: true })
+    // Keep the native mobile keyboard closed until the user chooses to search.
+    // The close button is first in the dialog, so showModal() gives touch users
+    // a useful initial focus target without covering the token list.
+    if (!window.matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true })
     return () => {
       node.close()
       if (opener?.isConnected) opener.focus({ preventScroll: true })
@@ -153,16 +160,16 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
             <button type="button" className="trade-picker-select" onClick={() => {
               const checked = scopedTradeToken(token, scope)
               if (checked) onSelect(checked)
-            }}>
+            }} aria-label={`${token.symbol}, ${token.name}, ${chainName[token.chain]}${token.officialAuthority ? `, official ${token.officialAuthority} asset` : ''}${token.verified ? ', verified listing' : ''}${token.riskFlag ? ', review risk' : ''}, address ${token.address}`}>
               <TokenArtwork image={token.image} label={token.symbol} address={token.address} />
               <span className="trade-picker-identity"><strong>{token.symbol}</strong>
                 <span>{token.name} <span aria-hidden="true">·</span> {chainName[token.chain]}
-                  {token.verified && <span className="trade-token-badge trade-token-verified">Jupiter verified</span>}
-                  {token.recent && <span className="trade-token-badge trade-token-recent">New pool</span>}
+                  {token.officialAuthority && <span className="trade-token-badge trade-token-official" title={`Official ${token.officialAuthority} address`}><BadgeCheck size={11} aria-hidden="true" /> Official</span>}
+                  {token.verified && <span className="trade-token-badge trade-token-verified">Verified listing</span>}
+                  {token.recent && <span className="trade-token-badge trade-token-recent">Recently added</span>}
                   {token.riskFlag && <span className="trade-token-badge trade-token-risk">Review risk</span>}
-                  {token.organicScoreLabel && <span className="trade-token-score">Jupiter score: {token.organicScoreLabel}</span>}
                 </span>
-                <small dir="ltr">{token.address}</small></span>
+                <small dir="ltr" title={token.address} aria-hidden="true">{shortAddress(token.address)}</small></span>
             </button>
             <button className="trade-picker-favorite" type="button" aria-pressed={isFavorite}
               aria-label={`${isFavorite ? 'Remove from favorites' : 'Add to favorites'} ${token.symbol} ${chainName[token.chain]} ${token.address}`}
@@ -170,17 +177,17 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
           </li>
         })}</ul>
         <div className="trade-picker-feedback" role="status">
-          {canSearch && (!current || current.state === 'loading') ? 'Searching Jupiter token catalog…' :
-            canLoadRecent && (!current || current.state === 'loading') ? 'Loading recent Solana pools...' :
-            current?.state === 'error' ? (query.trim() ? 'Token search is temporarily unavailable.' : 'Recent Solana pools are temporarily unavailable.') :
+          {canSearch && (!current || current.state === 'loading') ? 'Looking for tokens…' :
+            canLoadRecent && (!current || current.state === 'loading') ? 'Loading recently added tokens…' :
+            current?.state === 'error' ? 'Could not load tokens. Try again.' :
             needsDiscoveryLogin
-              ? query.trim() ? 'Sign in to search live token metadata, or paste a token address.' : 'Sign in to explore recent Solana pools, or paste a token address.' :
+              ? 'Sign in to find tokens, or paste an address.' :
             !rows.length ? (favoritesOnly && !query ? 'No favorite tokens on this network.' : 'No matching tokens.') : null}
         </div>
         {needsDiscoveryLogin
           ? <button className="trade-picker-public" type="button" onClick={() => void loginWithRedirect()}>Sign in</button>
           : (canSearch || canLoadRecent) && current?.state === 'error' && <button className="trade-picker-public" type="button"
-            onClick={() => setRetry(previous => previous + 1)}>{query.trim() ? 'Retry search' : 'Retry pools'}</button>}
+            onClick={() => setRetry(previous => previous + 1)}>Try again</button>}
       </div>
     </div>
   </dialog>

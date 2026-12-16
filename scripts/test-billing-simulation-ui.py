@@ -15,7 +15,7 @@ def smoke(page, context):
             calls.append((urlsplit(req.url).path.rsplit('/', 1)[-1], req.post_data_json))
     page.on('request', record)
     page.goto(ORIGIN, wait_until='domcontentloaded')
-    page.get_by_role('button', name='Explore privately without sign-in').click()
+    page.get_by_role('button', name='Continue without signing in').click()
     nav = page.locator('#wallet-navigation')
     nav.get_by_role('button', name='PDAO Agent', exact=True).click()
     plans = page.locator('.assistant-plans')

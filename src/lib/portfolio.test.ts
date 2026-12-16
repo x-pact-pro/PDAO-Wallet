@@ -216,7 +216,7 @@ it.each([true, false])('distinguishes an on-chain USDC zero from an unreadable f
   })
   const result = await portfolio.readPortfolioTokens([], [ethOwner])
   expect(result.tokens).toEqual([])
-  expect(result.notes.join(' ')).toContain(readable ? 'checked on-chain for 1 of 1' : 'fallback was unavailable')
+  expect(result.notes.join(' ')).toContain(readable ? 'checked directly for 1 of 1 wallet addresses' : 'USDC balance could not be checked')
 })
 
 it('keeps exact Token-2022 base quantity when display units differ and ignores ambiguous metadata', async () => {
@@ -295,7 +295,7 @@ it('continues beyond 200 ERC-20 contracts, retries a failed cursor, and keeps ea
     const unknown = snapshot.tokens.find(t => t.contract === contract(250))
     expect(unknown).toMatchObject({ raw: '123', amount: null, decimals: null, observedAt: now })
     expect(portfolio.portfolioAssetUsd(unknown!.amount, { id: 'test', price: 5, observedAt: now })).toBeNull()
-    expect(snapshot.notes.join(' ')).toContain('incomplete')
+    expect(snapshot.notes.join(' ')).toContain('could not be loaded')
     expect(snapshot.loadMore).toBeUndefined()
     expect(fallbacks).toBe(1)
   } finally { time.mockRestore() }
@@ -375,7 +375,7 @@ it('never reads native or SPL holdings from a wrong-genesis Solana endpoint', as
   expect(native[0]).toMatchObject({ amount: null, checked: 0 })
   expect(tokens.tokens).toEqual([])
   expect(tokens.complete).toBe(false)
-  expect(tokens.notes.join(' ')).toContain('incomplete')
+  expect(tokens.notes.join(' ')).toContain('could not be loaded')
   expect(requests).toHaveBeenCalled()
 })
 
@@ -540,7 +540,7 @@ it('does not send Solana token inventory to public RPCs when the Wallet API reje
   const getToken = vi.fn(async () => 'fixture-user-access-token')
   const snapshot = await portfolio.readPortfolioTokens([owner], [], undefined, getToken)
   expect(snapshot.tokens).toEqual([])
-  expect(snapshot.notes).toContain('Sign in to load complete Solana token balances and metadata.')
+  expect(snapshot.notes).toContain('Sign in to load all Solana token balances and details.')
   expect(requests).not.toContain('https://api.mainnet-beta.solana.com')
   expect(requests).not.toContain('https://solana-rpc.publicnode.com')
 })

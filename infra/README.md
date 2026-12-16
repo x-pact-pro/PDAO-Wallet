@@ -81,7 +81,8 @@ The API uses API Gateway's native JWT authorizer with the Descope project
 issuer and the exact API Gateway URL as its audience. The identity route
 requires `agent.identity.read`. Bot configuration routes require
 `bots.config.read` or `bots.config.write`; the Lambda checks the scope again
-before accessing data. DynamoDB records are partitioned by the authenticated
+before accessing data. Descope's client-specific Permit policy restricts
+these bot scopes to the approved Inbound App. DynamoDB records are partitioned by the authenticated
 Descope subject, encrypted at rest, protected by point-in-time recovery and
 deletion protection, and retained if the stack is removed.
 
@@ -104,22 +105,46 @@ Do not add a permissive default route. The CloudFormation handler runtime is
 Node.js 24; keep it aligned with the deployed Lambda runtime policy.
 
 The Descope API Resource for this gateway has already been created. Its URI
-must match the stack output `AgentApiUrl`. The currently verified production
-Resource is version 3 and contains `agent.identity.read`, `bots.config.read`,
-and `bots.config.write`. There are no Inbound Apps or policy rules yet, so no
-client can receive those bot scopes. Create a confidential Inbound App using
-the Client Credentials grant for each agent. Associate only this Resource and
-grant only the needed bot read/write permissions. Each client must keep its secret on a trusted server;
-never run Client Credentials from the browser or ship its secret to an app.
-Keep the bot routes unavailable until positive and negative scoped-token tests
-prove the read/write boundary.
-The current Bots UI still stores preferences locally; it does not claim remote
-Descope-protected settings. Before enabling an agent client, verify its policy
-and use an API Gateway-compatible JWT template.
+must match the stack output `AgentApiUrl`. The verified Production Resource is
+version 3 and contains `agent.identity.read`, `bots.config.read`, and
+`bots.config.write`. On 15 December 2026, the confidential Inbound App named
+`PDAO Wallet` was restricted to only `bots.config.read` and
+`bots.config.write`. A client-specific Permit rule now grants exactly those
+scopes to that app on this API Resource. The Gateway continues to deny user
+access, and unmatched clients/scopes remain denied by the project's default
+policy behavior. Its `profile` and `email` mappings are identity claims, not
+bot API scopes.
+
+Keep the Inbound client secret on a trusted server; never run Client
+Credentials from the browser or ship the secret to an app. The app's OAuth
+`client_credentials` grant is enabled, but a local token request was blocked
+at Descope's Cloudflare edge with HTTP 403 `error code: 1010` before an OAuth
+response, both from the workstation and from one temporary AWS Lambda in
+`us-east-1`. The client secret is stored in AWS Secrets Manager as
+`pdao-wallet/descope/inbound/pdaowallet-client`, but no workload role is
+authorized to read it yet. The probe function and role were removed. The
+deployed Lambda has no trusted token consumer, and the Bots UI still stores
+preferences locally. Live checks on 15 December returned 200 for `/health`
+and 401 for unauthenticated `/v1/agent/identity` and `/v1/bots`. Authorized
+positive and negative scoped-token checks remain unverified; do not report
+remote bot settings as available until Descope resolves the edge rejection,
+a trusted consumer obtains a bot-only token, and the complete scope boundary
+passes.
+Use an API Gateway-compatible JWT template; do not weaken the authorizer or
+accept the project ID as a substitute audience.
 The project issuer is
 `https://api.descope.com/<project-id>`. Do not weaken the authorizer or accept
 the Descope project ID as a substitute audience. A configured resource alone
 does not prove client authorization or a working token flow.
+
+Live verification on 14 December 2026 found CloudFormation stack
+`pdao-wallet-agent-gateway` in `UPDATE_COMPLETE`. Public `/health` returned
+200, while identity and bot list/read/write/delete routes returned 401 without
+a token (6/6 unauthenticated boundary checks passed). This verifies rejection
+without credentials only; it does not verify an authorized client. Do not
+enable the product's Descope state or report remote bot settings as available
+until a bot-only Inbound App policy exists and valid-scope positive/negative
+tests pass.
 
 ## Deploy
 

@@ -70,10 +70,9 @@ jobs:
 
           xpi="$bundle/firefox-mv3.xpi"
           unzip -t "$xpi"
-          # Firefox's data-consent manifest key is still feature-gated in
-          # addons-linter. Enable its current validator instead of treating
-          # the correctly declared key as a reserved-property error.
-          npx --yes addons-linter@7.18.0 --enable-data-collection-permissions "$xpi"
+          # Pin Mozilla's current validator. It recognizes the Firefox data
+          # consent manifest property without the legacy feature-gate flag.
+          npx --yes addons-linter@10.18.0 "$xpi"
           python3 - "$xpi" "$release_version" <<'PY'
           import json
           import sys

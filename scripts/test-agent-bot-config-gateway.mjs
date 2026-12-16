@@ -55,13 +55,13 @@ const sandbox = {
 }
 vm.runInNewContext(source.join('\n'), sandbox)
 const handler = sandbox.exports.handler
-const invoke = (method, rawPath, { agent = 'agent-one', scope = '', body, headers = { 'content-type': 'application/json' }, queryStringParameters } = {}) => handler({
+const invoke = (method, rawPath, { agent = 'agent-one', scope = '', scopes, body, headers = { 'content-type': 'application/json' }, queryStringParameters } = {}) => handler({
   rawPath,
   headers,
   body: body === undefined ? undefined : JSON.stringify(body),
   isBase64Encoded: false,
   queryStringParameters,
-  requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, scope } } } },
+  requestContext: { requestId: 'test-request', http: { method }, authorizer: { jwt: { claims: { sub: agent, scope, ...(scopes === undefined ? {} : { scopes }) } } } },
 })
 const json = result => JSON.parse(result.body)
 const validSettings = {
@@ -82,6 +82,7 @@ assert.equal((await handler({ rawPath: '/health' })).statusCode, 200)
 assert.equal((await handler({ rawPath: '/v1/bots' })).statusCode, 401)
 assert.equal((await invoke('GET', '/v1/agent/identity')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/agent/identity', { scope: 'agent.identity.read' })).statusCode, 200)
+assert.equal((await invoke('GET', '/v1/agent/identity', { scopes: ['agent.identity.read'] })).statusCode, 200)
 assert.equal((await invoke('GET', '/v1/bots')).statusCode, 403)
 assert.equal((await invoke('GET', '/v1/bots/main%ZZ/settings', { scope: 'bots.config.read' })).statusCode, 400)
 assert.equal((await invoke('GET', '/v1/bots/sk_live_12345678/settings', { scope: 'bots.config.read' })).statusCode, 400)
@@ -103,9 +104,12 @@ assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.confi
 response = await invoke('GET', '/v1/bots/main/settings', { scope: 'bots.config.read' })
 assert.equal(response.statusCode, 200)
 assert.deepEqual(JSON.parse(JSON.stringify(json(response).settings)), validSettings)
+assert.equal((await invoke('GET', '/v1/bots/main/settings', { scopes: ['bots.config.read'] })).statusCode, 200)
 assert.equal((await invoke('GET', '/v1/bots/main/settings', { agent: 'agent-two', scope: 'bots.config.read' })).statusCode, 404)
 assert.equal((await invoke('GET', '/v1/bots', { scope: 'bots.config.read', queryStringParameters: { cursor: 'eyJvd25lciI6Im90aGVyIn0' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.read', body: validSettings })).statusCode, 403)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scopes: ['bots.config.read'], body: validSettings })).statusCode, 403)
+assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scopes: ['bots.config.write'], body: validSettings })).statusCode, 201)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, apiKey: 'not-accepted' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, tokens: 'sk_live_example-secret-value' } })).statusCode, 400)
 assert.equal((await invoke('PUT', '/v1/bots/main/settings', { scope: 'bots.config.write', body: { ...validSettings, dailyBudget: '-1' } })).statusCode, 400)
@@ -165,20 +169,21 @@ while (nextBotCursor) {
 assert.equal(allResources.length, 402)
 assert.equal(new Set(allResources.map(resource => resource.key)).size, 402)
 
-for (const [route, scope] of [
-  ['RouteKey: GET /v1/bots', 'bots.config.read'],
-  ['RouteKey: GET /v1/bots/{botId}/settings', 'bots.config.read'],
-  ['RouteKey: PUT /v1/bots/{botId}/settings', 'bots.config.write'],
-  ['RouteKey: DELETE /v1/bots/{botId}/settings', 'bots.config.write'],
-  ['RouteKey: GET /v1/bots/{botId}/files', 'bots.config.read'],
-  ['RouteKey: GET /v1/bots/{botId}/files/{fileName}', 'bots.config.read'],
-  ['RouteKey: PUT /v1/bots/{botId}/files/{fileName}', 'bots.config.write'],
-  ['RouteKey: DELETE /v1/bots/{botId}/files/{fileName}', 'bots.config.write'],
-]) {
-  const start = template.indexOf(route)
-  assert.notEqual(start, -1, `CloudFormation includes ${route}`)
-  assert.ok(template.slice(start, start + 300).includes(`- ${scope}`), `${route} requires ${scope}`)
-}
+assert.match(template, /Issuer: !Sub 'https:\/\/api\.descope\.com\/v1\/apps\/\$\{DescopeProjectId\}'/)
+assert.match(template, /DescopeIssuer:[\s\S]*?Value: !Sub 'https:\/\/api\.descope\.com\/v1\/apps\/\$\{DescopeProjectId\}'/)
+assert.equal((template.match(/AuthorizerId: !Ref AgentAuthorizer/g) ?? []).length, 9, 'identity and bot routes use the JWT authorizer')
+assert.doesNotMatch(template, /AuthorizationScopes:/, 'scope checks run in the handler to support Descope Inbound token scope claims')
+assert.match(source.join('\n'), /claims\.scopes/)
+for (const route of [
+  'RouteKey: GET /v1/bots',
+  'RouteKey: GET /v1/bots/{botId}/settings',
+  'RouteKey: PUT /v1/bots/{botId}/settings',
+  'RouteKey: DELETE /v1/bots/{botId}/settings',
+  'RouteKey: GET /v1/bots/{botId}/files',
+  'RouteKey: GET /v1/bots/{botId}/files/{fileName}',
+  'RouteKey: PUT /v1/bots/{botId}/files/{fileName}',
+  'RouteKey: DELETE /v1/bots/{botId}/files/{fileName}',
+]) assert.ok(template.includes(route), `CloudFormation includes ${route}`)
 assert.match(template, /DeletionPolicy: Retain\s+UpdateReplacePolicy: Retain\s+Properties:\s+TableName: pdao-wallet-agent-bot-config/)
 assert.match(template, /PointInTimeRecoveryEnabled: true/)
 assert.match(template, /DeletionProtectionEnabled: true/)

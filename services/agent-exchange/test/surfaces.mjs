@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Keypair } from "@solana/web3.js";
 import { handler, paymentStatusCode, publicRegistryAgent, resetForTests } from "../src/handler.mjs";
 import { SERVICES } from "../src/catalog.mjs";
 import { curatedTools } from "../src/exchange-metadata.mjs";
@@ -57,6 +58,13 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.equal(holderPolicy.headers["content-type"], "application/json; charset=utf-8");
   assert.deepEqual(JSON.parse(holderPolicy.body).tiers.map((tier) => tier.id), ["access", "plus", "pro"]);
   assert.equal(JSON.parse(holderPolicy.body).qualification_mode, "current_balance_at_each_service_execution");
+  const autopilotStatus = await request("/api/privatepay/autopilot/status");
+  assert.equal(autopilotStatus.statusCode, 200);
+  assert.doesNotMatch(autopilotStatus.body, /MongoDB|mongodb|Auth0|Descope|LRPC/i);
+  assert.match(autopilotStatus.body, /Autopilot is not available right now/);
+  const privatePayStatus = await request("/api/privatepay/status");
+  assert.equal(privatePayStatus.statusCode, 200);
+  assert.doesNotMatch(privatePayStatus.body, /MongoDB|mongodb/i);
   assert.match(marketplace.body, /SealKeeper read-only reputation verification/);
   assert.match(marketplace.body, /PrivateDAO Agent Exchange is SealKeeper's design and integration partner/);
   assert.match(marketplace.body, /https:\/\/sealkeeper\.run\/docs\/integrate/);
@@ -89,6 +97,8 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.match(integrationPage.body, /Recognize the stack at a glance/);
   assert.doesNotMatch(integrationPage.body, /https:\/\/github\.com\/marketplace\/privatedao-agent-exchange/);
   assert.match(integrationPage.body, /https:\/\/github\.com\/apps\/privatedao-agent-exchange/);
+  for (const surface of [root.body, marketplace.body, integrationPage.body])
+    assert.doesNotMatch(surface, /\b(MongoDB|Auth0|Descope|LRPC)\b/i);
   const sellerPortal = await request("/sellers");
   assert.equal(sellerPortal.statusCode, 200);
   assert.match(sellerPortal.headers["content-security-policy"], /frame-ancestors 'none'/);
@@ -128,7 +138,7 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.match(sellerPortal.body, /Retry verification \(do not pay again\)/);
   assert.match(sellerPortal.body, /retry\.dataset\.retryBound/);
   assert.match(sellerPortal.body, /new MutationObserver\(bindPaymentRetry\)/);
-  for (const asset of ["ibm-watsonx.svg", "openvino.svg", "mongodb.svg", "github.svg"]) {
+  for (const asset of ["ibm-watsonx.svg", "openvino.svg", "github.svg"]) {
     assert.match(root.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
     assert.match(marketplace.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
     assert.match(integrationPage.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
@@ -1038,12 +1048,16 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
   assert.match(sellerPortal.body, /Pay listing fee with wallet/);
   const originalFetch = globalThis.fetch;
   const treasury = "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL";
+  const sellerPayout = Keypair.generate().publicKey.toBase58();
   const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const sourceTokenAccount = "7sZ8r8YgM5Qv6Nw8Jw7m7Kf3m3yQ8Q3fL3dQv4b6Hf2";
   const paymentSignature = "1".repeat(88);
+  const sellerPayer = "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6";
   const listingPaymentSignature = "2".repeat(88);
   let expectedPaymentReference = "";
   let expectedTreasuryTokenAccount = "";
   let expectedAmountAtomic = "30000";
+  let transactionSigner = treasury;
   let mcpCalls = 0;
   globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
@@ -1064,13 +1078,14 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     }
     const rpc = JSON.parse(options.body || "{}");
     if (rpc.method === "getTransaction") {
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { slot: 1, blockTime: Math.floor(Date.now() / 1000), meta: { err: null }, transaction: { message: { instructions: [
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { slot: 1, blockTime: Math.floor(Date.now() / 1000), meta: { err: null }, transaction: { message: { accountKeys: [{ pubkey: transactionSigner, signer: true }], instructions: [
         { program: "spl-memo", parsed: expectedPaymentReference },
-        { program: "spl-token", parsed: { type: "transferChecked", info: { destination: expectedTreasuryTokenAccount, amount: expectedAmountAtomic, mint } } },
+        { program: "spl-token", parsed: { type: "transferChecked", info: { source: sourceTokenAccount, destination: expectedTreasuryTokenAccount, amount: expectedAmountAtomic, mint } } },
       ] } } } }), { status: 200, headers: { "content-type": "application/json" } });
     }
-    if (rpc.method === "getAccountInfo")
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { value: { data: { parsed: { info: { owner: treasury, mint } } } } } }), { status: 200, headers: { "content-type": "application/json" } });
+    if (rpc.method === "getAccountInfo") {
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { value: { data: { parsed: { info: { owner: rpc.params[0] === sourceTokenAccount ? sellerPayer : treasury, mint } } } } } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (rpc.method === "getTokenAccountsByOwner")
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { value: [{ pubkey: expectedTreasuryTokenAccount }] } }), { status: 200, headers: { "content-type": "application/json" } });
     throw new Error(`unexpected fixture request: ${target}`);
@@ -1082,7 +1097,7 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
       owner_token: registeredBody.owner_token,
       services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }],
       accepted_assets: ["USDC"],
-      payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" },
+      payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" },
     });
     assert.equal(updated.statusCode, 200);
     const listingQuoteResponse = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: registeredBody.id, owner_token: registeredBody.owner_token, tier: "pro", accept_terms: true, terms_version: "seller-marketplace-v1" });
@@ -1118,7 +1133,7 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     const blockedWithoutPayout = await request(`/api/registry/agents/${registeredBody.id}/publish`, "POST", { owner_token: registeredBody.owner_token });
     assert.equal(blockedWithoutPayout.statusCode, 400);
     assert.match(blockedWithoutPayout.body, /payout configuration is required/);
-    const payoutRestored = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const payoutRestored = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(payoutRestored.statusCode, 200);
     const republished = await request(`/api/registry/agents/${registeredBody.id}/publish`, "POST", { owner_token: registeredBody.owner_token });
     assert.equal(republished.statusCode, 200);
@@ -1135,14 +1150,14 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
       mcp_url: "https://example.com/mcp",
       commercial_services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }],
       accepted_assets: ["USDC"],
-      payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" },
+      payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" },
     });
     assert.equal(refreshed.statusCode, 201);
     assert.equal(JSON.parse(refreshed.body).commercial_publication_status, "unpublished");
     const republishedAfterRefresh = await request(`/api/registry/agents/${registeredBody.id}/publish`, "POST", { owner_token: registeredBody.owner_token });
     assert.equal(republishedAfterRefresh.statusCode, 200);
     assert.equal(JSON.parse(republishedAfterRefresh.body).commercial_publication_status, "published");
-    const addedService = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Read evidence extra", description: "Second declared service", price: 0.04, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const addedService = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence", description: "Paid read-only seller service", price: 0.03, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Read evidence extra", description: "Second declared service", price: 0.04, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(addedService.statusCode, 200);
     assert.equal(JSON.parse(addedService.body).listing_fee_status, "paid");
     assert.equal(JSON.parse(addedService.body).commercial_publication_status, "published");
@@ -1162,9 +1177,22 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     assert.equal(service.price, 0.03);
     assert.equal(service.asset, "USDC");
     assert.equal(service.seller_agent_id, registeredBody.id);
+    assert.equal(service.service_link, `https://agent.pdaowallet.com/api/registry/services/${encodeURIComponent(service.id)}`);
+    const offerResponse = await request(`/api/registry/services/${encodeURIComponent(service.id)}`);
+    assert.equal(offerResponse.statusCode, 200, offerResponse.body);
+    const sellerOffer = JSON.parse(offerResponse.body);
+    assert.equal(sellerOffer.service_id, service.id);
+    assert.equal(sellerOffer.service_link, service.service_link);
+    assert.equal(sellerOffer.pricing.seller_base_units, "30000");
+    assert.equal(sellerOffer.pricing.platform_fee_base_units, "3000");
+    assert.equal(sellerOffer.pricing.total_base_units, "33000");
+    assert.match(sellerOffer.terms_hash, /^[a-f0-9]{64}$/);
+    const privatePayOffer = await handler({ requestContext: { http: { method: "GET", path: `/api/registry/services/${encodeURIComponent(service.id)}` } }, queryStringParameters: { payment_mode: "privatepay" } });
+    assert.equal(privatePayOffer.statusCode, 503);
+    assert.equal(JSON.parse(privatePayOffer.body).code, "PRIVATEPAY_NOT_READY");
     const profile = JSON.parse((await request(`/api/registry/agents/${registeredBody.id}`)).body);
     assert.equal(profile.acceptedAssets[0], "USDC");
-    assert.equal(profile.payout.address, treasury);
+    assert.equal(profile.payout.address, sellerPayout);
     const sellerIdempotency = await request("/api/external/jobs/idempotency");
     assert.equal(sellerIdempotency.statusCode, 200);
     assert.deepEqual(JSON.parse(sellerIdempotency.body), {
@@ -1172,20 +1200,34 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
       scope: "external_direct",
       idempotency_key_format: "uuidv4",
       payer_binding: "required_for_paid_checkout",
+      terms_hash_binding: "required_for_keyed_paid_checkout",
       replay: "original_quote_or_status",
     });
     const sellerCreateKey = "6ba7b811-9dad-41d1-80b4-00c04fd430c8";
     const sellerCreateHeaders = { "Idempotency-Key": sellerCreateKey };
-    const sellerCreateBody = { service_id: service.id, input: { subject: "recoverable seller fixture" }, payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6" };
-    const sellerCreated = await request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders);
+    const staleSellerTerms = sellerOffer.terms_hash === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
+    const staleSellerCreate = await request("/api/external/jobs", "POST", { service_id: service.id, input: { subject: "recoverable seller fixture" }, payer: sellerPayer, expected_terms_hash: staleSellerTerms }, sellerCreateHeaders);
+    assert.equal(staleSellerCreate.statusCode, 409);
+    assert.equal(JSON.parse(staleSellerCreate.body).code, "SERVICE_LINK_TERMS_CHANGED");
+    const sellerCreateBody = { service_id: service.id, input: { subject: "recoverable seller fixture" }, payer: sellerPayer, expected_terms_hash: sellerOffer.terms_hash };
+    const [sellerCreated, concurrentSellerReplay] = await Promise.all([
+      request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders),
+      request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders),
+    ]);
     assert.equal(sellerCreated.statusCode, 201);
+    assert.equal(concurrentSellerReplay.statusCode, 201);
     const sellerCreatedBody = JSON.parse(sellerCreated.body);
     const sellerIntent = sellerCreatedBody.payment_intent;
+    const concurrentSellerBody = JSON.parse(concurrentSellerReplay.body);
+    assert.equal(concurrentSellerBody.job_id, sellerCreatedBody.job_id);
+    assert.equal(concurrentSellerBody.payment_intent.quoteId, sellerIntent.quoteId);
     assert.equal(sellerIntent.asset, "USDC");
     assert.equal(sellerIntent.decimals, 6);
     assert.equal(sellerIntent.recipient, treasury);
     assert.equal(sellerIntent.seller_agent_id, registeredBody.id);
-    assert.equal(sellerIntent.seller_payout.address, treasury);
+    assert.equal(sellerIntent.seller_payout.address, sellerPayout);
+    assert.equal(sellerIntent.expected_terms_hash, sellerOffer.terms_hash);
+    assert.equal(sellerIntent.expected_payer, sellerPayer);
     assert.equal(sellerIntent.expiresAtEpochMs, Date.parse(sellerIntent.expiresAtUtc));
     const sellerReplay = await request("/api/external/jobs", "POST", sellerCreateBody, sellerCreateHeaders);
     assert.equal(sellerReplay.statusCode, 201);
@@ -1199,11 +1241,16 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     }, sellerCreateHeaders);
     assert.equal(sellerConflict.statusCode, 409);
     assert.equal(JSON.parse(sellerConflict.body).code, "JOB_CREATE_CONFLICT");
+    const missingOfferHash = await request("/api/external/jobs", "POST", {
+      service_id: service.id, input: { subject: "missing offer hash" }, payer: sellerPayer,
+    }, { "Idempotency-Key": "6ba7b812-9dad-41d1-80b4-00c04fd430c8" });
+    assert.equal(missingOfferHash.statusCode, 400);
+    assert.equal(JSON.parse(missingOfferHash.body).code, "JOB_EXPECTED_TERMS_HASH_REQUIRED");
     const directPaidInvoke = await request("/api/agents/invoke", "POST", { agentId: registeredBody.id, tool: "read", arguments: { subject: "bypass-attempt" } });
     assert.equal(directPaidInvoke.statusCode, 402);
     assert.match(directPaidInvoke.body, /quote and finalized payment/);
     assert.equal(JSON.parse((await request("/mcp", "POST", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_catalog", arguments: { filter: "external" } } })).body).result.isError, undefined);
-    const created = await request("/api/external/jobs", "POST", { service_id: service.id, input: { subject: "fixture" } });
+    const created = await request("/api/external/jobs", "POST", { service_id: service.id, input: { subject: "fixture" }, payer: sellerPayer, expected_terms_hash: sellerOffer.terms_hash });
     assert.equal(created.statusCode, 201);
     const paymentIntent = JSON.parse(created.body).payment_intent;
     assert.equal(JSON.parse(created.body).status, "awaiting_payment");
@@ -1214,6 +1261,13 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     expectedTreasuryTokenAccount = paymentIntent.treasuryTokenAccount;
     expectedAmountAtomic = String(Math.round(0.033 * 1e6));
 
+    transactionSigner = treasury;
+    const mismatchedPayer = await request(`/api/external/jobs/${paymentIntent.jobId}/payment`, "POST", { signature: paymentSignature });
+    assert.equal(mismatchedPayer.statusCode, 402);
+    assert.match(mismatchedPayer.body, /not signed by the quoted payer/);
+    assert.equal(mcpCalls, 0);
+
+    transactionSigner = sellerPayer;
     const paid = await request(`/api/external/jobs/${paymentIntent.jobId}/payment`, "POST", { signature: paymentSignature });
     assert.equal(paid.statusCode, 200, paid.body);
     const paidBody = JSON.parse(paid.body);
@@ -1267,17 +1321,17 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     const publicCampaign = publicDiscovery.find((item) => item.id === JSON.parse(promotionQuoteResponse.body).campaign.id);
     assert.equal(publicCampaign.payment_status, "paid");
     assert.equal(Object.hasOwn(publicCampaign, "payment_signature"), false);
-    const edited = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", description: "Edited metadata", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Renamed service", description: "Renamed metadata", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const edited = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", description: "Edited metadata", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Renamed service", description: "Renamed metadata", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(edited.statusCode, 200);
     const editedQuote = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: registeredBody.id, owner_token: registeredBody.owner_token, tier: "pro", accept_terms: true, terms_version: "seller-marketplace-v1" });
     assert.equal(JSON.parse(editedQuote.body).status, "paid");
-    const removed = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const removed = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(removed.statusCode, 200);
-    const recreated = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Recreated service", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const recreated = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Recreated service", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(recreated.statusCode, 200);
     const recreatedQuote = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: registeredBody.id, owner_token: registeredBody.owner_token, tier: "pro", accept_terms: true, terms_version: "seller-marketplace-v1" });
     assert.equal(JSON.parse(recreatedQuote.body).status, "paid");
-    const newService = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Recreated service", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_new", tool: "read", title: "New service", price: 0.12, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: treasury, network: "solana-mainnet-beta", asset: "USDC" } });
+    const newService = await request(`/api/registry/agents/${registeredBody.id}/services`, "PATCH", { owner_token: registeredBody.owner_token, services: [{ id: "read", tool: "read", title: "Read evidence edited", price: 0.09, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_extra", tool: "read", title: "Recreated service", price: 0.11, asset: "USDC", network: "solana-mainnet-beta" }, { id: "read_new", tool: "read", title: "New service", price: 0.12, asset: "USDC", network: "solana-mainnet-beta" }], accepted_assets: ["USDC"], payout: { address: sellerPayout, network: "solana-mainnet-beta", asset: "USDC" } });
     assert.equal(newService.statusCode, 200);
     const newServiceQuote = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: registeredBody.id, owner_token: registeredBody.owner_token, tier: "pro", accept_terms: true, terms_version: "seller-marketplace-v1" });
     assert.equal(JSON.parse(newServiceQuote.body).status, "paid");

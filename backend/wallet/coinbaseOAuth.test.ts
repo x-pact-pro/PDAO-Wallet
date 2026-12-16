@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const { createCoinbaseOAuthRouter, createDynamoOAuthStore, ROOT, CALLBACK, FIREFOX_RETURN, SCOPES } = require('./coinbaseOAuth.cjs')
+const { createCoinbaseOAuthRouter, createDynamoOAuthStore, ROOT, CALLBACK, FIREFOX_RETURN, FIREFOX_ANDROID_RETURN, SCOPES } = require('./coinbaseOAuth.cjs')
 const origin = new URL(CALLBACK).origin
 const owner = 'auth0|synthetic-owner'
 const config = { clientId: 'synthetic-client-id', clientSecret: 'synthetic-server-client-secret',
@@ -129,6 +129,7 @@ it.each([
   { body: '{"surface":"android"}', headers: { origin: 'https://pdaowallet.com' } },
   { body: '{"surface":"chrome"}', headers: { origin: 'chrome-extension://wrong' } },
   { body: '{"surface":"firefox"}', headers: { origin: 'moz-extension://not-a-browser-id' } },
+  { body: '{"surface":"firefox-android"}', headers: { origin: 'moz-extension://not-a-browser-id' } },
   { body: '{"surface":"web","returnTo":"https://evil.example"}' },
   { body: '{invalid' }, { body: 'x'.repeat(4097) },
   { body: '{"surface":"web"}', isBase64Encoded: true },
@@ -141,17 +142,18 @@ it.each([
   { surface: 'android', origin: 'https://localhost' },
   { surface: 'chrome', origin: 'chrome-extension://abaojepdpaahppmjjiaclbpldkccpide' },
   { surface: 'firefox', origin: 'moz-extension://8f2d1a7c-34b9-4b72-9bc1-a8f4f5c7d012' },
+  { surface: 'firefox-android', origin: 'moz-extension://8f2d1a7c-34b9-4b72-9bc1-a8f4f5c7d012' },
 ])('pins the $surface completion return without an Auth0 code/state or account payload', async ({ surface, origin: surfaceOrigin }) => {
   const fixture = setup()
   const flow = await fixture.start({ body: JSON.stringify({ surface }),
     headers: { origin: surfaceOrigin } })
   const response = await fixture.call('GET', flow.callback, '', { cookies: [flow.cookie] })
-  const url = new URL(surface === 'chrome' || surface === 'firefox' ? response.headers.location
+  const url = new URL(surface === 'chrome' || surface === 'firefox' || surface === 'firefox-android' ? response.headers.location
     : response.body.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&'))
   expect(response.statusCode).toBe(surface === 'android' ? 200 : 302)
   expect(url.origin + url.pathname).toBe(surface === 'chrome'
     ? 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'
-    : surface === 'firefox' ? FIREFOX_RETURN : 'null/capacitor/com.pdaowallet/callback')
+    : surface === 'firefox' ? FIREFOX_RETURN : surface === 'firefox-android' ? FIREFOX_ANDROID_RETURN : 'null/capacitor/com.pdaowallet/callback')
   if (surface === 'android') {
     expect(url.protocol).toBe('com.pdaowallet:')
     expect(url.host).toBe('auth.pdaowallet.com')

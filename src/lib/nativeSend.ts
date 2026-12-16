@@ -1,4 +1,4 @@
-import { PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
+import { Connection, PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { ed25519 } from '@noble/curves/ed25519'
 import bs58 from 'bs58'
@@ -9,6 +9,7 @@ import {
 } from './evmFees'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN } from './assistantBilling'
 import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermission'
+import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 export type EvmNetwork = 'ethereum' | 'base' | 'arbitrum' | 'robinhood' | 'arc'
 export type NativeChain = 'solana' | 'evm'
@@ -20,6 +21,7 @@ export type WalletRpcTokenGetter = (options: { authorizationParams: { audience: 
 const maxU64 = (1n << 64n) - 1n
 const maxWord = (1n << 256n) - 1n
 const confirmed = { commitment: 'confirmed' }
+export const SOLANA_MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const evmChainIds: Record<EvmNetwork, string> = { ethereum: '0x1', base: '0x2105', arbitrum: '0xa4b1', robinhood: '0x1237', arc: '0x13b2' }
 export const ARC_USDC_ADDRESS = '0x3600000000000000000000000000000000000000'
 const ARC_USDC_SYSTEM_EMITTER = '0xfffffffffffffffffffffffffffffffffffffffe'
@@ -171,7 +173,7 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
   }
 
   async function requireSolanaMainnet(endpoint: string, signal?: AbortSignal) {
-    if (await call(endpoint, 'getGenesisHash', [], signal) !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') {
+    if (await call(endpoint, 'getGenesisHash', [], signal) !== SOLANA_MAINNET_GENESIS_HASH) {
       throw new Error('The Solana RPC is not on Mainnet.')
     }
   }
@@ -215,16 +217,29 @@ export function createNativeRpc(endpoints: Record<NativeChain, readonly string[]
     throw new Error('No mainnet RPC is available for submission.')
   }
 
+  /** Select one verified EVM Mainnet endpoint before sending; never fail over after submission. */
+  async function broadcastEvmRawTransaction(network: EvmNetwork, wire: string): Promise<string> {
+    const endpointsForNetwork = endpointList('evm', network)
+    for (const endpoint of endpointsForNetwork) {
+      try {
+        if (quantity(await call(endpoint, 'eth_chainId', [])) !== BigInt(evmChainIds[network])) continue
+      } catch { continue }
+      const result = await call(endpoint, 'eth_sendRawTransaction', [wire])
+      return nativeReference('evm', result)
+    }
+    throw new Error('No supported EVM Mainnet RPC is available for this request.')
+  }
+
   function readSolanaTransfer<T>(method: string, params: unknown[], decode: Decoder<T>, tryOtherNodesOnNull = false) {
     return read('solana', method, params, decode, tryOtherNodesOnNull, true)
   }
-  return { read, readSolanaTransfer, broadcaster }
+  return { read, readSolanaTransfer, broadcaster, broadcastEvmRawTransaction }
 }
 
 /** Prefer the server-held Alchemy credential when a Wallet API session is available.
  *  The public nodes remain a read/send fallback for signed-out users; no provider key is sent to the browser.
  */
-export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, request: typeof fetch = fetch): NativeRpc {
+export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, request: typeof fetch = fetch): NativeRpc & { solanaConnection(): Connection } {
   const routedRequest: typeof fetch = async (input, init) => {
     const endpoint = String(input)
     if (!endpoint.startsWith('pdao-alchemy://')) return request(input, init)
@@ -265,7 +280,7 @@ export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, requ
     robinhood: [globalThis.window?.PDAO_CONFIG?.publicRpc.robinhoodRpc ?? 'https://rpc.mainnet.chain.robinhood.com', 'https://rpc.mainnet.chain.robinhood.com'],
     arc: [globalThis.window?.PDAO_CONFIG?.publicRpc.arcRpc ?? 'https://rpc.mainnet.arc.io'],
   } as const
-  return createNativeRpc({
+  const nativeRpc = createNativeRpc({
     solana: ['pdao-alchemy://solana/mainnet', 'https://api.mainnet.solana.com', 'https://solana-rpc.publicnode.com'],
     evm: ['pdao-alchemy://evm/1', ...evmFallbacks.ethereum],
     evmByNetwork: {
@@ -276,9 +291,32 @@ export function createAlchemyFirstNativeRpc(getToken: WalletRpcTokenGetter, requ
       arc: ['pdao-alchemy://evm/5042', ...evmFallbacks.arc],
     },
   }, routedRequest)
+  return {
+    ...nativeRpc,
+    /** A Solana Connection that tries the authenticated Alchemy route first, then the configured public fallbacks. */
+    solanaConnection(): Connection {
+      return new Connection(solanaMainnetRpcUrl, {
+        commitment: 'confirmed',
+        disableRetryOnRateLimit: true,
+        fetch: async (input, init) => {
+          try {
+            const response = await routedRequest('pdao-alchemy://solana/mainnet', init)
+            if (!response.ok) throw new Error('The Alchemy route is unavailable.')
+            const body: unknown = await response.clone().json()
+            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.hasOwn(body, 'error')) {
+              throw new Error('The Alchemy route returned an RPC error.')
+            }
+            return response
+          } catch {
+            return request(input, init)
+          }
+        },
+      })
+    },
+  }
 }
 
-export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint }>
+export type NativeIntent = Readonly<{ accountId: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: bigint; data?: string }>
 export type NativeReview =
   | Readonly<{ chain: 'solana'; intent: NativeIntent; feeUnits: bigint; blockhash: string; lastValidBlockHeight: number; preparedBase64: string }>
   | Readonly<{ chain: 'evm'; intent: NativeIntent; feeUnits: bigint; gas: bigint; fee: EvmFeeReview; nonce: number }>
@@ -288,14 +326,14 @@ function intentNetwork(intent: NativeIntent): NativeNetwork {
   return intent.network ?? (intent.chain === 'solana' ? 'solana' : 'ethereum')
 }
 
-function nativeUnits(chain: NativeChain, input: string): bigint {
+function nativeUnits(chain: NativeChain, input: string, allowZero = false): bigint {
   const decimals = chain === 'solana' ? 9 : 18
   const [whole, fraction = ''] = input.split('.')
   const max = chain === 'solana' ? maxU64 : maxWord
   if (whole.length > max.toString().length || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input)) throw new Error('Enter a valid positive amount.')
   if (fraction.length > decimals) throw new Error(`Use no more than ${decimals} decimal places.`)
   const units = BigInt(whole + fraction.padEnd(decimals, '0'))
-  if (units === 0n || units > max) throw new Error('Enter a positive amount within the network limit.')
+  if ((!allowZero && units === 0n) || units > max) throw new Error('Enter a positive amount within the network limit.')
   return units
 }
 
@@ -316,16 +354,22 @@ export function parseNativeSendDraft(hash: string): NativeSendDraft | null {
   } catch { return null }
 }
 
-export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string, network?: EvmNetwork): NativeIntent {
+export function nativeIntent(accountId: string, chain: NativeChain, from: string, recipient: string, input: string, network?: EvmNetwork, data?: string): NativeIntent {
   if (chain === 'solana' && network !== undefined) throw new Error('Choose a Solana network for this transfer.')
+  if (chain === 'solana' && data !== undefined) throw new Error('Solana transfer data is not supported here.')
+  if (data !== undefined && (typeof data !== 'string' || data.length > 56_000 || !/^0x(?:[\da-f]{2})*$/i.test(data))) {
+    throw new Error('The contract action data is invalid or too large to review.')
+  }
+  const contractData = data && data !== '0x' ? data.toLowerCase() : undefined
   const selectedNetwork: NativeNetwork = chain === 'solana' ? 'solana' : evmNetwork(network ?? 'ethereum')
-  const units = nativeUnits(chain, input.trim())
-  return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units }
+  const units = nativeUnits(chain, input.trim(), Boolean(contractData))
+  if (chain === 'evm' && selectedNetwork === 'arc' && units === 0n) throw new Error('Arc transfers must include a positive USDC amount.')
+  return { accountId, chain, network: selectedNetwork, from: address(chain, from), to: address(chain, recipient.trim()), units, ...(contractData && { data: contractData }) }
 }
 
 export function sameNativeIntent(a: NativeIntent, b: NativeIntent): boolean {
   return a.accountId === b.accountId && a.chain === b.chain && intentNetwork(a) === intentNetwork(b)
-    && a.from === b.from && a.to === b.to && a.units === b.units
+    && a.from === b.from && a.to === b.to && a.units === b.units && a.data === b.data
 }
 
 export function nativeAmountLabel(chain: NativeChain, units: bigint, network: EvmNetwork = 'ethereum'): string {
@@ -349,6 +393,7 @@ export function bytesToNativeBase64(bytes: Uint8Array): string {
 
 const hex = (value: bigint | number) => `0x${value.toString(16)}`
 function evmTransfer(intent: NativeIntent) {
+  if (intent.data) return { from: intent.from, to: intent.to, value: hex(intent.units), data: intent.data }
   if (intentNetwork(intent) === 'arc') {
     const recipient = intent.to.slice(2).toLowerCase().padStart(64, '0')
     const amount = intent.units.toString(16).padStart(64, '0')
@@ -397,7 +442,7 @@ export function reviewedEvmReference(review: Extract<NativeReview, { chain: 'evm
     signed.to?.toLowerCase() !== expected.to.toLowerCase() || signed.value !== expectedValue
     || signed.chainId !== BigInt(evmChainIds[network]) || signed.type !== fee.type || signed.nonce !== review.nonce
     || signed.gasLimit !== review.gas || signed.data !== (expected.data ?? '0x')) {
-    throw new Error(`The ${evmNetworkLabels[network]} signature does not match the reviewed transfer.`)
+    throw new Error(`The ${evmNetworkLabels[network]} signature does not match the reviewed transaction.`)
   }
   if (fee.type === 0 ? signed.gasPrice !== fee.gasPrice
     : signed.maxFeePerGas !== fee.maxFeePerGas || signed.maxPriorityFeePerGas !== fee.maxPriorityFeePerGas) {
@@ -477,7 +522,7 @@ export type NativePending = Readonly<{
   id: string; chain: NativeChain; network?: NativeNetwork; from: string; to: string; units: string
   nonce: number | null; lastValidBlockHeight: number | null
   reference: string | null; acknowledged: boolean; externalEvm: boolean
-  feeUnits?: string; originalReference?: string; blockhash?: string
+  feeUnits?: string; originalReference?: string; blockhash?: string; data?: string
 }>
 export const nativePendingKey = 'pdao-native-send-pending-v1'
 export type NativePendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -487,14 +532,21 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
   if (raw === null) return null
   const row = object(JSON.parse(raw))
   if (typeof row.id !== 'string' || (row.chain !== 'solana' && row.chain !== 'evm') || typeof row.acknowledged !== 'boolean' || typeof row.externalEvm !== 'boolean'
-    || typeof row.from !== 'string' || typeof row.to !== 'string' || typeof row.units !== 'string'
-    || !/^[1-9][0-9]{0,77}$/.test(row.units) || BigInt(row.units) > (row.chain === 'solana' ? maxU64 : maxWord)) {
+    || typeof row.from !== 'string' || typeof row.to !== 'string' || typeof row.units !== 'string') {
     throw new Error('Native transfer recovery data could not be read.')
   }
   if (row.chain === 'solana' ? row.nonce !== null : row.lastValidBlockHeight !== null) throw new Error('Native transfer recovery data has inconsistent chain details.')
   const network: NativeNetwork = row.chain === 'solana' ? 'solana' : evmNetwork(row.network ?? 'ethereum')
   if (row.network !== undefined && row.network !== network) throw new Error('Native transfer recovery data has inconsistent network details.')
   if ((row.chain === 'solana') !== (network === 'solana')) throw new Error('Native transfer recovery data has inconsistent network details.')
+  if (row.data !== undefined && (row.chain !== 'evm' || typeof row.data !== 'string' || row.data.length > 56_000 || !/^0x(?:[\da-f]{2})+$/i.test(row.data))) {
+    throw new Error('Invalid stored EVM transaction data.')
+  }
+  const allowZeroValueCall = row.chain === 'evm' && network !== 'arc' && typeof row.data === 'string'
+  if (!(allowZeroValueCall ? /^(?:0|[1-9][0-9]{0,77})$/ : /^[1-9][0-9]{0,77}$/).test(row.units)
+      || BigInt(row.units) > (row.chain === 'solana' ? maxU64 : maxWord)) {
+    throw new Error('Native transfer recovery data could not be read.')
+  }
   const reference = row.reference === null ? null : nativeReference(row.chain, row.reference)
   if ((!reference && (!row.externalEvm || row.acknowledged)) || (row.chain === 'solana' && row.externalEvm)) {
     throw new Error('Native transfer recovery data has inconsistent references.')
@@ -508,6 +560,7 @@ export function readNativePending(storage: NativePendingStorage): NativePending 
     nonce: row.chain === 'evm' ? height(row.nonce) : null, lastValidBlockHeight: row.chain === 'solana' ? height(row.lastValidBlockHeight) : null,
     reference, acknowledged: row.acknowledged, externalEvm: row.externalEvm,
     ...(row.feeUnits !== undefined && { feeUnits: row.feeUnits }), ...(originalReference && { originalReference }),
+    ...(typeof row.data === 'string' && { data: row.data.toLowerCase() }),
     ...(typeof row.blockhash === 'string' && { blockhash: address('solana', row.blockhash) }),
   }
 }
@@ -557,6 +610,7 @@ export async function submitNativeTransfer({ rpc, review, storage, assertCurrent
     lastValidBlockHeight: review.chain === 'solana' ? review.lastValidBlockHeight : null,
     ...(review.chain === 'solana' && { blockhash: review.blockhash }),
     reference: signed ? nativeReference(review.chain, signed.reference) : null, acknowledged: false, externalEvm: Boolean(externalEvm),
+    ...(review.chain === 'evm' && review.intent.data && { data: review.intent.data }),
   }
   savePending(storage, pending)
   onPending(pending)
@@ -679,7 +733,7 @@ export async function observeNativeTransfer(rpc: NativeRpc, pending: NativePendi
     if (nativeReference('evm', tx.hash) !== reference || typeof tx.from !== 'string' || typeof tx.to !== 'string'
       || address('evm', tx.from) !== pending.from || address('evm', tx.to) !== expected.to
       || quantity(tx.nonce) !== BigInt(pending.nonce!) || quantity(tx.value) !== BigInt(expected.value)
-      || tx.input !== (expected.data ?? '0x')) {
+      || tx.input !== (pending.data ?? expected.data ?? '0x')) {
       throw new Error(`That transaction does not match the reviewed ${evmNetworkLabels[network]} transfer.`)
     }
     if (tx.chainId !== undefined && tx.chainId !== null) requireEvmNetwork(tx.chainId, network)

@@ -468,15 +468,15 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
       </div>
       {pickedToken && <details className="pump-advanced-review"><summary>Selected token details</summary><code dir="ltr">{pickedToken.address}</code></details>}
       <details className="swap-settings"><summary><SlidersHorizontal size={17}/><span>Swap settings</span>
-        <small>{slippageMode === 'auto' ? 'Auto · PDAO policy' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
+        <small>{slippageMode === 'auto' ? 'Automatic' : `${(slippageBps / 100).toFixed(2)}% custom`}</small><ChevronDown size={16}/></summary>
         <fieldset className="pump-trade-wide pump-slippage-control" disabled={inputsLocked}>
-          <legend>Price protection mode</legend>
+          <legend>Price protection</legend>
           <label><input type="radio" name="pump-slippage-mode" value="auto" checked={slippageMode === 'auto'}
-            onChange={() => { edit(); setSlippageMode('auto') }} /> Auto · PDAO policy</label>
+            onChange={() => { edit(); setSlippageMode('auto') }} /> Automatic</label>
           <label><input type="radio" name="pump-slippage-mode" value="manual" checked={slippageMode === 'manual'}
             onChange={() => { edit(); setSlippageMode('manual') }} /> Custom</label>
           {slippageMode === 'auto'
-            ? <small>Auto uses the quoted Pump curve impact to recommend 0.50%–2.00%. This is PDAO policy, not a Pump.fun or Jupiter standard. It never widens after a failed quote. Review the exact minimum received before approval.</small>
+            ? <small>Automatically adapts to the quote within 0.50%–2.00%. It will not loosen protection if a quote fails. Review the minimum you’ll receive before approving.</small>
             : <label className="pump-trade-wide">Custom price protection · {(slippageBps / 100).toFixed(2)}%
               <input type="range" min="0" max={PUMP_MAX_SLIPPAGE_BPS} step="1" aria-label="Pump price protection"
                 aria-valuetext={`${(slippageBps / 100).toFixed(2)}%`} value={slippageBps}
@@ -486,7 +486,7 @@ export function PumpTradeDeskView({ connectedWallets, onOpenWallets, onOpenRoute
                   edit()
                   setSlippageBps(value)
                 }} />
-              <small>Custom tolerance is capped at {(PUMP_MAX_SLIPPAGE_BPS / 100).toFixed(2)}%. Review the exact minimum output before approval.</small>
+              <small>Maximum {(PUMP_MAX_SLIPPAGE_BPS / 100).toFixed(2)}%. Review the minimum you’ll receive before approving.</small>
             </label>}
         </fieldset>
       </details>

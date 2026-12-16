@@ -87,6 +87,9 @@ def check_firefox():
     local_files = ["index.html", "pdao-config.js", *manifest["background"]["scripts"]]
     local_files.extend(manifest.get("icons", {}).values())
     local_files.extend(manifest.get("sandbox", {}).get("pages", []))
+    for content_script in manifest.get("content_scripts", []):
+        local_files.extend(content_script.get("js", []))
+        local_files.extend(content_script.get("css", []))
     for name in local_files:
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():

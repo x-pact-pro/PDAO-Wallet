@@ -3,6 +3,10 @@ set -euo pipefail
 
 apk=android/app/build/outputs/apk/debug/app-debug.apk
 package=com.pdaowallet
+if [[ "${PDAO_ANDROID_QA_INSTALL:-false}" == true ]]; then
+  package=com.pdaowallet.qa
+fi
+activity=com.pdaowallet.MainActivity
 
 case "${1:-}" in
   check)
@@ -17,7 +21,7 @@ case "${1:-}" in
         exit 1
       fi
     done
-    python3 scripts/android_web_assets.py "$apk" "$package" "${3:-dist}"
+    python3 scripts/android_web_assets.py "$apk" com.pdaowallet "${3:-dist}"
     ;;
   run)
     # The dummy interface has only an unroutable IPv6 /128 for the emulator's
@@ -73,7 +77,7 @@ case "${1:-}" in
     adb shell am force-stop "$package"
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
-    launch="$(adb shell am start -W -S -n "$package/.MainActivity")"
+    launch="$(adb shell am start -W -S -n "$package/$activity")"
     printf '%s\n' "$launch"
     grep -q 'Status: ok' <<<"$launch"
     focus_deadline=$((SECONDS + 60))

@@ -8,6 +8,14 @@ export class MemoryStore {
     if (condition && map.has(key)) throw new Error("conditional write failed");
     map.set(key, structuredClone(value)); return value;
   }
+  async putExternalJobAndQuote(job, quote) {
+    const jobs = this.map("Jobs");
+    const quotes = this.map("Quotes");
+    if (jobs.has(job.id) || quotes.has(quote.quote_id)) throw new Error("conditional write failed");
+    jobs.set(job.id, structuredClone(job));
+    quotes.set(quote.quote_id, structuredClone(quote));
+    return { job, quote };
+  }
   async get(collection, key) { const value = this.map(collection).get(key); return value ? structuredClone(value) : null; }
   async list(collection) { return [...this.map(collection).values()].map((v) => structuredClone(v)); }
   async claim(collection, key, claim) {
@@ -82,6 +90,15 @@ export async function createStore(config) {
       async put(collection, key, value, condition = false) {
         await client.send(new PutCommand({ TableName: table(collection), Item: { id: key, ...value }, ...(condition ? { ConditionExpression: "attribute_not_exists(id)" } : {}) }));
         return value;
+      },
+      async putExternalJobAndQuote(job, quote) {
+        await client.send(new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: table("Jobs"), Item: { id: job.id, ...job }, ConditionExpression: "attribute_not_exists(id)" } },
+            { Put: { TableName: table("Quotes"), Item: { id: quote.quote_id, ...quote }, ConditionExpression: "attribute_not_exists(id)" } },
+          ],
+        }));
+        return { job, quote };
       },
       async get(collection, key) {
         const result = await client.send(new GetCommand({ TableName: table(collection), Key: { id: key }, ConsistentRead: true }));

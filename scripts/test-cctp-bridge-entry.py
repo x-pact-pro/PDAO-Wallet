@@ -28,7 +28,7 @@ def button(container, name):
 
 def navigate(page, name):
     page.locator('#wallet-navigation, .wallet-entry-guest, button[aria-label="Open navigation"]').first.wait_for(state='attached')
-    guest = button(page, 'Explore privately without sign-in')
+    guest = button(page, 'Continue without signing in')
     if guest.is_visible():
         guest.click()
     menu = button(page, 'Open navigation')
@@ -130,7 +130,7 @@ def run_fixture(dist, origin, proc):
             page = context.new_page()
             page.on('pageerror', lambda error: print(f'Browser exception: {error}', file=sys.stderr, flush=True))
             page.goto(origin, wait_until='domcontentloaded')
-            button(page, 'Explore privately without sign-in').click()
+            button(page, 'Continue without signing in').click()
             return context, page
 
         expect.set_options(timeout=90000)

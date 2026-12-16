@@ -228,7 +228,7 @@ def enter(page, url, signed_in):
     if signed_in:
         expect(page.locator('.account-button')).to_contain_text('Fixture account')
     else:
-        guest = button(page, 'Explore privately without sign-in')
+        guest = button(page, 'Continue without signing in')
         guest.or_(button(page, 'Open navigation')).first.wait_for(state='visible')
         if guest.is_visible():
             guest.click()

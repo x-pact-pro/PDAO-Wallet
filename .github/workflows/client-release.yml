@@ -29,6 +29,7 @@ jobs:
       appgallery_candidate_ready: ${{ steps.channel_gates.outputs.appgallery_candidate_ready }}
       amo_ready: ${{ steps.channel_gates.outputs.amo_ready }}
       chrome_ready: ${{ steps.channel_gates.outputs.chrome_ready }}
+      non_chrome_release_gates_cleared: ${{ steps.channel_gates.outputs.non_chrome_release_gates_cleared }}
       play_ready: ${{ steps.channel_gates.outputs.play_ready }}
       missing_channels: ${{ steps.channel_gates.outputs.missing_channels }}
     steps:
@@ -148,6 +149,7 @@ jobs:
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PDAO_NON_CHROME_RELEASE_GATES_CLEARED: ${{ vars.PDAO_NON_CHROME_RELEASE_GATES_CLEARED }}
         run: |
           python3 scripts/release-store-gates.py "$GITHUB_OUTPUT"
 
@@ -155,13 +157,15 @@ jobs:
         env:
           MISSING_CHANNELS: ${{ steps.channel_gates.outputs.missing_channels }}
           APPGALLERY_CANDIDATE_READY: ${{ steps.channel_gates.outputs.appgallery_candidate_ready }}
+          NON_CHROME_RELEASE_GATES_CLEARED: ${{ steps.channel_gates.outputs.non_chrome_release_gates_cleared }}
         run: |
           {
             echo '### Automatic store update readiness'
             echo "Store channels missing configuration: \`$MISSING_CHANNELS\`."
             echo "Signed AppGallery candidate build configured: \`$APPGALLERY_CANDIDATE_READY\`. This build does not submit to Huawei."
+            echo "Explicit non-Chrome release clearance: \`$NON_CHROME_RELEASE_GATES_CLEARED\`."
             echo 'The production web/PWA release already updates from the same commit. Store jobs publish only after their official credentials and signing material are configured.'
-            echo 'Chrome Store publishing also requires the explicit repository variable `PDAO_CHROME_STORE_PUBLISH=true`; with the default unset/false value, the verified package is retained and submission is skipped.'
+            echo 'Chrome Store publishing requires both `PDAO_CHROME_STORE_PUBLISH=true` and `PDAO_NON_CHROME_RELEASE_GATES_CLEARED=true`. Its job waits for the web release, AppGallery candidate, Firefox, and Google Play jobs to finish successfully.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   build_appgallery_candidate:
@@ -387,8 +391,14 @@ jobs:
           retention-days: 30
 
   publish_chrome:
-    needs: prepare
-    if: needs.prepare.outputs.chrome_ready == 'true'
+    needs: [prepare, build_appgallery_candidate, web_release, publish_firefox, publish_google_play]
+    if: >-
+      always() &&
+      needs.prepare.outputs.chrome_ready == 'true' &&
+      needs.build_appgallery_candidate.result == 'success' &&
+      needs.web_release.result == 'success' &&
+      needs.publish_firefox.result == 'success' &&
+      needs.publish_google_play.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

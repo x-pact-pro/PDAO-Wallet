@@ -15,10 +15,12 @@ import ServiceInputEditor from './ServiceInputEditor'
 import PrivatePayBalance from './PrivatePayBalance'
 import ExternalPrivatePay from './ExternalPrivatePay'
 import { isWalletConnectPayEntryLink, type PaymentEntryIntent } from './lib/paymentEntryIntent'
+import './DirectMerchantPayment.css'
 
 export type { PaymentEntryIntent } from './lib/paymentEntryIntent'
 
 const WalletConnectPay = lazy(() => import('./WalletConnectPay'))
+const DirectMerchantPayment = lazy(() => import('./DirectMerchantPayment'))
 
 type Props = {
   onToast: (message: string) => void
@@ -303,6 +305,9 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
     <details className="payment-other-options" open={otherWaysOpen} onToggle={event => setOtherWaysOpen(event.currentTarget.open)}>
       <summary>Other ways to pay<ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="payment-other-options-content">
+        <Suspense fallback={<div className="payment-step-note">Loading direct payment…</div>}>
+          <DirectMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} />
+        </Suspense>
         <section className="merchant-pay-option" aria-label="Pay a merchant link">
           <h3>Pay a merchant link</h3>
           <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenExchange={() => onNavigate('exchange')}

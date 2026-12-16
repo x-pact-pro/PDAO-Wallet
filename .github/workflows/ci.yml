@@ -16,6 +16,38 @@ env:
   PDAO_RELEASE_RUN_NUMBER: ${{ github.run_number }}
 
 jobs:
+  fee-collection-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: contracts/fee-collection
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: contracts/fee-collection/package-lock.json
+      - name: Enforce shared Node.js runtime
+        working-directory: .
+        run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
+      - name: Install locked contract toolchain
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compile and run adversarial contract tests
+        run: |
+          npm run compile
+          npm test
+      - name: Audit contract and test dependencies
+        run: |
+          npm audit --omit=dev --audit-level=low
+          npm audit --audit-level=moderate
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -268,6 +300,7 @@ jobs:
         id: package_apk
         run: |
           set -euo pipefail
+          export PDAO_ANDROID_QA_INSTALL=true
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
           npm ci --no-audit
@@ -367,6 +400,7 @@ jobs:
       - name: Run installed wallet smoke with loopback-only networking
         run: |
           set -euo pipefail
+          export PDAO_ANDROID_QA_INSTALL=true
           echo 'Disk before emulator boot'
           df -h "$RUNNER_TEMP/pdao-android-user/avd"
           sudo ip netns add pdao-candidate
@@ -382,6 +416,7 @@ jobs:
           sudo ip netns exec pdao-candidate runuser -u "$(id -un)" -- \
             env "HOME=$HOME" "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "RUNNER_TEMP=$RUNNER_TEMP" \
             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-android-user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-android-user/avd" \
+            "PDAO_ANDROID_QA_INSTALL=$PDAO_ANDROID_QA_INSTALL" \
             bash scripts/android-candidate-smoke.sh run
           {
             echo '### Offline Android candidate smoke'

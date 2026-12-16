@@ -15,7 +15,7 @@ await build({
 // Vite copies this web hosting rule from public/. Chrome reserves its filename.
 await rm(new URL('_redirects', output), { force: true })
 await mkdir(output, { recursive: true })
-for (const filename of ['manifest.json', 'open-wallet.js']) {
+for (const filename of ['manifest.json', 'open-wallet.js', 'dapp-protocol.mjs', 'dapp-provider-content.js', 'dapp-provider-main.js']) {
   await copyFile(new URL(`../platforms/chrome/${filename}`, import.meta.url), new URL(filename, output))
 }
 const chromeManifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'))

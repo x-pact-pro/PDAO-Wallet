@@ -82,7 +82,7 @@ import { sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { HelpCenter } from './HelpCenter'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
-import { readWalletEntry } from './lib/walletEntry'
+import { readWalletConnectRedirectUri, readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
 import { finishManualSignIn, signInTradeVenue, type SignInSection } from './lib/signInDestination'
 import { initializeMobileWalletAdapter, isBrowserWalletImportIntent, isRegisteredNativeMobileWallet, parseWatchedWalletAddress, type MobileWalletAdapterSetup } from './lib/walletConnectionModes'
@@ -121,6 +121,7 @@ const CrossChainSwap = lazy(() => import('./CrossChainSwap').then(module => ({ d
 const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
 const SprRegistration = lazy(() => import('./SprRegistration').then(module => ({ default: module.SprRegistration })))
 const SprSpend = lazy(() => import('./SprSpend').then(module => ({ default: module.SprSpend })))
+const NativeDappBrowserWorkspace = lazy(() => import('./platform/NativeDappBrowserWorkspace').then(module => ({ default: module.NativeDappBrowserWorkspace })))
 
 type PortfolioWalletAction = 'create' | 'connect' | 'receive' | 'send'
 
@@ -196,11 +197,22 @@ function App() {
   const authEnabled = authConfig.enabled && !authEnvironmentMismatch
   const nativeRedirectUri = window.PDAO_CONFIG.auth0.nativeRedirectUri
   const browserWalletImportIntent = isBrowserWalletImportIntent(window.location.search)
-  const [routeHash, setRouteHash] = useState(() => window.location.hash)
+  const [walletConnectRedirect] = useState(() => {
+    try { return { uri: readWalletConnectRedirectUri(window.location.pathname, window.location.search), error: '' } }
+    catch (reason) { return { uri: undefined, error: reason instanceof Error ? reason.message : 'The WalletConnect link is invalid.' } }
+  })
+  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : window.location.hash)
   const section = sectionFromHash(routeHash)
-  const entry = useMemo(() => readWalletEntry(routeHash), [routeHash])
+  const entry = useMemo(() => walletConnectRedirect.error
+    ? { kind: 'invalid' as const, reason: walletConnectRedirect.error }
+    : readWalletEntry(routeHash), [routeHash, walletConnectRedirect])
+  useEffect(() => {
+    if (!walletConnectRedirect.uri) return
+    // WalletConnect URIs are pairing secrets. Remove them from the visible URL and browser history immediately.
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}#wallet`)
+  }, [walletConnectRedirect.uri])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
+  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -806,7 +818,7 @@ function App() {
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
         <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId}
-          initialUri={entry?.kind === 'walletconnect-pairing' ? entry.uri : undefined} onToast={setToast} />
+          initialUri={walletConnectRedirect.uri ?? (entry?.kind === 'walletconnect-pairing' ? entry.uri : undefined)} onToast={setToast} />
         <ChromeWalletApiAccess />
         <div className="page-heading"><div>{currentMeta.eyebrow && <div className="eyebrow"><span className="eyebrow-dot" />{currentMeta.eyebrow}</div>}<h1>{currentMeta.title}</h1>{currentMeta.subtitle && <p>{currentMeta.subtitle}</p>}</div><div className="heading-utilities"><button className="icon-button quiet-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={toggleSidebar}><PanelLeftClose className={sidebarCollapsed ? 'sidebar-icon-collapsed' : ''} size={18} /></button></div></div>
         <div className={`workspace-stage workspace-stage-${section}`}>
@@ -869,7 +881,9 @@ function App() {
           connectedWallets={connectedWallets} onOpenWallets={() => changeSection('wallet')} services={filteredServices} totals={catalogCounts(services)}
           state={serviceState} query={query} setQuery={setQuery} category={category} setCategory={setCategory}
           refresh={refreshServices} onOpenPayments={() => changeSection('payments')} />}
-        {section === 'wallet' && !invalidEntry && <Wallets
+        {section === 'wallet' && !invalidEntry && <>
+        {Capacitor.getPlatform() === 'android' && <Suspense fallback={null}><NativeDappBrowserWorkspace /></Suspense>}
+        <Wallets
           initialSendDraft={entry?.kind === 'send' ? entry.draft : undefined}
           onToast={setToast} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets}
           onViewBalances={() => changeSection('overview')}
@@ -880,7 +894,8 @@ function App() {
           onSignInForImport={authEnabled ? () => startHumanSignIn(undefined, 'wallet') : undefined}
           onConnectSolana={connectStandard} onConnectEvm={connectEvm} onConnectEmbedded={() => void startEmbeddedWallet()}
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
-        />}
+        />
+        </>}
         {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
         {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
@@ -976,11 +991,11 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Access your wallet</h1>
-        <p>Connect a wallet, sign in, or create a new one.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Check the network, recipient, and amount before approving.</span></div>
+        <h1 id="wallet-entry-title">Sign in or connect</h1>
+        <p>Select a sign-in or wallet option.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Review each transaction before you approve it.</span></div>
         <div className="pdao-entry-actions">
-          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect existing wallet <ArrowRight size={16} /></button>
+          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
           <div className="pdao-entry-local" role="group" aria-label="On-device wallet actions">
             <button type="button" onClick={onCreateWallet}><KeyRound size={15} /> Create wallet</button>
@@ -1005,19 +1020,15 @@ function changeText(change: number | null) {
 function marketTime(at: number) {
   return <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString()}</time>
 }
-function portfolioPriceProviderLabel(provider: 'alchemy' | 'lifi' | 'Jupiter') {
-  return provider === 'lifi' ? 'LI.FI' : provider === 'alchemy' ? 'Alchemy' : provider
-}
 function MarketPriceDetails({ coin }: { coin: Market }) {
-  return <details className="market-price-evidence"><summary aria-label={`${coin.name} USD price sources`}>
+  const latestObservation = coin.sources.reduce<number | null>((latest, source) =>
+    source.observedAt === null ? latest : latest === null ? source.observedAt : Math.max(latest, source.observedAt), null)
+  return <details className="market-price-evidence"><summary aria-label={`${coin.name} USD price details`}>
     <b>{marketPriceText(coin)}</b><small>{marketStatusLabel(coin.status)}</small>
   </summary><div>
-    {coin.sources.map(source => <p key={source.provider}><b>{source.provider} · {source.product}</b><br />
-      {source.priceUsd !== null && source.observedAt !== null && <>{formatUsdPrice(source.priceUsd)} · {marketTime(source.observedAt)} · </>}
-      {!source.available ? 'Read unavailable' : source.priceUsd === null || source.observedAt === null ? 'Incomplete quote' : freshMarketTime(source.observedAt) ? 'Current' : 'Outside freshness window'}
-    </p>)}
-    {coin.status === 'divergent' && <p>Current USD prices differ by more than 5%.</p>}
-    {coin.statsAt !== null && <p>CoinGecko market data · {marketTime(coin.statsAt)}<br />Market cap {coin.marketCap === null ? '—' : money(coin.marketCap, 0)} · 24h volume {coin.volume === null ? '—' : money(coin.volume, 0)}</p>}
+    {latestObservation !== null && <p>Price updated · {marketTime(latestObservation)}</p>}
+    {coin.status === 'divergent' && <p>Market quotes differ by more than 5%. Review the latest price before trading.</p>}
+    {coin.statsAt !== null && <p>Market data updated · {marketTime(coin.statsAt)}<br />Market cap {coin.marketCap === null ? '—' : money(coin.marketCap, 0)} · 24h volume {coin.volume === null ? '—' : money(coin.volume, 0)}</p>}
   </div></details>
 }
 function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: string; refresh: () => void }) {
@@ -1276,16 +1287,15 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
                 <span className="portfolio-token-name"><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b>
                   {token.symbol && token.name && <span className="portfolio-token-symbol">{token.symbol}</span>}
                   {officialAsset && <span className="portfolio-official-badge" title={`Official ${officialAsset.authority} ${officialAsset.symbol} address`} aria-label={`Official ${officialAsset.authority} ${officialAsset.symbol}`}><ShieldCheck size={13} aria-hidden="true" />Official</span>}
-                </span><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small>
+                </span><small>{token.network === 'solana-mainnet' ? 'Solana' : portfolioNetworkLabel(token.network)}</small>
               </span></span>
-                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? `${portfolioPriceProviderLabel(token.marketPrice.provider)} price is stale` : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
-              <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}{token.decimals !== null && <><dt>Decimals</dt><dd>{token.decimals}</dd></>}
+                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? '—' : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is out of date' : token.amount === null ? 'Amount unavailable' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? 'Price is out of date' : 'Value unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}
                 {officialAsset && <><dt>Official asset</dt><dd>{officialAsset.authority} · {officialAsset.symbol}</dd></>}
                 <dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
-                {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
-                <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
-                {token.marketPrice && <><dt>USD per token</dt><dd>{portfolioPriceProviderLabel(token.marketPrice.provider)} · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
+                <dt>Balance updated</dt><dd><time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
+                {token.marketPrice && <><dt>USD per token</dt><dd>{formatUsdPrice(token.marketPrice.priceUsd)} · Updated <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
             </details>
             })}
@@ -1330,7 +1340,7 @@ function Markets({ prices, state, refresh, marketWatchlist, onOpenRoutedSwap }: 
       })}
       {state !== 'live' && <div className="table-empty" role="status"><b>{state === 'loading' ? 'Updating market data' : 'No usable USD prices'}</b><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Refresh prices</button></div>}
       {state !== 'loading' && !visible.length && <div className="table-empty" role="status">{mode === 'Watchlist' ? 'Star an asset to keep it here.' : 'No assets match this search.'}</div>}
-    </div><div className="table-foot"><span>24h change, volume, cap and 7d history from CoinGecko.</span><span>Open a USD price for its sources and times.</span></div>
+    </div><div className="table-foot"><span>Market prices, changes and history are estimates.</span><span>Open a USD price to see its update time.</span></div>
   </section></>
 }
 
@@ -1851,7 +1861,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     <div className="swap-leg">
       <span className="swap-leg-label">You pay</span>
       <div className="swap-leg-row">
-        <input inputMode="decimal" autoComplete="off" maxLength={40} disabled={Boolean(busy)} value={amount} onChange={event => { setAmount(event.target.value); clearQuote() }} aria-label="Amount to trade" placeholder="0" />
+        <input inputMode="decimal" autoComplete="off" maxLength={40} disabled={Boolean(busy)} value={amount} aria-label="Amount to trade" placeholder="0" name="trade-amount" onChange={event => { setAmount(event.target.value); clearQuote() }} />
         {assetButton('pay', inputToken, from, inputMint)}
       </div>
       <div className="swap-leg-meta">
@@ -1999,7 +2009,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 function Alpha({ prices, state, onNavigate }: { prices: Market[]; state: string; onNavigate: (s: Section) => void }) {
   const movers = prices.filter((coin): coin is Market & { change: number } => freshMarketTime(coin.statsAt) && coin.change !== null).sort((a,b) => Math.abs(b.change) - Math.abs(a.change)).slice(0,3)
   const lead = movers[0]
-  return <div className="alpha-page"><section className="alpha-hero"><div className="alpha-text"><span className="alpha-badge"><Sparkles size={14} /> MARKET PULSE</span><h2>Follow the current.<br /><em>Keep your course.</em></h2><p>Use market movement as a starting point for research. Every signal is a snapshot, not a prediction.</p><button className="button-bright" onClick={() => onNavigate('markets')}>Explore markets <ArrowRight size={16} /></button></div><div className="alpha-visual">{lead ? <div className="alpha-live-card"><div className="alpha-live-head"><span><img src={lead.image} alt="" /><span><small>LARGEST 24H MOVE</small><b>{lead.name} <i>{lead.symbol}</i></b></span></span><span className={`alpha-live-state ${lead.change >= 0 ? 'positive' : 'negative'}`}>{lead.change >= 0 ? '+' : ''}{lead.change.toFixed(2)}%</span></div><div className="alpha-live-price">{marketPriceText(lead)} <small>{marketStatusLabel(lead.status)}</small></div><div className="alpha-live-chart"><Sparkline data={lead.sparkline} positive={lead.change >= 0} large /></div><div className="alpha-live-foot"><span>7-day price history</span><span>CoinGecko · USD</span></div></div> : <div className="alpha-live-empty"><Activity size={22} /><b>{state === 'loading' ? 'Reading the live market' : 'Market data is unavailable'}</b><span>{state === 'loading' ? 'The chart appears when the provider responds.' : 'Refresh the market feed to try again.'}</span></div>}</div></section><div className="alpha-metrics"><div><span>ASSETS TRACKED</span><b>{state === 'live' ? String(prices.length).padStart(2, '0') : '—'}</b></div><div><span>24H CHANGE SOURCE</span><b>{state === 'live' ? 'COINGECKO' : 'UNAVAILABLE'}</b></div><div><span>MOVE WINDOW</span><b>24 HOURS</b></div></div><section className="alpha-movers card-surface"><div className="section-card-heading"><div><span className="small-label">NOTABLE MOVEMENT</span><h2>Where attention is gathering.</h2></div><span className="muted-caption">Largest absolute changes · 24h</span></div>{movers.length ? movers.map((coin, index) => <div className="mover-row" key={coin.id}><span className="mover-index">0{index + 1}</span><img src={coin.image} alt="" /><b>{coin.name}</b><span className="mover-chart"><Sparkline data={coin.sparkline} positive={coin.change >= 0} /></span><b className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</b></div>) : <div className="table-empty">Live data is unavailable right now.</div>}</section></div>
+  return <div className="alpha-page"><section className="alpha-hero"><div className="alpha-text"><span className="alpha-badge"><Sparkles size={14} /> MARKET PULSE</span><h2>Follow the current.<br /><em>Keep your course.</em></h2><p>Use market movement as a starting point for research. Every signal is a snapshot, not a prediction.</p><button className="button-bright" onClick={() => onNavigate('markets')}>Explore markets <ArrowRight size={16} /></button></div><div className="alpha-visual">{lead ? <div className="alpha-live-card"><div className="alpha-live-head"><span><img src={lead.image} alt="" /><span><small>LARGEST 24H MOVE</small><b>{lead.name} <i>{lead.symbol}</i></b></span></span><span className={`alpha-live-state ${lead.change >= 0 ? 'positive' : 'negative'}`}>{lead.change >= 0 ? '+' : ''}{lead.change.toFixed(2)}%</span></div><div className="alpha-live-price">{marketPriceText(lead)} <small>{marketStatusLabel(lead.status)}</small></div><div className="alpha-live-chart"><Sparkline data={lead.sparkline} positive={lead.change >= 0} large /></div><div className="alpha-live-foot"><span>7-day price history</span><span>USD market data</span></div></div> : <div className="alpha-live-empty"><Activity size={22} /><b>{state === 'loading' ? 'Reading the live market' : 'Market data is unavailable'}</b><span>{state === 'loading' ? 'The chart appears when market data is available.' : 'Refresh prices to try again.'}</span></div>}</div></section><div className="alpha-metrics"><div><span>ASSETS TRACKED</span><b>{state === 'live' ? String(prices.length).padStart(2, '0') : '—'}</b></div><div><span>24H CHANGE</span><b>{state === 'live' ? 'AVAILABLE' : 'UNAVAILABLE'}</b></div><div><span>MOVE WINDOW</span><b>24 HOURS</b></div></div><section className="alpha-movers card-surface"><div className="section-card-heading"><div><span className="small-label">NOTABLE MOVEMENT</span><h2>Where attention is gathering.</h2></div><span className="muted-caption">Largest absolute changes · 24h</span></div>{movers.length ? movers.map((coin, index) => <div className="mover-row" key={coin.id}><span className="mover-index">0{index + 1}</span><img src={coin.image} alt="" /><b>{coin.name}</b><span className="mover-chart"><Sparkline data={coin.sparkline} positive={coin.change >= 0} /></span><b className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</b></div>) : <div className="table-empty">Live data is unavailable right now.</div>}</section></div>
 }
 
 function Exchange({ services, totals, state, query, setQuery, category, setCategory, refresh, onOpenPayments, onOpenWallets, connectedWallets, accountScope }: {
@@ -2088,7 +2098,21 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
 
   return <div className="wallets-layout">
     {storageError && <p className="form-error" role="alert">{storageError}</p>}
-    <WalletConnections accountScope={accountScope} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
+    <section className="wallet-quick-start card-surface" aria-labelledby="wallet-quick-start-title">
+      <div className="wallet-quick-start-copy">
+        <span className="wallet-quick-start-mark"><KeyRound size={20} aria-hidden="true" /></span>
+        <div>
+          <h2 id="wallet-quick-start-title">Set up a wallet</h2>
+          <p>Create a wallet or restore one you already own. Wallet secrets are encrypted on this device.</p>
+        </div>
+      </div>
+      <div className="wallet-quick-start-actions">
+        <button id="portfolio-wallet-create" type="button" className="button-primary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} aria-hidden="true" /> Create wallet</button>
+        <button id="on-device-wallet-restore" type="button" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} aria-hidden="true" /> Restore with recovery phrase</button>
+        <button id="on-device-wallet-import-key" type="button" className="button-secondary" onClick={event => setAction({ mode: 'import-key', launcher: event.currentTarget })}><KeyRound size={16} aria-hidden="true" /> Import private key</button>
+      </div>
+    </section>
+    <WalletConnections accountScope={accountScope} walletRecords={records} standardWallets={standardWallets} evmProviders={evmProviders} connectedWallets={connectedWallets} onViewBalances={onViewBalances} connectionAttempts={connectionAttempts} mobileWalletSetup={mobileWalletSetup} mobileWalletSetupError={mobileWalletSetupError} extensionRuntime={extensionRuntime} onConnectSolana={onConnectSolana} onConnectEvm={onConnectEvm} onRemoteSession={onRemoteSession} onConnectEmbedded={onConnectEmbedded} onDisconnect={onDisconnectExternal} onRescan={onRescanWallets} onToast={onToast} />
     <details className="wallet-exchange-entry wallet-disclosure card-surface">
       <summary><ArrowDownLeft size={17} aria-hidden="true" /> Import and watch <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="wallet-exchange-entry-summary">
@@ -2106,15 +2130,9 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
         </Suspense>}
       </div>
     </details>
-    <details className="wallet-local-tools wallet-disclosure card-surface" open={openOnDeviceTools || records.length > 0 ? true : undefined}>
-      <summary><KeyRound size={17} aria-hidden="true" /> On-device wallets <ChevronDown size={16} aria-hidden="true" /></summary>
-      <p>Recovery phrases and imported private keys are encrypted with your passphrase and stay on this device.</p>
-      <div className="wallet-buttons">
-        <button id="portfolio-wallet-create" className="button-secondary" onClick={event => setAction({ mode: 'create', launcher: event.currentTarget })}><Plus size={16} /> Create a new wallet</button>
-        <button id="on-device-wallet-restore" className="button-secondary" onClick={event => setAction({ mode: 'import', launcher: event.currentTarget })}><Wallet size={16} /> Import recovery phrase</button>
-        <button id="on-device-wallet-import-key" className="button-secondary" onClick={event => setAction({ mode: 'import-key', launcher: event.currentTarget })}><KeyRound size={16} /> Import private key</button>
-      </div>
-      {records.length > 0 && <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
+    {records.length > 0 && <details className="wallet-local-tools wallet-disclosure card-surface" open={openOnDeviceTools || records.length > 0 ? true : undefined}>
+      <summary><KeyRound size={17} aria-hidden="true" /> Saved wallets <ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="wallet-records">{records.map(record => <article className="wallet-record" key={record.id}>
         <div className="record-heading"><span className="record-chain"><Mark size={24} /></span><div><b>PDAO Wallet</b><small>Created {new Date(record.createdAt).toLocaleDateString()}</small></div><button className="record-unlock" onClick={event => setAction({ mode: 'unlock', launcher: event.currentTarget, record })}>Unlock wallet</button></div>
         {record.solanaAddress && <div className="wallet-record-address"><span><i className="solana-dot" /> Solana</span><PublicWalletAddress address={record.solanaAddress} label="Solana" copyLabel="Copy Solana address" onToast={onToast} /></div>}
         {record.evmAddress && <div className="wallet-record-address"><span><i className="evm-dot" /> EVM</span><PublicWalletAddress address={record.evmAddress} label="EVM" copyLabel="Copy EVM address" onToast={onToast} /></div>}
@@ -2130,8 +2148,8 @@ function Wallets({ onToast, standardWallets, evmProviders, connectedWallets, onV
           {record.solanaAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'solana' })}>Export Solana private key</button>}
           {record.evmAddress && <button type="button" className="text-action" onClick={event => setAction({ mode: 'export-key', launcher: event.currentTarget, record, chain: 'evm' })}>Export EVM private key</button>}
         </div>
-      </article>)}</div>}
-    </details>
+      </article>)}</div>
+    </details>}
     <PrivateBalanceDisclosure key={accountScope} records={records} accountScope={accountScope} onAuthorize={onSignInForImport} initiallyOpen={openPrivateBalance} />
     <details className="wallet-disclosure card-surface" onToggle={event => setPrivacyToolsOpen(event.currentTarget.open)}>
       <summary>
@@ -2295,8 +2313,9 @@ function WalletProviderButton({ id, name, icon, connected, mobileChooser = false
   </div>
 }
 
-function WalletConnections({ accountScope, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
+function WalletConnections({ accountScope, walletRecords, standardWallets, evmProviders, connectedWallets, onViewBalances, connectionAttempts, mobileWalletSetup, mobileWalletSetupError, extensionRuntime, onConnectSolana, onConnectEvm, onRemoteSession, onConnectEmbedded, onDisconnect, onRescan, onToast }: {
   accountScope: string
+  walletRecords: WalletRecord[]
   standardWallets: readonly StandardWallet[]
   evmProviders: EvmProviderOption[]
   connectedWallets: ConnectedExternalWallet[]
@@ -2372,7 +2391,7 @@ function WalletConnections({ accountScope, standardWallets, evmProviders, connec
     {!nativeAndroid && mobileWalletSetupError && <p className="wallet-provider-error" role="alert" dir="auto">{mobileWalletSetupError}</p>}
     {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject) &&
       <Suspense fallback={<p role="status">Loading WalletConnect…</p>}>
-        <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} onSession={onRemoteSession} />
+        <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} walletRecords={walletRecords} onSession={onRemoteSession} />
       </Suspense>}
     <div className={nativeAndroid ? 'wallet-provider-group native-wallet-import' : undefined}>
       {nativeAndroid && <div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain" aria-hidden="true"><Link2 size={16} /></span><div><b>Import a public address</b><small>WalletConnect</small></div></div>}
@@ -2618,7 +2637,7 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
     let message = questionPrefix + prompt
     if (!question) {
       const hints = marketChangeHints(prices)
-      const marketContext = `\nCoinGecko 24h USD changes: ${hints}`
+      const marketContext = `\n24h USD market changes: ${hints}`
       if (hints && message.length + marketContext.length <= 1200) message = `${policyContext}${marketContext}\nUser question: ${prompt}`
     }
     try {
@@ -2953,7 +2972,7 @@ function Ask({ accountScope, sectionLabel, services, compact, open, onOpenTradeD
       }}><span aria-hidden="true">{emoji}</span>{label}</button>)}
     </div>}
     <form className="ask-compose" onSubmit={event => void ask(event)}>
-      <textarea ref={composer} aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
+      <textarea ref={composer} name="pdao-agent-question" aria-label="Your question" dir="auto" value={question} onChange={event => setQuestion(event.target.value)}
         placeholder="Ask a question…" rows={compact ? 2 : 3} maxLength={1200} disabled={busy} />
       <div><span><ShieldCheck size={14} /> Keep wallet secrets out of your message.</span>
         <button className="button-primary" type="submit" disabled={!question.trim() || busy || talking || (researchTopic !== null && researchTopic.trim().length < 2)}>

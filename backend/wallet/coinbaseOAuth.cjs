@@ -14,6 +14,7 @@ const WEB_ORIGINS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.c
   'https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
 const CHROME_ID = 'abaojepdpaahppmjjiaclbpldkccpide'
 const FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
+const FIREFOX_ANDROID_RETURN = 'https://pdaowallet.com/coinbase-import'
 const NATIVE_RETURN = 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback'
 const TTL = 600
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -48,6 +49,11 @@ function completionPage(row, proof) {
   }
   if (row.surface === 'firefox') {
     const url = new URL(FIREFOX_RETURN)
+    url.search = new URLSearchParams({ pdao_cex_attempt: row.id, pdao_cex_proof: proof }).toString()
+    return { ...result, statusCode: 302, headers: { ...result.headers, location: url.href }, body: '' }
+  }
+  if (row.surface === 'firefox-android') {
+    const url = new URL(FIREFOX_ANDROID_RETURN)
     url.search = new URLSearchParams({ pdao_cex_attempt: row.id, pdao_cex_proof: proof }).toString()
     return { ...result, statusCode: 302, headers: { ...result.headers, location: url.href }, body: '' }
   }
@@ -195,7 +201,7 @@ function createCoinbaseOAuthRouter({ authSubject, store, getConfig, fetchImpl = 
         if (!(surface === 'web' && WEB_ORIGINS.has(returnOrigin)) &&
             !(surface === 'android' && returnOrigin === 'https://localhost') &&
             !(surface === 'chrome' && returnOrigin === `chrome-extension://${CHROME_ID}`) &&
-            !(surface === 'firefox' && isFirefoxExtensionOrigin(returnOrigin)))
+            !(['firefox', 'firefox-android'].includes(surface) && isFirefoxExtensionOrigin(returnOrigin)))
           return reply(400, { error: 'unsupported_consent_origin' })
         const id = randomUUID(), state = `${id}.${random()}`, verifier = random(), cookie = random(), ticket = random()
         const record = { id, sub, surface, returnOrigin, status: 'created', revision: 0, expiresAt: now() + TTL,
@@ -332,4 +338,4 @@ function createDynamoOAuthStore(db, table, sdk) {
     },
   }
 }
-module.exports = { createCoinbaseOAuthRouter, createDynamoOAuthStore, ROOT, CALLBACK, FIREFOX_RETURN, SCOPES }
+module.exports = { createCoinbaseOAuthRouter, createDynamoOAuthStore, ROOT, CALLBACK, FIREFOX_RETURN, FIREFOX_ANDROID_RETURN, SCOPES }

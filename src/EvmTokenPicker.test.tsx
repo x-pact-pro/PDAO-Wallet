@@ -13,8 +13,11 @@ const usd: LifiEvmToken = {
   verificationStatus: 'verified',
 }
 
-it('shows the LI.FI token logo and identifies its verification source in the current selection', () => {
+it('shows the token logo and describes directory status without exposing the implementation provider', () => {
   const html = renderToStaticMarkup(<EvmTokenPicker label="Pay token" network="Ethereum" token={usd} tokens={[]} onSelect={() => undefined} />)
   expect(html).toContain(`src="${usd.logoURI}"`)
-  expect(html).toContain('Verified by LI.FI')
+  expect(html).toContain('Listed')
+  expect(html).not.toContain('LI.FI')
+  expect(html).toContain('0xA0b86…6eB48')
+  expect(html).toContain(`Token contract: ${usd.address}`)
 })

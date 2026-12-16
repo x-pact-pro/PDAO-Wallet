@@ -2,12 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeftRight, Check, ChevronDown, Diamond, Layers, Route, Sprout } from 'lucide-react'
 
 const routes = [
-  { id: 'jupiter', name: 'Swap', label: 'Solana', detail: 'Jupiter', Icon: Layers },
+  { id: 'jupiter', name: 'Solana swap', label: 'Solana', detail: 'Swap tokens on Solana', Icon: Layers },
   { id: 'ethereum', name: 'Ethereum swap', label: 'Ethereum', detail: 'ETH and USDC', Icon: Diamond },
-  { id: 'evm-multichain', name: 'Multi-chain EVM trade', label: 'Multi-chain', detail: 'EVM Mainnets · LI.FI', Icon: Route },
-  { id: 'pump', name: 'Pump.fun', label: 'Pump.fun', detail: 'Solana bonding curves', Icon: Sprout },
-  { id: 'bridge-usdc', name: 'Bridge USDC', label: 'Bridge USDC', detail: 'Solana and Ethereum', Icon: ArrowLeftRight },
-  { id: 'cross-swap', name: 'ETH ↔ SOL', label: 'ETH ↔ SOL', detail: 'Cross-chain swap', Icon: ArrowLeftRight },
+  { id: 'evm-multichain', name: 'Cross-network swap', label: 'Across networks', detail: 'Swap across supported networks', Icon: Route },
+  { id: 'pump', name: 'Meme token trade', label: 'Meme tokens', detail: 'Trade Solana launch tokens', Icon: Sprout },
+  { id: 'bridge-usdc', name: 'Bridge USDC', label: 'Bridge USDC', detail: 'Move USDC between networks', Icon: ArrowLeftRight },
+  { id: 'cross-swap', name: 'ETH ↔ SOL', label: 'ETH ↔ SOL', detail: 'Swap between Ethereum and Solana', Icon: ArrowLeftRight },
 ] as const
 
 export type TradeVenue = typeof routes[number]['id']

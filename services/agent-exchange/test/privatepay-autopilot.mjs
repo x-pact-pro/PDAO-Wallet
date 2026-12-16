@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertAutopilotOperationFresh, assertAutopilotTargetAllowed, decodeAutopilotSignature, privatePayAutopilotStatus } from "../src/privatepay-autopilot.mjs";
+import { assertAutopilotOperationFresh, assertAutopilotTargetAllowed, decodeAutopilotSignature, privatePayAutopilotStatus, publicPrivatePayAutopilotStatus } from "../src/privatepay-autopilot.mjs";
 
 test("PrivatePAY Autopilot stays disabled without explicit activation and MongoDB", () => {
   const status = privatePayAutopilotStatus({
@@ -28,6 +28,27 @@ test("PrivatePAY Autopilot reports MongoDB readiness separately from activation"
   assert.equal(status.storage, "mongodb");
   assert.deepEqual(status.blockers, ["explicit autopilot activation is disabled"]);
   assert.equal(status.policy_limits.max_operations, 10000);
+});
+
+
+
+test("public Autopilot readiness hides provider and infrastructure names", () => {
+  const unavailable = publicPrivatePayAutopilotStatus({ privatePayAutopilotEnabled: false, mongoUri: "" });
+  assert.deepEqual(unavailable, {
+    enabled: false,
+    configured: false,
+    storage_available: false,
+    blockers: ["Autopilot is not available right now"],
+  });
+  assert.doesNotMatch(JSON.stringify(unavailable), /MongoDB|mongodb/i);
+  const available = publicPrivatePayAutopilotStatus({ privatePayAutopilotEnabled: true, mongoUri: "mongodb://test-only" });
+  assert.deepEqual(available, {
+    enabled: true,
+    configured: true,
+    storage_available: true,
+    blockers: [],
+  });
+  assert.doesNotMatch(JSON.stringify(available), /MongoDB|mongodb/i);
 });
 
 test("PrivatePAY Autopilot accepts canonical signatures and rejects malformed encodings", () => {
