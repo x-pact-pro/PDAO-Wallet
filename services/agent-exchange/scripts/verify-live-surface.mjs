@@ -43,9 +43,12 @@ for (const role of ["merchant", "payment_ingress"]) {
   assert.equal(account?.delegated, true, `PrivatePAY ${role} account is not delegated`);
   assert.equal(account?.status, "delegated", `PrivatePAY ${role} delegation status is not delegated`);
 }
-assert.equal(autopilotStatus.custody, "delegated_agent_session_key", "Autopilot custody contract is stale");
-assert.equal(autopilotStatus.reusable_x402_credentials, false, "Autopilot must not expose reusable x402 credentials");
-assert.equal(autopilotStatus.policy_requires_explicit_network_asset_recipient_allowlists, true, "Autopilot target allowlists are missing");
+assert.equal(autopilotStatus.enabled, true, "Autopilot is not enabled");
+assert.equal(autopilotStatus.configured, true, "Autopilot is not configured");
+assert.equal(autopilotStatus.storage_available, true, "Autopilot storage is unavailable");
+assert.deepEqual(autopilotStatus.blockers, [], "Autopilot reports a user-visible blocker");
+for (const internalField of ["custody", "storage", "policy_limits", "policy_requires_explicit_network_asset_recipient_allowlists", "reusable_x402_credentials"])
+  assert.equal(Object.hasOwn(autopilotStatus, internalField), false, `Autopilot status must not expose ${internalField}`);
 
 const providers = (await read("/api/providers/status")).json();
 const accountProviders = providers.providers.filter((provider) => provider.provider === "mongodb" && provider.role === "visitor-accounts-favorites-cart");
@@ -62,4 +65,4 @@ for (const tier of ["free", "basic", "pro"]) assert.match(sellerPage, new RegExp
 assert.match((await read("/robots.txt")).text, /Allow: \/sellers/);
 assert.match((await read("/sitemap.xml")).text, /\/sellers/);
 
-console.log(JSON.stringify({ base, status: "pass", marketplace: health.marketplace, paymentVerification: health.paymentVerification, services: services.services.length, independentServices: 26, privatePay: { catalogStatus: privatePayService.status, readiness: privatePayStatus.status, enabled: privatePayStatus.enabled, operational: privatePayStatus.operational }, autopilot: { custody: autopilotStatus.custody, enabled: autopilotStatus.enabled }, accountProvider: accountProviders[0].status, sellerTiers: Object.keys(policy.seller_tiers).sort() }));
+console.log(JSON.stringify({ base, status: "pass", marketplace: health.marketplace, paymentVerification: health.paymentVerification, services: services.services.length, independentServices: 26, privatePay: { catalogStatus: privatePayService.status, readiness: privatePayStatus.status, enabled: privatePayStatus.enabled, operational: privatePayStatus.operational }, autopilot: { enabled: autopilotStatus.enabled, configured: autopilotStatus.configured, storageAvailable: autopilotStatus.storage_available }, accountProvider: accountProviders[0].status, sellerTiers: Object.keys(policy.seller_tiers).sort() }));
