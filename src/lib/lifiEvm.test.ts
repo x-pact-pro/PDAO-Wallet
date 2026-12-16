@@ -99,17 +99,17 @@ describe('LI.FI EVM quote validation', () => {
 
   it('rejects a quote that sends to an unregistered contract', () => {
     const changed = quote({ transactionRequest: { ...quote().transactionRequest, to: owner } })
-    expect(() => validateLifiEvmQuote(changed, input)).toThrow('trusted source-chain registry')
+    expect(() => validateLifiEvmQuote(changed, input)).toThrow('could not be verified for safe execution')
   })
 
   it('rejects value above the exact native input amount', () => {
     const changed = quote({ transactionRequest: { ...quote().transactionRequest, value: '0x38d7ea4c68001' } })
-    expect(() => validateLifiEvmQuote(changed, input)).toThrow('unexpected native-asset value')
+    expect(() => validateLifiEvmQuote(changed, input)).toThrow('different payment amount')
   })
 
   it('rejects a minimum receive amount greater than the estimated receive amount', () => {
     const changed = quote({ estimate: { ...quote().estimate, toAmountMin: '997000000000001' } })
-    expect(() => validateLifiEvmQuote(changed, input)).toThrow('route terms')
+    expect(() => validateLifiEvmQuote(changed, input)).toThrow('does not match your selected wallet')
   })
 
   it('allows only registered exact-approval spenders for ERC-20 input', () => {
@@ -125,7 +125,7 @@ describe('LI.FI EVM quote validation', () => {
     })
     expect(validateLifiEvmQuote(expected, erc20Input)).toMatchObject({ estimate: { approvalAddress: permit2 } })
     const malicious = { ...expected, estimate: { ...expected.estimate, approvalAddress: owner } }
-    expect(() => validateLifiEvmQuote(malicious, erc20Input)).toThrow('approval address')
+    expect(() => validateLifiEvmQuote(malicious, erc20Input)).toThrow('approval in this quote could not be verified')
   })
 })
 
