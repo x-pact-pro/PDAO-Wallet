@@ -8,13 +8,18 @@ const tools = ['get_workflow_guide', 'list_catalog', 'discover_agents'].map(name
 const reply = (id: number, result: unknown) => Response.json({ jsonrpc: '2.0', id, result })
 
 describe('AI client connections', () => {
-  it('renders the pinned endpoint and three external guides without contacting a client', () => {
+  it('keeps the main connection flow simple and collapses technical setup details', () => {
     const html = renderToStaticMarkup(createElement(AgentClientConnections))
-    expect(html).toContain('https://agent.pdaowallet.com/mcp')
+    expect(html).toContain('Connect an AI assistant')
+    expect(html).toContain('Copy connection address')
+    expect(html).toContain('Check connection')
+    expect(html).toContain('Advanced setup')
+    expect(html.indexOf('https://agent.pdaowallet.com/mcp')).toBeGreaterThan(html.indexOf('Advanced setup'))
     for (const path of ['chatgpt', 'claude', 'grok']) expect(html).toContain(`href="https://agent.pdaowallet.com/connect/${path}"`)
     expect(html).toContain('allowed_tools')
-    expect(html).toContain('no scoped OAuth grant')
-    expect(html).toContain('sign it in your wallet')
+    expect(html).not.toContain('no scoped OAuth grant')
+    expect(html).not.toContain('Public MCP endpoint')
+    expect(html).toContain('cannot access your wallet or approve transactions')
   })
 
   it('performs only the anonymous discovery handshake against the pinned endpoint', async () => {
