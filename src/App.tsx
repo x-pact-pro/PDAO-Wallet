@@ -991,11 +991,11 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Access your wallet</h1>
-        <p>Connect a wallet, sign in, or create a new one.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Check the network, recipient, and amount before approving.</span></div>
+        <h1 id="wallet-entry-title">Sign in or connect</h1>
+        <p>Select a sign-in or wallet option.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Review each transaction before you approve it.</span></div>
         <div className="pdao-entry-actions">
-          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect existing wallet <ArrowRight size={16} /></button>
+          <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
           <div className="pdao-entry-local" role="group" aria-label="On-device wallet actions">
             <button type="button" onClick={onCreateWallet}><KeyRound size={15} /> Create wallet</button>
