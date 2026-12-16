@@ -10,7 +10,7 @@
   const legacySolanaListeners = new Map();
   const solanaAccounts = [];
   const MAX_SOLANA_TRANSACTION_BYTES = 16 * 1024;
-  const MAX_SOLANA_MESSAGE_BYTES = 32 * 1024;
+  const MAX_SOLANA_MESSAGE_BYTES = 16 * 1024;
   let solanaConnectPromise = null;
   let evmAccounts = [];
   const supportedEvmChainIds = new Set(['0x1', '0x2105', '0xa4b1', '0x1237', '0x13b2']);
@@ -364,8 +364,13 @@
       'solana:signMessage': { version: '1.1.0', async signMessage(...inputs) {
         return Promise.all(inputs.map(async (input) => {
           requireSolanaAccount(input.account);
+          if (!(input.message instanceof Uint8Array) || input.message.byteLength > MAX_SOLANA_MESSAGE_BYTES) {
+            throw new Error('The website supplied an invalid or oversized message.');
+          }
           const result = await request('pdao_solana_sign_message', [{ account: input.account.address, message: encode64(input.message) }]);
-          return { signedMessage: input.message, signature: decode64(result.signature), signatureType: 'ed25519' };
+          const signature = decode64(result.signature);
+          if (signature.length !== 64) throw new Error('PDAO returned an invalid Solana message signature.');
+          return { signedMessage: input.message, signature, signatureType: 'ed25519' };
         }));
       } },
       'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], async signTransaction(...inputs) {

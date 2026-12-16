@@ -332,7 +332,7 @@ export function NativeDappBrowserWorkspace() {
       try {
         isLiveRequest(item.id, pendingIds)
         const message = base64ToBytes(payload.message)
-        if (message.length > 65_536) throw new Error('This message is too long to review safely.')
+        if (message.length > 16_384) throw new Error('This message is too long to review safely.')
         const signature = await signSolanaMessage(selectedSolanaWallet, passphrase || undefined, message, selectedSolanaWallet.solanaAddress)
         await respond({ id: item.id, result: { signature: bytesToBase64(signature) } })
         signature.fill(0)

@@ -9,7 +9,7 @@ import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/wa
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
 import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import {
-  parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, submitWalletConnectEvmTransaction,
+  parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, pruneWalletConnectTransactionJournal, submitWalletConnectEvmTransaction,
   walletConnectNetwork, walletConnectTransactionSummary, type WalletConnectEvmReview,
 } from './lib/walletConnectTransaction'
 import './WalletConnectDappAccess.css'
@@ -230,8 +230,11 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     let active = true
     if (!kit || kitWalletId !== walletId) return
     const refresh = () => {
+      const activeSessions = kit.getActiveSessions()
+      const activeTopics = Object.keys(activeSessions)
+      try { pruneWalletConnectTransactionJournal(window.localStorage, activeTopics) } catch { /* Keep the active connection usable; journal validation remains enforced before signing. */ }
       const next: typeof sessions = {}
-      for (const [topic, session] of Object.entries(kit.getActiveSessions())) {
+      for (const [topic, session] of Object.entries(activeSessions)) {
         next[topic] = {
           topic,
           name: session.peer.metadata.name || 'Connected app',
@@ -390,6 +393,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       } else if (method === 'eth_sendTransaction') {
         const review = transactionReview
         if (!review || review.network !== walletConnectNetwork(chain)) throw new Error(transactionPreparationError || 'Wait for the transaction review to finish.')
+        pruneWalletConnectTransactionJournal(window.localStorage, Object.keys(kit.getActiveSessions()))
         const submission = await submitWalletConnectEvmTransaction({
           rpc, review, wallet: selected, topic: pendingRequest.topic, requestId: pendingRequest.id,
           storage: window.localStorage,

@@ -295,12 +295,13 @@ export type WalletConnectTxJournalRecord = Readonly<{
 }>
 export type WalletConnectTxJournalStorage = Pick<Storage, 'getItem' | 'setItem'>
 const txJournalKey = 'pdao-walletconnect-transaction-journal-v1'
-const maxJournalRows = 100
+const maxJournalRows = 500
+const maxJournalBytes = 1_000_000
 
 function readTransactionJournal(storage: WalletConnectTxJournalStorage): WalletConnectTxJournalRecord[] {
   const raw = storage.getItem(txJournalKey)
   if (raw === null) return []
-  if (raw.length > 256_000) throw new Error('The saved app transaction history is too large to read safely.')
+  if (raw.length > maxJournalBytes) throw new Error('The saved app transaction history is too large to read safely.')
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { throw new Error('The saved app transaction history could not be read safely.') }
   const envelope = asRecord(parsed)
@@ -343,6 +344,23 @@ export function findWalletConnectTransactionJournal(
   return existing
 }
 
+/**
+ * A WalletConnect topic is permanently retired after its session is deleted.
+ * Records for retired topics cannot be replayed by the peer, so they can be
+ * removed while preserving all replay protection for currently active topics.
+ */
+export function pruneWalletConnectTransactionJournal(
+  storage: WalletConnectTxJournalStorage,
+  activeTopics: Iterable<string>,
+): number {
+  const active = new Set([...activeTopics].filter(topic => typeof topic === 'string' && topic.length > 0 && topic.length <= 128))
+  const rows = readTransactionJournal(storage)
+  const retained = rows.filter(row => active.has(row.topic))
+  const removed = rows.length - retained.length
+  if (removed > 0) persistTransactionJournal(storage, retained)
+  return removed
+}
+
 export function beginWalletConnectTransactionJournal(
   storage: WalletConnectTxJournalStorage,
   topic: string,
@@ -359,7 +377,7 @@ export function beginWalletConnectTransactionJournal(
   if (existing) {
     return { record: existing, reused: true }
   }
-  if (rows.length >= maxJournalRows) throw new Error('The app transaction history is full. Review old entries before sending another transaction.')
+  if (rows.length >= maxJournalRows) throw new Error('The app transaction history is full. Disconnect unused app sessions, then try again.')
   const record: WalletConnectTxJournalRecord = {
     topic, requestId: id, requestDigest: review.requestDigest, transactionHash, chain: chainReferences[review.network], from: review.from,
     ...(review.to && { to: review.to }), value: review.value.toString(), dataHash: keccak256(review.data),

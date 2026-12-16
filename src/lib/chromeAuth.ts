@@ -17,6 +17,7 @@ interface ExtensionRuntimeApi {
   }
   tabs?: {
     create(options: { url: string; active: boolean }): Promise<{ id?: number }>
+    update(tabId: number, options: { url: string }): Promise<unknown>
     remove(tabId: number): Promise<void>
     onRemoved?: { addListener(listener: (tabId: number) => void): void; removeListener(listener: (tabId: number) => void): void }
   }
@@ -28,6 +29,7 @@ type ExtensionGlobals = typeof globalThis & {
 }
 
 const FIREFOX_ANDROID_AUTH_RESULT = 'PDAO_FIREFOX_AUTH_RESULT'
+const FIREFOX_ANDROID_AUTH_EXPECT = 'PDAO_FIREFOX_AUTH_EXPECT'
 const FIREFOX_ANDROID_AUTH_CALLBACK = 'callback'
 const FIREFOX_ANDROID_COINBASE_CALLBACK = 'coinbase-import'
 const FIREFOX_ANDROID_RETURN_ORIGIN = 'https://pdaowallet.com'
@@ -109,12 +111,21 @@ function openFirefoxAndroidAuthUrl(url: string, path: string, runtime: Extension
   const runtimeMessages = messaging?.onMessage
   const tabRemovals = tabs?.onRemoved
   const redirectUri = firefoxAndroidReturnUri(path)
-  if (!messaging?.id || !messaging.sendMessage || !runtimeMessages || !tabs?.create || !tabs.remove || !tabRemovals) {
+  if (!messaging?.id || !messaging.sendMessage || !runtimeMessages || !tabs?.create || !tabs.update || !tabs.remove || !tabRemovals) {
     return Promise.reject(new Error('Firefox for Android sign-in is unavailable in this wallet context.'))
   }
   if (path === '') {
     return tabs.create({ url, active: true }).then(() => redirectUri)
   }
+
+  let expected: string | undefined
+  try {
+    const authorization = new URL(url)
+    if (authorization.protocol !== 'https:') throw new Error('invalid authorization URL')
+    if (path === FIREFOX_ANDROID_AUTH_CALLBACK) expected = authorization.searchParams.get('state') || undefined
+    else if (path === FIREFOX_ANDROID_COINBASE_CALLBACK) expected = authorization.searchParams.get('id') || undefined
+  } catch { /* Reject malformed or unbound transactions below. */ }
+  if (!expected || expected.length > 1024) return Promise.reject(new Error('Firefox sign-in is missing its one-time return state.'))
 
   return new Promise<string>((resolve, reject) => {
     let callbackTabId: number | undefined
@@ -163,13 +174,33 @@ function openFirefoxAndroidAuthUrl(url: string, path: string, runtime: Extension
 
     runtimeMessages.addListener(onMessage)
     tabRemovals.addListener(onRemoved)
-    void tabs.create({ url, active: true }).then(tab => {
+    void tabs.create({ url: 'about:blank', active: true }).then(tab => {
       if (!Number.isInteger(tab.id)) {
         finish(new Error('Firefox did not open the sign-in tab. Please try again.'))
         return
       }
       callbackTabId = tab.id
-      for (const entry of earlyMessages.splice(0)) accept(entry.message, entry.sender)
+      void messaging.sendMessage!({
+        type: FIREFOX_ANDROID_AUTH_EXPECT,
+        tabId: callbackTabId,
+        path: new URL(redirectUri).pathname,
+        expected,
+      }).then(result => {
+        if (!result || typeof result !== 'object' || (result as { registered?: unknown }).registered !== true) {
+          void tabs.remove!(callbackTabId!).catch(() => {})
+          finish(new Error('Firefox could not safely register this sign-in tab. Please retry.'))
+          return
+        }
+        void tabs.update!(callbackTabId!, { url }).then(() => {
+          for (const entry of earlyMessages.splice(0)) accept(entry.message, entry.sender)
+        }).catch(() => {
+          void tabs.remove!(callbackTabId!).catch(() => {})
+          finish(new Error('Firefox could not open the sign-in page. Please try again.'))
+        })
+      }).catch(() => {
+        void tabs.remove!(callbackTabId!).catch(() => {})
+        finish(new Error('Firefox could not safely register this sign-in tab. Please retry.'))
+      })
     }).catch(() => finish(new Error('Firefox could not open the sign-in tab. Please try again.')))
   })
 }

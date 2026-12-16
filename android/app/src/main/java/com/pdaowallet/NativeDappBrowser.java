@@ -138,6 +138,7 @@ public final class NativeDappBrowser extends Plugin {
             PendingRequest request = pending.remove(id);
             if (request == null || webView == null || !request.origin.equals(activeOrigin) ||
                 System.currentTimeMillis() - request.createdAt > REQUEST_TIMEOUT_MS) {
+                updateBrowserVisibility();
                 call.reject("This site request expired. Please try again.", "request_expired");
                 return;
             }
@@ -152,7 +153,7 @@ public final class NativeDappBrowser extends Plugin {
                 reply.put("chainId", chainId);
             }
             deliverReply(reply);
-            if (dialog != null && !dialog.isShowing()) dialog.show();
+            updateBrowserVisibility();
             call.resolve();
         });
     }
@@ -278,7 +279,7 @@ public final class NativeDappBrowser extends Plugin {
                     return;
                 }
                 if (!nextOrigin.equals(activeOrigin)) {
-                    clearPending("The site changed while a request was waiting. Please try again.");
+                    clearPending("The site changed while a request was waiting. Please try again.", true);
                     configureOrigin(nextOrigin);
                     activeUrl = url;
                     view.post(() -> view.loadUrl(url));
@@ -384,6 +385,7 @@ public final class NativeDappBrowser extends Plugin {
                 cancelled.put("origin", expired.origin);
                 cancelled.put("reason", "The website request expired.");
                 notifyListeners("requestCancelled", cancelled);
+                updateBrowserVisibility();
             };
             pending.put(id, new PendingRequest(origin, method, timeout));
             MAIN.postDelayed(timeout, REQUEST_TIMEOUT_MS);
@@ -393,18 +395,21 @@ public final class NativeDappBrowser extends Plugin {
             event.put("method", method);
             event.put("params", params);
             notifyListeners("request", event);
-            if (requiresApproval(method) && dialog != null && dialog.isShowing()) dialog.hide();
+            updateBrowserVisibility();
         } catch (JSONException ignored) {
             // Malformed page input is silently ignored and never reaches a signer.
         }
     }
 
-    private static boolean requiresApproval(String method) {
-        return method.equals("eth_requestAccounts") || method.equals("eth_sendTransaction") ||
-            method.equals("pdao_solana_connect") ||
-            method.equals("personal_sign") || method.equals("eth_signTypedData_v4") || method.equals("wallet_switchEthereumChain") ||
-            method.equals("pdao_solana_sign_message") || method.equals("pdao_solana_sign_transaction") ||
-            method.equals("pdao_solana_sign_and_send_transaction");
+    private void updateBrowserVisibility() {
+        if (dialog == null) return;
+        java.util.ArrayList<String> methods = new java.util.ArrayList<>(pending.size());
+        for (PendingRequest request : pending.values()) methods.add(request.method);
+        if (DappBrowserVisibility.shouldHideBrowser(methods)) {
+            if (dialog.isShowing()) dialog.hide();
+        } else if (!dialog.isShowing()) {
+            dialog.show();
+        }
     }
 
     private void navigate(String value) {
@@ -413,7 +418,7 @@ public final class NativeDappBrowser extends Plugin {
             setStatus("Enter a secure https:// website address.");
             return;
         }
-        clearPending("The page changed before your request was approved.");
+        clearPending("The page changed before your request was approved.", true);
         activeUrl = uri.toString();
         if (addressBar != null) addressBar.setText(activeUrl);
         if (progress != null) progress.setVisibility(View.VISIBLE);
@@ -422,7 +427,7 @@ public final class NativeDappBrowser extends Plugin {
     }
 
     private void closeBrowser(boolean notify) {
-        clearPending("The in-app browser was closed.");
+        clearPending("The in-app browser was closed.", false);
         if (dialog != null) {
             dialog.setOnCancelListener(null);
             if (dialog.isShowing()) dialog.dismiss();
@@ -451,8 +456,7 @@ public final class NativeDappBrowser extends Plugin {
         if (notify) notifyListeners("closed", new JSObject());
     }
 
-    private void clearPending(String reason) {
-        if (pending.isEmpty()) return;
+    private void clearPending(String reason, boolean restoreBrowser) {
         for (Map.Entry<String, PendingRequest> entry : pending.entrySet()) {
             MAIN.removeCallbacks(entry.getValue().timeout);
             JSObject event = new JSObject();
@@ -462,6 +466,7 @@ public final class NativeDappBrowser extends Plugin {
             notifyListeners("requestCancelled", event);
         }
         pending.clear();
+        if (restoreBrowser) updateBrowserVisibility();
     }
 
     private void sendError(String id, int code, String message) {

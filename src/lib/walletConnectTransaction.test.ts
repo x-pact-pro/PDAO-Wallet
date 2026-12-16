@@ -8,6 +8,7 @@ import {
   findWalletConnectTransactionJournal,
   parseWalletConnectEvmRequest,
   prepareWalletConnectEvmReview,
+  pruneWalletConnectTransactionJournal,
   updateWalletConnectTransactionJournal,
   verifyWalletConnectEvmSignature,
   walletConnectNetwork,
@@ -184,5 +185,19 @@ describe('WalletConnect transaction submission journal', () => {
     updateWalletConnectTransactionJournal(storage, 'topic-2', 5, 'accepted')
     updateWalletConnectTransactionJournal(storage, 'topic-2', 5, 'unknown')
     expect(findWalletConnectTransactionJournal(storage, 'topic-2', 5, review.requestDigest)?.status).toBe('accepted')
+  })
+
+  it('supports more than one hundred requests and prunes only retired session topics', async () => {
+    const wallet = Wallet.createRandom()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
+    const storage = new MemoryStorage()
+    for (let index = 0; index < 120; index++) {
+      beginWalletConnectTransactionJournal(storage, `retired-${index}`, index, review, `0x${index.toString(16).padStart(64, '0')}`)
+    }
+    beginWalletConnectTransactionJournal(storage, 'active-topic', 121, review, `0x${'e'.repeat(64)}`)
+    expect(pruneWalletConnectTransactionJournal(storage, ['active-topic'])).toBe(120)
+    expect(findWalletConnectTransactionJournal(storage, 'active-topic', 121, review.requestDigest)?.status).toBe('pending')
+    expect(findWalletConnectTransactionJournal(storage, 'retired-0', 0, review.requestDigest)).toBeUndefined()
+    expect(beginWalletConnectTransactionJournal(storage, 'active-topic', 122, review, `0x${'f'.repeat(64)}`).reused).toBe(false)
   })
 })
