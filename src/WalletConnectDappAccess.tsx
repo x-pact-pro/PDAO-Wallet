@@ -9,7 +9,8 @@ import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/wa
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
 import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
 import {
-  parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, pruneWalletConnectTransactionJournal, submitWalletConnectEvmTransaction,
+  isWalletConnectSessionTopicRetired, parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, pruneWalletConnectTransactionJournal,
+  retireWalletConnectSessionTopic, submitWalletConnectEvmTransaction,
   walletConnectNetwork, walletConnectTransactionSummary, type WalletConnectEvmReview,
 } from './lib/walletConnectTransaction'
 import './WalletConnectDappAccess.css'
@@ -17,6 +18,7 @@ import './WalletConnectDappAccess.css'
 type WalletKitClient = Awaited<ReturnType<typeof import('./lib/walletConnectWalletKitClient').createPdaoWalletKitClient>>
 type SessionProposal = WalletKitTypes.SessionProposal
 type SessionRequest = WalletKitTypes.SessionRequest
+type SessionDelete = WalletKitTypes.SessionDelete
 type PendingApproval = PendingWalletConnectApproval
 
 const clients = new Map<string, Promise<WalletKitClient>>()
@@ -231,8 +233,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     if (!kit || kitWalletId !== walletId) return
     const refresh = () => {
       const activeSessions = kit.getActiveSessions()
-      const activeTopics = Object.keys(activeSessions)
-      try { pruneWalletConnectTransactionJournal(window.localStorage, activeTopics, walletId) } catch { /* Keep the active connection usable; journal validation remains enforced before signing. */ }
+      try { pruneWalletConnectTransactionJournal(window.localStorage, walletId) } catch { /* Keep active connections usable; signing still validates the saved history. */ }
       const next: typeof sessions = {}
       for (const [topic, session] of Object.entries(activeSessions)) {
         next[topic] = {
@@ -246,7 +247,15 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     }
     const proposalListener = (value: SessionProposal) => { if (active) enqueueApproval({ kind: 'proposal', value }) }
     const requestListener = (value: SessionRequest) => { void handleIncomingRequest(value).catch(() => { if (active) setError('Could not answer the connected app. Its request may have expired.') }) }
-    const deleteListener = () => refresh()
+    const deleteListener = (event: SessionDelete) => {
+      try {
+        retireWalletConnectSessionTopic(window.localStorage, event.topic, walletId)
+        pruneWalletConnectTransactionJournal(window.localStorage, walletId)
+      } catch {
+        if (active) setError('Could not safely close this app connection. Reopen the wallet before approving another request.')
+      }
+      refresh()
+    }
     const expireProposalListener = (event: { id: number }) => {
       if (active) setApprovalQueue(current => current.filter(item => item.kind !== 'proposal' || item.value.id !== event.id))
       refresh()
@@ -256,6 +265,10 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       refresh()
     }
     const handleIncomingRequest = async (event: SessionRequest) => {
+      if (isWalletConnectSessionTopicRetired(window.localStorage, event.topic, walletId) || !kit.getActiveSessions()[event.topic]) {
+        await rejectRequest(kit, event, 4100, 'This app connection has ended. Reconnect it before sending another request.')
+        return
+      }
       const method = event.params.request.method
       if (method === 'eth_accounts' || method === 'eth_requestAccounts' || method === 'eth_chainId') {
         const { isWalletSessionUnlocked } = await import('./lib/walletVault')
@@ -319,9 +332,11 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       setKitWalletId(selected.id)
       setSessions(() => {
         const next: typeof sessions = {}
-        for (const [topic, session] of Object.entries(client.getActiveSessions())) next[topic] = {
-          topic, name: session.peer.metadata.name || 'Connected app', url: session.peer.metadata.url || '',
-          chains: Object.values(session.namespaces).flatMap(namespace => namespace.chains ?? []),
+        for (const [topic, session] of Object.entries(client.getActiveSessions())) {
+          next[topic] = {
+            topic, name: session.peer.metadata.name || 'Connected app', url: session.peer.metadata.url || '',
+            chains: Object.values(session.namespaces).flatMap(namespace => namespace.chains ?? []),
+          }
         }
         return next
       })
@@ -378,6 +393,9 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     const item: PendingApproval = { kind: 'request', value: pendingRequest }
     await runApproval(item, async () => {
       const { method, params } = walletKitRequestDetails(pendingRequest.params.request)
+      if (isWalletConnectSessionTopicRetired(window.localStorage, pendingRequest.topic, selected.id) || !kit.getActiveSessions()[pendingRequest.topic]) {
+        throw new Error('This app connection has ended. Reconnect it before approving another request.')
+      }
       const chain = requestChain(pendingRequest.params.chainId)
       const authorized = sessionAddresses(kit, pendingRequest.topic, chain)
       if (!authorized.includes(selected.evmAddress.toLowerCase())) throw new Error('This wallet address is not approved for the app’s requested network.')
@@ -393,7 +411,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       } else if (method === 'eth_sendTransaction') {
         const review = transactionReview
         if (!review || review.network !== walletConnectNetwork(chain)) throw new Error(transactionPreparationError || 'Wait for the transaction review to finish.')
-        pruneWalletConnectTransactionJournal(window.localStorage, Object.keys(kit.getActiveSessions()), selected.id)
+        pruneWalletConnectTransactionJournal(window.localStorage, selected.id)
         const submission = await submitWalletConnectEvmTransaction({
           rpc, review, wallet: selected, topic: pendingRequest.topic, requestId: pendingRequest.id,
           storage: window.localStorage,
@@ -422,8 +440,10 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     try {
       const { getSdkError } = await import('@walletconnect/utils')
       await kit.disconnectSession({ topic, reason: getSdkError('USER_DISCONNECTED') })
+      retireWalletConnectSessionTopic(window.localStorage, topic, walletId)
+      pruneWalletConnectTransactionJournal(window.localStorage, walletId)
       setSessions(current => { const next = { ...current }; delete next[topic]; return next })
-    } catch { setError('Could not confirm that the app connection was closed. Check the connected app before retrying.') }
+    } catch { setError('Could not confirm that the app connection was closed safely. Check the connected app before retrying.') }
   }
 
   return <>

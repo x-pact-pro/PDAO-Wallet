@@ -296,8 +296,10 @@ export type WalletConnectTxJournalRecord = Readonly<{
 export type WalletConnectTxJournalStorage = Pick<Storage, 'getItem' | 'setItem'>
 const legacyTxJournalKey = 'pdao-walletconnect-transaction-journal-v1'
 const txJournalPrefix = 'pdao-walletconnect-transaction-journal-v2:'
+const retiredTopicPrefix = 'pdao-walletconnect-retired-topics-v1:'
 const maxJournalRows = 500
 const maxJournalBytes = 1_000_000
+const maxRetiredTopics = 5_000
 const stalePendingJournalMs = 5 * 60 * 1000
 const inFlightWalletConnectBroadcasts = new Set<string>()
 
@@ -311,6 +313,62 @@ function journalKey(walletScope?: string) {
     throw new Error('The app transaction wallet reference is invalid.')
   }
   return `${txJournalPrefix}${encodeURIComponent(walletScope)}`
+}
+
+function retiredTopicsKey(walletScope?: string) {
+  if (walletScope === undefined || walletScope === 'legacy') return `${retiredTopicPrefix}legacy`
+  if (typeof walletScope !== 'string' || walletScope.length < 1 || walletScope.length > 256) {
+    throw new Error('The app transaction wallet reference is invalid.')
+  }
+  return `${retiredTopicPrefix}${encodeURIComponent(walletScope)}`
+}
+
+function readRetiredTopics(storage: WalletConnectTxJournalStorage, key: string): Record<string, true> {
+  const raw = storage.getItem(key)
+  if (raw === null) return {}
+  if (raw.length > maxJournalBytes) throw new Error('The saved app connection history is too large to read safely.')
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { throw new Error('The saved app connection history could not be read safely.') }
+  const envelope = asRecord(parsed)
+  const topics = asRecord(envelope?.topics)
+  if (envelope?.version !== 1 || !topics || Object.keys(topics).length > maxRetiredTopics) {
+    throw new Error('The saved app connection history has an unsupported format.')
+  }
+  const clean = Object.create(null) as Record<string, true>
+  for (const [topic, retired] of Object.entries(topics)) {
+    if (!topic || topic.length > 128 || retired !== true) {
+      throw new Error('The saved app connection history contains an invalid entry.')
+    }
+    clean[topic] = true
+  }
+  return clean
+}
+
+/** Persist protocol-confirmed deletion so another wallet tab cannot sign a stale request. */
+export function retireWalletConnectSessionTopic(
+  storage: WalletConnectTxJournalStorage,
+  topic: string,
+  walletScope?: string,
+): void {
+  if (typeof topic !== 'string' || topic.length < 1 || topic.length > 128) throw new Error('The app connection reference is invalid.')
+  const key = retiredTopicsKey(walletScope)
+  const topics = readRetiredTopics(storage, key)
+  topics[topic] = true
+  if (Object.keys(topics).length > maxRetiredTopics) throw new Error('The saved app connection history is full and cannot be cleared safely.')
+  persistRetiredTopics(storage, topics, key)
+}
+
+function persistRetiredTopics(storage: WalletConnectTxJournalStorage, topics: Record<string, true>, key: string) {
+  storage.setItem(key, JSON.stringify({ version: 1, topics }))
+}
+
+/** Check the shared retirement marker immediately before handling a session request. */
+export function isWalletConnectSessionTopicRetired(
+  storage: WalletConnectTxJournalStorage,
+  topic: string,
+  walletScope?: string,
+): boolean {
+  return Object.prototype.hasOwnProperty.call(readRetiredTopics(storage, retiredTopicsKey(walletScope)), topic)
 }
 
 function readTransactionJournal(storage: WalletConnectTxJournalStorage, key = legacyTxJournalKey): WalletConnectTxJournalRecord[] {
@@ -367,19 +425,19 @@ export function findWalletConnectTransactionJournal(
 }
 
 /**
- * Records for retired topics cannot be replayed by that peer. Keep a pending
- * record while its broadcast is active, then age crash-left pending records to
- * unknown before pruning retired topics. Active topics retain their replay
- * barriers until the user reconnects them.
+ * Retire only topics explicitly marked deleted by WalletConnect. An empty
+ * active-session list in one tab is not proof that another tab has stopped
+ * processing the same topic. Keep a pending record for five minutes to cover a
+ * crash or a broadcast still settling in another tab.
  */
 export function pruneWalletConnectTransactionJournal(
   storage: WalletConnectTxJournalStorage,
-  activeTopics: Iterable<string>,
   walletScope?: string,
 ): number {
-  const active = new Set([...activeTopics].filter(topic => typeof topic === 'string' && topic.length > 0 && topic.length <= 128))
   const key = journalKey(walletScope)
+  const retiredKey = retiredTopicsKey(walletScope)
   const now = Date.now()
+  const retiredTopics = readRetiredTopics(storage, retiredKey)
   const originalRows = readTransactionJournal(storage, key)
   let agedPending = false
   const rows = originalRows.map(row => {
@@ -393,8 +451,10 @@ export function pruneWalletConnectTransactionJournal(
   // A live broadcast may outlast the session-delete event. After the broadcast
   // settles, unknown/accepted rows for that retired topic are safe to prune.
   const retained = rows.filter(row => {
-    if (active.has(row.topic)) return true
-    if (inFlightWalletConnectBroadcasts.has(journalRowKey(key, row.topic, row.requestId))) return true
+    const activeBroadcast = inFlightWalletConnectBroadcasts.has(journalRowKey(key, row.topic, row.requestId))
+    const retired = Object.prototype.hasOwnProperty.call(retiredTopics, row.topic)
+    if (!retired) return true
+    if (activeBroadcast) return true
     return row.status === 'pending' && now - row.createdAt < stalePendingJournalMs
   })
   const removed = originalRows.length - retained.length
@@ -420,7 +480,7 @@ export function beginWalletConnectTransactionJournal(
   if (existing) {
     return { record: existing, reused: true }
   }
-  if (rows.length >= maxJournalRows) throw new Error('This app connection reached its transaction history limit. Disconnect and reconnect this app, then try again.')
+  if (rows.length >= maxJournalRows) throw new Error('Too many recent app requests. Let any current send finish, then disconnect an app connection and reconnect to continue.')
   const record: WalletConnectTxJournalRecord = {
     topic, requestId: id, requestDigest: review.requestDigest, transactionHash, chain: chainReferences[review.network], from: review.from,
     ...(review.to && { to: review.to }), value: review.value.toString(), dataHash: keccak256(review.data),
@@ -458,6 +518,9 @@ export async function submitWalletConnectEvmTransaction(options: {
   passphrase?: string
 }): Promise<{ transactionHash: string; status: 'accepted' | 'unknown'; reused: boolean }> {
   const walletScope = options.wallet.id
+  if (isWalletConnectSessionTopicRetired(options.storage, options.topic, walletScope)) {
+    throw new Error('This app connection has ended. Reconnect the app before approving another request.')
+  }
   const prior = findWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, options.review.requestDigest, walletScope)
   if (prior) return {
     transactionHash: prior.transactionHash,
@@ -466,6 +529,9 @@ export async function submitWalletConnectEvmTransaction(options: {
   }
   await assertWalletConnectReviewCurrent(options.rpc, options.review)
   const wire = await signNativeEvmTransaction(options.wallet, options.passphrase, options.review.transaction)
+  if (isWalletConnectSessionTopicRetired(options.storage, options.topic, walletScope)) {
+    throw new Error('This app connection has ended. Reconnect the app before approving another request.')
+  }
   const transactionHash = verifyWalletConnectEvmSignature(options.review, wire)
   const journal = beginWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, options.review, transactionHash, walletScope)
   if (journal.reused) return {
