@@ -32,14 +32,16 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'One wallet for every move.',
-  'Swap, send and pay from one wallet, with your assets under your control.',
-  'You review and approve every transaction.',
+  'Get started',
+  'Choose how to access your wallet.',
 ]) {
   if (!customerWelcome.includes(message)) throw new Error(`Missing customer welcome message: ${message}`)
 }
-if (customerWelcome.includes('A clearer view of your wallet')) {
-  throw new Error('The old generic promotional headline must not return to the customer welcome screen')
+if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet/.test(customerWelcome)) {
+  throw new Error('Promotional wallet-entry copy must not return to the customer welcome screen')
+}
+if (customerWelcome.includes('pdao-entry-security')) {
+  throw new Error('The wallet-entry screen must stay focused on access choices, without marketing assurances')
 }
 if (!welcomeWiring.includes("onGoogle={() => startHumanSignIn('google-oauth2')}")) {
   throw new Error('Google onboarding must use the guarded Auth0 sign-in helper')
