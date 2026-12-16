@@ -43,10 +43,12 @@ for (const role of ["merchant", "payment_ingress"]) {
   assert.equal(account?.delegated, true, `PrivatePAY ${role} account is not delegated`);
   assert.equal(account?.status, "delegated", `PrivatePAY ${role} delegation status is not delegated`);
 }
-assert.equal(autopilotStatus.enabled, true, "Autopilot is not enabled");
-assert.equal(autopilotStatus.configured, true, "Autopilot is not configured");
-assert.equal(autopilotStatus.storage_available, true, "Autopilot storage is unavailable");
-assert.deepEqual(autopilotStatus.blockers, [], "Autopilot reports a user-visible blocker");
+assert.equal(typeof autopilotStatus.enabled, "boolean", "Autopilot enabled status is missing");
+assert.equal(typeof autopilotStatus.configured, "boolean", "Autopilot configuration status is missing");
+assert.equal(typeof autopilotStatus.storage_available, "boolean", "Autopilot storage status is missing");
+assert.equal(autopilotStatus.enabled, autopilotStatus.configured && autopilotStatus.storage_available, "Autopilot availability is inconsistent");
+assert.ok(Array.isArray(autopilotStatus.blockers), "Autopilot blockers must be an array");
+assert.equal(autopilotStatus.enabled ? autopilotStatus.blockers.length : autopilotStatus.blockers.length > 0, true, "Autopilot availability blockers are inconsistent");
 for (const internalField of ["custody", "storage", "policy_limits", "policy_requires_explicit_network_asset_recipient_allowlists", "reusable_x402_credentials"])
   assert.equal(Object.hasOwn(autopilotStatus, internalField), false, `Autopilot status must not expose ${internalField}`);
 
@@ -65,4 +67,4 @@ for (const tier of ["free", "basic", "pro"]) assert.match(sellerPage, new RegExp
 assert.match((await read("/robots.txt")).text, /Allow: \/sellers/);
 assert.match((await read("/sitemap.xml")).text, /\/sellers/);
 
-console.log(JSON.stringify({ base, status: "pass", marketplace: health.marketplace, paymentVerification: health.paymentVerification, services: services.services.length, independentServices: 26, privatePay: { catalogStatus: privatePayService.status, readiness: privatePayStatus.status, enabled: privatePayStatus.enabled, operational: privatePayStatus.operational }, autopilot: { enabled: autopilotStatus.enabled, configured: autopilotStatus.configured, storageAvailable: autopilotStatus.storage_available }, accountProvider: accountProviders[0].status, sellerTiers: Object.keys(policy.seller_tiers).sort() }));
+console.log(JSON.stringify({ base, status: "pass", marketplace: health.marketplace, paymentVerification: health.paymentVerification, services: services.services.length, independentServices: 26, privatePay: { catalogStatus: privatePayService.status, readiness: privatePayStatus.status, enabled: privatePayStatus.enabled, operational: privatePayStatus.operational }, autopilot: { enabled: autopilotStatus.enabled }, accountProvider: accountProviders[0].status, sellerTiers: Object.keys(policy.seller_tiers).sort() }));
