@@ -5,7 +5,7 @@ import { parsePaymentPayload, parsePaymentRequirements } from "@x402/core/schema
 import { PublicKey, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
 import { assertPrivatePayNetworkAdapter, privatePayNetworkMatrix } from "./privatepay-networks.mjs";
 import { DEFAULT_PRIVATEPAY_TEE_RPC, findPrivatePaySettlement, getPrivatePaySignatureStatus, isSolanaTransactionSignature, verifyPrivatePayPaymentBoundQuote } from "./privatepay-mainnet.mjs";
-import { privatePayAutopilotStatus } from "./privatepay-autopilot.mjs";
+import { publicPrivatePayAutopilotStatus } from "./privatepay-autopilot.mjs";
 import { readPdaoBalance, readPdaoPrice } from "./pdao-entitlement.mjs";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createBurnCheckedInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "./spl-token.mjs";
 import { readRpc } from "./solana.mjs";
@@ -1327,7 +1327,7 @@ export function privatePayStatus(config) {
     merchant_accounts_delegated: merchantAccountsDelegated,
     privacy_audit_verified: privacyAuditVerified,
     payment_bound_quote_required: config.privatePayRequirePaymentBoundQuote === true,
-    autopilot: privatePayAutopilotStatus(config),
+    autopilot: publicPrivatePayAutopilotStatus(config),
     pdao_required: false,
     pdao_optional: true,
     pdao_benefits: "optional_holder_access_credits_discounts_and_priority",

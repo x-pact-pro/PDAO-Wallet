@@ -58,6 +58,13 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.equal(holderPolicy.headers["content-type"], "application/json; charset=utf-8");
   assert.deepEqual(JSON.parse(holderPolicy.body).tiers.map((tier) => tier.id), ["access", "plus", "pro"]);
   assert.equal(JSON.parse(holderPolicy.body).qualification_mode, "current_balance_at_each_service_execution");
+  const autopilotStatus = await request("/api/privatepay/autopilot/status");
+  assert.equal(autopilotStatus.statusCode, 200);
+  assert.doesNotMatch(autopilotStatus.body, /MongoDB|mongodb|Auth0|Descope|LRPC/i);
+  assert.match(autopilotStatus.body, /Autopilot is not available right now/);
+  const privatePayStatus = await request("/api/privatepay/status");
+  assert.equal(privatePayStatus.statusCode, 200);
+  assert.doesNotMatch(privatePayStatus.body, /MongoDB|mongodb/i);
   assert.match(marketplace.body, /SealKeeper read-only reputation verification/);
   assert.match(marketplace.body, /PrivateDAO Agent Exchange is SealKeeper's design and integration partner/);
   assert.match(marketplace.body, /https:\/\/sealkeeper\.run\/docs\/integrate/);
@@ -90,6 +97,8 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.match(integrationPage.body, /Recognize the stack at a glance/);
   assert.doesNotMatch(integrationPage.body, /https:\/\/github\.com\/marketplace\/privatedao-agent-exchange/);
   assert.match(integrationPage.body, /https:\/\/github\.com\/apps\/privatedao-agent-exchange/);
+  for (const surface of [root.body, marketplace.body, integrationPage.body])
+    assert.doesNotMatch(surface, /\b(MongoDB|Auth0|Descope|LRPC)\b/i);
   const sellerPortal = await request("/sellers");
   assert.equal(sellerPortal.statusCode, 200);
   assert.match(sellerPortal.headers["content-security-policy"], /frame-ancestors 'none'/);
@@ -129,7 +138,7 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.match(sellerPortal.body, /Retry verification \(do not pay again\)/);
   assert.match(sellerPortal.body, /retry\.dataset\.retryBound/);
   assert.match(sellerPortal.body, /new MutationObserver\(bindPaymentRetry\)/);
-  for (const asset of ["ibm-watsonx.svg", "openvino.svg", "mongodb.svg", "github.svg"]) {
+  for (const asset of ["ibm-watsonx.svg", "openvino.svg", "github.svg"]) {
     assert.match(root.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
     assert.match(marketplace.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
     assert.match(integrationPage.body, new RegExp(`/assets/ecosystem/${asset}`), asset);
