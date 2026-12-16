@@ -32,12 +32,12 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'A simpler way to manage crypto.',
-  'See your assets, manage your wallets, and connect to Web3 apps—all in one place, with you in control.',
+  'Your crypto, on your terms.',
+  'Manage your wallets, follow your assets, and connect to the Web3 apps you choose—all from one simple home.',
 ]) {
   if (!customerWelcome.includes(message)) throw new Error(`Missing customer-facing wallet-entry copy: ${message}`)
 }
-if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet|Your wallet\. Your call\.|make swaps/.test(customerWelcome)) {
+if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet|A simpler way to manage crypto|Your wallet\. Your call\.|make swaps/.test(customerWelcome)) {
   throw new Error('Retired wallet-entry copy must not return to the customer welcome screen')
 }
 if (customerWelcome.includes('pdao-entry-security')) {
