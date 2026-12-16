@@ -991,9 +991,9 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Sign in or connect</h1>
-        <p>Select a sign-in or wallet option.</p>
-        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Review each transaction before you approve it.</span></div>
+        <h1 id="wallet-entry-title">One wallet for every move.</h1>
+        <p>Swap, send and pay from one wallet, with your assets under your control.</p>
+        <div className="pdao-entry-security"><ShieldCheck size={16} /><span>You review and approve every transaction.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
