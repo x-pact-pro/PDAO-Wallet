@@ -8,19 +8,19 @@ const protocolVersion = '2025-06-18'
 const clients = [
   {
     name: 'ChatGPT',
-    instructions: 'In a workspace that permits custom MCP servers, add a server in the apps or plugins settings. Enter the endpoint below and choose unauthenticated access for public discovery. Workspace publication may require an administrator.',
+    instructions: 'Open your workspace’s Apps or Connectors settings and add the copied address. Some workspaces require administrator approval.',
     documentation: 'https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt',
     guide: 'chatgpt',
   },
   {
     name: 'Claude',
-    instructions: 'Open Customize → Connectors and add a custom connector. For a managed organization, ask an admin to add a custom web connector. Enter the endpoint below and choose “No sign in” for public discovery.',
+    instructions: 'Open Customize → Connectors and add the copied address. Managed workspaces may require administrator approval.',
     documentation: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
     guide: 'claude',
   },
   {
     name: 'xAI API',
-    instructions: 'In your own backend, add this entry to the tools array of an xAI Responses API request. The allowlist limits this example to public discovery. Keep your xAI API credential on that backend.',
+    instructions: 'Add the copied address to a request from your own backend. Keep your xAI access key on that backend.',
     documentation: 'https://docs.x.ai/developers/tools/remote-mcp',
     guide: 'grok',
   },
@@ -78,9 +78,9 @@ export default function AgentClientConnections() {
     const timeout = window.setTimeout(() => controller.abort(), 12_000)
     try {
       await checkPublicAgentTools(controller.signal)
-      if (active.current === controller) setStatus('Public catalog, agent discovery, and workflow tools are available.')
+      if (active.current === controller) setStatus('Public service discovery is available.')
     } catch {
-      if (active.current === controller) setStatus('Could not verify the public tools. You can retry.')
+      if (active.current === controller) setStatus('Could not check the connection. You can retry.')
     } finally {
       window.clearTimeout(timeout)
       if (active.current === controller) { active.current = null; setChecking(false) }
@@ -89,34 +89,39 @@ export default function AgentClientConnections() {
   async function copyEndpoint() {
     try {
       await navigator.clipboard.writeText(endpoint)
-      setCopyStatus('Endpoint copied.')
+      setCopyStatus('Connection address copied.')
     } catch {
+      const details = input.current?.closest('details')
+      if (details instanceof HTMLDetailsElement) details.open = true
       input.current?.focus()
       input.current?.select()
-      setCopyStatus('Endpoint selected. Use your device’s Copy command.')
+      setCopyStatus('Connection address selected. Use your device’s Copy command.')
     }
   }
   return <section className="bot-panel card-surface" aria-labelledby="agent-client-heading">
-    <div className="bot-panel-heading"><h3 id="agent-client-heading">Connect an AI client</h3></div>
-    <p>Browse the public marketplace catalog from your AI client. Choose a setup guide.</p>
-    <label className="send-field">Public MCP endpoint
-      <input ref={input} value={endpoint} readOnly dir="ltr" spellCheck={false} />
-    </label>
+    <div className="bot-panel-heading"><h3 id="agent-client-heading">Connect an AI assistant</h3></div>
+    <p>Browse public services with your assistant. It cannot access your wallet or approve transactions.</p>
     <div className="wallet-cta-row">
-      <button type="button" className="button-secondary" onClick={copyEndpoint}><Copy size={15} />Copy endpoint</button>
-      <button type="button" className="button-secondary" onClick={checkTools} disabled={checking}>{checking ? 'Checking public tools…' : 'Check public tools'}</button>
+      <button type="button" className="button-primary" onClick={copyEndpoint}><Copy size={15} />Copy connection address</button>
+      <button type="button" className="button-secondary" onClick={checkTools} disabled={checking}>{checking ? 'Checking…' : 'Check connection'}</button>
     </div>
     <div role="status">{copyStatus && <p>{copyStatus}</p>}{status && <p>{status}</p>}</div>
+    <p>Paste the copied address in your assistant’s settings. Review and approve every transaction in your wallet.</p>
     {clients.map(client => <details className="wallet-disclosure" key={client.guide}>
-      <summary><Link2 size={16} />{client.name}<ChevronDown size={15} /></summary>
+      <summary><Link2 size={16} />Set up {client.name}<ChevronDown size={15} /></summary>
       <p>{client.instructions}</p>
-      {client.guide === 'grok' && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify({
-        type: 'mcp', server_label: 'privatedao', server_url: endpoint, allowed_tools: discoveryTools,
-      }, null, 2)}</pre>}
-      <p><a href={client.documentation} target="_blank" rel="noreferrer">{client.name} documentation</a> · <a href={`${exchange}/connect/${client.guide}`} target="_blank" rel="noreferrer">Exchange setup guide</a></p>
+      <p><a href={client.documentation} target="_blank" rel="noreferrer">{client.name} help</a> · <a href={`${exchange}/connect/${client.guide}`} target="_blank" rel="noreferrer">More setup help</a></p>
     </details>)}
-    <p>Try asking your client to list the catalog using <code>list_catalog</code>.</p>
-    <p>Owner-specific access requires a separate grant. The Exchange currently offers no scoped OAuth grant for reading or editing your wallet’s bot policies. A client can propose a trade. Review the order and sign it in your wallet to execute it.</p>
-    <p><a href={`${exchange}/api/services`} target="_blank" rel="noreferrer">Public service catalog</a> · <a href={`${exchange}/.well-known/agent-card.json`} target="_blank" rel="noreferrer">Agent Card</a></p>
+    <details className="wallet-disclosure">
+      <summary><Link2 size={16} />Advanced setup<ChevronDown size={15} /></summary>
+      <label className="send-field">Connection address
+        <input ref={input} value={endpoint} readOnly dir="ltr" spellCheck={false} />
+      </label>
+      <p>xAI API connection example</p>
+      <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify({
+        type: 'mcp', server_label: 'privatedao', server_url: endpoint, allowed_tools: discoveryTools,
+      }, null, 2)}</pre>
+      <p><a href={`${exchange}/api/services`} target="_blank" rel="noreferrer">View public services</a> · <a href={`${exchange}/.well-known/agent-card.json`} target="_blank" rel="noreferrer">View service information</a></p>
+    </details>
   </section>
 }
