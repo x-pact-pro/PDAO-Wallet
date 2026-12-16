@@ -8,9 +8,11 @@ describe('EVM deployment recovery intent', function () {
   let buildPreparedDeploymentReceipt
   let validatePreparedDeploymentReceipt
   let writePrivateDeploymentReceipt
+  let buildDeploymentConfirmation
+  let assertDeploymentConfirmation
 
   before(async function () {
-    ({ buildPreparedDeploymentReceipt, validatePreparedDeploymentReceipt, writePrivateDeploymentReceipt } = await import('../scripts/deployment-intent.mjs'))
+    ({ buildPreparedDeploymentReceipt, validatePreparedDeploymentReceipt, writePrivateDeploymentReceipt, buildDeploymentConfirmation, assertDeploymentConfirmation } = await import('../scripts/deployment-intent.mjs'))
   })
 
   async function fixture() {
@@ -51,6 +53,37 @@ describe('EVM deployment recovery intent', function () {
       .to.throw('integrity checks')
     expect(() => validatePreparedDeploymentReceipt({ ...receipt, deploymentTxHash: `0x${'00'.repeat(32)}` }, { chain: 'base', chainId: 8453, expectedInitCode }))
       .to.throw('integrity checks')
+  })
+
+  it('requires a final confirmation bound to the chain, predicted router and exact init code', async function () {
+    const { deployer, expectedInitCode } = await fixture()
+    const confirmation = buildDeploymentConfirmation({
+      chainId: 8453,
+      deployer: deployer.address,
+      nonce: 4,
+      initCode: expectedInitCode,
+    })
+    expect(confirmation.predictedAddress).to.equal(getCreateAddress({ from: deployer.address, nonce: 4 }))
+    expect(confirmation.phrase).to.equal(`DEPLOY:8453:${confirmation.predictedAddress}:${confirmation.initCodeHash.slice(2, 14)}`)
+    expect(() => assertDeploymentConfirmation(confirmation.phrase, confirmation.phrase)).not.to.throw()
+    expect(() => assertDeploymentConfirmation('DEPLOY:1:wrong:payload', confirmation.phrase))
+      .to.throw('no transaction was signed or sent')
+    expect(buildDeploymentConfirmation({ chainId: 1, deployer: deployer.address, nonce: 4, initCode: expectedInitCode }).phrase)
+      .not.to.equal(confirmation.phrase)
+    expect(buildDeploymentConfirmation({ chainId: 8453, deployer: deployer.address, nonce: 4, initCode: '0x6001' }).phrase)
+      .not.to.equal(confirmation.phrase)
+  })
+
+  it('validates the final confirmation before signing, recording, or broadcasting the deployment', function () {
+    const script = readFileSync(path.join(__dirname, '../scripts/deploy-evm.mjs'), 'utf8')
+    const confirmationIndex = script.indexOf('assertDeploymentConfirmation(finalApproval, confirmation.phrase)')
+    const signingIndex = script.indexOf('signer.signTransaction(populatedRequest)')
+    const receiptIndex = script.indexOf('writePrivateDeploymentReceipt(receiptPath, manifest, { create: true })')
+    const broadcastIndex = script.indexOf('provider.broadcastTransaction(signedDeploymentTransaction)')
+    expect(confirmationIndex).to.be.greaterThan(-1)
+    expect(confirmationIndex).to.be.lessThan(signingIndex)
+    expect(signingIndex).to.be.lessThan(receiptIndex)
+    expect(receiptIndex).to.be.lessThan(broadcastIndex)
   })
 
   it('writes a private recovery receipt before broadcast and refuses to overwrite an existing intent', async function () {
