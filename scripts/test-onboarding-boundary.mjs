@@ -32,16 +32,16 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'Access your wallet',
-  'Sign in or choose a wallet action.',
+  'Your wallet. Your call.',
+  'Manage crypto, make swaps, and explore Web3. Choose how you connect, and approve each transaction yourself.',
 ]) {
-  if (!customerWelcome.includes(message)) throw new Error(`Missing customer welcome message: ${message}`)
+  if (!customerWelcome.includes(message)) throw new Error(`Missing customer-facing wallet-entry copy: ${message}`)
 }
 if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet/.test(customerWelcome)) {
-  throw new Error('Promotional wallet-entry copy must not return to the customer welcome screen')
+  throw new Error('Retired wallet-entry copy must not return to the customer welcome screen')
 }
 if (customerWelcome.includes('pdao-entry-security')) {
-  throw new Error('The wallet-entry screen must stay focused on access choices, without marketing assurances')
+  throw new Error('The wallet-entry screen must keep its safety detail concise')
 }
 if (!welcomeWiring.includes("onGoogle={() => startHumanSignIn('google-oauth2')}")) {
   throw new Error('Google onboarding must use the guarded Auth0 sign-in helper')
