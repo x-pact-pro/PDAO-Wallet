@@ -48,7 +48,8 @@ assert.equal(typeof autopilotStatus.configured, "boolean", "Autopilot configurat
 assert.equal(typeof autopilotStatus.storage_available, "boolean", "Autopilot storage status is missing");
 assert.equal(autopilotStatus.enabled, autopilotStatus.configured && autopilotStatus.storage_available, "Autopilot availability is inconsistent");
 assert.ok(Array.isArray(autopilotStatus.blockers), "Autopilot blockers must be an array");
-assert.equal(autopilotStatus.enabled ? autopilotStatus.blockers.length : autopilotStatus.blockers.length > 0, true, "Autopilot availability blockers are inconsistent");
+if (autopilotStatus.enabled) assert.deepEqual(autopilotStatus.blockers, [], "Enabled Autopilot must not report blockers");
+else assert.ok(autopilotStatus.blockers.length > 0, "Disabled Autopilot must report a user-safe blocker");
 for (const internalField of ["custody", "storage", "policy_limits", "policy_requires_explicit_network_asset_recipient_allowlists", "reusable_x402_credentials"])
   assert.equal(Object.hasOwn(autopilotStatus, internalField), false, `Autopilot status must not expose ${internalField}`);
 
