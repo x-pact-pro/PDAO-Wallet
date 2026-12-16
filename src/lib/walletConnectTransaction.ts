@@ -298,6 +298,12 @@ const legacyTxJournalKey = 'pdao-walletconnect-transaction-journal-v1'
 const txJournalPrefix = 'pdao-walletconnect-transaction-journal-v2:'
 const maxJournalRows = 500
 const maxJournalBytes = 1_000_000
+const stalePendingJournalMs = 5 * 60 * 1000
+const inFlightWalletConnectBroadcasts = new Set<string>()
+
+function journalRowKey(key: string, topic: string, requestId: string | number) {
+  return `${key}\u0000${topic}\u0000${String(requestId)}`
+}
 
 function journalKey(walletScope?: string) {
   if (walletScope === undefined || walletScope === 'legacy') return legacyTxJournalKey
@@ -361,9 +367,10 @@ export function findWalletConnectTransactionJournal(
 }
 
 /**
- * A WalletConnect topic is permanently retired after its session is deleted.
- * Records for retired topics cannot be replayed by the peer, so they can be
- * removed while preserving all replay protection for currently active topics.
+ * Records for retired topics cannot be replayed by that peer. Keep a pending
+ * record while its broadcast is active, then age crash-left pending records to
+ * unknown before pruning retired topics. Active topics retain their replay
+ * barriers until the user reconnects them.
  */
 export function pruneWalletConnectTransactionJournal(
   storage: WalletConnectTxJournalStorage,
@@ -372,12 +379,26 @@ export function pruneWalletConnectTransactionJournal(
 ): number {
   const active = new Set([...activeTopics].filter(topic => typeof topic === 'string' && topic.length > 0 && topic.length <= 128))
   const key = journalKey(walletScope)
-  const rows = readTransactionJournal(storage, key)
-  // Keep unresolved signed references until their result is known. An app
-  // disconnect racing the broadcast must not erase its replay barrier.
-  const retained = rows.filter(row => active.has(row.topic) || row.status !== 'accepted')
-  const removed = rows.length - retained.length
-  if (removed > 0) persistTransactionJournal(storage, retained, key)
+  const now = Date.now()
+  const originalRows = readTransactionJournal(storage, key)
+  let agedPending = false
+  const rows = originalRows.map(row => {
+    const activeBroadcast = inFlightWalletConnectBroadcasts.has(journalRowKey(key, row.topic, row.requestId))
+    if (row.status === 'pending' && !activeBroadcast && now - row.createdAt >= stalePendingJournalMs) {
+      agedPending = true
+      return { ...row, status: 'unknown' as const }
+    }
+    return row
+  })
+  // A live broadcast may outlast the session-delete event. After the broadcast
+  // settles, unknown/accepted rows for that retired topic are safe to prune.
+  const retained = rows.filter(row => {
+    if (active.has(row.topic)) return true
+    if (inFlightWalletConnectBroadcasts.has(journalRowKey(key, row.topic, row.requestId))) return true
+    return row.status === 'pending' && now - row.createdAt < stalePendingJournalMs
+  })
+  const removed = originalRows.length - retained.length
+  if (removed > 0 || agedPending) persistTransactionJournal(storage, retained, key)
   return removed
 }
 
@@ -399,7 +420,7 @@ export function beginWalletConnectTransactionJournal(
   if (existing) {
     return { record: existing, reused: true }
   }
-  if (rows.length >= maxJournalRows) throw new Error('The app transaction history is full. Disconnect unused app sessions, then try again.')
+  if (rows.length >= maxJournalRows) throw new Error('This app connection reached its transaction history limit. Disconnect and reconnect this app, then try again.')
   const record: WalletConnectTxJournalRecord = {
     topic, requestId: id, requestDigest: review.requestDigest, transactionHash, chain: chainReferences[review.network], from: review.from,
     ...(review.to && { to: review.to }), value: review.value.toString(), dataHash: keccak256(review.data),
@@ -452,6 +473,9 @@ export async function submitWalletConnectEvmTransaction(options: {
     status: journal.record.status === 'accepted' ? 'accepted' : 'unknown',
     reused: true,
   }
+  const key = journalKey(walletScope)
+  const rowKey = journalRowKey(key, options.topic, options.requestId)
+  inFlightWalletConnectBroadcasts.add(rowKey)
   try {
     const acknowledged = await options.rpc.broadcastEvmRawTransaction(options.review.network, wire)
     if (acknowledged.toLowerCase() !== transactionHash.toLowerCase()) throw new Error('The network returned a different transaction reference.')
@@ -461,5 +485,7 @@ export async function submitWalletConnectEvmTransaction(options: {
     // The signed reference is durable. Never retry a broadcast whose outcome may be unknown.
     updateWalletConnectTransactionJournal(options.storage, options.topic, options.requestId, 'unknown', walletScope)
     return { transactionHash, status: 'unknown', reused: false }
+  } finally {
+    inFlightWalletConnectBroadcasts.delete(rowKey)
   }
 }

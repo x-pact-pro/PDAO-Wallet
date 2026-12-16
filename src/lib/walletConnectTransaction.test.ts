@@ -219,4 +219,50 @@ describe('WalletConnect transaction submission journal', () => {
     expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(0)
     expect(findWalletConnectTransactionJournal(storage, 'legacy-topic', 8, review.requestDigest)?.status).toBe('pending')
   })
+
+  it('reclaims unresolved records when their WalletConnect session is retired', async () => {
+    const wallet = Wallet.createRandom()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
+    const storage = new MemoryStorage()
+    const key = 'pdao-walletconnect-transaction-journal-v2:wallet-a'
+    const now = Date.now()
+    const row = (topic: string, requestId: string, status: 'pending' | 'accepted' | 'unknown', createdAt: number) => ({
+      topic, requestId, requestDigest: review.requestDigest, transactionHash: `0x${requestId.padStart(64, '0')}`,
+      chain, from: wallet.address, value: '0', dataHash: `0x${'a'.repeat(64)}`, createdAt, status,
+    })
+    const records = [
+      row('retired-unknown', '1', 'unknown', now - 10 * 60 * 1000),
+      row('retired-stale-pending', '2', 'pending', now - 10 * 60 * 1000),
+      row('retired-recent-pending', '3', 'pending', now),
+      row('active-unknown', '4', 'unknown', now - 10 * 60 * 1000),
+    ]
+    storage.setItem(key, JSON.stringify({ version: 1, records }))
+
+    expect(pruneWalletConnectTransactionJournal(storage, ['active-unknown'], 'wallet-a')).toBe(2)
+    expect(findWalletConnectTransactionJournal(storage, 'retired-recent-pending', 3, review.requestDigest, 'wallet-a')?.status).toBe('pending')
+    expect(findWalletConnectTransactionJournal(storage, 'active-unknown', 4, review.requestDigest, 'wallet-a')?.status).toBe('unknown')
+
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(1)
+    const remaining = JSON.parse(storage.getItem(key) ?? '{}') as { records: Array<Record<string, unknown>> }
+    expect(remaining.records).toHaveLength(1)
+    expect(remaining.records[0].status).toBe('pending')
+
+    remaining.records[0].createdAt = now - 10 * 60 * 1000
+    storage.setItem(key, JSON.stringify({ version: 1, records: remaining.records }))
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(1)
+    expect(beginWalletConnectTransactionJournal(storage, 'new-topic', 5, review, `0x${'5'.repeat(64)}`, 'wallet-a').reused).toBe(false)
+  })
+
+  it('frees a full journal after all recorded sessions are disconnected', () => {
+    const storage = new MemoryStorage()
+    const key = 'pdao-walletconnect-transaction-journal-v2:wallet-a'
+    const records = Array.from({ length: 500 }, (_, index) => ({
+      topic: `retired-${index}`, requestId: String(index), requestDigest: `0x${'a'.repeat(64)}`,
+      transactionHash: `0x${index.toString(16).padStart(64, '0')}`, chain, from: '0x0000000000000000000000000000000000000001',
+      value: '0', dataHash: `0x${'b'.repeat(64)}`, createdAt: Date.now(), status: 'unknown',
+    }))
+    storage.setItem(key, JSON.stringify({ version: 1, records }))
+    expect(pruneWalletConnectTransactionJournal(storage, [], 'wallet-a')).toBe(500)
+    expect(JSON.parse(storage.getItem(key) ?? '{}').records).toHaveLength(0)
+  })
 })
