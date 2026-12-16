@@ -1020,19 +1020,15 @@ function changeText(change: number | null) {
 function marketTime(at: number) {
   return <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString()}</time>
 }
-function portfolioPriceProviderLabel(provider: 'alchemy' | 'lifi' | 'Jupiter') {
-  return provider === 'lifi' ? 'LI.FI' : provider === 'alchemy' ? 'Alchemy' : provider
-}
 function MarketPriceDetails({ coin }: { coin: Market }) {
-  return <details className="market-price-evidence"><summary aria-label={`${coin.name} USD price sources`}>
+  const latestObservation = coin.sources.reduce<number | null>((latest, source) =>
+    source.observedAt === null ? latest : latest === null ? source.observedAt : Math.max(latest, source.observedAt), null)
+  return <details className="market-price-evidence"><summary aria-label={`${coin.name} USD price details`}>
     <b>{marketPriceText(coin)}</b><small>{marketStatusLabel(coin.status)}</small>
   </summary><div>
-    {coin.sources.map(source => <p key={source.provider}><b>{source.provider} · {source.product}</b><br />
-      {source.priceUsd !== null && source.observedAt !== null && <>{formatUsdPrice(source.priceUsd)} · {marketTime(source.observedAt)} · </>}
-      {!source.available ? 'Read unavailable' : source.priceUsd === null || source.observedAt === null ? 'Incomplete quote' : freshMarketTime(source.observedAt) ? 'Current' : 'Outside freshness window'}
-    </p>)}
-    {coin.status === 'divergent' && <p>Current USD prices differ by more than 5%.</p>}
-    {coin.statsAt !== null && <p>CoinGecko market data · {marketTime(coin.statsAt)}<br />Market cap {coin.marketCap === null ? '—' : money(coin.marketCap, 0)} · 24h volume {coin.volume === null ? '—' : money(coin.volume, 0)}</p>}
+    {latestObservation !== null && <p>Price updated · {marketTime(latestObservation)}</p>}
+    {coin.status === 'divergent' && <p>Market quotes differ by more than 5%. Review the latest price before trading.</p>}
+    {coin.statsAt !== null && <p>Market data updated · {marketTime(coin.statsAt)}<br />Market cap {coin.marketCap === null ? '—' : money(coin.marketCap, 0)} · 24h volume {coin.volume === null ? '—' : money(coin.volume, 0)}</p>}
   </div></details>
 }
 function MarketTicker({ prices, state, refresh }: { prices: Market[]; state: string; refresh: () => void }) {
@@ -1291,16 +1287,15 @@ function Overview({ prices, priceState, connectedWallets, onNavigate, onOpenWall
                 <span className="portfolio-token-name"><b dir="auto">{token.name ?? token.symbol ?? `${token.contract.slice(0, 6)}…${token.contract.slice(-5)}`}</b>
                   {token.symbol && token.name && <span className="portfolio-token-symbol">{token.symbol}</span>}
                   {officialAsset && <span className="portfolio-official-badge" title={`Official ${officialAsset.authority} ${officialAsset.symbol} address`} aria-label={`Official ${officialAsset.authority} ${officialAsset.symbol}`}><ShieldCheck size={13} aria-hidden="true" />Official</span>}
-                </span><small>{token.network === 'solana-mainnet' ? `Solana · ${token.source}` : `${portfolioNetworkLabel(token.network)} · ERC-20`}</small>
+                </span><small>{token.network === 'solana-mainnet' ? 'Solana' : portfolioNetworkLabel(token.network)}</small>
               </span></span>
-                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? `${token.raw} raw units` : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is stale' : token.amount === null ? 'Decimals unavailable' : token.scaledUnits ? 'Unscaled quantity' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? `${portfolioPriceProviderLabel(token.marketPrice.provider)} price is stale` : token.marketPrice ? 'Value unavailable' : 'Price unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
-              <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}{token.decimals !== null && <><dt>Decimals</dt><dd>{token.decimals}</dd></>}
+                <span className="portfolio-quantity"><b dir="ltr">{token.amount === null ? '—' : `${token.amount}${token.symbol ? ` ${token.symbol}` : ''}`}</b><small>{token.usd !== null ? formatUsdPrice(token.usd) : !token.fresh ? 'Balance is out of date' : token.amount === null ? 'Amount unavailable' : token.marketPrice && !freshPortfolioObservation(token.marketPrice.observedAt) ? 'Price is out of date' : 'Value unavailable'}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <dl>{token.name && <><dt>Name</dt><dd dir="auto">{token.name}</dd></>}{token.symbol && <><dt>Symbol</dt><dd>{token.symbol}</dd></>}
                 {officialAsset && <><dt>Official asset</dt><dd>{officialAsset.authority} · {officialAsset.symbol}</dd></>}
                 <dt>Wallet</dt><dd dir="ltr">{token.owner}</dd><dt>{token.network === 'solana-mainnet' ? 'Mint' : 'Contract'}</dt><dd dir="ltr">{token.contract}</dd>
                 {token.streamflow && <><dt>Stream amount</dt><dd>Unclaimed amount in active recipient streams. It may include tokens already unlocked for claiming, and is not spendable until withdrawn.</dd><dt>Stream contracts</dt><dd>{token.streamIds?.map(id => <a key={id} href={`https://app.streamflow.finance/contract/solana/mainnet/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">{id}</a>)}</dd></>}
-                {token.scaledUnits && token.amount !== null && <><dt>Quantity</dt><dd>Base units adjusted for decimals. Display multiplier unavailable for valuation.</dd></>}
-                <dt>{token.source === 'Blockscout' ? 'Index head' : 'Balance source'}</dt><dd>{token.streamflow ? 'Streamflow API · active recipient streams' : token.source} · <time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
-                {token.marketPrice && <><dt>USD per token</dt><dd>{portfolioPriceProviderLabel(token.marketPrice.provider)} · {formatUsdPrice(token.marketPrice.priceUsd)} · Read <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
+                <dt>Balance updated</dt><dd><time dateTime={new Date(token.observedAt).toISOString()}>{new Date(token.observedAt).toLocaleString()}</time></dd>
+                {token.marketPrice && <><dt>USD per token</dt><dd>{formatUsdPrice(token.marketPrice.priceUsd)} · Updated <time dateTime={new Date(token.marketPrice.observedAt).toISOString()}>{new Date(token.marketPrice.observedAt).toLocaleString()}</time></dd></>}
               </dl>
             </details>
             })}
@@ -1345,7 +1340,7 @@ function Markets({ prices, state, refresh, marketWatchlist, onOpenRoutedSwap }: 
       })}
       {state !== 'live' && <div className="table-empty" role="status"><b>{state === 'loading' ? 'Updating market data' : 'No usable USD prices'}</b><button className="button-secondary" onClick={refresh}><RefreshCw size={14} /> Refresh prices</button></div>}
       {state !== 'loading' && !visible.length && <div className="table-empty" role="status">{mode === 'Watchlist' ? 'Star an asset to keep it here.' : 'No assets match this search.'}</div>}
-    </div><div className="table-foot"><span>24h change, volume, cap and 7d history from CoinGecko.</span><span>Open a USD price for its sources and times.</span></div>
+    </div><div className="table-foot"><span>Market prices, changes and history are estimates.</span><span>Open a USD price to see its update time.</span></div>
   </section></>
 }
 
@@ -2014,7 +2009,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 function Alpha({ prices, state, onNavigate }: { prices: Market[]; state: string; onNavigate: (s: Section) => void }) {
   const movers = prices.filter((coin): coin is Market & { change: number } => freshMarketTime(coin.statsAt) && coin.change !== null).sort((a,b) => Math.abs(b.change) - Math.abs(a.change)).slice(0,3)
   const lead = movers[0]
-  return <div className="alpha-page"><section className="alpha-hero"><div className="alpha-text"><span className="alpha-badge"><Sparkles size={14} /> MARKET PULSE</span><h2>Follow the current.<br /><em>Keep your course.</em></h2><p>Use market movement as a starting point for research. Every signal is a snapshot, not a prediction.</p><button className="button-bright" onClick={() => onNavigate('markets')}>Explore markets <ArrowRight size={16} /></button></div><div className="alpha-visual">{lead ? <div className="alpha-live-card"><div className="alpha-live-head"><span><img src={lead.image} alt="" /><span><small>LARGEST 24H MOVE</small><b>{lead.name} <i>{lead.symbol}</i></b></span></span><span className={`alpha-live-state ${lead.change >= 0 ? 'positive' : 'negative'}`}>{lead.change >= 0 ? '+' : ''}{lead.change.toFixed(2)}%</span></div><div className="alpha-live-price">{marketPriceText(lead)} <small>{marketStatusLabel(lead.status)}</small></div><div className="alpha-live-chart"><Sparkline data={lead.sparkline} positive={lead.change >= 0} large /></div><div className="alpha-live-foot"><span>7-day price history</span><span>CoinGecko · USD</span></div></div> : <div className="alpha-live-empty"><Activity size={22} /><b>{state === 'loading' ? 'Reading the live market' : 'Market data is unavailable'}</b><span>{state === 'loading' ? 'The chart appears when the provider responds.' : 'Refresh the market feed to try again.'}</span></div>}</div></section><div className="alpha-metrics"><div><span>ASSETS TRACKED</span><b>{state === 'live' ? String(prices.length).padStart(2, '0') : '—'}</b></div><div><span>24H CHANGE SOURCE</span><b>{state === 'live' ? 'COINGECKO' : 'UNAVAILABLE'}</b></div><div><span>MOVE WINDOW</span><b>24 HOURS</b></div></div><section className="alpha-movers card-surface"><div className="section-card-heading"><div><span className="small-label">NOTABLE MOVEMENT</span><h2>Where attention is gathering.</h2></div><span className="muted-caption">Largest absolute changes · 24h</span></div>{movers.length ? movers.map((coin, index) => <div className="mover-row" key={coin.id}><span className="mover-index">0{index + 1}</span><img src={coin.image} alt="" /><b>{coin.name}</b><span className="mover-chart"><Sparkline data={coin.sparkline} positive={coin.change >= 0} /></span><b className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</b></div>) : <div className="table-empty">Live data is unavailable right now.</div>}</section></div>
+  return <div className="alpha-page"><section className="alpha-hero"><div className="alpha-text"><span className="alpha-badge"><Sparkles size={14} /> MARKET PULSE</span><h2>Follow the current.<br /><em>Keep your course.</em></h2><p>Use market movement as a starting point for research. Every signal is a snapshot, not a prediction.</p><button className="button-bright" onClick={() => onNavigate('markets')}>Explore markets <ArrowRight size={16} /></button></div><div className="alpha-visual">{lead ? <div className="alpha-live-card"><div className="alpha-live-head"><span><img src={lead.image} alt="" /><span><small>LARGEST 24H MOVE</small><b>{lead.name} <i>{lead.symbol}</i></b></span></span><span className={`alpha-live-state ${lead.change >= 0 ? 'positive' : 'negative'}`}>{lead.change >= 0 ? '+' : ''}{lead.change.toFixed(2)}%</span></div><div className="alpha-live-price">{marketPriceText(lead)} <small>{marketStatusLabel(lead.status)}</small></div><div className="alpha-live-chart"><Sparkline data={lead.sparkline} positive={lead.change >= 0} large /></div><div className="alpha-live-foot"><span>7-day price history</span><span>USD market data</span></div></div> : <div className="alpha-live-empty"><Activity size={22} /><b>{state === 'loading' ? 'Reading the live market' : 'Market data is unavailable'}</b><span>{state === 'loading' ? 'The chart appears when market data is available.' : 'Refresh prices to try again.'}</span></div>}</div></section><div className="alpha-metrics"><div><span>ASSETS TRACKED</span><b>{state === 'live' ? String(prices.length).padStart(2, '0') : '—'}</b></div><div><span>24H CHANGE</span><b>{state === 'live' ? 'AVAILABLE' : 'UNAVAILABLE'}</b></div><div><span>MOVE WINDOW</span><b>24 HOURS</b></div></div><section className="alpha-movers card-surface"><div className="section-card-heading"><div><span className="small-label">NOTABLE MOVEMENT</span><h2>Where attention is gathering.</h2></div><span className="muted-caption">Largest absolute changes · 24h</span></div>{movers.length ? movers.map((coin, index) => <div className="mover-row" key={coin.id}><span className="mover-index">0{index + 1}</span><img src={coin.image} alt="" /><b>{coin.name}</b><span className="mover-chart"><Sparkline data={coin.sparkline} positive={coin.change >= 0} /></span><b className={coin.change >= 0 ? 'positive' : 'negative'}>{coin.change >= 0 ? '+' : ''}{coin.change.toFixed(2)}%</b></div>) : <div className="table-empty">Live data is unavailable right now.</div>}</section></div>
 }
 
 function Exchange({ services, totals, state, query, setQuery, category, setCategory, refresh, onOpenPayments, onOpenWallets, connectedWallets, accountScope }: {
@@ -2642,7 +2637,7 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
     let message = questionPrefix + prompt
     if (!question) {
       const hints = marketChangeHints(prices)
-      const marketContext = `\nCoinGecko 24h USD changes: ${hints}`
+      const marketContext = `\n24h USD market changes: ${hints}`
       if (hints && message.length + marketContext.length <= 1200) message = `${policyContext}${marketContext}\nUser question: ${prompt}`
     }
     try {

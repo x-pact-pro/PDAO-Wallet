@@ -1084,20 +1084,20 @@ export async function readPortfolioTokens(
       enrichEvmMarketPrices(evm.holdings, getToken, attempted, signal),
     ])
     const notes: string[] = []
-    if (solanaInventory.authorizationRequired) notes.push('Sign in to load complete Solana token balances and metadata.')
-    else if (solanaInventory.failed) notes.push(`Solana token reads were incomplete for ${solanaInventory.failed} ${solanaInventory.failed === 1 ? 'address' : 'addresses'}.`)
-    if (streamflow.failed) notes.push(`Streamflow balances were incomplete for ${streamflow.failed} ${streamflow.failed === 1 ? 'address' : 'addresses'}.`)
-    if (streamMintMetadataFailed) notes.push('Some Streamflow token decimals could not be verified on Solana Mainnet.')
-    if (solanaPricingUnavailable) notes.push(`Jupiter did not return current prices for ${solanaPricingUnavailable} Solana token${solanaPricingUnavailable === 1 ? '' : 's'}; their balances remain visible.`)
-    if (evmPricingFailures) notes.push(`LI.FI prices were unavailable for ${evmPricingFailures} EVM token batch${evmPricingFailures === 1 ? '' : 'es'}.`)
+    if (solanaInventory.authorizationRequired) notes.push('Sign in to load all Solana token balances and details.')
+    else if (solanaInventory.failed) notes.push('Some Solana token balances could not be loaded. Refresh and try again.')
+    if (streamflow.failed) notes.push('Some streamed Solana balances could not be loaded. Refresh and try again.')
+    if (streamMintMetadataFailed) notes.push('Some Solana token details could not be loaded.')
+    if (solanaPricingUnavailable) notes.push('Current prices are unavailable for some Solana tokens. Their balances are still shown.')
+    if (evmPricingFailures) notes.push('Current prices are unavailable for some tokens on other networks. Their balances are still shown.')
     if (evm.failed) {
       if (getToken) {
-        notes.push(`Some EVM token reads or token metadata were incomplete across ${evm.failed} network/account checks.`)
+        notes.push('Some token balances or details could not be loaded on all selected networks. Refresh and try again.')
       } else {
         const fallback = evm.fallbackReads
-          ? `Circle USDC was checked on-chain for ${evm.fallbackReads} of ${evm.failed}.`
-          : 'The USDC fallback was unavailable.'
-        notes.push(`Ethereum token indexing was incomplete for ${evm.failed} ${evm.failed === 1 ? 'address' : 'addresses'}. ${fallback}`)
+          ? `The USDC balance was checked directly for ${evm.fallbackReads} of ${evm.failed} wallet addresses.`
+          : 'The USDC balance could not be checked.'
+        notes.push(`Some Ethereum token balances could not be loaded. ${fallback}`)
       }
     }
     const label = solanaInventory.nextPages?.size
