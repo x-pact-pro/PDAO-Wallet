@@ -991,8 +991,8 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Get started</h1>
-        <p>Choose how to access your wallet.</p>
+        <h1 id="wallet-entry-title">Access your wallet</h1>
+        <p>Connect a wallet, sign in, or create a new one.</p>
         <div className="pdao-entry-security"><ShieldCheck size={16} /><span>Check the network, recipient, and amount before approving.</span></div>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect existing wallet <ArrowRight size={16} /></button>
@@ -1004,20 +1004,8 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <button className="pdao-entry-guest" type="button" onClick={onEnter}>Continue without signing in <ArrowRight size={14} /></button>
         </div>
       </div>
-      <div className="pdao-entry-visual" aria-hidden="true">
-        <div className="pdao-entry-glass-plane plane-back" />
-        <div className="pdao-entry-glass-plane plane-front" />
-        <div className="pdao-entry-orbit orbit-horizontal" />
-        <div className="pdao-entry-orbit orbit-vertical" />
-        <div className="pdao-entry-core">
-          <div className="pdao-entry-core-label">YOUR WALLET</div>
-          <SpatialTesseract />
-          <div className="pdao-entry-core-caption">PDAO <i /> WALLET</div>
-        </div>
-      </div>
     </section>
     <footer className="pdao-entry-footer">
-      <span><b>PDAO WALLET</b></span>
       <span><a href="#help?privacy" onClick={event => { event.preventDefault(); onOpenHelp('privacy') }}>Privacy</a><a href="#help?terms" onClick={event => { event.preventDefault(); onOpenHelp('terms') }}>Terms</a></span>
     </footer>
   </main>
