@@ -175,10 +175,10 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     let active = true
     void loadLifiEvmChains()
       .then(result => { if (active) { setChains(result); setChainError('') } })
-      .catch(reason => { if (active) setChainError(reason instanceof Error ? reason.message : 'Could not load supported EVM networks.') })
+      .catch(() => { if (active) setChainError('Could not load the supported networks. Try again shortly.') })
     void import('./lib/walletVault').then(module => module.listWallets())
       .then(result => { if (active) setWalletRecords(result) })
-      .catch(() => { if (active) setError('Local EVM wallets could not be loaded.') })
+      .catch(() => { if (active) setError('Local wallets could not be loaded.') })
     return () => { active = false }
   }, [])
 
@@ -285,7 +285,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
 
   async function prepare() {
     if (!selected || !fromChain || !toChain || !fromToken || !toToken || !fromAmount) {
-      throw new Error('Select a wallet, networks, verified tokens and a valid amount.')
+      throw new Error('Select a wallet and both tokens, then enter an amount greater than zero.')
     }
     if (fromChainId === toChainId && fromToken.address.toLowerCase() === toToken.address.toLowerCase()) {
       throw new Error('Choose a different output token or network.')
@@ -383,7 +383,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
       return
     }
     if (!fromChain || !toChain || !fromToken || !toToken || !fromAmount) {
-      setError('Choose both networks and verified tokens, then enter an amount greater than zero.')
+      setError('Choose both networks and tokens marked “Listed”, then enter an amount greater than zero.')
       return
     }
     if (!walletIsOnSource) {
@@ -712,7 +712,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
       {executionPending ? 'Resolve previous route first' : busy ? 'Checking route…'
         : authLoading ? 'Checking sign-in…'
           : !isAuthenticated ? 'Sign in to review route'
-          : !selected ? 'Connect EVM wallet'
+          : !selected ? 'Connect wallet'
             : !fromChain || !toChain ? (chainError || 'Loading supported networks…')
             : !fromToken || !toToken ? 'Choose listed tokens'
                 : !fromAmount ? 'Enter amount to review'
@@ -740,7 +740,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         <dt>Minimum receive</dt><dd>{humanAmount(quote.estimate.toAmountMin, toToken)} {toToken.symbol}</dd>
         <dt>Route</dt><dd>{quote.tool}</dd>
         <dt>Maximum network fee</dt><dd>{sourceGasFee || '—'} {fromChain?.nativeToken.symbol}</dd>
-        <dt>Estimated network fees</dt><dd>{quote.estimate.gasCosts?.map(cost => `${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'See maximum source gas'}</dd>
+        <dt>Estimated network fees</dt><dd>{quote.estimate.gasCosts?.map(cost => `${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'See maximum network fee'}</dd>
         <dt>Service fees</dt><dd>{quote.estimate.feeCosts?.map(cost => `${cost.name}: ${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'None listed'}</dd>
       </dl>
       {fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase() && <p>Token approval is limited to the quoted amount and spender.</p>}
