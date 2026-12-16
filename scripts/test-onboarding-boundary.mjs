@@ -32,13 +32,13 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'Your crypto, under your control.',
-  'Manage supported assets and connect to Web3 apps from one self-custody wallet.',
+  'Get started',
+  'Choose how to access your wallet: create one, import one, connect an existing wallet, or continue without signing in.',
 ]) {
   if (!customerWelcome.includes(message)) throw new Error(`Missing customer-facing wallet-entry copy: ${message}`)
 }
-if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet|A better home for your crypto|A simpler way to manage crypto|Your wallet\. Your call\.|Your crypto, on your terms\.|make swaps/.test(customerWelcome)) {
-  throw new Error('Retired wallet-entry copy must not return to the customer welcome screen')
+if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet|A better home for your crypto|A simpler way to manage crypto|Your wallet\. Your call\.|Your crypto, on your terms\.|Your crypto, under your control\.|self-custody|make swaps/.test(customerWelcome)) {
+  throw new Error('Promotional or technical wallet-entry copy must not return to the customer welcome screen')
 }
 if (customerWelcome.includes('pdao-entry-security')) {
   throw new Error('The wallet-entry screen must keep its safety detail concise')
