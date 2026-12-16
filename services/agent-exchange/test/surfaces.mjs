@@ -62,6 +62,15 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.equal(autopilotStatus.statusCode, 200);
   assert.doesNotMatch(autopilotStatus.body, /MongoDB|mongodb|Auth0|Descope|LRPC/i);
   assert.match(autopilotStatus.body, /Autopilot is not available right now/);
+  const autopilotPayload = JSON.parse(autopilotStatus.body);
+  assert.equal(typeof autopilotPayload.enabled, "boolean");
+  assert.equal(typeof autopilotPayload.configured, "boolean");
+  assert.equal(typeof autopilotPayload.storage_available, "boolean");
+  assert.ok(Array.isArray(autopilotPayload.blockers));
+  assert.equal(autopilotPayload.enabled, autopilotPayload.configured && autopilotPayload.storage_available);
+  if (!autopilotPayload.enabled) assert.ok(autopilotPayload.blockers.length > 0);
+  for (const internalField of ["custody", "storage", "policy_limits", "policy_requires_explicit_network_asset_recipient_allowlists", "reusable_x402_credentials"])
+    assert.equal(Object.hasOwn(autopilotPayload, internalField), false, `Autopilot status must not expose ${internalField}`);
   const privatePayStatus = await request("/api/privatepay/status");
   assert.equal(privatePayStatus.statusCode, 200);
   assert.doesNotMatch(privatePayStatus.body, /MongoDB|mongodb/i);
