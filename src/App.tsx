@@ -991,8 +991,8 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Get started</h1>
-        <p>Choose how to access your wallet.</p>
+        <h1 id="wallet-entry-title">Access your wallet</h1>
+        <p>Sign in or choose a wallet action.</p>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
@@ -2389,18 +2389,18 @@ function WalletConnections({ accountScope, walletRecords, standardWallets, evmPr
       <p className="wallet-provider-context" role="status">No compatible Solana wallet was detected. Install a supported wallet in this browser profile, then scan again.</p>}
     {!nativeAndroid && mobileWalletSetupError && <p className="wallet-provider-error" role="alert" dir="auto">{mobileWalletSetupError}</p>}
     {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject) &&
-      <Suspense fallback={<p role="status">Loading WalletConnect…</p>}>
+      <Suspense fallback={<p role="status">Loading app connections…</p>}>
         <WalletConnectSigning key={`${accountScope}:${walletConnectProject}`} accountScope={accountScope} projectId={walletConnectProject} walletRecords={walletRecords} onSession={onRemoteSession} />
       </Suspense>}
     <div className={nativeAndroid ? 'wallet-provider-group native-wallet-import' : undefined}>
-      {nativeAndroid && <div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain" aria-hidden="true"><Link2 size={16} /></span><div><b>Import a public address</b><small>WalletConnect</small></div></div>}
+      {nativeAndroid && <div className="wallet-provider-title"><span className="wallet-chain-icon evm-chain" aria-hidden="true"><Link2 size={16} /></span><div><b>Import a public address</b></div></div>}
       {walletConnectProject && /^[a-f0-9]{32}$/i.test(walletConnectProject)
-        ? <Suspense fallback={<p className="wallet-provider-context" role="status">Loading WalletConnect import…</p>}>
+        ? <Suspense fallback={<p className="wallet-provider-context" role="status">Loading public address import…</p>}>
           <WalletConnectAccountImport key={`${accountScope}:${walletConnectProject}`} projectId={walletConnectProject} accountScope={accountScope} onToast={onToast} scanVersion={scanVersion} />
         </Suspense>
         : <p className="wallet-provider-context">{nativeAndroid
-          ? 'WalletConnect address import isn’t configured for this release. Use “Watch a public address” under Import and watch.'
-          : 'WalletConnect import is unavailable in this deployment. You can still watch a public address.'}</p>}
+          ? 'Public address import is unavailable in this version. Use “Watch a public address” under Import and watch.'
+          : 'Public address import is unavailable right now. You can still watch a public address.'}</p>}
     </div>
     {window.PDAO_CONFIG.web3auth.enabled && <>
     <div className="wallet-embedded-option"><div><b>PDAO embedded wallet</b><small>Create or connect a separate wallet. This is independent from signing in to your account.</small></div><button className="button-secondary" onClick={onConnectEmbedded} disabled={embeddedAttempt?.state === 'pending'} aria-describedby={embeddedAttempt?.state === 'failed' ? 'embedded-wallet-error' : undefined}>{embeddedAttempt?.state === 'pending' ? 'Connecting…' : 'Create or connect'}</button></div>

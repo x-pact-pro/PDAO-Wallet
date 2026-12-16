@@ -88,13 +88,13 @@ function buildNamespace(
     if (scopeChains.some(chains => !chains.length)) throw new Error('This app must name the network before PDAO can approve access.')
     const chains = [...new Set(scopeChains.flat())]
     const unsupportedChain = chains.find(chain => !(PDAO_WALLETKIT_CHAINS.eip155 as readonly string[]).includes(chain))
-    if (unsupportedChain) throw new Error(`This app requested an unsupported network (${unsupportedChain}).`)
+    if (unsupportedChain) throw new Error('This app requested a network that this wallet cannot use.')
     const methods = [...new Set(scopes.flatMap(scope => scope.methods))]
     const unsupportedMethod = methods.find(method => !evmMethods.has(method))
-    if (unsupportedMethod) throw new Error(`This app requires an unsupported wallet action (${unsupportedMethod}).`)
+    if (unsupportedMethod) throw new Error('This app requested an action that this wallet cannot support.')
     const events = [...new Set(scopes.flatMap(scope => scope.events))]
     const unsupportedEvent = events.find(event => !evmEvents.has(event))
-    if (unsupportedEvent) throw new Error(`This app requires an unsupported connection event (${unsupportedEvent}).`)
+    if (unsupportedEvent) throw new Error('This app requested a connection update that this wallet cannot support.')
     const overbroadMethods = chains.flatMap(chain => methods.filter(method =>
       !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.methods.includes(method)),
     ))
@@ -119,13 +119,13 @@ function buildNamespace(
   if (scopeChains.some(chains => !chains.length)) throw new Error('This app must name the Solana network before PDAO can approve access.')
   const chains = [...new Set(scopeChains.flat())]
   const unsupportedChain = chains.find(chain => chain !== PDAO_WALLETKIT_CHAINS.solana)
-  if (unsupportedChain) throw new Error(`This app requested an unsupported Solana network (${unsupportedChain}).`)
+  if (unsupportedChain) throw new Error('This app requested a Solana network that this wallet cannot use.')
   const methods = [...new Set(scopes.flatMap(scope => scope.methods))]
   const unsupportedMethod = methods.find(method => !solanaMethods.has(method))
-  if (unsupportedMethod) throw new Error(`This app requires an unsupported Solana action (${unsupportedMethod}).`)
+  if (unsupportedMethod) throw new Error('This app requested a Solana action that this wallet cannot support.')
   const events = [...new Set(scopes.flatMap(scope => scope.events))]
   const unsupportedEvent = events.find(event => !solanaEvents.has(event))
-  if (unsupportedEvent) throw new Error(`This app requires an unsupported Solana event (${unsupportedEvent}).`)
+  if (unsupportedEvent) throw new Error('This app requested a Solana connection update that this wallet cannot support.')
   const overbroadMethods = chains.flatMap(chain => methods.filter(method =>
     !scopes.some((scope, index) => scopeChains[index].includes(chain) && scope.methods.includes(method)),
   ))
@@ -150,7 +150,7 @@ export function buildPdaoWalletKitNamespaces(
     .map(([key, value]) => requestedScope(key, value, true))
   const requiredByNamespace = new Map<'eip155' | 'solana', ReturnType<typeof requestedScope>[]>()
   for (const scope of required) {
-    if (!scope.namespace) throw new Error(`This app requires an unsupported wallet network (${scope.key}).`)
+    if (!scope.namespace) throw new Error('This app requested a network that this wallet cannot use.')
     const group = requiredByNamespace.get(scope.namespace) ?? []
     group.push(scope)
     requiredByNamespace.set(scope.namespace, group)
@@ -183,7 +183,7 @@ export function walletKitRequestDetails(request: unknown): { method: string; par
     throw new Error('This app sent an invalid wallet request.')
   }
   if (![...evmMethods, ...solanaMethods].includes(value.method)) {
-    throw new Error(`This wallet does not support this app action (${value.method}).`)
+    throw new Error('This wallet does not support one of the actions requested by this app.')
   }
   return { method: value.method, params: value.params }
 }
