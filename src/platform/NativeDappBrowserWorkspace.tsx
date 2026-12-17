@@ -13,7 +13,7 @@ import {
   isWalletSessionUnlocked, listWallets, signNativeEvmMessage, signNativeEvmTransaction,
   signNativeEvmTypedData, signPreparedSolanaTransaction, signSolanaMessage, type PreparedSolanaTransaction, type WalletRecord,
 } from '../lib/walletVault'
-import { inspectSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
 import { inspectEvmDappCall } from './evmDappTransaction'
 import { inspectEvmTypedDataRequest } from './evmTypedDataReview'
 import { nativeDappBrowser, nativeDappEvmNetworks, nativeDappNetworkFromChainId, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
@@ -353,6 +353,9 @@ export function NativeDappBrowserWorkspace() {
         version: solanaReview.version === 0 ? 'v0' : 'legacy',
         requiredSigners: solanaReview.requiredSigners,
       }
+      setNotice('Checking this transaction with Solana before asking for a signature…')
+      await simulateSolanaDappTransaction(payload.transaction, solanaConnection)
+      isLiveRequest(item.id, pendingIds)
       const signed = await signPreparedSolanaTransaction(selectedSolanaWallet, passphrase || undefined, prepared, selectedSolanaWallet.solanaAddress)
       isLiveRequest(item.id, pendingIds)
       if (item.method === 'pdao_solana_sign_transaction') {

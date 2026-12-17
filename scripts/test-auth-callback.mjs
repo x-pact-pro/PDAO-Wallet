@@ -60,8 +60,12 @@ assert.deepEqual(firefoxManifest.content_scripts, [{
 assert.ok(firefoxManifest.host_permissions.includes('https://pdaowallet.com/*'))
 assert.ok(!firefoxManifest.host_permissions.some(origin => /api\.(?:exchange\.coinbase|kraken)\.com/.test(origin)),
   'Firefox must not request unused direct Coinbase or Kraken API access')
-assert.match(firefoxRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
-assert.match(firefoxRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.com/)
+assert.match(firefoxRegistration, /'https:\/\/pdaowallet\.com'/)
+const retiredRegistration = firefoxRegistration.split('const retired = {')[1] ?? ''
+const activeRegistration = firefoxRegistration.split('const retired = {')[0] ?? ''
+assert.match(retiredRegistration, /https:\/\/main\.d1yr54h1b2l04l\.amplifyapp\.com/)
+assert.match(retiredRegistration, /https:\/\/main\.d2iwf2bo6lci0r\.amplifyapp\.com/)
+assert.doesNotMatch(activeRegistration, /amplifyapp\.com/)
 assert.match(firefoxRegistration, /createHash\('sha1'\)\.update\(firefoxId\)\.digest\('hex'\)/)
 assert.match(firefoxRegistration, /firefoxRedirect\}\/callback/)
 assert.match(firefoxRegistration, /allowed_logout_urls:[\s\S]*firefoxRedirect/)
@@ -167,21 +171,38 @@ const originAdditions = {
   allowed_logout_urls: ['https://pdaowallet.com/', 'https://chrome-extension.example/'],
 }
 const retiredOrigins = {
-  callbacks: ['https://wallet.privatedao.org/auth/callback', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback'],
-  web_origins: ['https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
-  allowed_origins: ['https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
-  allowed_logout_urls: ['https://wallet.privatedao.org/', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/'],
+  callbacks: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/auth/callback',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com/auth/callback',
+    'https://wallet.privatedao.org/auth/callback', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
+  ],
+  web_origins: ['https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com', 'https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
+  allowed_origins: ['https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com', 'https://wallet.privatedao.org', 'https://x-pact-pro.github.io'],
+  allowed_logout_urls: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/', 'https://main.d2iwf2bo6lci0r.amplifyapp.com/',
+    'https://wallet.privatedao.org/', 'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
+  ],
 }
 const existingOrigins = {
   callbacks: [
     'http://localhost:5173/auth/callback',
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/auth/callback',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com/auth/callback',
     'https://wallet.privatedao.org/auth/callback',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
   ],
-  web_origins: ['https://x-pact-pro.github.io', 'https://wallet.privatedao.org'],
-  allowed_origins: ['https://wallet.privatedao.org', 'https://agent.privatedao.org'],
+  web_origins: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+    'https://x-pact-pro.github.io', 'https://wallet.privatedao.org',
+  ],
+  allowed_origins: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+    'https://wallet.privatedao.org', 'https://agent.privatedao.org',
+  ],
   allowed_logout_urls: [
     'http://localhost:5173/',
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com/',
     'https://wallet.privatedao.org/',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
   ],

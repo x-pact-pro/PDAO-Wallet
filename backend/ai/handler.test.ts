@@ -1164,12 +1164,10 @@ describe('Ask PDAO provider request contract (fixture transport)', () => {
     expect((await handler(noSource)).statusCode).toBe(403)
     expect(bedrockCalls).toHaveLength(0)
   })
-  it('allows only the exact wallet production and Amplify origins', async () => {
+  it('allows only the exact wallet production origins', async () => {
     const { handler, bedrockCalls } = testRuntime()
     for (const [index, origin] of [
       'https://wallet.privatedao.org',
-      'https://main.d1yr54h1b2l04l.amplifyapp.com',
-      'https://main.d2iwf2bo6lci0r.amplifyapp.com',
       'https://localhost',
     ].entries()) {
       const request = askEvent(`203.0.113.${22 + index}`)
@@ -1179,7 +1177,7 @@ describe('Ask PDAO provider request contract (fixture transport)', () => {
     const request = askEvent('203.0.113.27')
     request.headers.origin = 'https://attacker.example'
     expect((await handler(request)).statusCode).toBe(403)
-    expect(bedrockCalls).toHaveLength(4)
+    expect(bedrockCalls).toHaveLength(2)
   })
   it('enforces three public questions per IP per minute with an atomic quota', async () => {
     const { handler, bedrockCalls } = testRuntime()

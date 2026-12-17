@@ -1,4 +1,4 @@
-import { Keypair, PublicKey, TransactionMessage, VersionedTransaction, type SendOptions, type VersionedTransactionResponse } from '@solana/web3.js'
+import { Keypair, PublicKey, TransactionMessage, VersionedTransaction, type Connection, type SendOptions, type VersionedTransactionResponse } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { describe, expect, it, vi } from 'vitest'
 import { executeJupiterSwap, withJupiterExecutionLock } from './jupiterExecution'
@@ -35,9 +35,13 @@ async function fixture(lifetime = 33, lastValidBlockHeight = '120') {
   }
   const receipt = { signature, blockhash, lastValidBlockHeight: order.lastValidBlockHeight, messageHash: inspection.messageHash,
     priceReview: describeJupiterPriceReview(order) }
+  const simulationResponse = (err: unknown) => ({
+    context: { slot: 1 }, value: { err, logs: [], accounts: null, unitsConsumed: 1000, returnData: null },
+  }) as unknown as Awaited<ReturnType<Connection['simulateTransaction']>>
   return {
     order, inspection, signedTransaction, receipt, storage,
     connection: {
+      simulateTransaction: vi.fn(async () => simulationResponse(null)),
       getTransaction: vi.fn().mockResolvedValue(null),
       getGenesisHash: vi.fn(async () => new PublicKey('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d').toBase58()),
       getSignatureStatuses: vi.fn(async () => ({ context: { slot: 1n }, value: [null] })),
@@ -85,6 +89,17 @@ describe('Alchemy wallet-signed swap execution', () => {
     await expect(executeJupiterSwap(f)).resolves.toMatchObject({ state: 'accepted' })
     expect(f.connection.sendRawTransaction).toHaveBeenCalledOnce()
     expect(f.sign).toHaveBeenCalledWith({ transactionBase64: f.order.transactionBase64, version: 'v0', requiredSigners: [f.order.payer] })
+  })
+
+  it('does not ask the wallet to sign when a fresh Jupiter simulation fails', async () => {
+    const f = await fixture()
+    f.connection.simulateTransaction.mockImplementationOnce(async () => ({
+      context: { slot: 1 },
+      value: { err: { InstructionError: [0, 'Custom'] }, logs: [], accounts: null, unitsConsumed: 1000, returnData: null },
+    }) as unknown as Awaited<ReturnType<Connection['simulateTransaction']>>)
+    await expect(executeJupiterSwap(f)).rejects.toThrow(/did not request a signature/)
+    expect(f.sign).not.toHaveBeenCalled()
+    expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
   })
 
   it('captures the exact signed price units and preserves old or malformed optional receipt data safely', async () => {

@@ -31,10 +31,11 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
   const origin = typeof window === 'undefined' ? undefined
     : trustedVoiceOrigin(window.PDAO_CONFIG.voice?.origin, window.location.origin, import.meta.env.DEV, nativeUsbQa)
   const policy = props.role === 'bot' ? copyBotVoicePolicy(props.policy ?? {}) : undefined
+  const nativeAndroid = Capacitor.getPlatform() === 'android'
   const availability = directVoiceAvailability({
     origin, authenticated: Boolean(isAuthenticated && user?.sub), authLoading: isLoading,
     signInAvailable: Boolean(props.onSignIn), language, researchActive: props.researchActive, quote,
-    audioAvailable: typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) &&
+    audioAvailable: !nativeAndroid && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof window !== 'undefined' && Boolean(window.AudioContext) &&
       typeof AudioWorkletNode !== 'undefined' && typeof WebSocket !== 'undefined',
   })
@@ -87,6 +88,7 @@ export default function AssistantVoice(props: AssistantVoiceProps) {
     availability.message = policy.planning.status === 'saved'
       ? 'Talk shares your saved planning settings.' : 'Talk shares your unsaved planning draft.'
   }
+  if (nativeAndroid) return null
   return <LiveVoiceControls availability={elsewhere && availability.kind === 'ready'
     ? { kind: 'unavailable', message: 'Finish the other voice session before starting Talk.' } : availability}
     snapshot={snapshot} language={language} captions={captions} disabled={props.disabled} quoteShared={Boolean(quote)}

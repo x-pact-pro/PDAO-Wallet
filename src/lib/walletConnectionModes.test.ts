@@ -163,7 +163,7 @@ it('does not request persistent website access for Chrome browser-wallet discove
   const manifest = JSON.parse(readFileSync(new URL('../../platforms/chrome/manifest.json', import.meta.url), 'utf8'))
   expect(manifest.host_permissions ?? []).toEqual([])
   expect(manifest.optional_host_permissions).not.toContain('https://pdaowallet.com/*')
-  expect(manifest.optional_host_permissions).not.toContain('https://main.d1yr54h1b2l04l.amplifyapp.com/*')
+  expect(manifest.optional_host_permissions.some((origin: string) => origin.includes('amplifyapp.com'))).toBe(false)
   expect(manifest.optional_host_permissions).toContain('https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*')
 })
 

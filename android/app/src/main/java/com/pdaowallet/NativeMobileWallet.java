@@ -55,7 +55,7 @@ import java.util.concurrent.TimeoutException;
 
 @CapacitorPlugin(name = "NativeMobileWallet")
 public class NativeMobileWallet extends Plugin {
-    private static final String IDENTITY = "https://main.d1yr54h1b2l04l.amplifyapp.com";
+    private static final String IDENTITY = "https://pdaowallet.com";
     private static final String ICON = "icons/pdao-128.png";
     private static final String NAME = "PDAO Wallet";
     private static final String CHAIN = ProtocolContract.CHAIN_SOLANA_MAINNET;

@@ -7,8 +7,7 @@ export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.
 export const COINBASE_FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
 export const COINBASE_FIREFOX_ANDROID_RETURN = 'https://pdaowallet.com/coinbase-import'
 const COINBASE_WEB_RETURNS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
-  'https://wallet.privatedao.org', 'https://main.d1yr54h1b2l04l.amplifyapp.com',
-  'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
+  'https://wallet.privatedao.org'])
 const root = '/v1/exchange/coinbase/authorizations'
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export type AccountImportAttempt = {

@@ -6,16 +6,20 @@ build and explicitly includes `.well-known/assetlinks.json` in its artifacts.
 Neither `package.json` nor the native application is changed by this integration.
 
 The current Android application ID is `com.pdaowallet`. Its MWA identity
-in `NativeMobileWallet.java` is pinned to
-`https://main.d1yr54h1b2l04l.amplifyapp.com`, so the required hosted location is:
+in `NativeMobileWallet.java` uses the project-owned origin `https://pdaowallet.com`,
+so the required hosted location is:
 
 ```text
-https://main.d1yr54h1b2l04l.amplifyapp.com/.well-known/assetlinks.json
+https://pdaowallet.com/.well-known/assetlinks.json
 ```
 
-The owner reported that location returning 404. No production signer fingerprint
-was supplied for this change, and no hosted fix or Phantom verification is
-claimed. Creating a local JSON file does not verify an installed app's identity.
+The hosted file returned HTTP 404 on 2026-12-17. No verified Solana dApp Store
+release-signer fingerprint is available in this workspace. The new identity
+origin therefore still needs a Digital Asset Links statement for the exact
+Solana dApp Store signing certificate before MWA identity verification can be
+considered complete. Do not substitute the Play upload key or a different
+store's signer. Creating a local JSON file does not verify an installed app's
+identity.
 
 ## Explicit release metadata
 
