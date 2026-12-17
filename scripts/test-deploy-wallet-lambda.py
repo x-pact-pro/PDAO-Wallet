@@ -16,6 +16,8 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
     def test_release_role_api_gateway_permissions_are_scoped_to_wallet_routes(self):
         role_template = (MODULE_PATH.parent.parent / "infra/aws/wallet-amplify-release-role.yml").read_text()
         for expected in (
+            "Sid: UpdateWalletDomainAppHeaders",
+            "Action:\n                  - amplify:UpdateApp\n                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r",
             "Sid: CreateWalletHttpApiRoutesForReviewedReleases",
             "Action:\n                  - apigateway:POST\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes",
             "Sid: ReadWalletHttpApiRoutesForCloudFormation",

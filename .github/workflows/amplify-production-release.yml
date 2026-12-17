@@ -93,8 +93,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install AWS SDK
-        run: python -m pip install --disable-pip-version-check "boto3>=1.35,<2"
+      - name: Install AWS SDK and YAML parser
+        run: python -m pip install --disable-pip-version-check "boto3>=1.35,<2" "PyYAML==6.0.3"
 
       - name: Configure Node.js for the wallet backend artifact
         uses: actions/setup-node@v4

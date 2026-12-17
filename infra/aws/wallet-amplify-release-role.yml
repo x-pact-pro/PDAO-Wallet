@@ -66,6 +66,11 @@ Resources:
                 Action:
                   - amplify:GetJob
                 Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/jobs/*
+              - Sid: UpdateWalletDomainAppHeaders
+                Effect: Allow
+                Action:
+                  - amplify:UpdateApp
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r
               - Sid: UploadContentAddressedWalletLambdaArtifacts
                 Effect: Allow
                 Action:

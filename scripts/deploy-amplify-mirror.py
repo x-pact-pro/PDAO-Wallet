@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 import boto3
+import yaml
 
 
 REGION = os.environ.get("AWS_DEFAULT_REGION", "us-east-1")
@@ -22,6 +23,12 @@ SOURCE_APP = "d1yr54h1b2l04l"
 DOMAIN_APP = "d2iwf2bo6lci0r"
 BRANCH = "main"
 DOMAIN_HOSTS = ("https://pdaowallet.com", "https://www.pdaowallet.com")
+HELP_DOCUMENT_PATHS = (
+    "/support.html",
+    "/privacy.html",
+    "/terms.html",
+    "/account-deletion.html",
+)
 POLL_SECONDS = 15
 JOB_TIMEOUT_SECONDS = 30 * 60
 PUBLIC_DISCOVERY_FILES = (
@@ -234,6 +241,80 @@ def verify_public_content(expected_config: str, expected_index: str, expected_di
     raise RuntimeError(f"Public release content verification failed: {last_error}.")
 
 
+def production_custom_headers(config_path: Path = Path("customHttp.yml")) -> tuple[list[dict], str]:
+    document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    headers = document.get("customHeaders") if isinstance(document, dict) else None
+    if not isinstance(headers, list) or not headers:
+        raise RuntimeError("customHttp.yml must contain a non-empty customHeaders list.")
+    for entry in headers:
+        if not isinstance(entry, dict) or not isinstance(entry.get("pattern"), str):
+            raise RuntimeError("Every custom header rule must have a string pattern.")
+        values = entry.get("headers")
+        if not isinstance(values, list) or any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("key"), str)
+            or not isinstance(item.get("value"), str)
+            for item in values
+        ):
+            raise RuntimeError("Every custom header rule must contain key/value header entries.")
+
+    configured = {
+        item["key"].lower(): item["value"]
+        for entry in headers
+        for item in entry["headers"]
+    }
+    if configured.get("x-frame-options", "").upper() != "SAMEORIGIN":
+        raise RuntimeError("Production headers must allow same-origin Help Center frames.")
+    if "frame-ancestors 'self'" not in configured.get("content-security-policy", "").lower():
+        raise RuntimeError("Production CSP must restrict frames to the same origin.")
+
+    return headers, json.dumps(headers, separators=(",", ":"))
+
+
+def apply_production_custom_headers(config_path: Path = Path("customHttp.yml")) -> None:
+    expected_headers, serialized_headers = production_custom_headers(config_path)
+    response = amplify.update_app(appId=DOMAIN_APP, customHeaders=serialized_headers)
+    actual_headers = response.get("app", {}).get("customHeaders")
+    if not isinstance(actual_headers, str):
+        raise RuntimeError("Amplify did not return the domain app's saved custom headers.")
+    try:
+        saved_headers = json.loads(actual_headers)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Amplify returned custom headers in an unexpected format.") from error
+    if saved_headers != expected_headers:
+        raise RuntimeError("Amplify did not save the custom headers from the verified source config.")
+    print("Saved the verified same-origin security headers to the production domain app.")
+
+
+def verify_public_help_headers(commit: str) -> None:
+    last_error = "Help Center security headers have not propagated"
+    for attempt in range(1, 13):
+        for host in DOMAIN_HOSTS:
+            for path in HELP_DOCUMENT_PATHS:
+                try:
+                    request = Request(
+                        f"{host}{path}?release={commit}",
+                        headers={"Cache-Control": "no-cache"},
+                    )
+                    with urlopen(request, timeout=20) as response:
+                        frame_options = response.headers.get("X-Frame-Options", "").strip().lower()
+                        content_security_policy = response.headers.get("Content-Security-Policy", "").lower()
+                    if frame_options != "sameorigin" or "frame-ancestors 'self'" not in content_security_policy:
+                        last_error = f"{host}{path} is still blocking same-origin frames"
+                        break
+                except (URLError, TimeoutError) as error:
+                    last_error = f"{host}{path} returned {type(error).__name__}"
+                    break
+            else:
+                continue
+            break
+        else:
+            print("Verified same-origin framing headers on all four Help Center documents and both production hosts.")
+            return
+        time.sleep(min(10, attempt))
+    raise RuntimeError(f"Public Help Center header verification failed: {last_error}.")
+
+
 def verify_public_config(expected_digest: str, commit: str) -> None:
     last_error = "public config has not propagated"
     for attempt in range(1, 13):
@@ -260,9 +341,11 @@ def verify_public_config(expected_digest: str, commit: str) -> None:
 
 def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str) -> None:
     expected_config, expected_index, expected_discovery = verify_candidate_archive(archive_path, manifest_path, commit)
+    apply_production_custom_headers()
     job_id = deploy_verified_zip(archive_path, reason)
     wait_for_job(DOMAIN_APP, job_id)
     verify_public_content(expected_config, expected_index, expected_discovery, commit)
+    verify_public_help_headers(commit)
 
 
 def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
