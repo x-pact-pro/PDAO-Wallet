@@ -43,15 +43,16 @@ SPEC.loader.exec_module(DEPLOY)
 class AmplifyReleaseProvenanceTests(unittest.TestCase):
     def test_production_headers_are_applied_from_the_verified_source_config(self):
         expected_headers, serialized = DEPLOY.production_custom_headers(Path("customHttp.yml"))
+        self.assertTrue(serialized.lstrip().startswith("customHeaders:"))
         with patch.object(
             DEPLOY.amplify,
             "update_app",
-            return_value={"app": {"customHeaders": serialized}},
+            return_value={"app": {"customHeaders": json.dumps(expected_headers)}},
         ) as update_app:
             DEPLOY.apply_production_custom_headers(Path("customHttp.yml"))
 
         update_app.assert_called_once_with(appId=DEPLOY.DOMAIN_APP, customHeaders=serialized)
-        self.assertEqual(json.loads(serialized), expected_headers)
+        self.assertEqual(DEPLOY.yaml.safe_load(serialized)["customHeaders"], expected_headers)
 
     def test_production_header_apply_rejects_amplify_response_without_saved_settings(self):
         with patch.object(DEPLOY.amplify, "update_app", return_value={"app": {}}):
