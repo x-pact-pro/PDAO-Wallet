@@ -19,24 +19,80 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out the exact production source
+      - name: Check out the trusted release validation code
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          # workflow_run.head_sha is the commit that ran the upstream workflow
+          # definition; the release source SHA is recorded in its immutable
+          # client-release artifact and can differ from this workflow SHA.
+          ref: main
           persist-credentials: false
 
-      - name: Download the verified one-source client release
+      - name: Resolve the exact one-source client artifact
+        id: resolve_release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          run_id = os.environ["RELEASE_RUN_ID"]
+          if not run_id.isdecimal():
+              raise SystemExit("Upstream workflow run ID is invalid.")
+          repository = os.environ["REPOSITORY"]
+          response = subprocess.run(
+              ["gh", "api", f"repos/{repository}/actions/runs/{run_id}/artifacts?per_page=100"],
+              check=True, capture_output=True, text=True,
+          )
+          artifacts = json.loads(response.stdout).get("artifacts", [])
+          prefix = "pdao-client-release-"
+          matches = [artifact for artifact in artifacts
+                     if artifact.get("name", "").startswith(prefix)
+                     and not artifact.get("expired", True)]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one live one-source release artifact in run {run_id}; found {len(matches)}.")
+          name = matches[0]["name"]
+          source_sha = name[len(prefix):]
+          if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+              raise SystemExit("One-source release artifact name does not contain a canonical source SHA.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"artifact_name={name}\n")
+              output.write(f"release_sha={source_sha}\n")
+          print(f"Selected source-bound artifact for {source_sha} from workflow run {run_id}.", file=sys.stderr)
+          PY
+
+      - name: Download the source-bound client artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
+          RELEASE_SHA: ${{ steps.resolve_release.outputs.release_sha }}
+          ARTIFACT_NAME: ${{ steps.resolve_release.outputs.artifact_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh run download "$RELEASE_RUN_ID" \
             --repo "$REPOSITORY" \
-            --name "pdao-client-release-$RELEASE_SHA" \
+            --name "$ARTIFACT_NAME" \
             --dir "$RUNNER_TEMP/pdao-client-release"
+          manifest_sha="$(python3 - "$RUNNER_TEMP/pdao-client-release/release-manifest.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          print(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("commit", ""))
+          PY
+          )"
+          test "$manifest_sha" = "$RELEASE_SHA" || {
+            echo "::error::Client artifact name and release manifest identify different source commits."
+            exit 1
+          }
 
       - name: Set up Node.js for the Mozilla Add-ons linter
         uses: actions/setup-node@v4
@@ -46,7 +102,7 @@ jobs:
       - name: Verify source, version, and Firefox package
         id: verify_release
         env:
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ steps.resolve_release.outputs.release_sha }}
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/pdao-client-release"
@@ -114,7 +170,7 @@ jobs:
       - name: Retain the source-matched Firefox candidate
         uses: actions/upload-artifact@v4
         with:
-          name: firefox-amo-review-${{ steps.verify_release.outputs.release_version }}-${{ github.event.workflow_run.head_sha }}
+          name: firefox-amo-review-${{ steps.verify_release.outputs.release_version }}-${{ steps.resolve_release.outputs.release_sha }}
           path: ${{ runner.temp }}/firefox-amo-review/
           if-no-files-found: error
           retention-days: 30
