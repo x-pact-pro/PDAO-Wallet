@@ -4,6 +4,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { SolanaSignMessage, type SolanaSignMessageFeature } from '@solana/wallet-standard-features'
 import bs58 from 'bs58'
 import type { ConnectedExternalWallet } from './externalWallets'
+import { delegationDraftFromAmounts as convertDelegationDraftFromAmounts, type DelegationAmountInputs } from './delegationAmounts'
 import { parseTradePriceReview, tradePriceSummary } from './executionPrice'
 import { SOL_MINT } from './jupiterOrder'
 import { ownerSigner, supportsOwnerMessage, type LocalMandate, type MandateScope } from './localMandate'
@@ -32,6 +33,11 @@ export type DelegationDraft = Readonly<{
   maxOrderFee: string; maxDailyFee: string; maxTotalFee: string;
   minRateNumerator: string; minRateDenominator: string; maxOrders: string; lifetimeHours: string;
 }>
+export type { DelegationAmountInputs } from './delegationAmounts'
+/** Convert customer amounts without changing the signed integer mandate format. */
+export function delegationDraftFromAmounts(values: DelegationAmountInputs): DelegationDraft {
+  return convertDelegationDraftFromAmounts(values)
+}
 
 type SignatureKind = 'source-binding' | 'mandate' | 'revoke'
 type SignContext = { wallets: () => readonly ConnectedExternalWallet[]; signal: AbortSignal }
