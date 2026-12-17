@@ -100,26 +100,27 @@ public class BridgeWebChromeClient extends WebChromeClient {
 
     @Override
     public void onPermissionRequest(final PermissionRequest request) {
-        List<String> permissionList = new ArrayList<>();
-        if (Arrays.asList(request.getResources()).contains("android.webkit.resource.VIDEO_CAPTURE")) {
-            permissionList.add(Manifest.permission.CAMERA);
+        String[] requestedResources = request.getResources();
+        if (Arrays.asList(requestedResources).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+            request.deny();
+            return;
         }
-        if (Arrays.asList(request.getResources()).contains("android.webkit.resource.AUDIO_CAPTURE")) {
-            permissionList.add(Manifest.permission.MODIFY_AUDIO_SETTINGS);
-            permissionList.add(Manifest.permission.RECORD_AUDIO);
+        List<String> permissionList = new ArrayList<>();
+        if (Arrays.asList(requestedResources).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+            permissionList.add(Manifest.permission.CAMERA);
         }
         if (!permissionList.isEmpty()) {
             String[] permissions = permissionList.toArray(new String[0]);
             permissionListener = (isGranted) -> {
                 if (isGranted) {
-                    request.grant(request.getResources());
+                    request.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
                 } else {
                     request.deny();
                 }
             };
             permissionLauncher.launch(permissions);
         } else {
-            request.grant(request.getResources());
+            request.grant(requestedResources);
         }
     }
 

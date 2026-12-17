@@ -6,7 +6,7 @@ const PROJECT = [
   { title: 'The Coordination Thesis', url: 'https://privatedao.org/thesis', tags: /thesis|coordination|kernel|proof|أطروح|تنسيق|كيرنل/i },
   { title: 'PDAO Agent Exchange', url: 'https://agent.pdaowallet.com', tags: /agent|exchange|kernel|وكيل|وكلاء|كيرنل/i },
 ];
-const WALLET = 'https://main.d2iwf2bo6lci0r.amplifyapp.com';
+const WALLET = 'https://pdaowallet.com';
 const HELIUS_PRIVACY = 'https://www.helius.dev/docs/privacy';
 const CARD_PAGES = [
   { title: 'PDAO Wallet Terms of Use: Card early access', url: `${WALLET}/terms.html` },

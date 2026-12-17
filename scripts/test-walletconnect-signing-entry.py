@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-D2 = 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
+D2 = 'https://pdaowallet.com'
 ENTRY = '/scripts/fixtures/spr-wallet-entry.html#wallet'
 ACCOUNT = '0x' + '12' * 20
 
@@ -218,7 +218,7 @@ if __name__ == '__main__':
             installer = context.browser.new_browser_cdp_session()
             ext_id = installer.send('Extensions.loadUnpacked', {'path': str(dist)})['id']
             exercise(context, dist, D2, D2, full=True)
-            for web in ['https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://wallet.example']:
+            for web in ['https://pdaowallet.com', 'https://wallet.example']:
                 exercise(context, dist, web, web)
             exercise(context, dist, 'chrome-extension://' + ext_id, D2)
             exercise(context, dist, 'https://localhost', D2, android=True)

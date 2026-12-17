@@ -2,6 +2,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Capacitor } from '@capacitor/core'
 import AssistantVoice from './AssistantVoice'
 import * as controls from './LiveVoiceControls'
 import * as transport from './lib/liveVoice'
@@ -37,6 +38,14 @@ afterEach(() => {
   expect(network).not.toHaveBeenCalled()
   expect(auth.getAccessTokenSilently).not.toHaveBeenCalled()
   vi.unstubAllGlobals()
+})
+
+it('does not expose optional microphone controls in the native Android wallet', () => {
+  const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+  try {
+    const html = renderToStaticMarkup(<AssistantVoice role="ask" scopeKey="android" researchActive={false} />)
+    expect(html).toBe('')
+  } finally { platform.mockRestore() }
 })
 
 it.each(['', 'https://other.example'])('the real entry does not request sign-in or fall back when endpoint is %s', origin => {

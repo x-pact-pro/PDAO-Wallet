@@ -31,8 +31,6 @@ const ASK_ALLOWED_ORIGINS = new Set([
   'https://wallet.privatedao.org',
   'https://pdaowallet.com',
   'https://www.pdaowallet.com',
-  'https://main.d1yr54h1b2l04l.amplifyapp.com',
-  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
   'https://localhost',
   'chrome-extension://abaojepdpaahppmjjiaclbpldkccpide',
 ]);

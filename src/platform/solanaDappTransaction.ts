@@ -1,4 +1,4 @@
-import { AddressLookupTableAccount, PublicKey, SystemProgram, Transaction, VersionedTransaction, type MessageV0 } from '@solana/web3.js'
+import { AddressLookupTableAccount, PublicKey, SystemProgram, Transaction, VersionedTransaction, type Connection, type MessageV0 } from '@solana/web3.js'
 
 const MAX_WIRE_BYTES = 1232
 const PROGRAM_NAMES = new Map([
@@ -53,6 +53,28 @@ export function solanaDappLookupTableAddresses(transactionBase64: string): strin
   const lookups = (transaction.message as MessageV0).addressTableLookups
   if (lookups.length > MAX_LOOKUP_TABLES) throw new Error('This transaction references too many address tables to review safely.')
   return lookups.map(({ accountKey }) => accountKey.toBase58())
+}
+
+/** Require a fresh successful Mainnet simulation before any dApp transaction is signed. */
+export async function simulateSolanaDappTransaction(
+  transactionBase64: string,
+  connection: Pick<Connection, 'simulateTransaction'>,
+): Promise<void> {
+  const wire = decodeWire(transactionBase64)
+  let transaction: VersionedTransaction
+  try { transaction = VersionedTransaction.deserialize(wire) }
+  catch { throw new Error('PDAO could not decode this Solana transaction for simulation.') }
+  let result
+  try {
+    result = await connection.simulateTransaction(transaction, {
+      commitment: 'confirmed', sigVerify: false, innerInstructions: true,
+    })
+  } catch {
+    throw new Error('PDAO could not safely simulate this transaction, so it did not request a signature. Reconnect and try again.')
+  }
+  if (result.value.err !== null) {
+    throw new Error('This transaction did not pass Solana network simulation. PDAO did not request a signature. Return to the site and build a fresh transaction.')
+  }
 }
 
 function u64(data: Uint8Array, offset: number): bigint | undefined {

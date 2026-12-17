@@ -16,8 +16,8 @@ case "${1:-}" in
     test "$("$analyzer" manifest application-id "$apk")" = "$package"
     permissions="$("$analyzer" manifest permissions "$apk")"
     for permission in android.permission.RECORD_AUDIO android.permission.MODIFY_AUDIO_SETTINGS; do
-      if ! grep -Fxq "$permission" <<<"$permissions"; then
-        echo "APK is missing WebView microphone permission $permission" >&2
+      if grep -Fxq "$permission" <<<"$permissions"; then
+        echo "APK unexpectedly requests microphone permission $permission" >&2
         exit 1
       fi
     done

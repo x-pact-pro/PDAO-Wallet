@@ -18,8 +18,6 @@ const chromeLogoutUrls = chromeExtensionIds.map(id => `https://${id}.chromiumapp
 const origins = [
   'https://pdaowallet.com',
   'https://www.pdaowallet.com',
-  'https://main.d1yr54h1b2l04l.amplifyapp.com',
-  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
 ]
 const firefoxManifest = JSON.parse(await readFile(new URL('../platforms/firefox/manifest.json', import.meta.url), 'utf8'))
 const firefoxId = firefoxManifest.browser_specific_settings.gecko.id
@@ -38,19 +36,27 @@ const additions = {
 }
 const retired = {
   callbacks: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/auth/callback',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com/auth/callback',
     'https://wallet.privatedao.org/auth/callback',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/auth/callback',
     'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/callback',
   ],
   web_origins: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com',
     'https://wallet.privatedao.org',
     'https://x-pact-pro.github.io',
   ],
   allowed_origins: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com',
     'https://wallet.privatedao.org',
     'https://x-pact-pro.github.io',
   ],
   allowed_logout_urls: [
+    'https://main.d1yr54h1b2l04l.amplifyapp.com/',
+    'https://main.d2iwf2bo6lci0r.amplifyapp.com/',
     'https://wallet.privatedao.org/',
     'https://x-pact-pro.github.io/PDAO-Wallet-Experience/',
     'https://b5e8c2353dc9056fa1e75970e29862c4ae66729a.extensions.allizom.org/',

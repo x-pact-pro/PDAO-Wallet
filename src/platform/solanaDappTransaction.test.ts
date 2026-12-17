@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { AddressLookupTableAccount, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
+import { describe, expect, it, vi } from 'vitest'
+import { AddressLookupTableAccount, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction, type Connection } from '@solana/web3.js'
 import type { Blockhash } from '@solana/web3.js'
-import { inspectSolanaDappTransaction, solanaDappLookupTableAddresses } from './solanaDappTransaction'
+import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses } from './solanaDappTransaction'
 
 const testBlockhash = 'SysvarRent111111111111111111111111111111111' as unknown as Blockhash
 
@@ -12,6 +12,27 @@ function encode(bytes: Uint8Array) {
 }
 
 describe('external Solana transaction review', () => {
+  it('requires a successful network simulation and rejects failed or unavailable simulations', async () => {
+    const payer = await Keypair.generate()
+    const destination = (await Keypair.generate()).publicKey
+    const transaction = new Transaction({ feePayer: payer.publicKey, recentBlockhash: testBlockhash })
+      .add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: destination, lamports: 25_000 }))
+    const wire = await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })
+    const response = (err: unknown) => ({
+      context: { slot: 10 }, value: { err, logs: [], accounts: null, unitsConsumed: 500, returnData: null },
+    }) as unknown as Awaited<ReturnType<Connection['simulateTransaction']>>
+    const simulateTransaction = vi.fn(async () => response(null))
+
+    await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction })).resolves.toBeUndefined()
+    expect(simulateTransaction).toHaveBeenCalledOnce()
+    simulateTransaction.mockImplementationOnce(async () => response({ InstructionError: [0, 'InsufficientFunds'] }))
+    await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction }))
+      .rejects.toThrow(/did not pass Solana network simulation/)
+    simulateTransaction.mockRejectedValueOnce(new Error('RPC unavailable'))
+    await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction }))
+      .rejects.toThrow(/did not request a signature/)
+  })
+
   it('decodes a legacy native transfer and requires the selected wallet to sign', async () => {
     const payer = await Keypair.generate()
     const destination = (await Keypair.generate()).publicKey

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const { researchSources } = createRequire(import.meta.url)('./research.cjs')
 const response = (body: string, type: string) => new Response(body, { headers: { 'Content-Type': type } })
-const wallet = 'https://main.d2iwf2bo6lci0r.amplifyapp.com'
+const wallet = 'https://pdaowallet.com'
 const helius = 'https://www.helius.dev/docs/privacy'
 
 const officialDocuments = new Map([

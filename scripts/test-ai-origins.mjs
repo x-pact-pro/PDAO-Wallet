@@ -39,8 +39,6 @@ const extensionOrigin = `chrome-extension://${extensionId}`
 const stack = JSON.parse(readFileSync(new URL('../infra/stacks/pdao-wallet-beta-backend.template.json', import.meta.url), 'utf8'))
 const gatewayOrigins = [
   'https://wallet.privatedao.org',
-  'https://main.d1yr54h1b2l04l.amplifyapp.com',
-  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
   'https://localhost',
   'https://pdaowallet.com',
   'https://www.pdaowallet.com',
@@ -68,4 +66,15 @@ const rejected = await moduleExports.handler({
   body: JSON.stringify({ message: 'Review a proposed swap.' }),
 })
 assert.equal(rejected.statusCode, 403, 'unexpected browser origin must be rejected')
+for (const origin of [
+  'https://main.d1yr54h1b2l04l.amplifyapp.com',
+  'https://main.d2iwf2bo6lci0r.amplifyapp.com',
+]) {
+  const response = await moduleExports.handler({
+    rawPath: '/v1/ai/ask', headers: { origin },
+    requestContext: { http: { method: 'POST', sourceIp: '203.0.113.21' } },
+    body: JSON.stringify({ message: 'Review a proposed swap.' }),
+  })
+  assert.equal(response.statusCode, 403, `retired hosting origin must be rejected: ${origin}`)
+}
 process.stdout.write('Ask PDAO origin allowlist: passed\n')

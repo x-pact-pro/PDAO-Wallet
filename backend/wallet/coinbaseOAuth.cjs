@@ -10,8 +10,7 @@ const TOKEN = 'https://login.coinbase.com/oauth2/token'
 const SCOPES = ['wallet:user:read', 'wallet:accounts:read']
 const COOKIE = '__Host-pdao-coinbase'
 const WEB_ORIGINS = new Set(['https://pdaowallet.com', 'https://www.pdaowallet.com',
-  'https://wallet.privatedao.org',
-  'https://main.d1yr54h1b2l04l.amplifyapp.com', 'https://main.d2iwf2bo6lci0r.amplifyapp.com'])
+  'https://wallet.privatedao.org'])
 const CHROME_ID = 'abaojepdpaahppmjjiaclbpldkccpide'
 const FIREFOX_RETURN = 'https://704ca187eca8e2f38b2f77f9e55aaa295e52d542.extensions.allizom.org/coinbase-import'
 const FIREFOX_ANDROID_RETURN = 'https://pdaowallet.com/coinbase-import'

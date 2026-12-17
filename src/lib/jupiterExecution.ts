@@ -8,7 +8,7 @@ import type { InspectedSwap } from './solanaTransactionSecurity'
 import type { PreparedSolanaTransaction } from './walletVault'
 import { assertNewSwapSignature, checkPriorSwap } from './swapReceiptHistory'
 
-type ReceiptConnection = Parameters<typeof readJupiterChainStatus>[0] & Pick<import('@solana/web3.js').Connection, 'sendRawTransaction'>
+type ReceiptConnection = Parameters<typeof readJupiterChainStatus>[0] & Pick<import('@solana/web3.js').Connection, 'sendRawTransaction' | 'simulateTransaction'>
 type ExecuteLock = <T>(action: () => Promise<T>) => Promise<T>
 const unknown: JupiterProviderResult = {
   state: 'unknown', detail: 'Submission status is unknown. Checking the original signature on Solana.',
@@ -79,6 +79,12 @@ export async function executeJupiterSwap({
     const checked = await reinspect(transaction)
     if (checked.messageHash !== inspection.messageHash || checked.maxNetworkFee !== inspection.maxNetworkFee ||
         checked.maxAccountRent !== inspection.maxAccountRent) throw new Error('The reviewed transaction or fees changed.')
+    current()
+    const simulation = await connection.simulateTransaction(transaction, {
+      commitment: 'confirmed', sigVerify: false, innerInstructions: true,
+    })
+    if (simulation.value.err !== null)
+      throw new Error('The swap did not pass a fresh Solana simulation. PDAO did not request a signature. Refresh the quote and try again.')
     current()
     const signed = await sign({ transactionBase64: order.transactionBase64, version: 'v0', requiredSigners: [order.payer] })
     current()
