@@ -203,6 +203,10 @@ function App() {
   })
   const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : window.location.hash)
   const section = sectionFromHash(routeHash)
+  useLayoutEffect(() => {
+    document.getElementById('main-content')?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
+    window.scrollTo({ left: 0, top: 0, behavior: 'auto' })
+  }, [section])
   const entry = useMemo(() => walletConnectRedirect.error
     ? { kind: 'invalid' as const, reason: walletConnectRedirect.error }
     : readWalletEntry(routeHash), [routeHash, walletConnectRedirect])
