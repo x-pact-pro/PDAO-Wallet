@@ -242,7 +242,8 @@ def verify_public_content(expected_config: str, expected_index: str, expected_di
 
 
 def production_custom_headers(config_path: Path = Path("customHttp.yml")) -> tuple[list[dict], str]:
-    document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config_text = config_path.read_text(encoding="utf-8")
+    document = yaml.safe_load(config_text)
     headers = document.get("customHeaders") if isinstance(document, dict) else None
     if not isinstance(headers, list) or not headers:
         raise RuntimeError("customHttp.yml must contain a non-empty customHeaders list.")
@@ -268,7 +269,7 @@ def production_custom_headers(config_path: Path = Path("customHttp.yml")) -> tup
     if "frame-ancestors 'self'" not in configured.get("content-security-policy", "").lower():
         raise RuntimeError("Production CSP must restrict frames to the same origin.")
 
-    return headers, json.dumps(headers, separators=(",", ":"))
+    return headers, config_text
 
 
 def apply_production_custom_headers(config_path: Path = Path("customHttp.yml")) -> None:
@@ -278,8 +279,14 @@ def apply_production_custom_headers(config_path: Path = Path("customHttp.yml")) 
     if not isinstance(actual_headers, str):
         raise RuntimeError("Amplify did not return the domain app's saved custom headers.")
     try:
-        saved_headers = json.loads(actual_headers)
-    except json.JSONDecodeError as error:
+        saved_document = yaml.safe_load(actual_headers)
+        if isinstance(saved_document, dict):
+            saved_headers = saved_document.get("customHeaders")
+        elif isinstance(saved_document, list):
+            saved_headers = saved_document
+        else:
+            saved_headers = None
+    except yaml.YAMLError as error:
         raise RuntimeError("Amplify returned custom headers in an unexpected format.") from error
     if saved_headers != expected_headers:
         raise RuntimeError("Amplify did not save the custom headers from the verified source config.")
