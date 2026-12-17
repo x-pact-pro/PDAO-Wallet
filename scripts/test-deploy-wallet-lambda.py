@@ -86,6 +86,8 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             "Action:\n                  - amplify:UpdateApp\n                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r",
             "Sid: CreateWalletHttpApiRoutesForReviewedReleases",
             "Action:\n                  - apigateway:POST\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes",
+            "Sid: UpdateWalletApiCorsForReviewedReleases",
+            "Action:\n                  - apigateway:PATCH\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk",
             "Sid: ReadWalletHttpApiRoutesForCloudFormation",
             "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
             "Sid: RollBackWalletHttpApiRouteCreates",
@@ -93,6 +95,7 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         ):
             self.assertIn(expected, role_template)
         self.assertNotIn("apigateway:*", role_template)
+        self.assertNotIn("apigateway:PATCH\n                Resource: arn:aws:apigateway:us-east-1::*", role_template)
         self.assertNotIn("arn:aws:apigateway:us-east-1::*", role_template)
 
     def test_completed_rollback_is_a_stable_recoverable_stack_state(self):
