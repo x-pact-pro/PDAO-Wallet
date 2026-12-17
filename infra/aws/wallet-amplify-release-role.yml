@@ -105,6 +105,11 @@ Resources:
                 Action:
                   - apigateway:GET
                 Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk
+              - Sid: UpdateWalletApiCorsForReviewedReleases
+                Effect: Allow
+                Action:
+                  - apigateway:PATCH
+                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk
               - Sid: CreateWalletHttpApiRoutesForReviewedReleases
                 Effect: Allow
                 Action:
