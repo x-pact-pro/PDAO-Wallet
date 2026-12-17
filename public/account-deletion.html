@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#130e11" />
+    <meta name="description" content="How to request deletion of your PDAO Wallet account and associated service data." />
+    <link rel="canonical" href="https://pdaowallet.com/account-deletion.html" />
+    <link rel="stylesheet" href="./legal.css" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Delete your account · PDAO Wallet</title>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="./index.html"><img src="./assets/pdao-mark.png" width="34" height="34" alt="" /><b>PDAO Wallet</b></a>
+      <div class="eyebrow">ACCOUNT &amp; PRIVACY</div>
+      <h1>Delete your PDAO Wallet account</h1>
+      <p class="intro">You can request deletion from the app or on this page. We will verify that you control the PDAO account before processing the request.</p>
+
+      <div class="callout">In the app, open <strong>Settings → Account and privacy → Delete your PDAO account</strong>. You can also use the request button below.</div>
+
+      <article>
+        <h2>Request deletion</h2>
+        <ol>
+          <li>Send the request from the email address associated with your PDAO Wallet sign-in account.</li>
+          <li>Use the subject “PDAO Wallet account deletion request.” You do not need to include a wallet address.</li>
+          <li>We may ask you to confirm account ownership before completing the request.</li>
+        </ol>
+        <p><a href="mailto:support@privatedao.org?subject=PDAO%20Wallet%20account%20deletion%20request">Request account deletion by email</a></p>
+        <p>If you cannot use the linked email address, contact support from <a href="./support.html">the support page</a> and ask for an alternative verification method.</p>
+      </article>
+
+      <article>
+        <h2>What deletion covers</h2>
+        <p>After we verify and complete your request, we delete your PDAO Wallet sign-in account and eligible PDAO service records linked to it, including a Card early-access registration and any server-side encrypted wallet-backup record linked to the account if one exists.</p>
+        <p>Deleted account records can remain in encrypted DynamoDB point-in-time recovery backups for up to 35 days. Limited security logs may be retained for up to 90 days; API access logs are retained for up to 14 days. Records may be retained longer only when a legal obligation requires it, and are restricted to that purpose.</p>
+      </article>
+
+      <article>
+        <h2>What deletion cannot remove</h2>
+        <ul>
+          <li>Transactions and public addresses already recorded on a blockchain cannot be erased by PDAO Wallet.</li>
+          <li>Your self-custody wallet and encrypted wallet data stored on your device are separate from your PDAO sign-in account. Removing the app account does not delete those device records. Remove or export your wallet from the device yourself before uninstalling; keep a secure backup if you may need the wallet later.</li>
+          <li>Accounts or records held directly by third-party identity, wallet, network, or payment providers must be managed with those providers.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h2>Never send wallet secrets</h2>
+        <p>Do not include a recovery phrase, private key, password, one-time code, access token, or transaction signature in a deletion request. Support only needs the account email used to sign in.</p>
+      </article>
+
+      <footer>PDAO Wallet · <a href="./privacy.html">Privacy policy</a> · <a href="./support.html">Support</a></footer>
+    </main>
+  </body>
+</html>

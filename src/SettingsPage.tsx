@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowRight, Check, FileText, Fingerprint, Gauge, LifeBuoy, LockKeyhole,
+  ArrowRight, Check, FileText, Fingerprint, Gauge, LifeBuoy, LockKeyhole, UserRoundX,
   Monitor, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Wallet,
 } from 'lucide-react'
 import {
@@ -164,6 +164,9 @@ export function SettingsPage({
             <button type="button" className="settings-action" onClick={() => onNavigate('identity')}>
               <span><b>Identity and privacy choices</b><small>Review optional sign-in and verification services.</small></span><ArrowRight size={16} />
             </button>
+            <a className="settings-action" href="#help?deletion">
+              <span><b>Delete your PDAO account</b><small>See what is removed and submit a deletion request.</small></span><UserRoundX size={16} aria-hidden="true" />
+            </a>
           </div>
         </section>
       </div>

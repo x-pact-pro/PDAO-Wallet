@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, ExternalLink, LifeBuoy, ShieldCheck } from 'lucide-react'
+import { BookOpen, ExternalLink, LifeBuoy, ShieldCheck, UserRoundX } from 'lucide-react'
 import './HelpCenter.css'
 
-type HelpDocument = 'support' | 'privacy' | 'terms'
+type HelpDocument = 'support' | 'privacy' | 'terms' | 'deletion'
 
 const documents: Record<HelpDocument, { title: string; description: string; file: string; icon: typeof LifeBuoy }> = {
   support: {
@@ -23,11 +23,17 @@ const documents: Record<HelpDocument, { title: string; description: string; file
     file: 'terms.html',
     icon: BookOpen,
   },
+  deletion: {
+    title: 'Delete your account',
+    description: 'Request removal of your PDAO account and associated service data.',
+    file: 'account-deletion.html',
+    icon: UserRoundX,
+  },
 }
 
 function documentFromHash(hash: string): HelpDocument {
-  const requested = /^#help\?(support|privacy|terms)$/.exec(hash)?.[1]
-  return requested === 'privacy' || requested === 'terms' ? requested : 'support'
+  const requested = /^#help\?(support|privacy|terms|deletion)$/.exec(hash)?.[1]
+  return requested === 'privacy' || requested === 'terms' || requested === 'deletion' ? requested : 'support'
 }
 
 export function HelpCenter() {
@@ -56,7 +62,7 @@ export function HelpCenter() {
   }
 
   return (
-    <section className="help-center" aria-label="Help, privacy, and terms">
+    <section className="help-center" aria-label="Help, privacy, terms, and account deletion">
       <div className="help-center-intro">
         <div className="help-center-mark"><Icon size={22} aria-hidden="true" /></div>
         <div>
