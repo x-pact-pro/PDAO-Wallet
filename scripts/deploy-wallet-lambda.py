@@ -12,11 +12,16 @@ from pathlib import Path
 
 REGION = "us-east-1"
 ACCOUNT = "535182441609"
+API_ID = "rhp4rjefsk"
 STACK_NAME = "pdao-wallet-beta-backend"
 FUNCTION_NAME = "pdao-wallet-beta-api"
 BUCKET = "pdao-wallet-prod"
 PREFIX = "codex-evm-lifi-20261126"
 CHANGE_SET_PREFIX = "wallet-api-"
+RETIRED_AMPLIFY_ORIGINS = {
+    "https://main.d1yr54h1b2l04l.amplifyapp.com",
+    "https://main.d2iwf2bo6lci0r.amplifyapp.com",
+}
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 STABLE_STACK_STATUSES = (
     "CREATE_COMPLETE",
@@ -40,6 +45,7 @@ def allowed_change_set(
     *,
     allow_evm_rpc_route: bool = False,
     allow_market_top_prices_route: bool = False,
+    allow_retired_amplify_cors_pruning: bool = False,
 ) -> bool:
     """Allow Lambda Code, its direct API URI, and explicitly reviewed route additions.
 
@@ -61,6 +67,8 @@ def allowed_change_set(
         allowed_route_ids.add("PostEvmTradeRpcRoute")
     if allow_market_top_prices_route:
         allowed_route_ids.add("PostMarketTopPricesRoute")
+    if allow_retired_amplify_cors_pruning:
+        allowed_route_ids.add("WalletHttpApi")
     allowed_resources = expected_resources | allowed_route_ids
     if not expected_resources.issubset(grouped) or not set(grouped).issubset(allowed_resources):
         return False
@@ -110,6 +118,23 @@ def allowed_change_set(
         if route_id not in grouped:
             continue
         routes = grouped[route_id]
+        if route_id == "WalletHttpApi":
+            api_resource = routes[0].get("ResourceChange", {}) if len(routes) == 1 else {}
+            details = api_resource.get("Details", [])
+            if not (
+                len(routes) == 1
+                and routes[0].get("Type") == "Resource"
+                and api_resource.get("Action") == "Modify"
+                and api_resource.get("ResourceType") == "AWS::ApiGatewayV2::Api"
+                and api_resource.get("Replacement") in ("False", False)
+                and api_resource.get("Scope") == ["Properties"]
+                and len(details) == 1
+                and details[0].get("Target", {}).get("Attribute") == "Properties"
+                and details[0].get("Target", {}).get("Name") == "CorsConfiguration"
+                and details[0].get("Target", {}).get("RequiresRecreation") == "Never"
+            ):
+                return False
+            continue
         if not (
             len(routes) == 1
             and routes[0].get("Type") == "Resource"
@@ -119,6 +144,30 @@ def allowed_change_set(
         ):
             return False
     return True
+
+
+def has_exact_retired_amplify_cors_pruning(current: dict, desired: dict) -> bool:
+    """Allow only removal of the two retired Amplify origins from live API CORS."""
+    current = dict(current)
+    desired = dict(desired)
+    # API Gateway returns its false default while CloudFormation omits it.
+    current.setdefault("AllowCredentials", False)
+    desired.setdefault("AllowCredentials", False)
+    current_origins = current.get("AllowOrigins")
+    desired_origins = desired.get("AllowOrigins")
+    if not isinstance(current_origins, list) or not isinstance(desired_origins, list):
+        return False
+    if len(current_origins) != len(set(current_origins)) or len(desired_origins) != len(set(desired_origins)):
+        return False
+    if not RETIRED_AMPLIFY_ORIGINS.issubset(current_origins):
+        return False
+    if set(desired_origins) != set(current_origins) - RETIRED_AMPLIFY_ORIGINS:
+        return False
+    return {
+        key: value for key, value in current.items() if key != "AllowOrigins"
+    } == {
+        key: value for key, value in desired.items() if key != "AllowOrigins"
+    }
 
 
 def has_expected_lambda_integration(template: dict) -> bool:
@@ -223,6 +272,7 @@ def main(archive_path: Path, template_path: Path) -> None:
     cloudformation = boto3.client("cloudformation", region_name=REGION)
     s3 = boto3.client("s3", region_name=REGION)
     lamb = boto3.client("lambda", region_name=REGION)
+    apigateway = boto3.client("apigatewayv2", region_name=REGION)
     stack_response = cloudformation.describe_stacks(StackName=STACK_NAME)
     stack = stack_response["Stacks"][0]
     expected_stack_arn = f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{STACK_NAME}/"
@@ -253,6 +303,14 @@ def main(archive_path: Path, template_path: Path) -> None:
             "s3Key": s3_key,
         }))
         return
+
+    live_api = apigateway.get_api(ApiId=API_ID)
+    desired_cors = decoded_template.get("Resources", {}).get("WalletHttpApi", {}).get(
+        "Properties", {}
+    ).get("CorsConfiguration", {})
+    allow_cors_pruning = has_exact_retired_amplify_cors_pruning(
+        live_api.get("CorsConfiguration", {}), desired_cors
+    )
 
     s3.put_object(
         Bucket=BUCKET,
@@ -295,7 +353,12 @@ def main(archive_path: Path, template_path: Path) -> None:
 
     detail = cloudformation.describe_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
     changes = detail.get("Changes", [])
-    if not allowed_change_set(changes, allow_evm_rpc_route=True, allow_market_top_prices_route=True):
+    if not allowed_change_set(
+        changes,
+        allow_evm_rpc_route=True,
+        allow_market_top_prices_route=True,
+        allow_retired_amplify_cors_pruning=allow_cors_pruning,
+    ):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
         raise SystemExit(
             "Refusing the change set: only WalletFunction code, its direct API Gateway integration, and the reviewed EVM RPC/top-prices route additions may change without replacement. "
