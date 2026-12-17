@@ -1933,7 +1933,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
           {order.feeAccount && <><dt>PDAO fee recipient</dt><dd><bdi dir="ltr">{order.feeAccount}</bdi></dd></>}
           <dt>Expected execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.quoted} {reviewedSwap.price.direction}</bdi></dd>
           <dt>Minimum execution rate</dt><dd><bdi dir="ltr">{reviewedSwap.price.minimum} {reviewedSwap.price.direction}</bdi></dd>
-          <dt>Maximum slippage in signed order</dt><dd>{reviewedSwap.slippageMode === 'auto' ? 'Auto · ' : 'Custom · '}{order.slippageBps} bps</dd>
+          <dt>Price protection</dt><dd>{reviewedSwap.slippageMode === 'auto' ? 'Automatic · ' : 'Custom · '}{(order.slippageBps / 100).toFixed(2)}%</dd>
         </dl>
         <p>Simulation passed. Solana checks the minimum when the swap executes. Network fees can apply if it fails.</p>
       </details>

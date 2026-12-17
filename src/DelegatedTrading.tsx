@@ -5,8 +5,8 @@ import { delegatedTradeUserMessage } from './lib/operationUserMessage'
 import { ownerSigner } from './lib/localMandate'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationAsset, delegationScope, readDelegationApprovals,
-  saveDelegationApproval, signDelegationRevocation, strategyFromSavedPolicy, tradeStrategyLabels,
-  type ApprovedDelegation, type DelegationAvailability, type DelegationDraft, type DelegationStatus,
+  delegationDraftFromAmounts, saveDelegationApproval, signDelegationRevocation, strategyFromSavedPolicy, tradeStrategyLabels,
+  type ApprovedDelegation, type DelegationAvailability, type DelegationStatus,
   validTradeReference, type DelegatedTradeReceipt, type OriginalTradeReference, type PreparedDelegation, type PublicTradeMandate, type TradeStrategy,
 } from './lib/delegatedTrading'
 
@@ -20,66 +20,87 @@ export type DelegatedTradingProps = {
 type Activity = 'capabilities' | 'prepare' | 'install' | 'status' | 'revoke'
 type StoredStatus = DelegationStatus | 'not-found' | 'unverified' | 'revoked'
 const limits = [
-  ['Per order', 'maxOrderUnits', 'maxOrderFee'],
-  ['Per UTC day', 'maxDailyUnits', 'maxDailyFee'],
-  ['Lifetime', 'maxTotalUnits', 'maxTotalFee'],
+  { period: 'Per order', spendInput: 'maxOrderSpend', units: 'maxOrderUnits', reserveInput: 'maxOrderReserveSol', reserve: 'maxOrderFee' },
+  { period: 'Per UTC day', spendInput: 'maxDailySpend', units: 'maxDailyUnits', reserveInput: 'maxDailyReserveSol', reserve: 'maxDailyFee' },
+  { period: 'Lifetime', spendInput: 'maxTotalSpend', units: 'maxTotalUnits', reserveInput: 'maxTotalReserveSol', reserve: 'maxTotalFee' },
 ] as const
 
-function Field({ name, children, numeric = false, maxLength = 44 }: { name: string; children: ReactNode; numeric?: boolean; maxLength?: number }) {
-  return <label>{children}<input name={name} required maxLength={maxLength} inputMode={numeric ? 'numeric' : 'text'}
-    pattern={numeric ? '[0-9]+' : undefined} spellCheck={false} autoComplete="off" /></label>
+function formattedUnits(value: string | bigint, decimals: number, symbol: string) {
+  const amount = formatUnits(value, decimals).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+  return `${amount} ${symbol}`
+}
+
+function formattedPercent(basisPoints: number) { return `${(basisPoints / 100).toFixed(2)}%` }
+
+function Field({ name, children, numeric = false, decimal = false, maxLength = 44 }: {
+  name: string; children: ReactNode; numeric?: boolean; decimal?: boolean; maxLength?: number
+}) {
+  return <label>{children}<input name={name} required maxLength={maxLength}
+    inputMode={decimal ? 'decimal' : numeric ? 'numeric' : 'text'}
+    pattern={decimal ? '(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)' : numeric ? '[0-9]+' : undefined}
+    spellCheck={false} autoComplete="off" /></label>
 }
 
 function DelegationForm({ owners, strategy, disabled, onReview }: { owners: string[]; strategy: TradeStrategy; disabled: boolean; onReview: (form: FormData) => void }) {
   const [direction, setDirection] = useState('sol')
-  const input = direction === 'sol' ? 'SOL lamports' : 'USDC base units'
-  const output = direction === 'sol' ? 'USDC base units' : 'SOL lamports'
+  const input = direction === 'sol' ? 'SOL' : 'USDC'
+  const output = direction === 'sol' ? 'USDC' : 'SOL'
   return <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onReview(new FormData(event.currentTarget)) }}>
     <fieldset disabled={disabled}>
-      <legend>New public mandate</legend>
+      <legend>Trading limits</legend>
       <p>Saved strategy · <strong>{tradeStrategyLabels[strategy]}</strong></p>
-      <p>Use the public agent and source addresses provisioned for your owner wallet by Agent Exchange.</p>
+      <p>Use the trusted agent and dedicated trading wallet supplied for your PDAO account. Check both addresses in the review before signing.</p>
       <div className="bot-form-grid">
         <label>Owner wallet<select name="owner" required>{owners.map(owner => <option key={owner} value={owner}>{owner}</option>)}</select></label>
-        <Field name="agent">Authorized agent address</Field>
-        <Field name="sourceAccount">Dedicated source address</Field>
+        <Field name="agent">Trusted agent address</Field>
+        <Field name="sourceAccount">Dedicated trading wallet address</Field>
         <label>Swap direction<select name="direction" value={direction} onChange={event => setDirection(event.target.value)}>
           <option value="sol">SOL → USDC</option><option value="usdc">USDC → SOL</option>
         </select></label>
-        {limits.map(([label, units]) => <Field key={units} name={units} numeric maxLength={16}>{label} spend ({input})</Field>)}
-        {limits.map(([label, , fee]) => <Field key={fee} name={fee} numeric maxLength={16}>{label} fee cap (SOL lamports)</Field>)}
-        <Field name="minRateNumerator" numeric maxLength={16}>Minimum output ({output})</Field>
-        <Field name="minRateDenominator" numeric maxLength={16}>Per input amount ({input})</Field>
+        {limits.map(limit => <Field key={limit.units} name={limit.spendInput} decimal maxLength={40}>
+          {limit.units === 'maxOrderUnits' && direction === 'sol' ? 'Per-trade SOL limit (includes reserve)' : `${limit.period} spend limit (${input})`}
+        </Field>)}
+        {limits.map(limit => <Field key={limit.reserve} name={limit.reserveInput} decimal maxLength={40}>{limit.period} network and setup reserve (SOL)</Field>)}
+        <Field name="minOutputPerInput" decimal maxLength={40}>Minimum receive per 1 {input} ({output})</Field>
         <Field name="maxOrders" numeric maxLength={5}>Maximum order count</Field>
-        <Field name="lifetimeHours" numeric maxLength={3}>Lifetime in hours (1–168)</Field>
+        <Field name="lifetimeHours" numeric maxLength={3}>Approval duration in hours (1–168)</Field>
       </div>
-      <p>For SOL input, spend caps include the SOL fee allowance. Fee caps cover network costs and possible token account rent. The minimum rate applies to net output after venue fees.</p>
+      <p>{direction === 'sol'
+        ? 'For SOL trades, the per-trade total includes its reserve. Daily and lifetime spend limits have separate SOL reserve caps.'
+        : 'USDC spend limits and SOL reserves have separate caps.'} Minimum receive applies after trading fees.</p>
       <button className="button-secondary" type="submit">Verify source and review</button>
     </fieldset>
   </form>
 }
 
-function Terms({ mandate: m }: { mandate: PublicTradeMandate }) {
+export function DelegationTerms({ mandate: m }: { mandate: PublicTradeMandate }) {
   const input = delegationAsset(m.assetMint)
   const output = delegationAsset(m.destination)
-  const units = input === 'SOL' ? 'SOL lamports' : 'USDC base units'
-  const outputUnits = output === 'SOL' ? 'SOL lamports' : 'USDC base units'
+  const inputDecimals = input === 'SOL' ? 9 : 6
+  const outputDecimals = output === 'SOL' ? 9 : 6
   const row = (name: string, value: ReactNode) => <div><dt>{name}</dt><dd dir="ltr">{value}</dd></div>
   return <div className="mandate-terms">
     <dl>
-      {row('Public venue and network', 'Jupiter · Solana Mainnet')}
-      {row('Swap direction', `${input} → ${output}`)}
+      {row('Network', 'Solana')}
+      {row('Trade pair', `${input} → ${output}`)}
       {row('Authorized strategy', tradeStrategyLabels[m.strategy])}
-      {row('Mandate ID', m.mandateId)}
-      {row('Owner', m.owner)}
-      {row('Authorized agent', m.agent)}
-      {row('Dedicated source and output beneficiary', m.beneficiary)}
-      {row('Minimum net output rate', `${m.minRateNumerator} ${outputUnits} per ${m.minRateDenominator} ${units}`)}
-      {limits.map(([period, amount, fee]) => <div key={amount}><dt>{period} limits</dt><dd dir="ltr">{m[amount]} {units} spend · {m[fee]} SOL lamports in fees</dd></div>)}
-      {row('Maximum order count', m.maxOrders)}
-      {row('Starts (UTC)', new Date(m.validFrom).toISOString())}
-      {row('Expires (UTC)', new Date(m.expiresAt).toISOString())}
+      {row('Owner wallet', <bdi dir="ltr">{m.owner}</bdi>)}
+      {row('Trusted trading agent', <bdi dir="ltr">{m.agent}</bdi>)}
+      {row('Dedicated trading wallet', <bdi dir="ltr">{m.sourceAccount}</bdi>)}
+      {row('Trade proceeds wallet', <bdi dir="ltr">{m.beneficiary}</bdi>)}
+      {row('Minimum receive', `${formattedUnits(m.minRateNumerator, outputDecimals, output)} per ${formattedUnits(m.minRateDenominator, inputDecimals, input)}`)}
+      {limits.map(limit => <div key={limit.units}><dt>{limit.units === 'maxOrderUnits' && input === 'SOL'
+        ? 'Per-trade SOL limit (includes reserve)' : `${limit.period} spend limit`}</dt>
+      <dd dir="ltr">{formattedUnits(m[limit.units], inputDecimals, input)}</dd></div>)}
+      {limits.map(limit => <div key={limit.reserve}><dt>{limit.period} network and setup reserve</dt><dd dir="ltr">{formattedUnits(m[limit.reserve], 9, 'SOL')}</dd></div>)}
+      {row('Maximum trades', m.maxOrders)}
+      {row('Approval expires', new Date(m.expiresAt).toLocaleString())}
     </dl>
+    <details><summary>Advanced details</summary><dl>
+      {row('Route', 'Jupiter · Solana Mainnet')}
+      {row('Mandate reference', m.mandateId)}
+      {row('Starts', new Date(m.validFrom).toLocaleString())}
+    </dl></details>
   </div>
 }
 
@@ -94,19 +115,18 @@ function ReceiptDetails({ receipt }: { receipt: DelegatedTradeReceipt }) {
   const row = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value}</dd></div>
   return <div className="mandate-terms">
     <p role="status">{receiptStates[receipt.state]}</p>
-    {receipt.signature && <p>Original transaction <bdi dir="ltr">{receipt.signature}</bdi></p>}
     {order && prices && <dl>
       {row('Quoted output per input', `${prices.quoted} ${prices.direction}`)}
       {row('Minimum net output per input', `${prices.minimum} ${prices.direction}`)}
       {row('Effective net output per input', prices.realized === null
         ? receipt.state === 'failed' ? 'No fill' : 'Awaiting finalized trade amounts'
         : `${prices.realized} ${prices.direction}`)}
-      {order.requestMinimum !== null && row('Signed order minimum', `${formatUnits(order.requestMinimum, order.review.outputDecimals)} ${order.review.outputLabel}`)}
-      {order.slippageBps !== null && row('Reviewed slippage', `${order.slippageBps} bps`)}
-      {row('Platform fee terms', `${order.feeBps} bps${order.feeAsset ? ` in ${order.feeAsset}` : ''}`)}
+      {order.requestMinimum !== null && row('Minimum receive', formattedUnits(order.requestMinimum, order.review.outputDecimals, order.review.outputLabel))}
+      {order.slippageBps !== null && row('Price protection', formattedPercent(order.slippageBps))}
+      {row('PDAO fee', `${formattedPercent(order.feeBps)}${order.feeAsset ? ` · ${order.feeAsset}` : ''}`)}
       {order.feeAsset === order.review.inputLabel && row('Input platform fee', 'Included in total input. Exact fee is not itemized.')}
-      {row('Reviewed network fee ceiling', `${order.maxNetworkFee} lamports`)}
-      {row('Reviewed account rent ceiling', `${order.maxRent} lamports`)}
+      {row('Maximum network cost', formattedUnits(order.maxNetworkFee, 9, 'SOL'))}
+      {row('Possible account setup cost', formattedUnits(order.maxRent, 9, 'SOL'))}
       {outcome && <>
         {receipt.state === 'finalized' && <>
           {row('Total input spent', `${formatUnits(outcome.spent, order.review.inputDecimals)} ${order.review.inputLabel}`)}
@@ -114,12 +134,15 @@ function ReceiptDetails({ receipt }: { receipt: DelegatedTradeReceipt }) {
           {row('Output fee', outcome.outputFee === null ? 'Not itemized in this receipt' : `${formatUnits(outcome.outputFee, order.review.outputDecimals)} ${order.review.outputLabel}`)}
           {row('Net received', `${formatUnits(outcome.net, order.review.outputDecimals)} ${order.review.outputLabel}`)}
         </>}
-        {row('Actual network fee', `${outcome.networkFee} lamports`)}
-        {row('Actual account rent', `${outcome.rent} lamports`)}
-        {row('Finalized trade time (UTC)', new Date(outcome.effectiveAt).toISOString())}
-        {outcome.slot !== undefined && row('Finalized slot', outcome.slot)}
+        {row('Network cost paid', formattedUnits(outcome.networkFee, 9, 'SOL'))}
+        {row('Account setup paid', formattedUnits(outcome.rent, 9, 'SOL'))}
+        {row('Trade time', new Date(outcome.effectiveAt).toLocaleString())}
       </>}
     </dl>}
+    {(receipt.signature || (outcome?.slot !== undefined)) && <details><summary>Advanced receipt details</summary><dl>
+      {receipt.signature && row('Transaction reference', <bdi dir="ltr">{receipt.signature}</bdi>)}
+      {outcome?.slot !== undefined && row('Finalized slot', outcome.slot)}
+    </dl></details>}
   </div>
 }
 
@@ -166,7 +189,7 @@ function TradeReceiptLookup({ approval, accountScope }: { approval: ApprovedDele
   }
   return <section aria-label="Delegated trade receipt">
     <form onSubmit={lookup}>
-      <label className="modal-field">Original Exchange trade reference
+      <label className="modal-field">Trade reference
         <input value={reference} disabled={busy} maxLength={64} autoComplete="off" spellCheck={false}
           onChange={event => { setReference(event.target.value); setResult(undefined); setError('') }} /></label>
       <button className="button-secondary" type="submit" disabled={busy || !validTradeReference(reference)}>
@@ -280,7 +303,28 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
 
   function prepare(form: FormData) {
     if (!activationAllowed || !strategySupported || !selectedStrategy) return
-    const draft = { ...Object.fromEntries(form.entries()), strategy: selectedStrategy } as DelegationDraft
+    const value = (name: string) => {
+      const entry = form.get(name)
+      return typeof entry === 'string' ? entry : ''
+    }
+    const direction = value('direction')
+    if (direction !== 'sol' && direction !== 'usdc') {
+      setMessage('Choose a supported trading direction.')
+      return
+    }
+    let draft
+    try {
+      draft = delegationDraftFromAmounts({
+        owner: value('owner'), agent: value('agent'), sourceAccount: value('sourceAccount'),
+        direction, strategy: selectedStrategy,
+        maxOrderSpend: value('maxOrderSpend'), maxDailySpend: value('maxDailySpend'), maxTotalSpend: value('maxTotalSpend'),
+        maxOrderReserveSol: value('maxOrderReserveSol'), maxDailyReserveSol: value('maxDailyReserveSol'), maxTotalReserveSol: value('maxTotalReserveSol'),
+        minOutputPerInput: value('minOutputPerInput'), maxOrders: value('maxOrders'), lifetimeHours: value('lifetimeHours'),
+      })
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Check the amounts and try again.')
+      return
+    }
     void run('prepare', async signal => {
       let mandate: PublicTradeMandate
       try { mandate = buildDelegationMandate(draft) }
@@ -362,7 +406,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       : <p>Connect an owner wallet with Solana mainnet message signing in Wallets to review a new mandate.</p>)}
     {prepared && activationAllowed && strategySupported && prepared.mandate.strategy === selectedStrategy && <>
       <h4>Review public trading approval</h4>
-      <Terms mandate={prepared.mandate} />
+      <DelegationTerms mandate={prepared.mandate} />
       <p>Sign only if you authorize this agent to place public orders within these limits.</p>
       <button className="button-primary" type="button" disabled={!!activity} onClick={activate}>Sign and activate</button>
       <button className="text-action" type="button" disabled={!!activity} onClick={() => { setPrepared(undefined); setMessage('') }}>Cancel review</button>
@@ -374,7 +418,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       const revoked = status === 'revoked' || (typeof status === 'object' && status.state === 'revoked')
       return <details key={id} open={id === recentId || undefined}>
         <summary>Mandate {m.mandateId}</summary>
-        <Terms mandate={m} />
+        <DelegationTerms mandate={m} />
         <p role="status">{typeof status === 'object' ? <>Exchange reported <strong>{status.state}</strong> at {new Date(status.asOf).toISOString()}. Orders recorded: {status.orders}.</>
           : status === 'revoked' ? 'Agent Exchange confirmed revocation.'
             : status === 'not-found' ? 'Exchange has no recorded installation for this approval.' : 'Current Exchange status is unverified.'}</p>
