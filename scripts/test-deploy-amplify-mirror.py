@@ -28,6 +28,9 @@ class FakeAmplify:
     def start_deployment(self, **kwargs):
         raise AssertionError("Amplify calls must be mocked in these tests.")
 
+    def update_app(self, **kwargs):
+        raise AssertionError("Amplify calls must be mocked in these tests.")
+
 
 FAKE_AMPLIFY = FakeAmplify()
 sys.modules["boto3"] = types.SimpleNamespace(client=lambda *args, **kwargs: FAKE_AMPLIFY)
@@ -38,6 +41,65 @@ SPEC.loader.exec_module(DEPLOY)
 
 
 class AmplifyReleaseProvenanceTests(unittest.TestCase):
+    def test_production_headers_are_applied_from_the_verified_source_config(self):
+        expected_headers, serialized = DEPLOY.production_custom_headers(Path("customHttp.yml"))
+        with patch.object(
+            DEPLOY.amplify,
+            "update_app",
+            return_value={"app": {"customHeaders": serialized}},
+        ) as update_app:
+            DEPLOY.apply_production_custom_headers(Path("customHttp.yml"))
+
+        update_app.assert_called_once_with(appId=DEPLOY.DOMAIN_APP, customHeaders=serialized)
+        self.assertEqual(json.loads(serialized), expected_headers)
+
+    def test_production_header_apply_rejects_amplify_response_without_saved_settings(self):
+        with patch.object(DEPLOY.amplify, "update_app", return_value={"app": {}}):
+            with self.assertRaisesRegex(RuntimeError, "did not return"):
+                DEPLOY.apply_production_custom_headers(Path("customHttp.yml"))
+
+    def test_public_help_header_gate_checks_all_four_documents_on_both_hosts(self):
+        class Response:
+            headers = {
+                "X-Frame-Options": "SAMEORIGIN",
+                "Content-Security-Policy": "object-src 'none'; frame-ancestors 'self'",
+            }
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        with (
+            patch.object(DEPLOY, "urlopen", return_value=Response()) as open_url,
+            patch.object(DEPLOY, "DOMAIN_HOSTS", ("https://pdaowallet.com", "https://www.pdaowallet.com")),
+        ):
+            DEPLOY.verify_public_help_headers("a" * 40)
+
+        self.assertEqual(open_url.call_count, len(DEPLOY.DOMAIN_HOSTS) * len(DEPLOY.HELP_DOCUMENT_PATHS))
+
+    def test_public_help_header_gate_fails_when_a_document_still_denies_frames(self):
+        class Response:
+            headers = {
+                "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "frame-ancestors 'none'",
+            }
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        with (
+            patch.object(DEPLOY, "urlopen", return_value=Response()),
+            patch.object(DEPLOY, "DOMAIN_HOSTS", ("https://pdaowallet.com",)),
+            patch.object(DEPLOY.time, "sleep"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "still blocking"):
+                DEPLOY.verify_public_help_headers("a" * 40)
+
     def test_ci_web_zip_must_match_commit_manifest(self):
         commit = "a" * 40
         with tempfile.TemporaryDirectory() as directory:
