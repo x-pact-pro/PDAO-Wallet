@@ -13,6 +13,72 @@ SPEC.loader.exec_module(DEPLOY)
 
 
 class WalletLambdaReleaseGuardTests(unittest.TestCase):
+    def test_cors_pruning_allows_only_the_two_retired_amplify_origins(self):
+        current = {
+            "AllowCredentials": False,
+            "AllowHeaders": ["content-type", "authorization"],
+            "AllowMethods": ["GET", "POST", "OPTIONS"],
+            "AllowOrigins": [
+                "https://wallet.privatedao.org",
+                "https://main.d1yr54h1b2l04l.amplifyapp.com",
+                "https://main.d2iwf2bo6lci0r.amplifyapp.com",
+                "https://localhost",
+                "https://pdaowallet.com",
+                "https://www.pdaowallet.com",
+            ],
+            "MaxAge": 300,
+        }
+        desired = {key: value for key, value in current.items() if key != "AllowCredentials"}
+        desired["AllowOrigins"] = [
+            "https://wallet.privatedao.org",
+            "https://localhost",
+            "https://pdaowallet.com",
+            "https://www.pdaowallet.com",
+        ]
+        self.assertTrue(DEPLOY.has_exact_retired_amplify_cors_pruning(current, desired))
+
+        added_origin = {**desired, "AllowOrigins": desired["AllowOrigins"] + ["https://other.example"]}
+        self.assertFalse(DEPLOY.has_exact_retired_amplify_cors_pruning(current, added_origin))
+        changed_methods = {**desired, "AllowMethods": ["GET", "POST"]}
+        self.assertFalse(DEPLOY.has_exact_retired_amplify_cors_pruning(current, changed_methods))
+        missing_retired_origin = {**current, "AllowOrigins": current["AllowOrigins"][:-1]}
+        self.assertFalse(DEPLOY.has_exact_retired_amplify_cors_pruning(missing_retired_origin, desired))
+
+    def test_change_set_allows_only_non_replacing_wallet_api_cors_change_when_opted_in(self):
+        lambda_code_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletFunction",
+            "ResourceType": "AWS::Lambda::Function", "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [{"Target": {"Attribute": "Properties", "Name": "Code", "RequiresRecreation": "Never"}}],
+        }}
+        integration_uri_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+            "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
+        }}
+        cors_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletHttpApi",
+            "ResourceType": "AWS::ApiGatewayV2::Api", "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [{"Target": {"Attribute": "Properties", "Name": "CorsConfiguration", "RequiresRecreation": "Never"}}],
+        }}
+        changes = [lambda_code_change, integration_uri_change, cors_change]
+        self.assertFalse(DEPLOY.allowed_change_set(changes))
+        self.assertTrue(DEPLOY.allowed_change_set(changes, allow_retired_amplify_cors_pruning=True))
+        replacement = {**cors_change, "ResourceChange": {**cors_change["ResourceChange"], "Replacement": "True"}}
+        self.assertFalse(DEPLOY.allowed_change_set(
+            [lambda_code_change, integration_uri_change, replacement],
+            allow_retired_amplify_cors_pruning=True,
+        ))
+        unrelated_property = {**cors_change, "ResourceChange": {**cors_change["ResourceChange"], "Details": [
+            {"Target": {"Attribute": "Properties", "Name": "Name", "RequiresRecreation": "Never"}}
+        ]}}
+        self.assertFalse(DEPLOY.allowed_change_set(
+            [lambda_code_change, integration_uri_change, unrelated_property],
+            allow_retired_amplify_cors_pruning=True,
+        ))
+
     def test_release_role_api_gateway_permissions_are_scoped_to_wallet_routes(self):
         role_template = (MODULE_PATH.parent.parent / "infra/aws/wallet-amplify-release-role.yml").read_text()
         for expected in (
