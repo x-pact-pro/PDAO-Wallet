@@ -88,7 +88,7 @@ export function DelegationTerms({ mandate: m }: { mandate: PublicTradeMandate })
       {row('Trusted trading agent', <bdi dir="ltr">{m.agent}</bdi>)}
       {row('Dedicated trading wallet', <bdi dir="ltr">{m.sourceAccount}</bdi>)}
       {row('Trade proceeds wallet', <bdi dir="ltr">{m.beneficiary}</bdi>)}
-      {row('Minimum receive', `${formattedUnits(m.minRateNumerator, outputDecimals, output)} per ${formattedUnits(m.minRateDenominator, inputDecimals, input)}`)}
+      {row('Minimum net receive after trading fees', `${formattedUnits(m.minRateNumerator, outputDecimals, output)} per ${formattedUnits(m.minRateDenominator, inputDecimals, input)}`)}
       {limits.map(limit => <div key={limit.units}><dt>{limit.units === 'maxOrderUnits' && input === 'SOL'
         ? 'Per-trade SOL limit (includes reserve)' : `${limit.period} spend limit`}</dt>
       <dd dir="ltr">{formattedUnits(m[limit.units], inputDecimals, input)}</dd></div>)}
