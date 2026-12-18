@@ -30,7 +30,8 @@ function paymentMessage(reason: unknown) {
   if (/balance does not cover/i.test(message)) return 'Your balance does not cover this payment and its network costs.'
   if (/review expired/i.test(message)) return 'The payment review expired. Review the latest amount and fees again.'
   if (/wallet changed|details or wallet changed/i.test(message)) return 'The wallet or payment details changed. Review this payment again.'
-  if (/different from the paying wallet|merchant and PDAO fee recipients/i.test(message)) return 'Choose a merchant address different from your wallet and the PDAO fee address.'
+  if (/different from the paying wallet/i.test(message)) return 'Choose a recipient address different from your paying wallet.'
+  if (/Unlock this wallet once/.test(message)) return 'This wallet locked after review. Enter its current wallet passphrase and tap “Approve and pay” again. Your payment review is still available.'
   if (/previous|outstanding|already being recovered|already starting/i.test(message)) return 'Resolve the earlier wallet transaction before starting another.'
   if (/cannot safely lock|does not support the lock/i.test(message)) return 'This browser cannot safely prevent two payments at once. Use a supported browser window.'
   return 'We could not verify this payment. Check its saved status before trying again.'
@@ -59,6 +60,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
+  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [copied, setCopied] = useState(false)
   const [expiredPaymentChecked, setExpiredPaymentChecked] = useState(false)
   const [rail, setRail] = useState<'solana' | 'evm'>('solana')
@@ -69,6 +71,28 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     review.input.amount === amount.trim() && review.input.asset === asset ? review : null
 
   useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
+  useEffect(() => {
+    if (!payer?.local) {
+      setLocalWalletUnlocked(false)
+      return
+    }
+    let active = true
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(payer.local!.id))
+    })
+    const sessionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
+      if (detail?.walletId === payer.local!.id && typeof detail.unlocked === 'boolean') setLocalWalletUnlocked(detail.unlocked)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    window.addEventListener('pdao-wallet-session-state', sessionChanged)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('pdao-wallet-session-state', sessionChanged)
+    }
+  }, [payer?.local?.id])
   useEffect(() => {
     const sync = () => {
       try {
@@ -92,6 +116,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     setError('')
     try { await task() }
     catch (reason) {
+      if (reason instanceof Error && reason.message.includes('Unlock this wallet once')) setLocalWalletUnlocked(false)
       try {
         const saved = readDirectSolanaPending(window.localStorage)
         if (saved) {
@@ -158,6 +183,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   function submit() {
     if (!currentReview || !payer) return
     const savedReview = currentReview, savedPayer = payer
+    const signingPassphrase = passphrase
     void run(async () => {
       if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
@@ -172,7 +198,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
           sign: async prepared => {
             const encoded = savedPayer.external
               ? await signWithExternalSolanaWallet(savedPayer.external, prepared)
-              : await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, passphrase || undefined, prepared, savedPayer.address)
+              : await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
             return base64Bytes(encoded)
           },
           onPending: record => {
@@ -182,6 +208,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
         })
         setReview(null)
         setPassphrase('')
+        setLocalWalletUnlocked(Boolean(savedPayer.local))
       })
     })
   }
@@ -245,8 +272,9 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
           <span>Paying wallet <strong>{short(reviewQuote.transfer.payer)}</strong></span>
         </details>
         <span>Merchant address <strong>{short(reviewQuote.transfer.merchant)}</strong></span>
-        {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
-        <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Signing and sending…' : 'Approve and pay'} <ArrowUpRight size={15} /></button>
+        {payer?.local && !localWalletUnlocked && <label className="direct-payment-field">Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Current wallet passphrase" /></label>}
+        {payer?.local && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review the amount and tap “Approve and pay” to sign this payment.</p>}
+        <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !localWalletUnlocked && !passphrase)} onClick={submit}>{busy ? 'Signing and sending…' : 'Approve and pay'} <ArrowUpRight size={15} /></button>
         <button type="button" className="button-secondary" disabled={busy} onClick={invalidate}>Cancel review</button>
       </div> : <button type="button" className="button-primary direct-payment-prepare" disabled={busy || !payer || !merchant.trim() || !amount.trim()} onClick={prepare}>{busy ? 'Preparing review…' : 'Review payment'} <ArrowRight size={15} /></button>}
     </>}

@@ -97,6 +97,38 @@ describe('direct Solana merchant payment flow', () => {
     expect(review.transfer.transaction.instructions).toHaveLength(4)
   })
 
+  it('allows the PDAO treasury as the USDC merchant and charges rent for its ATA only once', async () => {
+    const payer = address(123), merchant = PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, mint = DIRECT_SOLANA_ASSETS.USDC.mint
+    const probe = await buildDirectSolanaPayment({ payer, merchant, principal: 10_000_000n, blockhash, asset: { kind: 'spl', mint, decimals: 6 } })
+    const mintData = new Uint8Array(82)
+    mintData[44] = 6; mintData[45] = 1
+    const sourceData = new Uint8Array(165)
+    sourceData.set(new PublicKey(mint).toBytes(), 0)
+    sourceData.set(new PublicKey(payer).toBytes(), 32)
+    new DataView(sourceData.buffer).setBigUint64(64, 20_000_000n, true)
+    sourceData[108] = 1
+    const account = (data: Uint8Array) => context({ owner: SOLANA_SPL_TOKEN_PROGRAM, executable: false, data: [encode(data), 'base64'] })
+    const rpc = mockRpc((method, params) => {
+      if (method === 'getLatestBlockhash') return context({ blockhash, lastValidBlockHeight: 10_000 })
+      if (method === 'getAccountInfo') {
+        const key = params[0]
+        if (key === mint) return account(mintData)
+        if (key === probe.sourceTokenAccount) return account(sourceData)
+        if (key === probe.merchantTokenAccount) return context(null)
+      }
+      if (method === 'getMinimumBalanceForRentExemption') return 2_039_280
+      if (method === 'getFeeForMessage') return context(5_000)
+      if (method === 'getBalance') return context(10_000_000)
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    const review = await prepareDirectSolanaPayment(rpc, { payer, merchant, amount: '10', asset: 'USDC' })
+    expect(review.transfer).toMatchObject({ merchant, treasury: merchant, principal: 10_000_000n, fee: 1_000_000n, total: 11_000_000n })
+    expect(review.createMerchantAta).toBe(true)
+    expect(review.createTreasuryAta).toBe(true)
+    expect(review.rentLamports).toBe(2_039_280n)
+    expect(review.transfer.transaction.instructions).toHaveLength(2)
+  })
+
   it('saves a signed transaction before broadcast and preserves it if RPC acknowledgement fails', async () => {
     const seed = new Uint8Array(32).fill(131)
     const payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58(), merchant = address(132)

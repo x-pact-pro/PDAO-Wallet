@@ -1997,8 +1997,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     {order && inspection && <div className="routed-trade-review-actions">
       {selectedLocal && <p>{localWalletUnlocked
         ? 'Your PDAO wallet is unlocked on this device. Review the amounts, then approve each swap here.'
-        : 'Enter your wallet passphrase once to unlock this device. You will still approve every swap here.'}</p>}
-      {selectedLocal && !localWalletUnlocked && <label className="trade-passphrase">Wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Unlock this device" /></label>}
+        : 'Enter your current wallet passphrase once to unlock this device. You will still approve every swap here.'}</p>}
+      {selectedLocal && !localWalletUnlocked && <label className="trade-passphrase">Current wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Current wallet passphrase" /></label>}
       <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(!isAuthenticated || busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve & sign in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}

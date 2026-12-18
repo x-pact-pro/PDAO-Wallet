@@ -28,6 +28,16 @@ describe('atomic public Solana merchant payments', () => {
       .toEqual([review.payer, review.treasury, 11n])
   })
 
+  it('allows the PDAO treasury to be the merchant and accounts for both amounts at that address', async () => {
+    const payer = new PublicKey(ed25519.getPublicKey(new Uint8Array(32).fill(94))).toBase58()
+    const review = await buildDirectSolanaPayment({ payer, merchant: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY,
+      principal: 100n, blockhash, asset: { kind: 'sol' } })
+    expect(review).toMatchObject({ merchant: review.treasury, principal: 100n, fee: 10n, total: 110n })
+    expect(review.transaction.instructions).toHaveLength(1)
+    const payment = SystemInstruction.decodeTransfer(review.transaction.instructions[0]!)
+    expect([payment.toPubkey.toBase58(), payment.lamports]).toEqual([review.merchant, 110n])
+  })
+
   it('builds idempotent ATA setup followed by two checked SPL transfers', async () => {
     const payer = new PublicKey(ed25519.getPublicKey(new Uint8Array(32).fill(92)))
     const merchant = key()
@@ -52,6 +62,19 @@ describe('atomic public Solana merchant payments', () => {
       expect(instruction.keys[3].pubkey.toBase58()).toBe(review.payer)
       expect(instruction.keys[3].isSigner).toBe(true)
     }
+  })
+
+  it('creates only one token account when PDAO is both merchant and fee recipient', async () => {
+    const payer = new PublicKey(ed25519.getPublicKey(new Uint8Array(32).fill(95))).toBase58()
+    const mint = key()
+    const review = await buildDirectSolanaPayment({ payer, merchant: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY,
+      principal: 100_000_000n, blockhash, asset: { kind: 'spl', mint, decimals: 6 },
+      createMerchantAta: true, createTreasuryAta: true })
+    expect(review.merchantTokenAccount).toBe(review.treasuryTokenAccount)
+    expect(review.transaction.instructions).toHaveLength(2)
+    expect(review.transaction.instructions[0]?.programId.toBase58()).toBe(SOLANA_ASSOCIATED_TOKEN_PROGRAM)
+    const payment = review.transaction.instructions[1]!
+    expect([u64le(payment.data), payment.keys[2]?.pubkey.toBase58()]).toEqual([110_000_000n, review.merchantTokenAccount])
   })
 
   it('does not add ATA creation instructions when the recipients already have accounts', async () => {
@@ -79,7 +102,8 @@ describe('atomic public Solana merchant payments', () => {
     await expect(buildDirectSolanaPayment({ ...base, payer: 'bad-address' })).rejects.toThrow('payer address')
     await expect(buildDirectSolanaPayment({ ...base, blockhash: 'bad-blockhash' })).rejects.toThrow('recent blockhash')
     await expect(buildDirectSolanaPayment({ ...base, merchant: payer })).rejects.toThrow('different from the paying wallet')
-    await expect(buildDirectSolanaPayment({ ...base, merchant: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })).rejects.toThrow('must be different')
+    const pdaoMerchant = await buildDirectSolanaPayment({ ...base, merchant: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })
+    expect(pdaoMerchant.merchant).toBe(PDAO_SOLANA_DIRECT_PAYMENT_TREASURY)
     await expect(buildDirectSolanaPayment({ ...base, payer: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })).rejects.toThrow('different from the paying wallet')
   })
 
