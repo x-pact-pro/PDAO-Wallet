@@ -5,6 +5,7 @@ import {
   buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY,
   SOLANA_ASSOCIATED_TOKEN_PROGRAM, SOLANA_SPL_TOKEN_PROGRAM, verifyDirectSolanaPaymentSignature,
 } from './directSolanaPayment'
+import { TOKEN_2022_PROGRAM } from './swapMint'
 
 const blockhash = 'SysvarRent111111111111111111111111111111111'
 let keyIndex = 1
@@ -75,6 +76,20 @@ describe('atomic public Solana merchant payments', () => {
     expect(review.transaction.instructions[0]?.programId.toBase58()).toBe(SOLANA_ASSOCIATED_TOKEN_PROGRAM)
     const payment = review.transaction.instructions[1]!
     expect([u64le(payment.data), payment.keys[2]?.pubkey.toBase58()]).toEqual([110_000_000n, review.merchantTokenAccount])
+  })
+
+  it('builds PDAO Token-2022 transfers against Token-2022 associated accounts', async () => {
+    const payer = key(), merchant = key(), mint = '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump'
+    const review = await buildDirectSolanaPayment({ payer, merchant, principal: 1_000_000n, blockhash,
+      asset: { kind: 'spl', mint, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM }, createMerchantAta: true, createTreasuryAta: true })
+    const program = new PublicKey(TOKEN_2022_PROGRAM), mintKey = new PublicKey(mint)
+    const [sourceAta] = await PublicKey.findProgramAddress(
+      [new PublicKey(payer).toBytes(), program.toBytes(), mintKey.toBytes()], new PublicKey(SOLANA_ASSOCIATED_TOKEN_PROGRAM),
+    )
+    expect(review.sourceTokenAccount).toBe(sourceAta.toBase58())
+    expect(review.transaction.instructions.map(instruction => instruction.programId.toBase58()))
+      .toEqual([SOLANA_ASSOCIATED_TOKEN_PROGRAM, SOLANA_ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_2022_PROGRAM])
+    expect(review.transaction.instructions.slice(0, 2).every(instruction => instruction.keys[5]?.pubkey.equals(program))).toBe(true)
   })
 
   it('does not add ATA creation instructions when the recipients already have accounts', async () => {

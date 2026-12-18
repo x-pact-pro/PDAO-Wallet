@@ -250,7 +250,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     </div>
     {rail === 'evm' ? <DirectEvmMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={onOpenWallets} /> : <section className="direct-merchant-payment payment-step" aria-label="Direct merchant payment">
     <div className="direct-payment-heading"><div><span className="small-label">SOLANA MAINNET</span><h3>Pay a public address</h3></div></div>
-    <p>Send SOL, official USDC, or official USDT to a merchant address. The 10% PDAO fee is shown before signing. This payment is public and separate from protected checkout.</p>
+    <p>Pay a merchant address with SOL, official USDC, USDT, or PDAO. The 10% PDAO fee is shown before signing. This public payment is separate from PrivatePAY checkout.</p>
     {!pending && <>
       {payers.length === 0 ? <div className="wallet-needed"><span>Create or connect a Solana wallet to pay a merchant.</span><button type="button" className="text-action" onClick={onOpenWallets}>Open wallets</button></div> : <label className="direct-payment-field">Pay from<select value={payer?.id ?? ''} disabled={busy} onChange={event => { setPayerId(event.target.value); invalidate() }}>
         {payers.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
