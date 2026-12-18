@@ -1,5 +1,6 @@
 import { ed25519 } from '@noble/curves/ed25519'
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction, type Blockhash } from '@solana/web3.js'
+import { DirectSolanaPaymentIntegrityError } from './directSolanaPaymentErrors'
 
 export const PDAO_SOLANA_DIRECT_PAYMENT_TREASURY = '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL'
 export const SOLANA_SPL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
@@ -178,15 +179,16 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
 export async function verifyDirectSolanaPaymentSignature(review: DirectSolanaPaymentReview, signedTransaction: Uint8Array): Promise<Uint8Array> {
   let signed: Transaction
   try { signed = Transaction.from(signedTransaction) }
-  catch (error) { throw new Error('The wallet returned an invalid payment transaction.', { cause: error }) }
+  catch { throw new DirectSolanaPaymentIntegrityError('The wallet returned an invalid payment transaction. No payment was sent.') }
   const message = bytesFromBase64(review.messageBase64)
   if (signed.feePayer?.toBase58() !== review.payer || signed.recentBlockhash !== review.blockhash ||
       !sameBytes(signed.serializeMessage(), message)) {
-    throw new Error('The wallet changed the merchant payment or PDAO fee. No payment was sent.')
+    throw new DirectSolanaPaymentIntegrityError('The wallet changed the merchant payment or PDAO fee. No payment was sent.')
   }
   const payerSignature = signed.signatures.find(entry => entry.publicKey.toBase58() === review.payer)?.signature
   if (!payerSignature || !ed25519.verify(payerSignature, message, canonicalAddress(review.payer, 'payer address').toBytes(), { zip215: false })) {
-    throw new Error('The wallet returned an invalid payment approval. No payment was sent.')
+    throw new DirectSolanaPaymentIntegrityError('The wallet returned an invalid payment approval. No payment was sent.')
   }
-  return signed.serialize({ requireAllSignatures: true, verifySignatures: true })
+  try { return signed.serialize({ requireAllSignatures: true, verifySignatures: true }) }
+  catch { throw new DirectSolanaPaymentIntegrityError('The wallet returned an invalid payment signature. No payment was sent.') }
 }

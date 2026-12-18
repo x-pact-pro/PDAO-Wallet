@@ -7,6 +7,7 @@ import type { WalletRecord } from './lib/walletVault'
 import DirectEvmMerchantPayment from './DirectEvmMerchantPayment'
 import { directEvmTokenPaymentBlocksNewTransactions } from './lib/directEvmPaymentFlow'
 import { PDAO_SOLANA_DIRECT_PAYMENT_TREASURY } from './lib/directSolanaPayment'
+import { DirectSolanaWalletApprovalError, isDirectSolanaWalletApprovalRejection } from './lib/directSolanaPaymentErrors'
 import {
   DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
   formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
@@ -105,7 +106,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     setError('')
     try { await task() }
     catch (reason) {
-      if (reason instanceof Error && reason.message.includes('Unlock this wallet once')) setLocalWalletUnlocked(false)
+      if (reason instanceof Error && (reason.message.includes('Unlock this wallet once') || reason.message.includes('passphrase did not unlock'))) setLocalWalletUnlocked(false)
       try {
         const saved = readDirectSolanaPending(window.localStorage)
         if (saved) {
@@ -185,9 +186,19 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
           rpc, review: savedReview, storage: window.localStorage,
           assertCurrent: () => assertCurrent(savedPayer, { merchant: savedReview.input.merchant, amount: savedReview.input.amount, asset: savedReview.input.asset }),
           sign: async prepared => {
-            const encoded = savedPayer.external
-              ? await signWithExternalSolanaWallet(savedPayer.external, prepared)
-              : await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+            let encoded: string
+            if (savedPayer.external) {
+              try { encoded = await signWithExternalSolanaWallet(savedPayer.external, prepared) }
+              catch (reason) {
+                if (isDirectSolanaWalletApprovalRejection(reason)) {
+                  throw new DirectSolanaWalletApprovalError()
+                }
+                throw reason
+              }
+            } else {
+              // Keep local vault, lock, and passphrase errors intact for recovery guidance.
+              encoded = await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+            }
             return base64Bytes(encoded)
           },
           onPending: record => {
