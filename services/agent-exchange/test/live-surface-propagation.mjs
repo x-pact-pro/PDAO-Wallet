@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 test("live verifier waits for the public Autopilot contract to propagate", async (t) => {
   let autopilotRequests = 0;
@@ -50,7 +51,7 @@ test("live verifier waits for the public Autopilot contract to propagate", async
   await once(server, "listening");
   t.after(() => server.close());
 
-  const verifierPath = new URL("../scripts/verify-live-surface.mjs", import.meta.url).pathname;
+  const verifierPath = fileURLToPath(new URL("../scripts/verify-live-surface.mjs", import.meta.url));
   const child = spawn(process.execPath, [verifierPath], {
     env: { ...process.env, AGENT_EXCHANGE_PUBLIC_BASE_URL: `http://127.0.0.1:${server.address().port}` },
     stdio: ["ignore", "pipe", "pipe"],
