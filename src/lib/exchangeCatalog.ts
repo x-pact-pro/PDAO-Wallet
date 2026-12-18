@@ -203,6 +203,7 @@ function verificationInputIsGuidance(error: string, state: ReturnType<typeof ver
   if (/network/i.test(error) && /(supported|format|enum|value)/i.test(error)) return false
   if (/^Enter at least one non-empty field:/i.test(error) ||
       /^Add at least \d+ fields? to the record\.$/i.test(error) ||
+      /^“record” needs at least \d+ fields?\.$/i.test(error) ||
       /^This service requires the “(?:mint|asset|record)” field\.$/i.test(error) ||
       /^Enter a value for “(?:mint|asset|record)” before running this service\.$/i.test(error) ||
       /^Add an evidence label and details to continue\.$/i.test(error)) return true

@@ -107,6 +107,11 @@ describe('Exchange catalog presentation', () => {
     expect(serviceInputIsActionableError('verify.deep', '{', 'Enter valid JSON before running this service.')).toBe(true)
     expect(serviceInputMessage('verify.deep', '{', 'Enter valid JSON before running this service.'))
       .toBe('Review the verification details and correct the highlighted input.')
+    const emptyEvidence = '{"record":{}}'
+    const emptyEvidenceError = '“record” needs at least 1 field.'
+    expect(serviceInputIsActionableError('verify.basic', emptyEvidence, emptyEvidenceError)).toBe(false)
+    expect(serviceInputMessage('verify.basic', emptyEvidence, emptyEvidenceError))
+      .toBe('Enter a token or contract address, or add evidence details.')
     expect(serviceInputIsActionableError('verify.deep', '{"mint":42}', '“mint” must be string.')).toBe(true)
     expect(serviceInputIsActionableError('verify.deep', '{"unknown":"value"}', '“unknown” is not an input field for this service.')).toBe(true)
     expect(serviceInputIsActionableError('verify.deep', '{"mint":""}', '“mint” does not match the required format.')).toBe(false)
