@@ -10,11 +10,13 @@ import { listenForNativeAuth } from './authNative'
 import { nativeAuth, reportNativeAuthError } from './authNativeRuntime'
 import { webAuthRedirectUri } from './lib/authCallback'
 import { extensionAuthRedirectUri, isExtensionRuntime } from './lib/chromeAuth'
+import { installWalletLockCompatibility } from './lib/walletLockCompatibility'
 import { applyInterfacePreferences, readInterfacePreferences } from './lib/interfacePreferences'
 import { finishManualSignIn, finishWalletSignIn } from './lib/signInDestination'
 import { ChromeDappApproval } from './platform/ChromeDappApproval'
 
 applyInterfacePreferences(readInterfacePreferences())
+installWalletLockCompatibility()
 
 const auth0 = window.PDAO_CONFIG.auth0
 const nativeRuntime = Capacitor.isNativePlatform()
