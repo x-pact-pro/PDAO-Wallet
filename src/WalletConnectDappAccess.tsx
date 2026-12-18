@@ -2,13 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { Check, ChevronDown, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
 import type { TypedDataField } from 'ethers'
+import bs58 from 'bs58'
+import { PublicKey } from '@solana/web3.js'
 import type { WalletKitTypes } from '@reown/walletkit'
 import type { WalletRecord } from './lib/walletVault'
 import { walletConnectApprovalKey, resolveWalletConnectApproval, type PendingWalletConnectApproval } from './lib/walletConnectApprovalQueue'
 import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/walletConnectMessage'
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
 import { displayWalletKitActions, displayWalletKitNetworks } from './lib/walletConnectPermissionCopy'
-import { createAlchemyFirstNativeRpc } from './lib/nativeSend'
+import { createAlchemyFirstNativeRpc, SOLANA_MAINNET_GENESIS_HASH } from './lib/nativeSend'
+import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './platform/solanaDappTransaction'
+import {
+  parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction,
+  previewWalletConnectSolanaMessage, retireWalletConnectSolanaSession, submitWalletConnectSolanaTransaction,
+  verifyWalletConnectSolanaSignedTransaction, walletConnectSolanaLockName, walletConnectSolanaReviewKey,
+} from './lib/walletConnectSolana'
 import {
   isWalletConnectSessionTopicRetired, parseWalletConnectEvmRequest, prepareWalletConnectEvmReview, pruneWalletConnectTransactionJournal,
   retireWalletConnectSessionTopic, submitWalletConnectEvmTransaction,
@@ -23,6 +31,7 @@ type SessionDelete = WalletKitTypes.SessionDelete
 type PendingApproval = PendingWalletConnectApproval
 
 const clients = new Map<string, Promise<WalletKitClient>>()
+const SOLANA_MAINNET_CHAIN = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 
 function recordValue(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -36,7 +45,13 @@ function requestChain(value: unknown) {
   return value
 }
 
+function solanaRequestChain(value: unknown) {
+  if (value !== SOLANA_MAINNET_CHAIN) throw new Error('This wallet only supports Solana Mainnet for connected apps.')
+  return value
+}
+
 function displayRequestChain(value: unknown) {
+  if (value === SOLANA_MAINNET_CHAIN) return 'Solana Mainnet'
   try {
     const network = walletConnectNetwork(requestChain(value))
     return { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', robinhood: 'Robinhood', arc: 'Arc' }[network]
@@ -93,6 +108,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
 }) {
   const { getAccessTokenSilently } = useAuth0()
   const rpc = useMemo(() => createAlchemyFirstNativeRpc(getAccessTokenSilently), [getAccessTokenSilently])
+  const solanaConnection = useMemo(() => rpc.solanaConnection(), [rpc])
   const [records, setRecords] = useState<WalletRecord[]>([])
   const [walletId, setWalletId] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -107,11 +123,17 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const [selectedOptionalScopes, setSelectedOptionalScopes] = useState<string[]>([])
   const [transactionReview, setTransactionReview] = useState<WalletConnectEvmReview>()
   const [transactionPreparationError, setTransactionPreparationError] = useState('')
+  const [solanaTransactionReview, setSolanaTransactionReview] = useState<SolanaDappTransactionReview>()
+  const [solanaReviewBinding, setSolanaReviewBinding] = useState('')
+  const [solanaReviewError, setSolanaReviewError] = useState('')
+  const [solanaReviewLoading, setSolanaReviewLoading] = useState(false)
+  const [acknowledgedSolanaRisk, setAcknowledgedSolanaRisk] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [sessions, setSessions] = useState<Record<string, { topic: string; name: string; url: string; chains: string[] }>>({})
   const selected = records.find(record => record.id === walletId)
   const selectedAddress = selected?.evmAddress ?? ''
+  const selectedSolanaAddress = selected?.solanaAddress ?? ''
   const configuredProject = typeof projectId === 'string' && /^[a-f0-9]{32}$/i.test(projectId) ? projectId : ''
   const approval = approvalQueue[0]
   const pendingRequest = approval?.kind === 'request' ? approval.value : undefined
@@ -131,7 +153,29 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     if (personalMessage === undefined) return false
     try { walletConnectMessageBytes(personalMessage); return true } catch { return false }
   }, [personalMessage])
+  const solanaMessageRequest = useMemo(() => {
+    if (pendingMethod !== 'solana_signMessage' || !selectedSolanaAddress) return undefined
+    try {
+      const parsed = parseWalletConnectSolanaMessage(pendingParams, selectedSolanaAddress)
+      return { ...parsed, preview: previewWalletConnectSolanaMessage(parsed.message) }
+    } catch (reason) {
+      return { error: reason instanceof Error ? reason.message : 'The app supplied an invalid Solana message.' }
+    }
+  }, [pendingMethod, pendingParams, selectedSolanaAddress])
   const transactionSummary = transactionReview ? walletConnectTransactionSummary(transactionReview) : undefined
+  const solanaNeedsAcknowledgement = Boolean(solanaTransactionReview?.instructions.some(instruction => instruction.requiresAttention))
+  const supportedSigningMethod = ['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction', 'solana_signMessage', 'solana_signTransaction', 'solana_signAndSendTransaction'].includes(pendingMethod)
+  const currentSolanaReviewBinding = useMemo(() => {
+    if (!pendingRequest || !selectedSolanaAddress || !['solana_signTransaction', 'solana_signAndSendTransaction'].includes(pendingMethod)) return ''
+    try {
+      return walletConnectSolanaReviewKey({
+        topic: pendingRequest.topic, requestId: pendingRequest.id,
+        chain: String(pendingRequest.params.chainId), method: pendingMethod,
+        account: selectedSolanaAddress, params: pendingRequest.params.request.params,
+      })
+    } catch { return '' }
+  }, [pendingMethod, pendingRequest, selectedSolanaAddress])
+  const solanaReviewMatchesRequest = Boolean(currentSolanaReviewBinding && solanaReviewBinding === currentSolanaReviewBinding)
   const connectedSessionCount = Object.keys(sessions).length
   const connectionSummary = approvalQueue.length > 0
     ? `${approvalQueue.length} app request${approvalQueue.length === 1 ? '' : 's'} waiting for review`
@@ -182,8 +226,9 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     let active = true
     void import('./lib/walletVault').then(({ listWallets }) => listWallets()).then(rows => {
       if (active) {
-        setRecords(rows.filter(row => Boolean(row.evmAddress)))
-        setWalletId(current => current || rows.find(row => row.evmAddress)?.id || '')
+        const usable = rows.filter(row => Boolean(row.evmAddress || row.solanaAddress))
+        setRecords(usable)
+        setWalletId(current => current || usable.find(row => row.evmAddress)?.id || usable[0]?.id || '')
       }
     }).catch(() => { if (active) setError('Local wallet storage could not be opened on this device.') })
     return () => { active = false }
@@ -230,6 +275,51 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   }, [pendingMethod, pendingRequest?.id, pendingRequest?.topic, pendingRequest?.params.chainId, pendingRequest?.params.request, selected?.evmAddress, rpc])
 
   useEffect(() => {
+    if (!['solana_signTransaction', 'solana_signAndSendTransaction'].includes(pendingMethod) || !pendingRequest || !selectedSolanaAddress) {
+      setSolanaTransactionReview(undefined)
+      setSolanaReviewBinding('')
+      setSolanaReviewError('')
+      setSolanaReviewLoading(false)
+      setAcknowledgedSolanaRisk(false)
+      return
+    }
+    let active = true
+    setSolanaTransactionReview(undefined)
+    setSolanaReviewBinding('')
+    setSolanaReviewError('')
+    setSolanaReviewLoading(true)
+    setAcknowledgedSolanaRisk(false)
+    void (async () => {
+      try {
+        solanaRequestChain(pendingRequest.params.chainId)
+        const transaction = pendingMethod === 'solana_signAndSendTransaction'
+          ? parseWalletConnectSolanaSendRequest(pendingRequest.params.request.params, selectedSolanaAddress).transaction
+          : parseWalletConnectSolanaTransaction(pendingRequest.params.request.params, selectedSolanaAddress)
+        const genesisHash = await solanaConnection.getGenesisHash()
+        if (genesisHash !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')
+        const lookupAddresses = solanaDappLookupTableAddresses(transaction)
+        const lookupTables = await Promise.all(lookupAddresses.map(async address => {
+          const { value } = await solanaConnection.getAddressLookupTable(new PublicKey(address), { commitment: 'confirmed' })
+          if (!value || value.key.toBase58() !== address) throw new Error('A transaction address table is unavailable. Ask the app for a fresh transaction.')
+          return value
+        }))
+        const review = inspectSolanaDappTransaction(transaction, selectedSolanaAddress, lookupTables)
+        if (active) {
+          setSolanaTransactionReview(review)
+          setSolanaReviewBinding(walletConnectSolanaReviewKey({
+            topic: pendingRequest.topic, requestId: pendingRequest.id,
+            chain: String(pendingRequest.params.chainId), method: pendingMethod,
+            account: selectedSolanaAddress, params: pendingRequest.params.request.params,
+          }))
+        }
+      } catch (reason) {
+        if (active) setSolanaReviewError(reason instanceof Error ? reason.message : 'The Solana transaction could not be reviewed safely.')
+      } finally { if (active) setSolanaReviewLoading(false) }
+    })()
+    return () => { active = false }
+  }, [pendingMethod, pendingRequest?.topic, pendingRequest?.id, pendingRequest?.params.chainId, pendingRequest?.params.request, selectedSolanaAddress, solanaConnection])
+
+  useEffect(() => {
     let active = true
     if (!kit || kitWalletId !== walletId) return
     const refresh = () => {
@@ -251,6 +341,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     const deleteListener = (event: SessionDelete) => {
       try {
         retireWalletConnectSessionTopic(window.localStorage, event.topic, walletId)
+        retireWalletConnectSolanaSession(window.localStorage, walletId, event.topic)
         pruneWalletConnectTransactionJournal(window.localStorage, walletId)
       } catch {
         if (active) setError('Could not safely close this app connection. Reopen the wallet before approving another request.')
@@ -270,8 +361,13 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
         await rejectRequest(kit, event, 4100, 'This app connection has ended. Reconnect it before sending another request.')
         return
       }
-      const method = event.params.request.method
-      if (method === 'eth_accounts' || method === 'eth_requestAccounts' || method === 'eth_chainId') {
+      let method: string
+      try { method = walletKitRequestDetails(event.params.request).method }
+      catch (reason) {
+        await rejectRequest(kit, event, -32602, reason instanceof Error ? reason.message : 'This wallet request is invalid.')
+        return
+      }
+      if (['eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'solana_getAccounts', 'solana_requestAccounts'].includes(method)) {
         const { isWalletSessionUnlocked } = await import('./lib/walletVault')
         if (!isWalletSessionUnlocked(walletId)) {
           await rejectRequest(kit, event, 4100, 'Unlock PDAO Wallet before sharing account access.')
@@ -307,7 +403,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const unlockAndEnable = async () => {
     setError(''); setStatus('')
     try {
-      if (!selected || !configuredProject) throw new Error('Choose an EVM wallet. App connections are unavailable in this version.')
+      if (!selected || !configuredProject) throw new Error('Choose a wallet. App connections are unavailable in this version.')
       if (!walletUnlocked) {
         if (!passphrase) throw new Error('Enter this wallet’s passphrase to unlock its encrypted session store.')
         const { unlockWallet } = await import('./lib/walletVault')
@@ -348,7 +444,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const pair = async () => {
     setError(''); setStatus('')
     try {
-      if (!kit || kitWalletId !== walletId) throw new Error('Unlock the selected EVM wallet before connecting an app.')
+      if (!kit || kitWalletId !== walletId) throw new Error('Unlock the selected wallet before connecting an app.')
       const { isWalletSessionUnlocked } = await import('./lib/walletVault')
       if (!isWalletSessionUnlocked(walletId)) throw new Error('Unlock this wallet again before connecting an app.')
       if (!/^wc:[a-f0-9]{64}@2\?/.test(pairingUri.trim())) throw new Error('Paste a valid connection link from the app or website.')
@@ -362,10 +458,12 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
     if (!kit || !pendingProposal || !selected) return
     const item: PendingApproval = { kind: 'proposal', value: pendingProposal }
     await runApproval(item, async () => {
-      if (!selectedAddress) throw new Error('Choose an EVM wallet before approving this app.')
       const { isWalletSessionUnlocked } = await import('./lib/walletVault')
       if (!isWalletSessionUnlocked(selected.id)) throw new Error('Unlock this wallet again before approving the app connection.')
-      const namespaces = buildPdaoWalletKitNamespaces(pendingProposal.params, { evmAddress: selectedAddress }, selectedOptionalScopes)
+      const namespaces = buildPdaoWalletKitNamespaces(pendingProposal.params, {
+        evmAddress: selectedAddress || undefined,
+        solanaAddress: selectedSolanaAddress || undefined,
+      }, selectedOptionalScopes)
       await kit.approveSession({ id: pendingProposal.id, namespaces })
       setStatus('The app connection is active. Signing requests still need separate approval.')
       onToast?.('App connected. Review each signing request before approving it.')
@@ -397,19 +495,93 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       if (isWalletConnectSessionTopicRetired(window.localStorage, pendingRequest.topic, selected.id) || !kit.getActiveSessions()[pendingRequest.topic]) {
         throw new Error('This app connection has ended. Reconnect it before approving another request.')
       }
-      const chain = requestChain(pendingRequest.params.chainId)
-      const authorized = sessionAddresses(kit, pendingRequest.topic, chain)
-      if (!authorized.includes(selected.evmAddress.toLowerCase())) throw new Error('This wallet address is not approved for the app’s requested network.')
-      let result: string
+      const solanaMethod = method.startsWith('solana_')
+      const chain = solanaMethod ? solanaRequestChain(pendingRequest.params.chainId) : requestChain(pendingRequest.params.chainId)
+      if (solanaMethod) {
+        if (!selected.solanaAddress || !sessionAllowsMethod(kit, pendingRequest.topic, chain, method) ||
+            !sessionSolanaAddresses(kit, pendingRequest.topic, chain).includes(selected.solanaAddress)) {
+          throw new Error('This Solana account is not approved for the app’s requested network and action.')
+        }
+      } else if (!selected.evmAddress || !sessionAllowsMethod(kit, pendingRequest.topic, chain, method) ||
+          !sessionAddresses(kit, pendingRequest.topic, chain).includes(selected.evmAddress.toLowerCase())) {
+        throw new Error('This wallet address is not approved for the app’s requested network and action.')
+      }
+      let result: unknown
       const vault = await import('./lib/walletVault')
-      if (method === 'personal_sign') {
+      if (method === 'solana_signMessage') {
+        if (!selected.solanaAddress || !recordValue(params)) throw new Error('The Solana message request is invalid.')
+        const parsed = parseWalletConnectSolanaMessage(params, selected.solanaAddress)
+        isLiveWalletConnectRequest(kit, pendingRequest)
+        const signature = await vault.signSolanaMessage(selected, undefined, parsed.message, parsed.pubkey)
+        try { result = { signature: bs58.encode(signature) } }
+        finally { signature.fill(0) }
+        setStatus('The Solana message was signed and returned. PDAO did not submit a transaction.')
+      } else if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
+        if (!selected.solanaAddress || !recordValue(params) || !solanaTransactionReview || !solanaReviewMatchesRequest) {
+          throw new Error(solanaReviewError || 'Wait for this transaction’s review to finish.')
+        }
+        const sendRequest = method === 'solana_signAndSendTransaction'
+          ? parseWalletConnectSolanaSendRequest(params, selected.solanaAddress)
+          : undefined
+        const transaction = sendRequest?.transaction ?? parseWalletConnectSolanaTransaction(params, selected.solanaAddress)
+        solanaRequestChain(pendingRequest.params.chainId)
+        if (!solanaTransactionReview.requiredSigners.includes(selected.solanaAddress)) throw new Error('The selected wallet is not a required signer for this transaction.')
+        if (solanaTransactionReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedSolanaRisk) {
+          throw new Error('Review the unfamiliar instruction details before approving this transaction.')
+        }
+        isLiveWalletConnectRequest(kit, pendingRequest)
+        if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')
+        await simulateSolanaDappTransaction(transaction, solanaConnection, { minContextSlot: sendRequest?.sendOptions.minContextSlot })
+        isLiveWalletConnectRequest(kit, pendingRequest)
+        const prepareAndSign = () => vault.signPreparedSolanaTransaction(selected, undefined, {
+          transactionBase64: transaction,
+          version: solanaTransactionReview.version === 0 ? 'v0' : 'legacy',
+          requiredSigners: solanaTransactionReview.requiredSigners,
+        }, selected.solanaAddress!)
+        if (method === 'solana_signTransaction') {
+          const signedTransaction = await prepareAndSign()
+          isLiveWalletConnectRequest(kit, pendingRequest)
+          const signature = verifyWalletConnectSolanaSignedTransaction(transaction, signedTransaction, selected.solanaAddress)
+          result = { signature, transaction: signedTransaction }
+          setStatus('The reviewed transaction was signed and returned to the app. It has not been sent.')
+        } else {
+          if (!navigator.locks?.request) throw new Error('This browser cannot safely prevent duplicate transaction approvals. Open PDAO Wallet in a supported browser and try again.')
+          const lockName = walletConnectSolanaLockName(selected.id)
+          const submission = await navigator.locks.request(lockName, { mode: 'exclusive', ifAvailable: true }, async lock => {
+            if (!lock) throw new Error('Another Solana transaction from this wallet is still being processed. Check its status before trying again.')
+            return submitWalletConnectSolanaTransaction({
+              connection: solanaConnection, storage: window.localStorage, walletScope: selected.id,
+              topic: pendingRequest.topic, requestId: pendingRequest.id, chain, account: selected.solanaAddress!,
+              transaction, sendOptions: sendRequest!.sendOptions, prepareAndSign,
+              beforeBroadcast: async signedTransaction => {
+                isLiveWalletConnectRequest(kit, pendingRequest)
+                if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')
+                await simulateSolanaDappTransaction(signedTransaction, solanaConnection, {
+                  sigVerify: true, minContextSlot: sendRequest!.sendOptions.minContextSlot,
+                })
+                isLiveWalletConnectRequest(kit, pendingRequest)
+              },
+              isRetired: () => isWalletConnectSessionTopicRetired(window.localStorage, pendingRequest.topic, selected.id) || !kit.getActiveSessions()[pendingRequest.topic],
+            })
+          })
+          result = submission.signature
+          setStatus(submission.status === 'accepted'
+            ? `Transaction submitted · ${submission.signature}`
+            : submission.status === 'failed'
+              ? `The network reported that this transaction failed. Return to the app and request a fresh transaction · ${submission.signature}`
+              : `The transaction’s network status is unclear. Check this signature before trying again · ${submission.signature}`)
+        }
+      } else if (method === 'personal_sign') {
+        if (!Array.isArray(params)) throw new Error('The message request is invalid.')
         if (personalMessage === undefined) throw new Error('The message request names a different wallet address or contains invalid data.')
         result = await vault.signNativeEvmMessage(selected, walletConnectMessageBytes(personalMessage))
       } else if (method === 'eth_signTypedData_v4') {
+        if (!Array.isArray(params) || !selected.evmAddress) throw new Error('The typed-data request is invalid.')
         if (params.length !== 2 || typeof params[0] !== 'string' || params[0].toLowerCase() !== selected.evmAddress.toLowerCase()) throw new Error('The typed-data request names a different wallet address.')
         const typed = readTypedData(params[1], chain)
         result = await vault.signNativeEvmTypedData(selected, undefined, typed.domain, typed.types, typed.value)
       } else if (method === 'eth_sendTransaction') {
+        if (!selected.evmAddress) throw new Error('Choose an EVM wallet for this transaction.')
         const review = transactionReview
         if (!review || review.network !== walletConnectNetwork(chain)) throw new Error(transactionPreparationError || 'Wait for the transaction review to finish.')
         pruneWalletConnectTransactionJournal(window.localStorage, selected.id)
@@ -421,9 +593,9 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
         setStatus(submission.status === 'accepted'
           ? `Transaction submitted · ${submission.transactionHash}`
           : `The transaction’s network status is unclear. Check the transaction before trying again · ${submission.transactionHash}`)
-      } else throw new Error('This wallet only approves reviewed message-signing requests from connected apps.')
+      } else throw new Error('This wallet cannot approve this request.')
       await kit.respondSessionRequest({ topic: pendingRequest.topic, response: { id: pendingRequest.id, jsonrpc: '2.0', result } })
-      if (method !== 'eth_sendTransaction') setStatus('The reviewed message was signed and returned to the connected app.')
+      if (method === 'personal_sign' || method === 'eth_signTypedData_v4') setStatus('The reviewed message was signed and returned to the connected app.')
     }, reason => reason instanceof Error ? reason.message : 'Could not approve this app request.')
   }
 
@@ -442,6 +614,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       const { getSdkError } = await import('@walletconnect/utils')
       await kit.disconnectSession({ topic, reason: getSdkError('USER_DISCONNECTED') })
       retireWalletConnectSessionTopic(window.localStorage, topic, walletId)
+      retireWalletConnectSolanaSession(window.localStorage, walletId, topic)
       pruneWalletConnectTransactionJournal(window.localStorage, walletId)
       setSessions(current => { const next = { ...current }; delete next[topic]; return next })
     } catch { setError('Could not confirm that the app connection was closed safely. Check the connected app before retrying.') }
@@ -459,8 +632,8 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <p className="wc-dapp-intro">Pair securely, then review each request before approving it.</p>
       {!configuredProject ? <p className="wc-dapp-notice">App connections are not available in this release.</p> : <>
         <form className="wc-dapp-controls" autoComplete="off" onSubmit={event => { event.preventDefault(); void unlockAndEnable() }}>
-          <label>Wallet<select name="walletconnect-evm-wallet" value={walletId} disabled={Object.keys(sessions).length > 0 || approvalQueue.length > 0} onChange={event => { setWalletId(event.target.value); setWalletUnlocked(false); setKit(undefined); setKitWalletId('') }}>
-            <option value="">Choose an EVM wallet</option>{records.map(record => <option key={record.id} value={record.id}>PDAO Wallet · {record.evmAddress.slice(0, 6)}…{record.evmAddress.slice(-4)}</option>)}
+          <label>Wallet<select name="walletconnect-wallet" value={walletId} disabled={Object.keys(sessions).length > 0 || approvalQueue.length > 0} onChange={event => { setWalletId(event.target.value); setWalletUnlocked(false); setKit(undefined); setKitWalletId('') }}>
+            <option value="">Choose a wallet</option>{records.map(record => <option key={record.id} value={record.id}>PDAO Wallet · {record.evmAddress ? `EVM ${record.evmAddress.slice(0, 6)}…${record.evmAddress.slice(-4)}` : `Solana ${record.solanaAddress.slice(0, 6)}…${record.solanaAddress.slice(-4)}`}</option>)}
           </select></label>
           {!walletUnlocked && <label>Wallet passphrase<input type="password" name="walletconnect-passphrase" value={passphrase} autoComplete="off" onChange={event => setPassphrase(event.target.value)} /></label>}
           <button type="submit" className="button-secondary" disabled={!selected || (!walletUnlocked && !passphrase)}>
@@ -506,7 +679,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       <button className="wc-dapp-close" type="button" aria-label="Close signing request" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}><X size={17} /></button>
       <span className="wc-dapp-dialog-icon"><ShieldCheck size={20} /></span><h2 id="wc-request-title">Review app request</h2>
       <p><b>{sessions[pendingRequest.topic]?.name ?? 'Connected app'}</b><br /><span>{sessions[pendingRequest.topic]?.url ?? 'Website address not provided'}</span></p>
-      <p>Network: {displayRequestChain(pendingRequest.params.chainId)}<br />Wallet: <bdi>{selectedAddress}</bdi></p>
+      <p>Network: {displayRequestChain(pendingRequest.params.chainId)}<br />Wallet: <bdi>{pendingMethod.startsWith('solana_') ? selectedSolanaAddress : selectedAddress}</bdi></p>
       {!walletUnlocked && <form className="wc-dapp-modal-unlock" autoComplete="off" onSubmit={event => { event.preventDefault(); void unlockAndEnable() }}><label>Unlock this wallet to review the request<input type="password" name="walletconnect-passphrase" value={passphrase} autoComplete="off" onChange={event => setPassphrase(event.target.value)} /></label><button type="submit" className="button-secondary" disabled={!passphrase}><LockKeyhole size={15} /> Unlock wallet</button></form>}
       {pendingMethod === 'personal_sign' && <pre className="wc-dapp-message">{personalMessage === undefined ? 'The request names a different wallet address or contains invalid data.' : previewWalletConnectMessage(personalMessage)}</pre>}
       {pendingMethod === 'eth_signTypedData_v4' && <pre className="wc-dapp-message">{typedData.preview}</pre>}
@@ -527,15 +700,45 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
         </details>
       </div>}
       {pendingMethod === 'eth_sendTransaction' && transactionPreparationError && <p className="wc-dapp-error" role="status">{transactionPreparationError}</p>}
-      {!['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction'].includes(pendingMethod) && <p className="wc-dapp-error">PDAO cannot approve this request method.</p>}
-      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={Boolean(processingApprovalKey) || !walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || (pendingMethod === 'eth_sendTransaction' && !transactionReview) || !['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction'].includes(pendingMethod)}><Check size={15} /> {pendingMethod === 'eth_sendTransaction' ? 'Approve and send' : 'Approve signature'}</button></div>
+      {!supportedSigningMethod && <p className="wc-dapp-error">PDAO cannot approve this request method.</p>}
+      {pendingMethod === 'solana_signMessage' && <div className="wc-dapp-transaction-review">
+        <b>Solana message</b>
+        {solanaMessageRequest && 'preview' in solanaMessageRequest
+          ? <><pre className="wc-dapp-message">{solanaMessageRequest.preview.text}</pre>{!solanaMessageRequest.preview.readable && <details><summary>Encoded message</summary><pre className="wc-dapp-message">{solanaMessageRequest.encodedMessage}</pre></details>}<span>Signing only · no transaction will be sent</span></>
+          : <p className="wc-dapp-error">{solanaMessageRequest && 'error' in solanaMessageRequest ? solanaMessageRequest.error : 'The Solana message request is invalid.'}</p>}
+      </div>}
+      {['solana_signTransaction', 'solana_signAndSendTransaction'].includes(pendingMethod) && <div className="wc-dapp-transaction-review">
+        <b>Review Solana transaction</b>
+        {solanaReviewLoading && <span>Loading transaction details from Solana Mainnet…</span>}
+        {solanaReviewError && <p className="wc-dapp-error" role="status">{solanaReviewError}</p>}
+        {solanaTransactionReview && solanaReviewMatchesRequest && <>
+          <span>Fee payer: <bdi>{solanaTransactionReview.feePayer}</bdi></span>
+          <span>Instructions: {solanaTransactionReview.instructions.length} · transaction {solanaTransactionReview.version === 0 ? 'v0' : 'legacy'}</span>
+          {solanaTransactionReview.instructions.map((instruction, index) => <details key={`${index}:${instruction.programId}`}>
+            <summary>{instruction.summary}</summary>
+            <span>{instruction.programName} · <bdi>{instruction.programId}</bdi></span>
+            {instruction.accounts.map((account, accountIndex) => <span key={`${index}:${accountIndex}`}>Account {accountIndex + 1}: <bdi>{account}</bdi></span>)}
+          </details>)}
+          {solanaNeedsAcknowledgement && <label className="wc-dapp-optional"><input type="checkbox" checked={acknowledgedSolanaRisk} onChange={event => setAcknowledgedSolanaRisk(event.target.checked)} /><span>I reviewed the program and account details for this transaction.</span></label>}
+          <span>{pendingMethod === 'solana_signAndSendTransaction'
+            ? 'If you approve, PDAO checks the transaction, signs it with this wallet, and submits it to Solana Mainnet.'
+            : 'PDAO checks the transaction, signs it with this wallet, and returns it to the app without submitting it.'}</span>
+        </>}
+      </div>}
+      <div className="wc-dapp-dialog-actions"><button type="button" className="button-secondary" disabled={Boolean(processingApprovalKey)} onClick={() => void rejectSigningRequest()}>Decline</button><button type="button" className="button-primary" onClick={() => void signRequest()} disabled={Boolean(processingApprovalKey) || !walletUnlocked || (pendingMethod === 'personal_sign' && !personalMessageValid) || (pendingMethod === 'eth_signTypedData_v4' && !typedData.valid) || (pendingMethod === 'eth_sendTransaction' && !transactionReview) || (pendingMethod === 'solana_signMessage' && !(solanaMessageRequest && 'preview' in solanaMessageRequest)) || (['solana_signTransaction', 'solana_signAndSendTransaction'].includes(pendingMethod) && (!solanaTransactionReview || !solanaReviewMatchesRequest || solanaReviewLoading || (solanaNeedsAcknowledgement && !acknowledgedSolanaRisk))) || !supportedSigningMethod}><Check size={15} /> {pendingMethod === 'eth_sendTransaction' || pendingMethod === 'solana_signAndSendTransaction' ? 'Review and submit' : pendingMethod === 'solana_signTransaction' ? 'Approve and sign' : 'Approve signature'}</button></div>
       {error && <p className="wc-dapp-error" role="alert">{error}</p>}
     </section></div>}
   </>
 }
 
 function readOnlyRequestResult(client: WalletKitClient, event: SessionRequest, method: string) {
+  if (method === 'solana_getAccounts' || method === 'solana_requestAccounts') {
+    const chain = solanaRequestChain(event.params.chainId)
+    if (!sessionAllowsMethod(client, event.topic, chain, method)) throw new Error('This Solana account request was not approved for the session.')
+    return sessionSolanaAddresses(client, event.topic, chain).map(pubkey => ({ pubkey }))
+  }
   const chain = requestChain(event.params.chainId)
+  if (!sessionAllowsMethod(client, event.topic, chain, method)) throw new Error('This EVM account request was not approved for the session.')
   const addresses = sessionAddresses(client, event.topic, chain)
   if (method === 'eth_chainId') return `0x${Number(chain.slice('eip155:'.length)).toString(16)}`
   return addresses
@@ -545,6 +748,23 @@ function sessionAddresses(client: WalletKitClient, topic: string, chain: string)
   const session = client.getActiveSessions()[topic]
   const namespaces = session?.namespaces.eip155
   return (namespaces?.accounts ?? []).filter(account => account.startsWith(`${chain}:`)).map(account => account.slice(chain.length + 1).toLowerCase())
+}
+
+function sessionSolanaAddresses(client: WalletKitClient, topic: string, chain: string) {
+  const session = client.getActiveSessions()[topic]
+  const namespace = session?.namespaces.solana
+  return (namespace?.accounts ?? []).filter(account => account.startsWith(`${chain}:`))
+    .map(account => account.slice(chain.length + 1)).filter(address => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address))
+}
+
+function sessionAllowsMethod(client: WalletKitClient, topic: string, chain: string, method: string) {
+  const session = client.getActiveSessions()[topic]
+  const namespace = chain.startsWith('solana:') ? session?.namespaces.solana : session?.namespaces.eip155
+  return Boolean(namespace?.chains?.includes(chain) && namespace.methods.includes(method))
+}
+
+function isLiveWalletConnectRequest(client: WalletKitClient, event: SessionRequest) {
+  if (!client.getActiveSessions()[event.topic]) throw new Error('This app connection has ended. Reconnect before approving the request.')
 }
 
 async function rejectRequest(client: WalletKitClient, event: SessionRequest, code: number, message: string) {

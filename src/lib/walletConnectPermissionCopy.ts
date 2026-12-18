@@ -18,6 +18,11 @@ const actionNames: Record<string, string> = {
   personal_sign: 'Ask you to sign a message',
   eth_signTypedData_v4: 'Ask you to approve a typed message',
   eth_sendTransaction: 'Ask you to review and approve a transaction',
+  solana_getAccounts: 'View the selected Solana wallet address',
+  solana_requestAccounts: 'View the selected Solana wallet address',
+  solana_signMessage: 'Ask you to review and sign a Solana message',
+  solana_signTransaction: 'Ask you to review and sign a Solana transaction',
+  solana_signAndSendTransaction: 'Ask you to review and submit a Solana transaction',
 }
 
 export function displayWalletKitNetwork(value: string): string {

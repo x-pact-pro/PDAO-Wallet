@@ -25,6 +25,11 @@ describe('external Solana transaction review', () => {
 
     await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction })).resolves.toBeUndefined()
     expect(simulateTransaction).toHaveBeenCalledOnce()
+    const signedSimulation = vi.fn(async (..._args: unknown[]) => response(null))
+    await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction: signedSimulation }, {
+      sigVerify: true, minContextSlot: 10,
+    })).resolves.toBeUndefined()
+    expect(signedSimulation.mock.calls[0][1]).toMatchObject({ sigVerify: true, minContextSlot: 10 })
     simulateTransaction.mockImplementationOnce(async () => response({ InstructionError: [0, 'InsufficientFunds'] }))
     await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction }))
       .rejects.toThrow(/did not pass Solana network simulation/)

@@ -59,6 +59,7 @@ export function solanaDappLookupTableAddresses(transactionBase64: string): strin
 export async function simulateSolanaDappTransaction(
   transactionBase64: string,
   connection: Pick<Connection, 'simulateTransaction'>,
+  options: { sigVerify?: boolean; minContextSlot?: number } = {},
 ): Promise<void> {
   const wire = decodeWire(transactionBase64)
   let transaction: VersionedTransaction
@@ -67,7 +68,8 @@ export async function simulateSolanaDappTransaction(
   let result
   try {
     result = await connection.simulateTransaction(transaction, {
-      commitment: 'confirmed', sigVerify: false, innerInstructions: true,
+      commitment: 'confirmed', sigVerify: options.sigVerify ?? false, innerInstructions: true,
+      ...(options.minContextSlot !== undefined ? { minContextSlot: options.minContextSlot } : {}),
     })
   } catch {
     throw new Error('PDAO could not safely simulate this transaction, so it did not request a signature. Reconnect and try again.')

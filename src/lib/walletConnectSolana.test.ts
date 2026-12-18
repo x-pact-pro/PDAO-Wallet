@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest'
+import bs58 from 'bs58'
+import { Keypair, SystemProgram, Transaction, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
+import {
+  findWalletConnectSolanaJournal, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendOptions,
+  parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction, previewWalletConnectSolanaMessage,
+  submitWalletConnectSolanaTransaction, verifyWalletConnectSolanaSignedTransaction,
+  walletConnectSolanaLockName, walletConnectSolanaReviewKey, walletConnectSolanaTransactionSignature,
+} from './walletConnectSolana'
+
+function memoryStorage() {
+  const values = new Map<string, string>()
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value) },
+  }
+}
+
+async function signedLegacyTransfer() {
+  const wallet = await Keypair.generate()
+  const transaction = new Transaction({
+    feePayer: wallet.publicKey,
+    recentBlockhash: SystemProgram.programId.toBase58() as unknown as NonNullable<Transaction['recentBlockhash']>,
+  }).add(SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: (await Keypair.generate()).publicKey, lamports: 1 }))
+  const unsigned = Buffer.from(await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })).toString('base64')
+  await transaction.partialSign(wallet)
+  const signed = Buffer.from(await transaction.serialize({ requireAllSignatures: true, verifySignatures: true })).toString('base64')
+  return { wallet, unsigned, signed }
+}
+
+describe('WalletConnect Solana request decoding', () => {
+  it('decodes a canonical Base58 message and binds it to the requested account', async () => {
+    const wallet = await Keypair.generate()
+    const encoded = bs58.encode(new TextEncoder().encode('Approve this login'))
+    const parsed = parseWalletConnectSolanaMessage({ message: encoded, pubkey: wallet.publicKey.toBase58() }, wallet.publicKey.toBase58())
+
+    expect(new TextDecoder().decode(parsed.message)).toBe('Approve this login')
+    expect(previewWalletConnectSolanaMessage(parsed.message)).toEqual({ text: 'Approve this login', readable: true })
+    const otherWallet = await Keypair.generate()
+    expect(() => parseWalletConnectSolanaMessage({ message: encoded, pubkey: otherWallet.publicKey.toBase58() }, wallet.publicKey.toBase58()))
+      .toThrow('different PDAO account')
+  })
+
+  it('rejects malformed, non-canonical, and oversized message encodings', async () => {
+    const wallet = (await Keypair.generate()).publicKey.toBase58()
+    expect(() => parseWalletConnectSolanaMessage({ message: '0OIl', pubkey: wallet }, wallet)).toThrow('invalid Solana message')
+    expect(() => parseWalletConnectSolanaMessage({ message: bs58.encode(new Uint8Array(16_385)), pubkey: wallet }, wallet))
+      .toThrow('too large to review safely')
+    expect(() => parseWalletConnectSolanaMessage({ message: '1', pubkey: 'short' }, wallet)).toThrow('invalid Solana account')
+  })
+
+  it('accepts a canonical bounded Base64 transaction and checks an optional account', async () => {
+    const wallet = await Keypair.generate()
+    const recipient = await Keypair.generate()
+    const transaction = new Transaction().add(SystemProgram.transfer({
+      fromPubkey: wallet.publicKey,
+      toPubkey: recipient.publicKey,
+      lamports: 1,
+    }))
+    transaction.feePayer = wallet.publicKey
+    transaction.recentBlockhash = SystemProgram.programId.toBase58() as unknown as NonNullable<Transaction['recentBlockhash']>
+    const encoded = Buffer.from(await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })).toString('base64')
+
+    expect(parseWalletConnectSolanaTransaction({ transaction: encoded, pubkey: wallet.publicKey.toBase58() }, wallet.publicKey.toBase58())).toBe(encoded)
+    expect(() => parseWalletConnectSolanaTransaction({ transaction: `${encoded}!` }, wallet.publicKey.toBase58())).toThrow('invalid Solana transaction')
+    const otherWallet = await Keypair.generate()
+    expect(() => parseWalletConnectSolanaTransaction({ transaction: encoded, pubkey: otherWallet.publicKey.toBase58() }, wallet.publicKey.toBase58()))
+      .toThrow('different PDAO account')
+  })
+
+  it('extracts the selected wallet signature from legacy and v0 signed wire transactions', async () => {
+    const wallet = await Keypair.generate()
+    const recipient = (await Keypair.generate()).publicKey
+    const blockhash = SystemProgram.programId.toBase58() as unknown as NonNullable<Transaction['recentBlockhash']>
+    const instruction = SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: recipient, lamports: 1 })
+
+    const legacy = new Transaction({ feePayer: wallet.publicKey, recentBlockhash: blockhash }).add(instruction)
+    await legacy.partialSign(wallet)
+    const legacyBase64 = Buffer.from(await legacy.serialize({ requireAllSignatures: false, verifySignatures: true })).toString('base64')
+    const legacySignature = walletConnectSolanaTransactionSignature(legacyBase64, wallet.publicKey.toBase58())
+    expect(bs58.decode(legacySignature)).toHaveLength(64)
+    const unsignedLegacy = new Transaction({ feePayer: wallet.publicKey, recentBlockhash: blockhash }).add(instruction)
+    const unsignedLegacyBase64 = Buffer.from(await unsignedLegacy.serialize({ requireAllSignatures: false, verifySignatures: false })).toString('base64')
+    expect(() => walletConnectSolanaTransactionSignature(unsignedLegacyBase64, wallet.publicKey.toBase58())).toThrow('could not verify')
+
+    const message = new TransactionMessage({ payerKey: wallet.publicKey, recentBlockhash: blockhash, instructions: [instruction] }).compileToV0Message()
+    const versioned = new VersionedTransaction(message)
+    await versioned.sign([wallet])
+    const v0Base64 = Buffer.from(await versioned.serialize()).toString('base64')
+    const v0Signature = walletConnectSolanaTransactionSignature(v0Base64, wallet.publicKey.toBase58())
+    expect(bs58.decode(v0Signature)).toHaveLength(64)
+    expect(() => walletConnectSolanaTransactionSignature(v0Base64, recipient.toBase58())).toThrow('could not verify')
+  })
+
+  it('validates safe send options and rejects any request to skip transaction checks', () => {
+    expect(parseWalletConnectSolanaSendOptions({ preflightCommitment: 'singleGossip', maxRetries: 3 }))
+      .toEqual({ skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 3 })
+    expect(parseWalletConnectSolanaSendOptions({ minContextSlot: 12 })).toEqual({
+      skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 2, minContextSlot: 12,
+    })
+    expect(() => parseWalletConnectSolanaSendOptions({ skipPreflight: true })).toThrow('cannot safely approve')
+    expect(() => parseWalletConnectSolanaSendOptions({ maxRetries: 11 })).toThrow('invalid transaction retry limit')
+    expect(() => parseWalletConnectSolanaSendOptions({ minContextSlot: -1 })).toThrow('invalid transaction network context')
+  })
+
+  it('binds the review to the exact app, request, chain, method, wallet, and parameters', () => {
+    const base = { topic: 'topic', requestId: 1, chain: 'solana:mainnet', method: 'solana_signAndSendTransaction', account: 'wallet', params: { transaction: 'AA==' } }
+    const key = walletConnectSolanaReviewKey(base)
+    expect(walletConnectSolanaReviewKey(base)).toBe(key)
+    expect(walletConnectSolanaReviewKey({ ...base, requestId: 2 })).not.toBe(key)
+    expect(walletConnectSolanaReviewKey({ ...base, params: { transaction: 'AQ==' } })).not.toBe(key)
+    expect(walletConnectSolanaLockName('wallet-id')).toBe(walletConnectSolanaLockName('wallet-id'))
+    expect(walletConnectSolanaLockName('wallet-id')).not.toContain('wallet-id')
+  })
+
+  it('submits one locally signed transaction and replays the recorded signature without signing again', async () => {
+    const { wallet, unsigned, signed } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    const signature = walletConnectSolanaTransactionSignature(signed, account)
+    expect(verifyWalletConnectSolanaSignedTransaction(unsigned, signed, account, true)).toBe(signature)
+    const storage = memoryStorage()
+    const sends: Uint8Array[] = []
+    let preflightCount = 0
+    const connection = {
+      sendRawTransaction: async (wire: Uint8Array, options: { maxRetries?: bigint }) => {
+        sends.push(Uint8Array.from(wire))
+        expect(options.maxRetries).toBe(2n)
+        return signature
+      },
+      getSignatureStatuses: async () => ({ value: [null] }),
+    } as unknown as import('@solana/web3.js').Connection
+    const request = {
+      connection, storage, walletScope: 'wallet-1', topic: 'topic-1', requestId: 10,
+      chain: 'solana:mainnet', account, transaction: unsigned,
+      sendOptions: parseWalletConnectSolanaSendOptions(undefined),
+      prepareAndSign: async () => signed,
+      beforeBroadcast: async (wire: string) => { preflightCount += 1; expect(wire).toBe(signed) },
+      isRetired: () => false,
+    }
+
+    const first = await submitWalletConnectSolanaTransaction(request)
+    const replay = await submitWalletConnectSolanaTransaction(request)
+    expect(first).toEqual({ signature, status: 'accepted', reused: false })
+    expect(replay).toEqual({ signature, status: 'accepted', reused: true })
+    expect(sends).toHaveLength(1)
+    expect(preflightCount).toBe(1)
+    expect(findWalletConnectSolanaJournal(storage, 'wallet-1', 'topic-1', 10,
+      (await import('./walletConnectSolana')).walletConnectSolanaRequestDigest(request))?.status).toBe('accepted')
+  })
+
+  it('retries only identical signed bytes after an ambiguous send and never resends on request replay', async () => {
+    const { wallet, unsigned, signed } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    const storage = memoryStorage()
+    const sends: Uint8Array[] = []
+    let statusChecks = 0
+    const connection = {
+      sendRawTransaction: async (wire: Uint8Array) => { sends.push(Uint8Array.from(wire)); throw new Error('RPC timeout') },
+      getSignatureStatuses: async () => ({ value: statusChecks++ === 0 ? [null] : [{ err: null }] }),
+    } as unknown as import('@solana/web3.js').Connection
+    const request = {
+      connection, storage, walletScope: 'wallet-2', topic: 'topic-2', requestId: 'uncertain',
+      chain: 'solana:mainnet', account, transaction: unsigned,
+      sendOptions: parseWalletConnectSolanaSendOptions(undefined),
+      prepareAndSign: async () => signed, isRetired: () => false,
+    }
+    const first = await submitWalletConnectSolanaTransaction(request)
+    const replay = await submitWalletConnectSolanaTransaction(request)
+    const replayAgain = await submitWalletConnectSolanaTransaction(request)
+    expect(first.status).toBe('accepted')
+    expect(replay).toMatchObject({ signature: first.signature, status: 'accepted', reused: true })
+    expect(replayAgain).toMatchObject({ signature: first.signature, status: 'accepted', reused: true })
+    expect(sends).toHaveLength(2)
+    expect(sends[0]).toEqual(sends[1])
+    expect(statusChecks).toBe(2)
+  })
+
+  it('reports an observed on-chain execution failure without resending the signed transaction', async () => {
+    const { wallet, unsigned, signed } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    const storage = memoryStorage()
+    let sendCount = 0
+    const connection = {
+      sendRawTransaction: async () => { sendCount += 1; throw new Error('RPC timeout') },
+      getSignatureStatuses: async () => ({ value: [{ err: { InstructionError: [0, 'Custom'] } }] }),
+    } as unknown as import('@solana/web3.js').Connection
+    const request = {
+      connection, storage, walletScope: 'wallet-3', topic: 'topic-3', requestId: 11,
+      chain: 'solana:mainnet', account, transaction: unsigned,
+      sendOptions: parseWalletConnectSolanaSendOptions(undefined),
+      prepareAndSign: async () => signed, isRetired: () => false,
+    }
+    const first = await submitWalletConnectSolanaTransaction(request)
+    const replay = await submitWalletConnectSolanaTransaction(request)
+    expect(first.status).toBe('failed')
+    expect(replay).toMatchObject({ signature: first.signature, status: 'failed', reused: true })
+    expect(sendCount).toBe(1)
+  })
+
+  it('parses sign-and-submit requests only when options are safe and bounded', async () => {
+    const { wallet, unsigned } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    expect(parseWalletConnectSolanaSendRequest({ transaction: unsigned, pubkey: account }, account))
+      .toMatchObject({ transaction: unsigned, sendOptions: { skipPreflight: false } })
+    expect(() => parseWalletConnectSolanaSendRequest({ transaction: unsigned, sendOptions: { skipPreflight: true } }, account))
+      .toThrow('cannot safely approve')
+  })
+})

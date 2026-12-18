@@ -9,8 +9,8 @@ const evmMethods = new Set([
   'eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction',
 ])
 const evmEvents = new Set(['accountsChanged', 'chainChanged'])
-// PDAO's current inbound approval UI has no Solana request handler. Never advertise methods it cannot serve.
-const solanaMethods = new Set<string>()
+// Keep this list aligned with the inbound handlers in WalletConnectDappAccess.
+const solanaMethods = new Set(['solana_getAccounts', 'solana_requestAccounts', 'solana_signMessage', 'solana_signTransaction', 'solana_signAndSendTransaction'])
 const solanaEvents = new Set<string>()
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -177,13 +177,52 @@ export function buildPdaoWalletKitNamespaces(
   return namespaces
 }
 
-export function walletKitRequestDetails(request: unknown): { method: string; params: unknown[] } {
+export type WalletKitRequestParams = unknown[] | Record<string, unknown>
+
+export function walletKitRequestDetails(request: unknown): { method: string; params: WalletKitRequestParams } {
   const value = asRecord(request)
-  if (!value || typeof value.method !== 'string' || !Array.isArray(value.params) || value.params.length > 10) {
+  if (!value || typeof value.method !== 'string') {
     throw new Error('This app sent an invalid wallet request.')
   }
   if (![...evmMethods, ...solanaMethods].includes(value.method)) {
     throw new Error('This wallet does not support one of the actions requested by this app.')
   }
+  const isSolana = solanaMethods.has(value.method)
+  if (isSolana && (value.method === 'solana_getAccounts' || value.method === 'solana_requestAccounts')) {
+    const params = value.params === undefined ? {} : asRecord(value.params)
+    if (!params || Object.keys(params).length > 0) throw new Error('This app sent invalid account request parameters.')
+    return { method: value.method, params }
+  }
+  if (isSolana) {
+    const params = asRecord(value.params)
+    if (!params || Object.keys(params).length > 12) throw new Error('This app sent invalid Solana signing parameters.')
+    const allowed = value.method === 'solana_signMessage' ? ['message', 'pubkey']
+      : value.method === 'solana_signAndSendTransaction' ? ['transaction', 'pubkey', 'sendOptions']
+        : ['transaction', 'pubkey']
+    if (Object.keys(params).some(key => !allowed.includes(key))) {
+      throw new Error('This app sent invalid Solana signing parameters.')
+    }
+    if (value.method === 'solana_signMessage' && typeof params.message !== 'string') {
+      throw new Error('This app sent invalid Solana signing parameters.')
+    }
+    if (value.method === 'solana_signTransaction' || value.method === 'solana_signAndSendTransaction') {
+      if (typeof params.transaction !== 'string' || (params.pubkey !== undefined && typeof params.pubkey !== 'string')) {
+        throw new Error('This app sent invalid Solana signing parameters.')
+      }
+      if (params.sendOptions !== undefined && (value.method !== 'solana_signAndSendTransaction' || !asRecord(params.sendOptions))) {
+        throw new Error('This app sent invalid Solana send options.')
+      }
+    }
+    let serialized: string
+    try { serialized = JSON.stringify(params) } catch { throw new Error('This app sent invalid Solana signing parameters.') }
+    if (serialized.length > 40_000) throw new Error('This app sent oversized Solana signing parameters.')
+    return { method: value.method, params }
+  }
+  if (!Array.isArray(value.params) || value.params.length > 10) {
+    throw new Error('This app sent an invalid wallet request.')
+  }
+  let serialized: string
+  try { serialized = JSON.stringify(value.params) } catch { throw new Error('This app sent an invalid wallet request.') }
+  if (serialized.length > 40_000) throw new Error('This app sent an oversized wallet request.')
   return { method: value.method, params: value.params }
 }
