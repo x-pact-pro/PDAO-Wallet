@@ -178,17 +178,31 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
   return objectSchemaError(inputSchema, root)
 }
 
+function verificationInputPresence(text: string) {
+  let input: Record<string, unknown> = {}
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>
+  } catch { /* Keep incomplete evidence private; the input control guides the user. */ }
+  const hasAddress = [input.mint, input.asset].some(value => typeof value === 'string' && value.trim())
+  const hasRecord = input.record && typeof input.record === 'object' && !Array.isArray(input.record) &&
+    Object.entries(input.record).some(([label, details]) => label.trim() && (typeof details !== 'string' || details.trim()))
+  return { input, hasAddress: Boolean(hasAddress), hasRecord: Boolean(hasRecord) }
+}
+
+export function serviceInputIsActionableError(serviceId: string | undefined, text: string, error: string | undefined): boolean {
+  if (!error) return false
+  if (serviceId === 'verify.basic' || serviceId === 'verify.deep') {
+    const { hasAddress, hasRecord } = verificationInputPresence(text)
+    return hasAddress || hasRecord
+  }
+  return true
+}
+
 export function serviceInputMessage(serviceId: string | undefined, text: string, error: string | undefined): string | undefined {
   if (!error) return undefined
   if (serviceId === 'verify.basic' || serviceId === 'verify.deep') {
-    let input: Record<string, unknown> = {}
-    try {
-      const parsed: unknown = JSON.parse(text)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>
-    } catch { /* Keep incomplete evidence private; the input control guides the user. */ }
-    const address = [input.mint, input.asset].some(value => typeof value === 'string' && value.trim())
-    const record = input.record && typeof input.record === 'object' && !Array.isArray(input.record) &&
-      Object.entries(input.record).some(([label, details]) => label.trim() && (typeof details !== 'string' || details.trim()))
+    const { input, hasAddress: address, hasRecord: record } = verificationInputPresence(text)
     if (!address && !record) return serviceId === 'verify.deep'
       ? 'Enter a token or contract address to continue.'
       : 'Enter a token or contract address, or add evidence details.'

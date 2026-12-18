@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputMessage, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
+import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputIsActionableError, serviceInputMessage, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
 
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
@@ -90,10 +90,13 @@ describe('Exchange catalog presentation', () => {
   })
 
   it('shows a plain-language prompt for incomplete or network-mismatched verification input', () => {
-    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', 'Enter at least one non-empty field: “mint”, “asset”.'))
+    const emptyError = 'Enter at least one non-empty field: “mint”, “asset”.'
+    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', emptyError))
       .toBe('Enter a token or contract address to continue.')
+    expect(serviceInputIsActionableError('verify.deep', '{"network":"solana-mainnet-beta"}', emptyError)).toBe(false)
     expect(serviceInputMessage('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.'))
       .toBe('Enter a valid Solana token address.')
+    expect(serviceInputIsActionableError('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.')).toBe(true)
     expect(serviceInputMessage('verify.deep', '{"network":"base-mainnet","mint":"So11111111111111111111111111111111111111112"}', '“mint” does not match the required format.'))
       .toBe('Enter a valid token contract address for the selected network.')
     expect(serviceInputMessage('verify.deep', '{"network":"unsupported","mint":"0x4200000000000000000000000000000000000006"}', 'Choose a supported value for “network”.'))
