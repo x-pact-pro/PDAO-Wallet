@@ -1,5 +1,5 @@
 import bs58 from 'bs58'
-import { Transaction, VersionedTransaction, type Connection } from '@solana/web3.js'
+import { Message, MessageV0, Transaction, VersionedTransaction, type Connection } from '@solana/web3.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 
@@ -45,7 +45,28 @@ export function parseWalletConnectSolanaMessage(params: unknown, expectedAddress
     if (bs58.encode(message) !== value.message) throw new Error('invalid')
   } catch { throw new Error('The app supplied an invalid Solana message.') }
   if (message.byteLength > MAX_MESSAGE_BYTES) throw new Error('The requested message is too large to review safely.')
+  if (isTransactionMessageForAccount(message, pubkey)) {
+    throw new Error('This is a Solana transaction message. Ask the app to send it as a transaction so PDAO can review it before signing.')
+  }
   return { message, pubkey, encodedMessage: value.message }
+}
+
+function isTransactionMessageForAccount(messageBytes: Uint8Array, address: string): boolean {
+  const parsers = [
+    () => Message.from(messageBytes),
+    () => MessageV0.deserialize(messageBytes),
+  ]
+  for (const parse of parsers) {
+    try {
+      const message = parse()
+      const accountKeys = message instanceof Message ? message.accountKeys : message.staticAccountKeys
+      const requiredSigners = accountKeys.slice(0, message.header.numRequiredSignatures)
+      const serialized = message.serialize()
+      if (requiredSigners.some(key => key.toBase58() === address) &&
+          serialized.length === messageBytes.length && serialized.every((byte, index) => byte === messageBytes[index])) return true
+    } catch { /* The input may be an ordinary message rather than a compiled transaction. */ }
+  }
+  return false
 }
 
 export function previewWalletConnectSolanaMessage(message: Uint8Array): { text: string; readable: boolean } {
@@ -296,7 +317,8 @@ export function findWalletConnectSolanaJournal(
 export function retireWalletConnectSolanaSession(storage: WalletConnectSolanaJournalStorage, walletScope: string, topic: string): number {
   const key = solanaJournalKey(walletScope)
   const rows = readSolanaJournal(storage, key)
-  const retained = rows.filter(row => row.topic !== topic)
+  // Keep pending/unknown records so an in-flight broadcast can persist its signature after disconnect.
+  const retained = rows.filter(row => row.topic !== topic || !['accepted', 'failed'].includes(row.status))
   if (retained.length !== rows.length) storage.setItem(key, JSON.stringify({ version: 1, records: retained }))
   return rows.length - retained.length
 }

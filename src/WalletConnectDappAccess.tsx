@@ -564,7 +564,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
               isRetired: () => isWalletConnectSessionTopicRetired(window.localStorage, pendingRequest.topic, selected.id) || !kit.getActiveSessions()[pendingRequest.topic],
             })
           })
-          result = submission.signature
+          result = { signature: submission.signature }
           setStatus(submission.status === 'accepted'
             ? `Transaction submitted · ${submission.signature}`
             : submission.status === 'failed'
