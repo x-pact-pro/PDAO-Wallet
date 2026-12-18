@@ -17,6 +17,13 @@ const decoder = new TextDecoder()
 const WALLET_UNLOCK_IDLE_MS = 5 * 60_000
 const unlockedWalletKeys = new Map<string, { key: CryptoKey; lastUsedAt: number }>()
 let walletSessionListenersInstalled = false
+export const WALLET_SESSION_STATE_EVENT = 'pdao-wallet-session-state'
+
+function announceWalletSessionState(walletId: string, unlocked: boolean) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(WALLET_SESSION_STATE_EVENT, { detail: { walletId, unlocked } }))
+  }
+}
 
 export type WalletRecord = {
   id: string
@@ -113,8 +120,12 @@ function installWalletSessionListeners() {
   window.addEventListener('pagehide', () => unlockedWalletKeys.clear())
   window.setInterval(() => {
     const now = Date.now()
-    for (const [id, session] of unlockedWalletKeys)
-      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) unlockedWalletKeys.delete(id)
+    for (const [id, session] of unlockedWalletKeys) {
+      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
+        unlockedWalletKeys.delete(id)
+        announceWalletSessionState(id, false)
+      }
+    }
   }, 30_000)
 }
 
@@ -122,6 +133,7 @@ function walletSessionKey(id: string, refreshIdleTimer = true) {
   const session = unlockedWalletKeys.get(id)
   if (!session || Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
     unlockedWalletKeys.delete(id)
+    if (session) announceWalletSessionState(id, false)
     return
   }
   if (refreshIdleTimer) session.lastUsedAt = Date.now()
@@ -190,8 +202,13 @@ export function isWalletSessionUnlocked(id: string) {
 }
 
 export function lockWalletSession(id?: string) {
-  if (id) unlockedWalletKeys.delete(id)
-  else unlockedWalletKeys.clear()
+  if (id) {
+    unlockedWalletKeys.delete(id)
+    announceWalletSessionState(id, false)
+  } else {
+    for (const walletId of unlockedWalletKeys.keys()) announceWalletSessionState(walletId, false)
+    unlockedWalletKeys.clear()
+  }
 }
 
 async function parseSolanaPrivateKey(input: string): Promise<Uint8Array> {
@@ -394,6 +411,7 @@ async function decryptWalletPayload(record: WalletRecord, passphrase: string): P
   const payload = await decryptWalletPayloadWithKey(record, key)
   installWalletSessionListeners()
   unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
+  announceWalletSessionState(record.id, true)
   return payload
 }
 

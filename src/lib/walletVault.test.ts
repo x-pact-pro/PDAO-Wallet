@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Buffer } from 'node:buffer'
 import { verifyAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
 import { verifyMessage, Wallet } from 'ethers'
-import { Keypair } from '@solana/web3.js'
+import { Keypair, PublicKey, SystemProgram, Transaction, type Blockhash } from '@solana/web3.js'
 import {
   exportWalletPrivateKey,
   exportWalletRecoveryPhrase,
+  isWalletSessionUnlocked,
   lockWalletSession,
   signNativeEvmMessage,
   unlockWallet,
   saveWallet,
   saveWalletPrivateKey,
   signSolanaMessage,
+  signPreparedSolanaTransaction,
   type WalletRecord,
 } from './walletVault'
 
@@ -180,6 +183,26 @@ describe('local wallet import and export helpers', () => {
       .rejects.toThrow('valid Solana private key')
     await expect(exportWalletPrivateKey(seedRecord, vaultPassphrase, 'evm'))
       .rejects.toThrow('does not have an EVM private key')
+  })
+
+  it('uses the unlocked vault session after private-key export for the next reviewed Solana signature', async () => {
+    const keypair = await Keypair.generate()
+    const record = await saveWalletPrivateKey('solana', bs58.encode(keypair.secretKey), vaultPassphrase)
+    expect(await exportWalletPrivateKey(record, vaultPassphrase, 'solana')).toBe(bs58.encode(keypair.secretKey))
+    expect(isWalletSessionUnlocked(record.id)).toBe(true)
+
+    const transaction = new Transaction({ feePayer: keypair.publicKey, recentBlockhash: 'SysvarRent111111111111111111111111111111111' as Blockhash })
+      .add(SystemProgram.transfer({ fromPubkey: keypair.publicKey, toPubkey: new PublicKey('11111111111111111111111111111111'), lamports: 1_000 }))
+    const encoded = Buffer.from(await transaction.serialize({ requireAllSignatures: false, verifySignatures: false })).toString('base64')
+    const signed = await signPreparedSolanaTransaction(record, undefined, {
+      transactionBase64: encoded, version: 'legacy', requiredSigners: [record.solanaAddress],
+    }, record.solanaAddress)
+    expect(await Transaction.from(Buffer.from(signed, 'base64')).verifySignatures()).toBe(true)
+
+    lockWalletSession(record.id)
+    await expect(signPreparedSolanaTransaction(record, undefined, {
+      transactionBase64: encoded, version: 'legacy', requiredSigners: [record.solanaAddress],
+    }, record.solanaAddress)).rejects.toThrow('Unlock this wallet once')
   })
 
   it('round-trips a BIP39 recovery phrase and optional BIP39 passphrase without persisting plaintext', async () => {

@@ -184,7 +184,11 @@ export async function prepareDirectSolanaPayment(rpc: NativeRpc, input: DirectSo
     if (createMerchantAta || createTreasuryAta) {
       const rentPerAccount = await rpc.readSolanaTransfer('getMinimumBalanceForRentExemption', [165, { commitment: 'confirmed' }], fromLamports)
       if (rentPerAccount === 0n) throw new Error('Solana did not return the required token-account rent.')
-      rentLamports = rentPerAccount * BigInt(Number(createMerchantAta) + Number(createTreasuryAta))
+      const sameRecipientAccount = probe.merchantTokenAccount === probe.treasuryTokenAccount
+      const accountCount = sameRecipientAccount
+        ? Number(createMerchantAta || createTreasuryAta)
+        : Number(createMerchantAta) + Number(createTreasuryAta)
+      rentLamports = rentPerAccount * BigInt(accountCount)
     }
     preliminary = await buildDirectSolanaPayment({ payer: input.payer, merchant: input.merchant, principal, blockhash, asset, createMerchantAta, createTreasuryAta })
   }
@@ -442,9 +446,14 @@ export async function observeDirectSolanaPayment(rpc: NativeRpc, pendingInput: D
       const pre = meta.preBalances, post = meta.postBalances
       if (!Array.isArray(pre) || !Array.isArray(post) || pre.length !== keys.length || post.length !== keys.length) throw new Error('The SOL receipt has incomplete balances.')
       const payer = transferIndex(keys, pending.payer), merchant = transferIndex(keys, pending.merchant), treasury = transferIndex(keys, pending.treasury)
-      if (fromLamports(pre[payer]) - fromLamports(post[payer]) !== principal + fee + actualFeeLamports ||
-          fromLamports(post[merchant]) - fromLamports(pre[merchant]) !== principal ||
-          fromLamports(post[treasury]) - fromLamports(pre[treasury]) !== fee) throw new Error('The SOL receipt does not prove the reviewed merchant and fee amounts.')
+      const merchantDelta = fromLamports(post[merchant]) - fromLamports(pre[merchant])
+      const treasuryDelta = fromLamports(post[treasury]) - fromLamports(pre[treasury])
+      const recipientsMatch = pending.merchant === pending.treasury
+        ? merchantDelta === principal + fee
+        : merchantDelta === principal && treasuryDelta === fee
+      if (fromLamports(pre[payer]) - fromLamports(post[payer]) !== principal + fee + actualFeeLamports || !recipientsMatch) {
+        throw new Error('The SOL receipt does not prove the reviewed merchant and fee amounts.')
+      }
     } else {
       const mint = asset.mint
       const source = transferIndex(keys, reconstructed.sourceTokenAccount!)
@@ -457,7 +466,10 @@ export async function observeDirectSolanaPayment(rpc: NativeRpc, pendingInput: D
       const merchantAfter = tokenAmount(post, merchant, pending.merchant, mint) ?? 0n
       const treasuryBefore = tokenAmount(pre, treasury, pending.treasury, mint) ?? 0n
       const treasuryAfter = tokenAmount(post, treasury, pending.treasury, mint) ?? 0n
-      if (sourceBefore - sourceAfter !== principal + fee || merchantAfter - merchantBefore !== principal || treasuryAfter - treasuryBefore !== fee) {
+      const recipientsMatch = reconstructed.merchantTokenAccount === reconstructed.treasuryTokenAccount
+        ? merchantAfter - merchantBefore === principal + fee
+        : merchantAfter - merchantBefore === principal && treasuryAfter - treasuryBefore === fee
+      if (sourceBefore - sourceAfter !== principal + fee || !recipientsMatch) {
         throw new Error('The token receipt does not prove the reviewed merchant and fee amounts.')
       }
     }

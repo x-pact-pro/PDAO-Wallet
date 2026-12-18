@@ -120,7 +120,6 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
   const treasury = canonicalAddress(PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, 'PDAO fee address')
   const blockhash = canonicalAddress(input.blockhash, 'recent blockhash')
   if (payer.equals(merchant) || payer.equals(treasury)) throw new Error('Choose a recipient address different from the paying wallet.')
-  if (merchant.equals(treasury)) throw new Error('The merchant and PDAO fee recipients must be different.')
   const { fee, total } = amounts(input.principal)
   const transaction = new Transaction({ feePayer: payer, recentBlockhash: String(blockhash.toBase58()) as Blockhash })
   let sourceTokenAccount: string | undefined
@@ -128,10 +127,14 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
   let treasuryTokenAccount: string | undefined
 
   if (input.asset.kind === 'sol') {
-    transaction.add(
-      SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: input.principal }),
-      SystemProgram.transfer({ fromPubkey: payer, toPubkey: treasury, lamports: fee }),
-    )
+    if (merchant.equals(treasury)) {
+      transaction.add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: total }))
+    } else {
+      transaction.add(
+        SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: input.principal }),
+        SystemProgram.transfer({ fromPubkey: payer, toPubkey: treasury, lamports: fee }),
+      )
+    }
   } else if (input.asset.kind === 'spl') {
     if (!Number.isInteger(input.asset.decimals) || input.asset.decimals < 0 || input.asset.decimals > 255) {
       throw new Error('The token has invalid decimal precision.')
@@ -140,12 +143,20 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
     const [source, merchantAta, treasuryAta] = await Promise.all([
       ata(payer, mint), ata(merchant, mint), ata(treasury, mint),
     ])
-    if (input.createMerchantAta === true) transaction.add(createAta(payer, merchant, mint, merchantAta))
-    if (input.createTreasuryAta === true) transaction.add(createAta(payer, treasury, mint, treasuryAta))
-    transaction.add(
-      transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals),
-      transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals),
-    )
+    if (input.createMerchantAta === true || (merchantAta.equals(treasuryAta) && input.createTreasuryAta === true)) {
+      transaction.add(createAta(payer, merchant, mint, merchantAta))
+    }
+    if (input.createTreasuryAta === true && !merchantAta.equals(treasuryAta)) {
+      transaction.add(createAta(payer, treasury, mint, treasuryAta))
+    }
+    if (merchantAta.equals(treasuryAta)) {
+      transaction.add(transferChecked(source, mint, merchantAta, payer, total, input.asset.decimals))
+    } else {
+      transaction.add(
+        transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals),
+        transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals),
+      )
+    }
     merchantTokenAccount = merchantAta.toBase58()
     treasuryTokenAccount = treasuryAta.toBase58()
     sourceTokenAccount = source.toBase58()
