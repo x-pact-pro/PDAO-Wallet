@@ -35,7 +35,7 @@ The contract tests use only a local simulated chain and mock tokens. The fronten
 
 ## Public-chain deployment
 
-Run one chain at a time after verifying the shared recipient and funding the deployment wallet with that chain's native gas token. Set the public treasury address once in `config/fee-recipient.json`; this file contains no secret:
+Run one chain at a time after verifying the shared recipient and funding the deployment wallet with that chain's native gas token. Restore the owner-maintained `deployments/mainnet.json` registry first; the deploy script refuses to proceed if the registry is missing, unreadable, or invalid. Review the selected chain in that exact file and confirm that no `PdaoDirectPaymentRouter` is already deployed before continuing. Set the public treasury address once in `config/fee-recipient.json`; this file contains no secret:
 
 ```json
 {
@@ -50,7 +50,7 @@ The deployment script confirms the same value before every chain deployment, rec
 npm run deploy:evm -- --network base --confirm-mainnet 8453
 ```
 
-The script asks for the Alchemy API key and deployment private key with terminal echo disabled. It never writes either value to disk or prints them. It refuses a chain mismatch, requires typing the selected chain ID and a second confirmation for the exact asset list, then prepares and signs the exact deployment transaction locally. Before broadcast, it writes and flushes a recovery receipt under the ignored `deployment-results/` directory with mode `0600` (directory mode `0700`). The receipt temporarily holds the signed transaction—not the private key—so an interrupted RPC call can only resume that same chain-bound deployment rather than create a duplicate. After on-chain bytecode and constructor values verify, the script removes the signed transaction from the receipt and leaves only deployment evidence. The deployment signer is an externally controlled account, not a “contract key”; the deployed router has no owner key.
+The script prints the registry SHA-256 and requires a confirmation string bound to that hash and the selected chain before asking for any private key. It then asks for the Alchemy API key and deployment private key with terminal echo disabled. It never writes either value to disk or prints them. It refuses a chain mismatch, requires a second confirmation for the exact asset list, then prepares and signs the exact deployment transaction locally. Before broadcast, it writes and flushes a recovery receipt under the ignored `deployment-results/` directory with mode `0600` (directory mode `0700`). The receipt temporarily holds the signed transaction—not the private key—so an interrupted RPC call can only resume that same chain-bound deployment rather than create a duplicate. After on-chain bytecode and constructor values verify, the script removes the signed transaction from the receipt and leaves only deployment evidence. The deployment signer is an externally controlled account, not a “contract key”; the deployed router has no owner key.
 
 If the RPC connection fails during submission or confirmation, the saved receipt prevents a new deployment. Retry verification without a signer:
 

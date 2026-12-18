@@ -131,11 +131,12 @@ function verifySignature(kind: SignatureKind, body: PublicTradeMandate | Mandate
   throw new Error(kind === 'source-binding' ? 'The dedicated source signature did not verify.' : 'The owner signature did not verify.')
 }
 
-function parsePrepared(value: unknown, expected: PublicTradeMandate): PreparedDelegation {
+function parsePrepared(value: unknown, expected: PublicTradeMandate, expectedSourceSignature?: string): PreparedDelegation {
   exact(value, ['mandate', 'sourceSignature'])
   const { mandate, sourceSignature } = value as PreparedDelegation
   const verified = validatePublicMandate(mandate)
   if (delegationScope(verified).mandateDigest !== delegationScope(expected).mandateDigest) throw new Error('Exchange changed the proposed mandate.')
+  if (expectedSourceSignature !== undefined && sourceSignature !== expectedSourceSignature) throw new Error('Exchange changed the dedicated source proof.')
   verifySignature('source-binding', verified, verified.sourceAccount, sourceSignature)
   return Object.freeze({ mandate: Object.freeze(verified), sourceSignature })
 }
@@ -149,20 +150,19 @@ function validateApproval(value: unknown): ApprovedDelegation {
   return Object.freeze({ mandate: verified, sourceSignature, ownerSignature })
 }
 
-async function signOwner(kind: 'mandate' | 'revoke', body: PublicTradeMandate | MandateScope, context: SignContext) {
-  const { owner } = body
+async function signWalletMessage(kind: SignatureKind, body: PublicTradeMandate | MandateScope, address: string, context: SignContext) {
   const message = publicTradeSigningBytes(kind, body)
   context.signal.throwIfAborted()
-  const signer = ownerSigner(context.wallets(), owner)
-  const account = signer?.wallet.accounts.find(a => supportsOwnerMessage(a, owner))
+  const signer = ownerSigner(context.wallets(), address)
+  const account = signer?.wallet.accounts.find(a => supportsOwnerMessage(a, address))
   const feature = (signer?.wallet.features as Partial<SolanaSignMessageFeature> | undefined)?.[SolanaSignMessage]
-  if (!signer || !account || !feature) throw new Error('Connect the owner’s Solana mainnet wallet with message signing.')
+  if (!signer || !account || !feature) throw new Error(`Connect ${kind === 'source-binding' ? 'the dedicated trading wallet' : 'the owner wallet'} with Solana message signing.`)
   const results = await feature.signMessage({ account, message: message.slice() }).catch(() => {
-    throw new Error('Signing was cancelled or the owner wallet could not sign.')
+    throw new Error('Signing was cancelled or the selected wallet could not sign.')
   })
   context.signal.throwIfAborted()
-  const current = ownerSigner(context.wallets(), owner)
-  if (current?.id !== signer.id || current.wallet !== signer.wallet) throw new Error('The connected owner changed. Review the mandate again.')
+  const current = ownerSigner(context.wallets(), address)
+  if (current?.id !== signer.id || current.wallet !== signer.wallet) throw new Error('The selected wallet changed. Review the mandate again.')
   const result = results?.[0]
   if (results?.length !== 1 || !(result?.signedMessage instanceof Uint8Array) || result.signedMessage.length !== message.length ||
       !message.every((byte, i) => byte === result.signedMessage[i]) || !(result.signature instanceof Uint8Array) ||
@@ -170,8 +170,18 @@ async function signOwner(kind: 'mandate' | 'revoke', body: PublicTradeMandate | 
     throw new Error('The wallet returned a different message or signature format.')
   }
   const signature = encodeBase64(result.signature)
-  verifySignature(kind, body, owner, signature)
+  verifySignature(kind, body, address, signature)
   return signature
+}
+
+async function signOwner(kind: 'mandate' | 'revoke', body: PublicTradeMandate | MandateScope, context: SignContext) {
+  return signWalletMessage(kind, body, body.owner, context)
+}
+
+export async function signDelegationSourceBinding(mandate: PublicTradeMandate, context: SignContext) {
+  const checked = Object.freeze(validatePublicMandate(mandate))
+  requireUnexpired(checked)
+  return signWalletMessage('source-binding', checked, checked.sourceAccount, context)
 }
 
 function requireUnexpired({ expiresAt }: PublicTradeMandate) {
@@ -358,10 +368,11 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
         return { state: 'unavailable' }
       }
     },
-    async prepare(mandate: PublicTradeMandate, signal: AbortSignal) {
+    async prepare(mandate: PublicTradeMandate, sourceSignature: string, signal: AbortSignal) {
       const m = Object.freeze(validatePublicMandate(mandate))
       requireUnexpired(m)
-      return parsePrepared(await request('prepare', signal, { mandate: m }), m)
+      verifySignature('source-binding', m, m.sourceAccount, sourceSignature)
+      return parsePrepared(await request('prepare', signal, { mandate: m, sourceSignature }), m, sourceSignature)
     },
     async install(approval: ApprovedDelegation, signal: AbortSignal) {
       const checked = validateApproval(approval)
