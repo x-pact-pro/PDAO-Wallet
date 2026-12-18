@@ -15,6 +15,13 @@ describe('user-facing operation errors', () => {
     expect(message).not.toMatch(/RPC|database|provider/i)
   })
 
+  it('directs a missing trading source wallet separately from the mandate owner', () => {
+    expect(delegatedTradeUserMessage('Connect the dedicated trading wallet with Solana message signing.'))
+      .toBe('Connect the dedicated trading wallet with Solana message signing, then review this request again.')
+    expect(delegatedTradeUserMessage('Connect the owner wallet with Solana message signing.'))
+      .toBe('Connect the listed owner wallet and review this request again.')
+  })
+
   it('gives bridge input guidance while hiding service errors', () => {
     expect(bridgeUserMessage('Enter a complete 0x deBridge order ID.')).toBe('Enter the complete order ID from deBridge.')
     expect(bridgeUserMessage('SQL failure in bridge provider (HTTP 502)'))
