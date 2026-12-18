@@ -3,6 +3,7 @@ import bs58 from 'bs58'
 import { PublicKey, Transaction } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519'
 import { describe, expect, it } from 'vitest'
+import { DirectSolanaWalletApprovalError } from './directSolanaPaymentErrors'
 import type { NativeReview, NativeRpc } from './nativeSend'
 import { buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, SOLANA_SPL_TOKEN_PROGRAM } from './directSolanaPayment'
 import {
@@ -158,6 +159,41 @@ describe('direct Solana merchant payment flow', () => {
     await expect(submitDirectSolanaPayment({ rpc: failingRpc, review, storage: retryStorage, assertCurrent: async () => {}, sign, onPending: () => {} }))
       .rejects.toThrow('Network response was lost')
     expect(readDirectSolanaPending(retryStorage)).toMatchObject({ acknowledged: false, payer, merchant })
+  })
+
+  it('marks wallet approval failures separately and never persists or broadcasts the payment', async () => {
+    const seed = new Uint8Array(32).fill(136)
+    const payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58(), merchant = address(137)
+    const review = await prepareDirectSolanaPayment(solanaRpc(), { payer, merchant, amount: '0.01', asset: 'SOL' })
+    const storage = memoryStorage()
+    let broadcasted = false
+    const rpc = mockRpc(method => method === 'isBlockhashValid' ? context(true) : (() => {
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })(), async () => { broadcasted = true; return 'unexpected' })
+    const sign = async () => { throw new DirectSolanaWalletApprovalError() }
+
+    await expect(submitDirectSolanaPayment({ rpc, review, storage, assertCurrent: async () => {}, sign, onPending: () => {} }))
+      .rejects.toBeInstanceOf(DirectSolanaWalletApprovalError)
+    expect(readDirectSolanaPending(storage)).toBeNull()
+    expect(broadcasted).toBe(false)
+  })
+
+  it('preserves local wallet unlock errors instead of relabeling them as declined approvals', async () => {
+    const payer = address(138), merchant = address(139)
+    const review = await prepareDirectSolanaPayment(solanaRpc(), { payer, merchant, amount: '0.01', asset: 'SOL' })
+    const storage = memoryStorage()
+    let broadcasted = false
+    const rpc = mockRpc(method => method === 'isBlockhashValid' ? context(true) : (() => {
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })(), async () => { broadcasted = true; return 'unexpected' })
+
+    await expect(submitDirectSolanaPayment({
+      rpc, review, storage, assertCurrent: async () => {},
+      sign: async () => { throw new Error('The passphrase did not unlock this wallet.') },
+      onPending: () => {},
+    })).rejects.toThrow('The passphrase did not unlock this wallet.')
+    expect(readDirectSolanaPending(storage)).toBeNull()
+    expect(broadcasted).toBe(false)
   })
 
   it('recovers an uncertain send by resending the exact same signed wire transaction', async () => {

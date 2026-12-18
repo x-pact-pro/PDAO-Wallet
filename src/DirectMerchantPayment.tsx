@@ -6,6 +6,8 @@ import { checkNativeWallet, createAlchemyFirstNativeRpc, nativePendingKey, suppo
 import type { WalletRecord } from './lib/walletVault'
 import DirectEvmMerchantPayment from './DirectEvmMerchantPayment'
 import { directEvmTokenPaymentBlocksNewTransactions } from './lib/directEvmPaymentFlow'
+import { PDAO_SOLANA_DIRECT_PAYMENT_TREASURY } from './lib/directSolanaPayment'
+import { DirectSolanaWalletApprovalError, isDirectSolanaWalletApprovalRejection } from './lib/directSolanaPaymentErrors'
 import {
   DIRECT_SOLANA_ASSETS, clearDirectSolanaPending, directSolanaPaymentPendingKey,
   formatDirectSolanaAmount, observeDirectSolanaPayment, parseDirectSolanaAmount,
@@ -14,6 +16,7 @@ import {
   type DirectSolanaAssetKey, type DirectSolanaObservation, type DirectSolanaPaymentReview,
   type DirectSolanaPending,
 } from './lib/directSolanaPaymentFlow'
+import { directSolanaPaymentMessage } from './lib/directSolanaPaymentMessage'
 
 type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'solana' }> }
 const short = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)}`
@@ -24,19 +27,6 @@ const formatUnits = (units: bigint, decimals: number) => {
   const fraction = decimals ? digits.slice(-decimals).replace(/0+$/, '') : ''
   return fraction ? `${whole}.${fraction}` : whole
 }
-function paymentMessage(reason: unknown) {
-  const message = reason instanceof Error ? reason.message : ''
-  if (/^(Enter a valid amount|Use up to \d+ decimal places|Enter an amount within the network limit)/.test(message)) return message
-  if (/balance does not cover/i.test(message)) return 'Your balance does not cover this payment and its network costs.'
-  if (/review expired/i.test(message)) return 'The payment review expired. Review the latest amount and fees again.'
-  if (/wallet changed|details or wallet changed/i.test(message)) return 'The wallet or payment details changed. Review this payment again.'
-  if (/different from the paying wallet/i.test(message)) return 'Choose a recipient address different from your paying wallet.'
-  if (/Unlock this wallet once/.test(message)) return 'This wallet locked after review. Enter its current wallet passphrase and tap “Approve and pay” again. Your payment review is still available.'
-  if (/previous|outstanding|already being recovered|already starting/i.test(message)) return 'Resolve the earlier wallet transaction before starting another.'
-  if (/cannot safely lock|does not support the lock/i.test(message)) return 'This browser cannot safely prevent two payments at once. Use a supported browser window.'
-  return 'We could not verify this payment. Check its saved status before trying again.'
-}
-
 export default function DirectMerchantPayment({ wallets, connectedWallets, onOpenWallets }: {
   wallets: WalletRecord[]
   connectedWallets: ConnectedExternalWallet[]
@@ -116,7 +106,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     setError('')
     try { await task() }
     catch (reason) {
-      if (reason instanceof Error && reason.message.includes('Unlock this wallet once')) setLocalWalletUnlocked(false)
+      if (reason instanceof Error && (reason.message.includes('Unlock this wallet once') || reason.message.includes('passphrase did not unlock'))) setLocalWalletUnlocked(false)
       try {
         const saved = readDirectSolanaPending(window.localStorage)
         if (saved) {
@@ -128,7 +118,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
         setError('The saved payment status could not be checked. Do not submit another payment yet.')
         return
       }
-      setError(paymentMessage(reason))
+      setError(directSolanaPaymentMessage(reason))
     }
     finally { operation.current = false; setBusy(false) }
   }
@@ -196,9 +186,19 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
           rpc, review: savedReview, storage: window.localStorage,
           assertCurrent: () => assertCurrent(savedPayer, { merchant: savedReview.input.merchant, amount: savedReview.input.amount, asset: savedReview.input.asset }),
           sign: async prepared => {
-            const encoded = savedPayer.external
-              ? await signWithExternalSolanaWallet(savedPayer.external, prepared)
-              : await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+            let encoded: string
+            if (savedPayer.external) {
+              try { encoded = await signWithExternalSolanaWallet(savedPayer.external, prepared) }
+              catch (reason) {
+                if (isDirectSolanaWalletApprovalRejection(reason)) {
+                  throw new DirectSolanaWalletApprovalError()
+                }
+                throw reason
+              }
+            } else {
+              // Keep local vault, lock, and passphrase errors intact for recovery guidance.
+              encoded = await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+            }
             return base64Bytes(encoded)
           },
           onPending: record => {
@@ -265,6 +265,8 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
         <span>Network <strong>Solana Mainnet</strong></span>
         <span>Merchant receives <strong>{formatDirectSolanaAmount(reviewQuote.transfer.principal, asset)} {asset}</strong></span>
         <span>PDAO fee · 10% <strong>{formatDirectSolanaAmount(reviewQuote.transfer.fee, asset)} {asset}</strong></span>
+        {reviewQuote.transfer.merchant === PDAO_SOLANA_DIRECT_PAYMENT_TREASURY &&
+          <p role="status">The PDAO treasury receives the merchant amount and fee together.</p>}
         <span className="direct-payment-total">You pay <strong>{formatDirectSolanaAmount(reviewQuote.transfer.total, asset)} {asset}</strong></span>
         {reviewQuote.rentLamports > 0n && <span>One-time token account setup <strong>{formatUnits(reviewQuote.rentLamports, 9)} SOL</strong></span>}
         <span>Network fee (estimate) <strong>{formatUnits(reviewQuote.networkFeeLamports, 9)} SOL</strong></span>

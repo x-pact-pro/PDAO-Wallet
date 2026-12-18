@@ -107,6 +107,10 @@ describe('Exchange catalog presentation', () => {
     expect(serviceInputIsActionableError('verify.deep', '{', 'Enter valid JSON before running this service.')).toBe(true)
     expect(serviceInputMessage('verify.deep', '{', 'Enter valid JSON before running this service.'))
       .toBe('Review the verification details and correct the highlighted input.')
+    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta","mint":"So11111111111111111111111111111111111111112"}', 'Check the address and selected network, then try again.'))
+      .toBe('Enter the token mint address for Solana Mainnet. A wallet or merchant address will not work.')
+    expect(serviceInputMessage('verify.basic', '{"record":{"wallet":"address evidence"}}', 'Check the address and selected network, then try again.'))
+      .toBe('Review the verification details and correct the highlighted input.')
     const emptyEvidence = '{"record":{}}'
     const emptyEvidenceError = '“record” needs at least 1 field.'
     expect(serviceInputIsActionableError('verify.basic', emptyEvidence, emptyEvidenceError)).toBe(false)
