@@ -242,7 +242,10 @@ export function serviceInputMessage(serviceId: string | undefined, text: string,
       return 'Enter a valid token contract address for the selected network.'
     if (value && !selectedEvm && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value))
       return 'Enter a valid Solana token address.'
-    return 'Check that this is the token or contract address for the selected network.'
+    if (/address|network|mint|asset|contract/i.test(error)) return selectedEvm
+      ? 'Enter the token contract address for the selected network. A wallet address will not work.'
+      : 'Enter the token mint address for Solana Mainnet. A wallet or merchant address will not work.'
+    return 'Review the verification details and correct the highlighted input.'
   }
   return 'Review the requested information and try again.'
 }
