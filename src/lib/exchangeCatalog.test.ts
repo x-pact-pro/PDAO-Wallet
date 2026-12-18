@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputMessage, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
+import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstPartyPaymentService, privatePayServiceId, serviceInputIsActionableError, serviceInputMessage, serviceInputTemplate, validateServiceInput } from './exchangeCatalog'
 
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
@@ -89,11 +89,39 @@ describe('Exchange catalog presentation', () => {
     expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
   })
 
-  it('shows a plain-language prompt for an untouched verification form', () => {
-    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', 'Enter at least one non-empty field: “mint”, “asset”.'))
+  it('shows a plain-language prompt for incomplete or network-mismatched verification input', () => {
+    const emptyError = 'Enter at least one non-empty field: “mint”, “asset”.'
+    expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', emptyError))
       .toBe('Enter a token or contract address to continue.')
+    expect(serviceInputIsActionableError('verify.deep', '{"network":"solana-mainnet-beta"}', emptyError)).toBe(false)
     expect(serviceInputMessage('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.'))
-      .toBe('Check the address and selected network, then try again.')
+      .toBe('Enter a valid Solana token address.')
+    expect(serviceInputIsActionableError('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.')).toBe(true)
+    expect(serviceInputMessage('verify.deep', '{"network":"base-mainnet","mint":"So11111111111111111111111111111111111111112"}', '“mint” does not match the required format.'))
+      .toBe('Enter a valid token contract address for the selected network.')
+    expect(serviceInputMessage('verify.deep', '{"network":"unsupported","mint":"0x4200000000000000000000000000000000000006"}', 'Choose a supported value for “network”.'))
+      .toBe('Choose a supported target network: Solana, Ethereum, Base, or Arbitrum Mainnet.')
+    expect(serviceInputMessage('verify.deep', '{"network":"unsupported"}', 'Choose a supported value for “network”.'))
+      .toBe('Choose a supported target network: Solana, Ethereum, Base, or Arbitrum Mainnet.')
+    expect(serviceInputIsActionableError('verify.deep', '{"network":"unsupported"}', 'Choose a supported value for “network”.')).toBe(true)
+    expect(serviceInputIsActionableError('verify.deep', '{', 'Enter valid JSON before running this service.')).toBe(true)
+    expect(serviceInputMessage('verify.deep', '{', 'Enter valid JSON before running this service.'))
+      .toBe('Review the verification details and correct the highlighted input.')
+    const emptyEvidence = '{"record":{}}'
+    const emptyEvidenceError = '“record” needs at least 1 field.'
+    expect(serviceInputIsActionableError('verify.basic', emptyEvidence, emptyEvidenceError)).toBe(false)
+    expect(serviceInputMessage('verify.basic', emptyEvidence, emptyEvidenceError))
+      .toBe('Enter a token or contract address, or add evidence details.')
+    expect(serviceInputIsActionableError('verify.deep', '{"mint":42}', '“mint” must be string.')).toBe(true)
+    expect(serviceInputIsActionableError('verify.deep', '{"unknown":"value"}', '“unknown” is not an input field for this service.')).toBe(true)
+    expect(serviceInputIsActionableError('verify.deep', '{"mint":""}', '“mint” does not match the required format.')).toBe(false)
+    expect(serviceInputMessage('verify.deep', '{"mint":""}', '“mint” does not match the required format.'))
+      .toBe('Enter a token or contract address to continue.')
+    const incompleteEvidence = '{"record":{"":"transaction link"}}'
+    const evidenceLabelError = 'Enter a label for this evidence detail.'
+    expect(serviceInputIsActionableError('verify.basic', incompleteEvidence, evidenceLabelError)).toBe(true)
+    expect(serviceInputMessage('verify.basic', incompleteEvidence, evidenceLabelError))
+      .toBe('Add a short label for this evidence detail.')
     expect(serviceInputMessage('risk.score', '{}', 'The wallet field is required.'))
       .toBe('Review the requested information and try again.')
   })

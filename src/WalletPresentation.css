@@ -724,6 +724,7 @@
   font-size: .76rem;
   line-height: 1.5;
 }
+.verification-input-help.is-invalid { color: #ff9aa5; }
 
 @media (max-width: 560px) {
   .verification-input-heading,

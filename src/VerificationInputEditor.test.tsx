@@ -18,9 +18,21 @@ describe('VerificationInputEditor', () => {
 
     expect(html).toContain('Network')
     expect(html).toContain('Token address')
-    expect(html).toContain('Paste the public token address')
+    expect(html).toContain('Enter the token’s public address on this network, not your personal wallet address.')
     expect(html).not.toContain('<textarea')
     expect(html).not.toContain('JSON')
+  })
+
+  it('shows the address problem beside the field when its format does not fit the selected network', () => {
+    const html = renderToStaticMarkup(createElement(VerificationInputEditor, {
+      service: service('verify.deep'),
+      value: JSON.stringify({ network: 'ethereum-mainnet', asset: 'So11111111111111111111111111111111111111112' }),
+      onChange: () => {},
+    }))
+
+    expect(html).toContain('aria-invalid="true"')
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('This does not look like a contract address for this network.')
   })
 
   it('renders an existing basic evidence record as simple fields with advanced JSON collapsed', () => {

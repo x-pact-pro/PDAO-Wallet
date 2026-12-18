@@ -3,7 +3,7 @@ import { ArrowRight, ExternalLink } from 'lucide-react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { SolanaSignTransaction, type SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './lib/externalWallets'
-import { serviceInputMessage, validateServiceInput } from './lib/exchangeCatalog'
+import { serviceInputIsActionableError, serviceInputMessage, validateServiceInput } from './lib/exchangeCatalog'
 import { formatUsdc, PRIVATEPAY_ORIGIN } from './lib/privatepay'
 import ExchangeJobPrivatePay from './ExchangeJobPrivatePay'
 import {
@@ -81,7 +81,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const serviceId = service?.id
   const inputError = service ? validateServiceInput(service.inputSchema, inputText, service.id) : undefined
   const inputMessage = serviceInputMessage(serviceId, inputText, inputError)
-  const inputMessageIsError = inputMessage?.startsWith('Check ') ?? false
+  const inputMessageIsError = serviceInputIsActionableError(serviceId, inputText, inputError)
   const purchase = purchases.find(item => item.jobId === activeId)
   const observed = purchase ? observations[purchase.jobId] : undefined
   const external = connectedWallets.filter(canSign)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ExchangeCatalogService } from './lib/exchangeCatalog'
 import { simpleEvidenceRecord } from './verificationEvidence'
 
@@ -30,6 +30,7 @@ export default function VerificationInputEditor({ service, value, onChange }: {
 }) {
   const supported = service.supported_target_networks?.filter(network => network in NETWORK_LABELS) ?? Object.keys(NETWORK_LABELS)
   const networks = supported.length ? supported : ['solana-mainnet-beta']
+  const addressHelpId = useId()
   const allowsRecords = service.id === 'verify.basic'
   const initialInput = parseObject(value) ?? {}
   const initialRecord = allowsRecords && isObject(initialInput.record) ? initialInput.record : undefined
@@ -121,6 +122,7 @@ export default function VerificationInputEditor({ service, value, onChange }: {
 
   const solana = network === 'solana-mainnet-beta'
   const addressPattern = solana ? '[1-9A-HJ-NP-Za-km-z]{32,44}' : '0x[0-9a-fA-F]{40}'
+  const addressIsInvalid = Boolean(address && !new RegExp(`^${addressPattern}$`).test(address))
   return <div className="verification-input-editor">
     <div className="verification-input-heading">
       <span>What would you like to verify?</span>
@@ -138,10 +140,14 @@ export default function VerificationInputEditor({ service, value, onChange }: {
         {networks.map(id => <option key={id} value={id}>{NETWORK_LABELS[id] ?? id}</option>)}
       </select></label>
       <label>{solana ? 'Token address' : 'Contract address'}<input type="text" inputMode="text" autoCapitalize="off" autoCorrect="off"
-        spellCheck={false} autoComplete="off" required pattern={addressPattern} aria-invalid={Boolean(address && !new RegExp(`^${addressPattern}$`).test(address))} value={address}
+        spellCheck={false} autoComplete="off" required pattern={addressPattern} aria-describedby={addressHelpId} aria-invalid={addressIsInvalid} value={address}
         placeholder={solana ? 'Paste the public token address' : 'Paste the public contract address'}
         onChange={event => { setAddress(event.target.value); updateAsset(event.target.value) }} /></label>
-      <p className="verification-input-help">Paste the public address of the token or contract you want checked.</p>
+      <p id={addressHelpId} role={addressIsInvalid ? 'alert' : undefined} className={`verification-input-help${addressIsInvalid ? ' is-invalid' : ''}`}>
+        {addressIsInvalid
+          ? solana ? 'This does not look like a Solana token address.' : 'This does not look like a contract address for this network.'
+          : 'Enter the token’s public address on this network, not your personal wallet address.'}
+      </p>
     </div> : <div className="verification-record-simple">
       <label>Evidence label<input value={recordLabel} maxLength={80} placeholder="e.g. source" onChange={event => {
         setRecordLabel(event.target.value)
