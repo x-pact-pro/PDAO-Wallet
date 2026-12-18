@@ -225,8 +225,8 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
         <ServiceInputEditor service={{ id: seller.serviceId, title: seller.title, input_schema: seller.inputSchema }}
           value={input} onChange={setInput} />
         <button type="button" className="button-secondary" disabled={busy || !payer || !scope} onClick={sellerCheckout}>Create or recover original seller quote</button></>}
-      {jobId && <p role="status">{seller.mode === 'privatepay' ? 'Open this seller service in Agent exchange, choose Job-specific PrivatePAY and restore the original input to review' : 'Open Agent exchange → Saved Exchange jobs and select'} <code>{jobId}</code>.</p>}
-      {onOpenExchange && <button type="button" className="text-action" onClick={onOpenExchange}>Open Agent exchange</button>}
+      {jobId && <p role="status">{seller.mode === 'privatepay' ? 'Your private checkout is saved. Continue in Agent Exchange to review and approve it with your wallet.' : 'Your seller checkout is saved. Continue in Agent Exchange to review it.'}</p>}
+      {onOpenExchange && <button type="button" className="text-action" onClick={onOpenExchange}>{jobId ? 'Continue to Agent Exchange' : 'Open Agent Exchange'}</button>}
     </>}
     {(merchant || seller) && !payer && <p>Select a Solana payer to open a checkout.</p>}
     {busy && <p role="status">Checking the original request…</p>}{error && <p role="alert" className="form-error">{error}</p>}

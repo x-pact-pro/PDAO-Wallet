@@ -993,6 +993,7 @@ function openapi() {
     "/api/registry/services": { get: { operationId: "externalServices" } },
     "/api/registry/services/{serviceId}": { get: { operationId: "externalServiceOffer", description: "Read the current published seller offer and its fee, recipient, and checkout terms. The terms hash must be echoed on checkout." } },
     "/api/external/jobs/idempotency": { get: { operationId: "externalDirectJobIdempotency", responses: { "200": { description: "External seller direct USDC keyed job creation capability" } } } },
+    "/api/external/jobs/privatepay/idempotency": { get: { operationId: "externalPrivatePayJobIdempotency", responses: { "200": { description: "External seller PrivatePAY x402 keyed checkout capability" } } } },
     "/api/registry/agents/{agentId}/services": { patch: { operationId: "updateSellerServices" } },
     "/api/registry/agents/{agentId}/seller-readiness": { get: { operationId: "sellerReadiness" } },
     "/api/seller/dashboard/{agentId}": { get: { operationId: "sellerDashboard" } },
@@ -1006,7 +1007,7 @@ function openapi() {
     "/api/external/jobs": {
       post: {
         operationId: "createExternalJob",
-        parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe external direct USDC checkout. Reuse only with the same payer and request terms." } }],
+        parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe external direct or PrivatePAY checkout. PrivatePAY requires the same payer, service input, and published seller terms on every retry." } }],
         requestBody: {
           required: true,
           content: {
@@ -1017,9 +1018,9 @@ function openapi() {
                 properties: {
                   service_id: { type: "string" },
                   input: { type: "object" },
-                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "External seller checkout currently supports direct USDC only. Keyed PrivatePAY v1 for external sellers is disabled. The direct response includes the frozen commerce_pricing breakdown before signing." },
-                  payer: { type: "string", description: "Solana payer address; required when using an idempotency key for a paid seller checkout." },
-                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 hash from the published seller offer. Required with Idempotency-Key for paid seller checkout; creation fails if the price, fees, payout, or recipients changed." },
+                  payment_mode: { type: "string", enum: ["direct", "privatepay"], default: "direct", description: "Select direct USDC or the enabled MagicBlock PrivatePAY x402 route. Both modes return a quote bound to the published seller terms." },
+                  payer: { type: "string", description: "Solana payer address; required for replay-safe paid seller checkout." },
+                  expected_terms_hash: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 hash from the published seller offer. Required with Idempotency-Key; creation fails if the price, fees, payout, or recipients changed." },
                 },
                 additionalProperties: false,
               },
@@ -3562,7 +3563,11 @@ function privatePayRequiredError(job) {
   error.payment_id = job.privatepay_checkout_id;
   error.payment_required = job.privatepay_requirements;
   error.payment_required_header = job.privatepay_payment_required_header;
-  error.quote = { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) };
+  error.quote = {
+    quote_id: job.quote_id,
+    ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}),
+    ...(job.kind === "external" && job.expected_terms_hash ? { expected_terms_hash: job.expected_terms_hash, expected_payer: job.expected_payer } : {}),
+  };
   return error;
 }
 
@@ -3578,8 +3583,11 @@ function privatePayCheckoutPendingError(job, retryAfterSeconds = 2) {
   return error;
 }
 
-async function replayKeyedPrivatePayJob(job, fingerprint) {
-  if (job.privatepay_idempotency_version !== 1 || job.privatepay_idempotency_fingerprint !== fingerprint || job.payment_mode !== "privatepay") {
+async function replayKeyedPrivatePayJob(job, fingerprint, external = false) {
+  const correctScope = external
+    ? job.kind === "external" && job.privatepay_idempotency_scope === "external_privatepay"
+    : job.kind !== "external" && job.privatepay_idempotency_scope === undefined;
+  if (!correctScope || job.privatepay_idempotency_version !== 1 || job.privatepay_idempotency_fingerprint !== fingerprint || job.payment_mode !== "privatepay") {
     throw Object.assign(new Error("This creation key is already bound to different PrivatePAY terms"), { statusCode: 409, code: "JOB_CREATE_CONFLICT" });
   }
   if (["completed", "running", "failed", "recovery_required"].includes(job.status)) {
@@ -3702,14 +3710,12 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     throw Object.assign(new Error("payment_mode must be direct or privatepay"), { statusCode: 400 });
   if (normalizedPaymentMode === "privatepay" && !service.price)
     throw Object.assign(new Error("privatepay is available only for paid services"), { statusCode: 400 });
-  if (normalizedPaymentMode === "privatepay" && !privatePayStatus(config).enabled)
-    throw Object.assign(new Error("PrivatePAY is not ready for service payment"), { statusCode: 503, code: "PRIVATEPAY_NOT_READY", privatepay_status: privatePayStatus(config) });
   const submittedTermsHash = String(expectedTermsHash || "").trim();
   if (submittedTermsHash && !/^[a-f0-9]{64}$/.test(submittedTermsHash))
     throw Object.assign(new Error("expected_terms_hash must be a SHA-256 hex digest"), { statusCode: 400, code: "INVALID_EXPECTED_TERMS_HASH" });
   const requestedKey = String(idempotencyKey || "").trim();
-  if (requestedKey && normalizedPaymentMode !== "direct")
-    throw Object.assign(new Error("External seller creation keys are supported for direct USDC checkout only"), { statusCode: 400 });
+  if (normalizedPaymentMode === "privatepay" && !requestedKey)
+    throw Object.assign(new Error("External PrivatePAY checkout requires a replay-safe Idempotency-Key"), { statusCode: 400, code: "PRIVATEPAY_IDEMPOTENCY_KEY_REQUIRED" });
   if (requestedKey && !service.price)
     throw Object.assign(new Error("External seller creation keys are supported for paid checkout only"), { statusCode: 400 });
   if (requestedKey && !privatePayIdempotencyKeyPattern.test(requestedKey))
@@ -3728,7 +3734,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
       throw Object.assign(new Error("payer must be a valid Solana wallet address"), { statusCode: 400, code: "INVALID_SELLER_PAYER" });
     }
   }
-  const idempotencyScope = "external_direct";
+  if (normalizedPaymentMode === "privatepay" && !submittedTermsHash)
+    throw Object.assign(new Error("A published seller terms hash is required for PrivatePAY checkout"), { statusCode: 400, code: "JOB_EXPECTED_TERMS_HASH_REQUIRED" });
+  const idempotencyScope = normalizedPaymentMode === "privatepay" ? "external_privatepay" : "external_direct";
   const idempotencyFingerprint = requestedKey
     ? directJobIdempotencyFingerprint({ scope: idempotencyScope, serviceId, input, payer: payingWallet, access, expectedTermsHash: submittedTermsHash })
     : "";
@@ -3736,7 +3744,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
   const id = requestedKey ? directJobIdempotencyId(idempotencyScope, payingWallet, requestedKey) : `job_${randomUUID()}`;
   if (requestedKey) {
     const existing = await storage.get("Jobs", id);
-    if (existing) return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+    if (existing) return normalizedPaymentMode === "privatepay"
+      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint, true)
+      : replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
   }
   const offerSnapshot = service.free ? null : await externalSellerOfferSnapshot(service, normalizedPaymentMode);
   if (submittedTermsHash && offerSnapshot?.offer.terms_hash !== submittedTermsHash)
@@ -3762,10 +3772,18 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     payment_asset: service.asset,
     target_network: normalizeNetworkId(service.network),
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}),
-    ...(requestedKey ? {
+    ...(requestedKey && normalizedPaymentMode === "direct" ? {
       direct_idempotency_version: 1,
       direct_idempotency_scope: idempotencyScope,
       direct_idempotency_fingerprint: idempotencyFingerprint,
+    } : {}),
+    ...(requestedKey && normalizedPaymentMode === "privatepay" ? {
+      privatepay_idempotency_version: 1,
+      privatepay_idempotency_scope: idempotencyScope,
+      privatepay_idempotency_fingerprint: idempotencyFingerprint,
+      privatepay_payer: payingWallet,
+      privatepay_create_started_at: now(),
+      privatepay_status: "preparing",
     } : {}),
     ...(holderAccess ? { access_method: "pdao_holder_rewards", pdao_entitlement: pdaoEntitlement } : {}),
   };
@@ -3776,7 +3794,9 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
       if (!requestedKey) throw error;
       const existing = await storage.get("Jobs", id);
       if (!existing) throw error;
-      return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+      return normalizedPaymentMode === "privatepay"
+        ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint, true)
+        : replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
     }
     return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   }
@@ -3806,15 +3826,34 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     if (!requestedKey) throw error;
     const existing = await storage.get("Jobs", id);
     if (!existing) throw error;
-    return replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
+    return normalizedPaymentMode === "privatepay"
+      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint, true)
+      : replayDirectJob(existing, idempotencyFingerprint, idempotencyScope, true);
   }
   if (normalizedPaymentMode === "privatepay") {
-    const privatePayment = await createPrivatePayJobChallenge({
-      jobId: job.id,
-      serviceId: service.id,
-      payer: String(payer || "").trim(),
-      amount_base_units: String(quote.amountAtomic),
-    });
+    let privatePayment;
+    try {
+      privatePayment = await createPrivatePayJobChallenge({
+        jobId: job.id,
+        serviceId: service.id,
+        payer: payingWallet,
+        amount_base_units: String(quote.amountAtomic),
+        onCheckout: async ({ localRequirements, checkout }) => {
+          job.privatepay_request_id = localRequirements.request_id;
+          job.privatepay_local_requirements = localRequirements.requirements;
+          job.privatepay_pdao = localRequirements.pdao;
+          if (checkout?.payment_id) job.privatepay_checkout_id = checkout.payment_id;
+          job.privatepay_status = !checkout ? "creating_checkout" : checkout.status === "pending" ? "pending" : "creating_challenge";
+          await storage.put("Jobs", job.id, job);
+        },
+      });
+    } catch (error) {
+      const providerStatus = Number(error?.provider_status);
+      const uncertainCreate = error?.code === "PRIVATEPAY_PROVIDER_UNAVAILABLE" || error?.code === "PRIVATEPAY_INVALID_CHECKOUT_RESPONSE" ||
+        (error?.code === "PRIVATEPAY_CHECKOUT_REJECTED" && providerStatus >= 500);
+      if (uncertainCreate) throw privatePayCheckoutPendingError(job, error.retryAfterSeconds || 2);
+      throw error;
+    }
     job.privatepay_request_id = privatePayment.request_id;
     job.privatepay_requirements = privatePayment.requirements;
     job.privatepay_pdao = privatePayment.pdao;
@@ -3843,7 +3882,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     privateError.payment_id = privatePayment.payment_id || privatePayment.checkout_id;
     privateError.payment_required = privatePayment.requirements;
     privateError.payment_required_header = privatePayment.header;
-    privateError.quote = { quote_id: quote.quote_id, buyer_pricing: buyerPricing };
+    privateError.quote = { quote_id: quote.quote_id, buyer_pricing: buyerPricing, expected_terms_hash: submittedTermsHash, expected_payer: payingWallet };
     throw privateError;
   }
   return { job_id: id, status: "awaiting_payment", seller: { agent_id: service.seller_agent_id, name: service.provider }, payment_intent: externalDirectPaymentIntent(job, quote) };
@@ -6319,6 +6358,8 @@ async function handle(e) {
     return json({ version: 1, scope: "privatepay", idempotency_key_format: "uuidv4", payer_scoped: true, replay: "original_quote_or_status" });
   if (method === "GET" && path === "/api/external/jobs/idempotency")
     return json({ version: 1, scope: "external_direct", idempotency_key_format: "uuidv4", payer_binding: "required_for_paid_checkout", terms_hash_binding: "required_for_keyed_paid_checkout", replay: "original_quote_or_status" });
+  if (method === "GET" && path === "/api/external/jobs/privatepay/idempotency")
+    return json({ version: 1, scope: "external_privatepay", idempotency_key_format: "uuidv4", payer_scoped: true, terms_hash_binding: true, replay: "original_quote_or_status" });
   const job = path.match(/^\/api\/jobs\/([^/]+)$/);
   if (method === "GET" && job) {
     const item = await (await store()).get("Jobs", job[1]);

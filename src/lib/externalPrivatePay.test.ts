@@ -260,28 +260,39 @@ it('rejects substituted seller recipients, inconsistent totals, unauthorized rou
   }
 })
 
-it('keeps protected seller checkout closed until hosted keyed PrivatePAY v1 is implemented', async () => {
+it('starts protected seller checkout with the published terms hash and one recoverable key', async () => {
   const f = await sellerFixture(), url = `${f.link.url}?payment_mode=privatepay`, link = parseExternalLink(url)
   if (link.rail !== 'exchange') throw Error('fixture')
   const source = { ...f.source, service_link: url, terms_hash: 'c'.repeat(64),
     merchant: { pay_to: f.owner, scheme: 'exact-magicblock', settlement: 'ephemeral-rollup' }, checkout: { ...f.source.checkout, payment_mode: 'privatepay' },
     pricing: { ...f.source.pricing, total_base_units: '1250000', privatepay_fee_base_units: '100000' } }
   const offer = await readSellerOffer(link, f.owner, signal, async () => response(source))
-  const calls: string[] = []
-  const fetcher: typeof fetch = async url => {
-    calls.push(String(url))
-    if (url === `${exchange}/api/privatepay/status`) return response({
+  const calls: Array<{ url: string; init?: RequestInit }> = []
+  const fetcher: typeof fetch = async (url, init) => {
+    calls.push({ url: String(url), init })
+    if (String(url) === `${exchange}/api/privatepay/route-audit`) return response({ read_only: true, asset: PRIVATEPAY_USDC,
+      merchant_pay_to_matches_treasury: true, treasury: f.owner, privatepay_x402_pay_to: f.owner })
+    if (String(url) === `${exchange}/api/privatepay/status`) return response({
       status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
       privacy_rail: 'magicblock-private-ephemeral-rollup', supported_payment_networks: [PRIVATEPAY_NETWORK],
     })
+    if (String(url) === `${exchange}/api/external/jobs/privatepay/idempotency`) return response({ version: 1, scope: 'external_privatepay',
+      idempotency_key_format: 'uuidv4', payer_scoped: true, terms_hash_binding: true })
+    if (String(url) === `${exchange}/api/external/jobs` && init?.method === 'POST') {
+      return response({ code: 'PRIVATEPAY_CHECKOUT_PENDING', job_id: 'job_external-01', status: 'pending' }, 202)
+    }
     throw new Error(`Unexpected request to ${String(url)}`)
   }
   const service = { id: link.serviceId, kind: 'paid', title: offer.title, seller: true } as const
-  await expect(createSellerHandoff(offer, 'guest', f.payer, { query: 'fixture' }, f.storage, signal, fetcher))
-    .rejects.toThrow('not enabled for external seller checkout')
-  expect(calls).toEqual([`${exchange}/api/privatepay/status`])
-  expect(loadPrivatePayJobs(f.storage, 'guest', service)).toEqual([])
-  expect(f.storage.getItem(`pdao-external-seller:v1:guest:${link.serviceId}:${f.payer}`)).toBeNull()
+  const pending = await createSellerHandoff(offer, 'guest', f.payer, { query: 'fixture' }, f.storage, signal, fetcher)
+  expect(pending.jobId).toBe('job_external-01')
+  const create = calls.find(call => call.url === `${exchange}/api/external/jobs`)
+  expect(new Headers(create?.init?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+  expect(JSON.parse(String(create?.init?.body))).toEqual({ service_id: link.serviceId, input: { query: 'fixture' }, payer: f.payer,
+    payment_mode: 'privatepay', expected_terms_hash: source.terms_hash })
+  expect(calls.map(call => call.url)).toContain(`${exchange}/api/external/jobs/privatepay/idempotency`)
+  expect(loadPrivatePayJobs(f.storage, 'guest', service)).toMatchObject([{ jobId: 'job_external-01', seller: true, payer: f.payer }])
+  expect(JSON.parse(f.storage.getItem(`pdao-external-seller:v1:guest:${link.serviceId}:${f.payer}`)!)).toMatchObject({ hash: source.terms_hash, jobId: 'job_external-01' })
 })
 
 it('retains an ambiguous seller creation and releases the key only after a definite stale-terms rejection', async () => {

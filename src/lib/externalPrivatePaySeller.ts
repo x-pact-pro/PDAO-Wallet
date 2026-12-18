@@ -151,7 +151,7 @@ async function protectedSellerHandoff(offer: SellerOffer, service: JobService, s
   }
   const reservation = saved ?? { origin: draft.origin, token: draft.token, inputHash: draft.inputHash, createdAt: draft.createdAt, hash: offer.hash, source: offer.source }
   const job: JobPurchase = { ...draft, token: String(reservation.token), createdAt: Number(reservation.createdAt),
-    ...(saved?.jobId ? { jobId: String(saved.jobId), requestId: String(saved.requestId) } : {}) }
+    ...(saved?.jobId ? { jobId: String(saved.jobId), ...(saved.requestId ? { requestId: String(saved.requestId) } : {}) } : {}) }
   const hold: JobPurchase = original ?? { ...draft, token: job.token, createdAt: job.createdAt, recovery: true }
   function releaseRejected() {
     storePrivatePayJob(storage, scope, service, hold, { ...draft, token: job.token, createdAt: job.createdAt, rejected: true })
@@ -181,7 +181,7 @@ async function protectedSellerHandoff(offer: SellerOffer, service: JobService, s
   storage.setItem(name, JSON.stringify(reservation))
   if (!original) storePrivatePayJob(storage, scope, service, undefined, hold)
   const requestedAt = Date.now()
-  const next = await client.start(service, job, inputText, signal)
+  const next = await client.start(service, job, inputText, signal, offer.hash)
   signal.throwIfAborted()
   if (next.rejected && !job.jobId) {
     releaseRejected()
@@ -193,8 +193,9 @@ async function protectedSellerHandoff(offer: SellerOffer, service: JobService, s
     if (review.attempt.intent.amount !== offer.total) throw new Error('The protected challenge differs from the reviewed seller total.')
     validated = { ...next, quote: { hash: review.hash, proofTermsHash: review.proofTermsHash, amount: offer.total, recipient: offer.owner, expiresAt: review.payment.expiresAt } }
   } else if (!next.recovery && !next.observeOnly && !next.expired) {
+    storePrivatePayJob(storage, scope, service, hold, next)
     storage.setItem(name, JSON.stringify({ ...reservation, jobId: next.jobId, requestId: next.requestId }))
-    throw new Error('The original protected checkout is pending. Recover it here with the same input and payer.')
+    return next
   }
   signal.throwIfAborted()
   storePrivatePayJob(storage, scope, service, hold, validated)

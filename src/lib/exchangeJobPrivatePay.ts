@@ -262,10 +262,9 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
   const privatePayAt = (origin: PrivatePayOrigin) => createPrivatePayClient(fetcher, undefined, 6_000, origin)
   async function capability(service: JobService, signal: AbortSignal, pinnedJob?: Pick<JobPurchase, 'origin'>) {
     const path = createPath(service)
-    if (path !== 'jobs') {
-      if (!await privatePayAt(PRIVATEPAY_ORIGIN).railReady(signal)) throw new Error('Exchange reports that the PrivatePAY rail is unavailable.')
-      throw new Error('Keyed PrivatePAY v1 is not enabled for external seller checkout.')
-    }
+    const external = path === 'external/jobs'
+    const capabilityPath = external ? 'external/jobs/privatepay/idempotency' : 'jobs/privatepay/idempotency'
+    const scope = external ? 'external_privatepay' : 'privatepay'
     let sawNotFound = false
     let sawUnauthorized = false
     let sawServerError = false
@@ -277,14 +276,15 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
       try {
         const [railReady, keyed] = await Promise.all([
           privatePayAt(origin).railReady(signal),
-          requestAt(origin, 'jobs/privatepay/idempotency', signal, undefined, 6_000),
+          requestAt(origin, capabilityPath, signal, undefined, 6_000),
         ])
         sawKeyedEndpoint ||= keyed.status !== 404
         sawNotFound ||= keyed.status === 404
         sawUnauthorized ||= keyed.status === 401 || keyed.status === 403
         sawServerError ||= keyed.status >= 500
-        if (railReady && keyed.status === 200 && keyed.data.version === 1 && keyed.data.scope === 'privatepay' &&
-          keyed.data.idempotency_key_format === 'uuidv4' && keyed.data.payer_scoped === true) {
+        if (railReady && keyed.status === 200 && keyed.data.version === 1 && keyed.data.scope === scope &&
+          keyed.data.idempotency_key_format === 'uuidv4' && keyed.data.payer_scoped === true &&
+          (!external || keyed.data.terms_hash_binding === true)) {
           preferredOrigin = origin
           return origin
         }
@@ -305,13 +305,16 @@ export function createJobPrivatePayClient(fetcher: typeof fetch = fetch) {
     throw new Error('Private payments are not ready for this service yet. Please try again shortly.')
   }
   return { capability, merchant: (signal: AbortSignal, origin: PrivatePayOrigin = preferredOrigin) => privatePayAt(origin).route(signal),
-    async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal) {
+    async start(service: JobService, job: JobPurchase, inputText: string, signal: AbortSignal, expectedTermsHash?: string) {
       const input = exchangeInput(inputText)
       if (digest(input) !== job.inputHash || job.serviceId !== service.id || job.seller !== !!service.seller || job.submitted || job.recovery || job.observeOnly || !unresolvedPrivatePayJob(job)) throw new Error('Restore the original service input to recover this purchase.')
       const path = createPath(service)
+      if (path === 'external/jobs' && (!expectedTermsHash || !hashPattern.test(expectedTermsHash))) {
+        throw new Error('Review the registered seller terms before starting this PrivatePAY checkout.')
+      }
       const origin = privatePayRecordOrigin(job.origin)
-      const result = await requestAt(origin, path, signal, { body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay' },
-        ...(path === 'jobs' ? { idempotencyKey: field(job.token, uuid) } : {}) })
+      const result = await requestAt(origin, path, signal, { body: { service_id: job.serviceId, input, payer: job.payer, payment_mode: 'privatepay',
+        ...(path === 'external/jobs' ? { expected_terms_hash: expectedTermsHash } : {}) }, idempotencyKey: field(job.token, uuid) })
       // A validation rejection before checkout has no persisted request or payment challenge. Keep the reservation for ambiguous provider errors.
       if (!job.jobId && result.status === 400 && result.data.error === 'request_failed' && typeof result.data.message === 'string' &&
         !result.data.job_id && !result.data.request_id && !result.data.payment_id && !result.data.payment_required && !result.required &&

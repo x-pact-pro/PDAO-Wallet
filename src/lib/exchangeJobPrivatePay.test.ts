@@ -158,7 +158,8 @@ describe('job-specific PrivatePAY', () => {
       return keyedResponse(wire, challenge)
     })
     const store = memoryStorage(), client = createJobPrivatePayClient(fetcher)
-    const posted = await client.start(listing, newPrivatePayJob(listing, payer, '{"fixture":true}'), '{"fixture":true}', signal)
+    const posted = await client.start(listing, newPrivatePayJob(listing, payer, '{"fixture":true}'), '{"fixture":true}', signal,
+      listing.seller ? 'c'.repeat(64) : undefined)
     expect(posted).toMatchObject({ jobId, requestId: terms.request_id, quoteId, paymentId, challengeHash: terms.challenge_hash, buyerPricing: wire.quote.buyer_pricing })
     storePrivatePayJob(store, 'guest', listing, undefined, posted)
     const [saved] = loadPrivatePayJobs(store, 'guest', listing)
@@ -192,16 +193,16 @@ describe('job-specific PrivatePAY', () => {
     const { wire, terms, challenge } = await pricedCheckout(seller)
     let body: object = wire
     const client = createJobPrivatePayClient(async () => keyedResponse(body, challenge))
-    const job = await client.start(seller, newPrivatePayJob(seller, payer, '{"fixture":true}'), '{"fixture":true}', signal)
+    const job = await client.start(seller, newPrivatePayJob(seller, payer, '{"fixture":true}'), '{"fixture":true}', signal, 'c'.repeat(64))
     for (const changed of [
       { ...terms, service_subtotal_base_units: '29999', processing_fee_base_units: '501' },
       { ...terms, quote_id: `q_${crypto.randomUUID()}` }, { ...terms, treasury_base_units: '53500' },
     ]) {
       body = { ...wire, quote: { quote_id: changed.quote_id, buyer_pricing: { ...changed, pricing_digest: hash(changed) } } }
-      await expect(client.start(seller, job, '{"fixture":true}', signal)).rejects.toThrow('different terms')
+      await expect(client.start(seller, job, '{"fixture":true}', signal, 'c'.repeat(64))).rejects.toThrow('different terms')
     }
     body = { ...wire, quote: { quote_id: quoteId } }
-    await expect(client.start(seller, job, '{"fixture":true}', signal)).rejects.toThrow('different terms')
+    await expect(client.start(seller, job, '{"fixture":true}', signal, 'c'.repeat(64))).rejects.toThrow('different terms')
   })
 
   it('refuses a proof for a different saved request, amount, recipient or reviewed allocation before dispatch', async () => {
@@ -246,6 +247,8 @@ describe('job-specific PrivatePAY', () => {
   it('checks the live rail and keyed v1 capability before first-party checkout', async () => {
     const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/api/jobs/privatepay/idempotency')
       ? Response.json({ version: 1, scope: 'privatepay', idempotency_key_format: 'uuidv4', payer_scoped: true })
+      : String(url).endsWith('/api/external/jobs/privatepay/idempotency')
+        ? Response.json({ version: 1, scope: 'external_privatepay', idempotency_key_format: 'uuidv4', payer_scoped: true, terms_hash_binding: true })
       : Response.json({
         status: 'enabled', protocol: 'x402-v2', enabled: true, operational: true,
         privacy_rail: 'magicblock-private-ephemeral-rollup',
@@ -253,12 +256,11 @@ describe('job-specific PrivatePAY', () => {
       }))
     const client = createJobPrivatePayClient(fetcher)
     await expect(client.capability(service, signal)).resolves.toBe(PRIVATEPAY_ORIGIN)
-    await expect(client.capability({ id: 'external.agent_fixture_commerce.paid_read', title: 'Seller', kind: 'paid', seller: true }, signal))
-      .rejects.toThrow('not enabled for external seller checkout')
-    expect(fetcher).toHaveBeenCalledTimes(3)
-    expect(fetcher.mock.calls.map(([url]) => String(url)).sort()).toEqual([
-      `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`, `${PRIVATEPAY_ORIGIN}/api/privatepay/status`,
-    ].sort())
+    await expect(client.capability(seller, signal)).resolves.toBe(PRIVATEPAY_ORIGIN)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(expect.arrayContaining([
+      `${PRIVATEPAY_ORIGIN}/api/jobs/privatepay/idempotency`, `${PRIVATEPAY_ORIGIN}/api/external/jobs/privatepay/idempotency`,
+    ]))
     expect(() => newPrivatePayJob({ ...service, id: 'privatepay.x402' }, payer, '{}')).toThrow()
   })
   it('uses a healthy allowlisted endpoint when the primary endpoint has not deployed keyed v1', async () => {

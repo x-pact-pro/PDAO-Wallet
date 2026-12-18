@@ -68,9 +68,11 @@ test("PrivatePAY prepare REST route exposes unsigned deposit and withdrawal legs
 test("external PrivatePAY lifecycle keeps public receipts redacted and provider audit scoped", async () => {
   const originalFetch = globalThis.fetch;
   let checkoutRequest;
+  let checkoutCreates = 0;
   globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
     if (target.endsWith("/v1/payments")) {
+      checkoutCreates++;
       checkoutRequest = JSON.parse(options.body || "{}");
       return new Response(JSON.stringify({ id: "d".repeat(64), status: "created" }), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -116,9 +118,40 @@ test("external PrivatePAY lifecycle keeps public receipts redacted and provider 
     const listing = await request("/api/marketplace/seller-listings/quote", "POST", { agent_id: seller.id, owner_token: seller.owner_token, tier: "free", accept_terms: true, terms_version: "seller-marketplace-v1" });
     assert.equal(listing.statusCode, 201, listing.body);
     const serviceId = `external.${seller.id}.read`;
-    const created = await request("/api/external/jobs", "POST", { service_id: serviceId, payment_mode: "privatepay", input: { query: "private" }, payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6" });
+    const offerResponse = await handler({ requestContext: { http: { method: "GET", path: `/api/registry/services/${encodeURIComponent(serviceId)}` } }, queryStringParameters: { payment_mode: "privatepay" } });
+    assert.equal(offerResponse.statusCode, 200, offerResponse.body);
+    const offer = JSON.parse(offerResponse.body);
+    const created = await request("/api/external/jobs", "POST", {
+      service_id: serviceId,
+      payment_mode: "privatepay",
+      input: { query: "private" },
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      expected_terms_hash: offer.terms_hash,
+    }, { "Idempotency-Key": "6ba7b811-9dad-41d1-80b4-00c04fd430c8" });
     assert.equal(created.statusCode, 402, created.body);
     const challenge = JSON.parse(created.body);
+    assert.equal(checkoutCreates, 1);
+    const replay = await request("/api/external/jobs", "POST", {
+      service_id: serviceId,
+      payment_mode: "privatepay",
+      input: { query: "private" },
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      expected_terms_hash: offer.terms_hash,
+    }, { "Idempotency-Key": "6ba7b811-9dad-41d1-80b4-00c04fd430c8" });
+    assert.equal(replay.statusCode, 402, replay.body);
+    assert.equal(JSON.parse(replay.body).job_id, challenge.job_id);
+    assert.equal(JSON.parse(replay.body).payment_id, challenge.payment_id);
+    assert.equal(checkoutCreates, 1, "replaying the same key must reuse the original provider checkout");
+    const conflict = await request("/api/external/jobs", "POST", {
+      service_id: serviceId,
+      payment_mode: "privatepay",
+      input: { query: "changed" },
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      expected_terms_hash: offer.terms_hash,
+    }, { "Idempotency-Key": "6ba7b811-9dad-41d1-80b4-00c04fd430c8" });
+    assert.equal(conflict.statusCode, 409);
+    assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
+    assert.equal(checkoutCreates, 1);
     const accepted = challenge.payment_required.accepts[0];
     const signature = encodePaymentSignatureHeader({
       x402Version: 2,
