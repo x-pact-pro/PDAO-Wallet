@@ -5,7 +5,7 @@ import { delegatedTradeUserMessage } from './lib/operationUserMessage'
 import { ownerSigner } from './lib/localMandate'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationAsset, delegationScope, readDelegationApprovals,
-  delegationDraftFromAmounts, saveDelegationApproval, signDelegationRevocation, strategyFromSavedPolicy, tradeStrategyLabels,
+  delegationDraftFromAmounts, saveDelegationApproval, signDelegationRevocation, signDelegationSourceBinding, strategyFromSavedPolicy, tradeStrategyLabels,
   type ApprovedDelegation, type DelegationAvailability, type DelegationStatus,
   validTradeReference, type DelegatedTradeReceipt, type OriginalTradeReference, type PreparedDelegation, type PublicTradeMandate, type TradeStrategy,
 } from './lib/delegatedTrading'
@@ -49,7 +49,7 @@ function DelegationForm({ owners, strategy, disabled, onReview }: { owners: stri
     <fieldset disabled={disabled}>
       <legend>Trading limits</legend>
       <p>Saved strategy · <strong>{tradeStrategyLabels[strategy]}</strong></p>
-      <p>Use the trusted agent and dedicated trading wallet supplied for your PDAO account. Check both addresses in the review before signing.</p>
+      <p>Connect both the owner and dedicated trading wallet in Wallets. The trading wallet signs these limits first; no trade is sent during setup.</p>
       <div className="bot-form-grid">
         <label>Owner wallet<select name="owner" required>{owners.map(owner => <option key={owner} value={owner}>{owner}</option>)}</select></label>
         <Field name="agent">Trusted agent address</Field>
@@ -329,10 +329,12 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       let mandate: PublicTradeMandate
       try { mandate = buildDelegationMandate(draft) }
       catch { throw new Error('Check the public addresses, ordered spending and fee caps, minimum rate, order count and lifetime.') }
-      const verified = await createDelegatedTradingClient().prepare(mandate, signal)
+      setMessage('Approve the trading wallet message to bind these limits. No trade will be sent.')
+      const sourceSignature = await signDelegationSourceBinding(mandate, { wallets: () => wallets.current, signal })
+      const verified = await createDelegatedTradingClient().prepare(mandate, sourceSignature, signal)
       if (!ownerSigner(wallets.current, mandate.owner)) throw new Error('The selected owner disconnected. Reconnect and review again.')
       setPrepared(verified)
-      setMessage('Dedicated source signature verified. Review the terms before activating.')
+      setMessage('Trading wallet proof verified. Review the limits before signing the owner approval.')
     }, draft.owner)
   }
 

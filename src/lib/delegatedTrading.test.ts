@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import type { ConnectedExternalWallet } from './externalWallets'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationScope, publicTradeSigningBytes,
-  readDelegationApprovals, saveDelegationApproval, signDelegationRevocation, strategyFromSavedPolicy,
+  readDelegationApprovals, saveDelegationApproval, signDelegationRevocation, signDelegationSourceBinding, strategyFromSavedPolicy,
   type ApprovedDelegation, type DelegationDraft,
   type PublicTradeMandate,
 } from './delegatedTrading'
@@ -37,15 +37,20 @@ function verify(kind: string, body: object, publicKey: string, value: string) {
   return ed25519.verify(Buffer.from(value, 'base64'), wire(kind, body), bs58.decode(publicKey), { zip215: false })
 }
 function signer() {
-  const account = { address: draft.owner, publicKey: bs58.decode(draft.owner), chains: ['solana:mainnet'], features: [SolanaSignMessage] }
-  const signMessage = vi.fn(async ({ message }: { message: Uint8Array }) => [
-    { signedMessage: new Uint8Array(message), signature: new Uint8Array(ed25519.sign(message, ownerKey)) },
-  ])
-  const walletAdapter = { accounts: [account], chains: ['solana:mainnet'], features: { [SolanaSignMessage]: { signMessage } } }
-  const connection = { id: 'test', chain: 'solana', address: draft.owner, wallet: walletAdapter, account } as unknown as ConnectedExternalWallet
-  const connections = [connection]
+  const makeConnection = (address: string, secret: Uint8Array, id: string) => {
+    const account = { address, publicKey: bs58.decode(address), chains: ['solana:mainnet'], features: [SolanaSignMessage] }
+    const signMessage = vi.fn(async ({ message }: { message: Uint8Array }) => [
+      { signedMessage: new Uint8Array(message), signature: new Uint8Array(ed25519.sign(message, secret)) },
+    ])
+    const walletAdapter = { accounts: [account], chains: ['solana:mainnet'], features: { [SolanaSignMessage]: { signMessage } } }
+    return { connection: { id, chain: 'solana', address, wallet: walletAdapter, account } as unknown as ConnectedExternalWallet, signMessage }
+  }
+  const owner = makeConnection(draft.owner, ownerKey, 'owner')
+  const source = makeConnection(draft.sourceAccount, sourceKey, 'source')
+  const connections = [owner.connection, source.connection]
   const controller = new AbortController()
-  return { connections, controller, signMessage, context: { signal: controller.signal, wallets: () => connections } }
+  return { connections, controller, signMessage: owner.signMessage, sourceSignMessage: source.signMessage,
+    context: { signal: controller.signal, wallets: () => connections } }
 }
 function memoryStorage() {
   const data = new Map<string, string>()
@@ -73,10 +78,11 @@ function service() {
     expect(init?.method).toBe('POST')
     const body = JSON.parse(String(init?.body))
     if (action === 'prepare') {
-      expect(Object.keys(body)).toEqual(['mandate'])
+      expect(Object.keys(body)).toEqual(['mandate', 'sourceSignature'])
       expect(body.mandate).toMatchObject({ owner: draft.owner, sourceAccount: draft.sourceAccount, agent: draft.agent,
         beneficiary: draft.sourceAccount, strategy: 'momentum' })
-      return Response.json(sourceProof(body.mandate))
+      expect(verify('source-binding', body.mandate, body.mandate.sourceAccount, body.sourceSignature)).toBe(true)
+      return Response.json({ mandate: body.mandate, sourceSignature: body.sourceSignature })
     }
     if (action === 'revoke') {
       expect(Object.keys(body).sort()).toEqual(['ownerSignature', 'scope'])
@@ -111,8 +117,10 @@ it('checks capabilities and explicitly signs, installs, reads, revokes and verif
   const owner = signer()
   expect(await exchange.capabilities(signal)).toEqual({ state: 'available', strategies: ready.strategies })
   const mandate = terms()
-  const prepared = await exchange.prepare(mandate, signal)
+  const sourceSignature = await signDelegationSourceBinding(mandate, owner.context)
+  const prepared = await exchange.prepare(mandate, sourceSignature, signal)
   expect(owner.signMessage).not.toHaveBeenCalled()
+  expect(owner.sourceSignMessage).toHaveBeenCalledTimes(1)
   expect(publicTradeSigningBytes('source-binding', mandate)).toEqual(wire('source-binding', mandate))
   expect(publicTradeSigningBytes('mandate', mandate)).not.toEqual(sprSigningBytes('mandate', offlineTerms(mandate)))
   const approval = await approveDelegation(prepared, owner.context)
@@ -160,13 +168,31 @@ it('rejects source signatures for offline SPR, tampered reviewed terms, and unre
   ]
   for (const value of invalid) {
     const mock = vi.fn<typeof fetch>(async () => Response.json(value))
-    await expect(createDelegatedTradingClient(mock).prepare(m, signal)).rejects.toThrow()
+    await expect(createDelegatedTradingClient(mock).prepare(m, signature('source-binding', m, sourceKey), signal)).rejects.toThrow()
   }
   const fetcher = vi.fn<typeof fetch>()
   const candidate = signed(m)
   const wrong = { ...candidate, ownerSignature: Buffer.from(ed25519.sign(sprSigningBytes('mandate', offlineTerms(m)), ownerKey)).toString('base64') }
   await expect(createDelegatedTradingClient(fetcher).install(wrong, signal)).rejects.toThrow('owner signature')
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('requires the connected dedicated source wallet to sign and rejects a server-substituted proof', async () => {
+  const m = terms()
+  const wallets = signer()
+  wallets.connections.splice(1, 1)
+  await expect(signDelegationSourceBinding(m, wallets.context)).rejects.toThrow('dedicated trading wallet')
+
+  const noProofFetch = vi.fn<typeof fetch>()
+  await expect(createDelegatedTradingClient(noProofFetch).prepare(m, 'invalid', signal)).rejects.toThrow('source signature')
+  expect(noProofFetch).not.toHaveBeenCalled()
+
+  const sourceSignature = signature('source-binding', m, sourceKey)
+  const substituted = vi.fn<typeof fetch>(async () => Response.json({
+    mandate: m, sourceSignature: signature('source-binding', m, agentKey),
+  }))
+  await expect(createDelegatedTradingClient(substituted).prepare(m, sourceSignature, signal))
+    .rejects.toThrow('changed the dedicated source proof')
 })
 
 it('binds the saved strategy into both proofs and the digest, and rejects v1 or a changed strategy', async () => {
@@ -195,7 +221,7 @@ it('rejects an unprovisioned binding and unauthenticated or mismatched status', 
   const mock = vi.fn<typeof fetch>()
   const exchange = createDelegatedTradingClient(mock)
   mock.mockResolvedValueOnce(Response.json({ executable: false, error: 'BOT_TRADE_BINDING_UNAVAILABLE' }, { status: 403 }))
-  await expect(exchange.prepare(approval.mandate, signal)).rejects.toThrow('no provisioned binding')
+  await expect(exchange.prepare(approval.mandate, approval.sourceSignature, signal)).rejects.toThrow('no provisioned binding')
   mock.mockResolvedValueOnce(Response.json({ executable: false, error: 'BOT_TRADE_NOT_CONFIGURED' }, { status: 404 }))
   await expect(exchange.status(approval, signal)).rejects.toThrow('unavailable')
   mock.mockResolvedValueOnce(Response.json({ mode: 'public_trade', executable: true, state: 'active', scope: { ...delegationScope(approval.mandate), owner: draft.agent },
@@ -237,7 +263,7 @@ it('discards results after owner change or cancellation and rejects changed wall
     owner.connections.splice(0)
     return [{ signedMessage: new Uint8Array(message), signature: new Uint8Array(ed25519.sign(message, ownerKey)) }]
   })
-  await expect(approveDelegation(prep, owner.context)).rejects.toThrow('connected owner changed')
+  await expect(approveDelegation(prep, owner.context)).rejects.toThrow('selected wallet changed')
   const aborted = signer()
   aborted.signMessage.mockImplementationOnce(async ({ message }) => {
     aborted.controller.abort()
@@ -261,7 +287,7 @@ it('binds the beneficiary, validates caps and lifetime, and refuses expired appr
   expect(() => buildDelegationMandate({ ...draft, maxOrders: '10001' })).toThrow()
   const m = terms()
   const client = createDelegatedTradingClient(vi.fn<typeof fetch>())
-  await expect(client.prepare({ ...m, beneficiary: draft.owner }, signal)).rejects.toThrow()
+  await expect(client.prepare({ ...m, beneficiary: draft.owner }, 'invalid', signal)).rejects.toThrow()
   const old = buildDelegationMandate(draft, Date.now() - 7_200_000, 'old')
   const owner = signer()
   await expect(approveDelegation(sourceProof(old), owner.context)).rejects.toThrow('expired')
