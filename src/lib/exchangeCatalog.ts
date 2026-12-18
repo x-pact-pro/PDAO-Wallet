@@ -102,9 +102,13 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
   const root = value as Record<string, unknown>
   if (serviceId === 'verify.basic' && isRecordValue(root.record)) {
     const entries = Object.entries(root.record)
-    if (entries.length === 1 && typeof entries[0]![1] === 'string' &&
-        (!entries[0]![0].trim() || !entries[0]![1].trim()))
-      return 'Add an evidence label and details to continue.'
+    if (entries.length === 1) {
+      const [label, details] = entries[0]!
+      if (typeof details === 'string') {
+        if (!label.trim() && details.trim()) return 'Enter a label for this evidence detail.'
+        if (!label.trim() || !details.trim()) return 'Add an evidence label and details to continue.'
+      }
+    }
   }
   const matchesType = (candidate: unknown, expected: unknown): boolean => {
     const types = Array.isArray(expected) ? expected : [expected]
@@ -180,21 +184,38 @@ export function validateServiceInput(inputSchema: Record<string, unknown> | unde
 
 function verificationInputPresence(text: string) {
   let input: Record<string, unknown> = {}
+  let validObject = false
   try {
     const parsed: unknown = JSON.parse(text)
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      input = parsed as Record<string, unknown>
+      validObject = true
+    }
   } catch { /* Keep incomplete evidence private; the input control guides the user. */ }
   const hasAddress = [input.mint, input.asset].some(value => typeof value === 'string' && value.trim())
   const hasRecord = input.record && typeof input.record === 'object' && !Array.isArray(input.record) &&
     Object.entries(input.record).some(([label, details]) => label.trim() && (typeof details !== 'string' || details.trim()))
-  return { input, hasAddress: Boolean(hasAddress), hasRecord: Boolean(hasRecord) }
+  return { input, validObject, hasAddress: Boolean(hasAddress), hasRecord: Boolean(hasRecord) }
+}
+
+function verificationInputIsGuidance(error: string, state: ReturnType<typeof verificationInputPresence>): boolean {
+  if (!state.validObject || state.hasAddress || state.hasRecord) return false
+  if (/network/i.test(error) && /(supported|format|enum|value)/i.test(error)) return false
+  if (/^Enter at least one non-empty field:/i.test(error) ||
+      /^Add at least \d+ fields? to the record\.$/i.test(error) ||
+      /^This service requires the “(?:mint|asset|record)” field\.$/i.test(error) ||
+      /^Enter a value for “(?:mint|asset|record)” before running this service\.$/i.test(error) ||
+      /^Add an evidence label and details to continue\.$/i.test(error)) return true
+  const blankAddress = ['mint', 'asset'].some(name =>
+    Object.hasOwn(state.input, name) && typeof state.input[name] === 'string' && !state.input[name].trim())
+  return blankAddress && /(?:format|required format|minLength|characters)/i.test(error)
 }
 
 export function serviceInputIsActionableError(serviceId: string | undefined, text: string, error: string | undefined): boolean {
   if (!error) return false
   if (serviceId === 'verify.basic' || serviceId === 'verify.deep') {
-    const { hasAddress, hasRecord } = verificationInputPresence(text)
-    return hasAddress || hasRecord
+    if (/network/i.test(error) && /(supported|format|enum|value)/i.test(error)) return true
+    return !verificationInputIsGuidance(error, verificationInputPresence(text))
   }
   return true
 }
@@ -202,12 +223,17 @@ export function serviceInputIsActionableError(serviceId: string | undefined, tex
 export function serviceInputMessage(serviceId: string | undefined, text: string, error: string | undefined): string | undefined {
   if (!error) return undefined
   if (serviceId === 'verify.basic' || serviceId === 'verify.deep') {
-    const { input, hasAddress: address, hasRecord: record } = verificationInputPresence(text)
-    if (!address && !record) return serviceId === 'verify.deep'
-      ? 'Enter a token or contract address to continue.'
-      : 'Enter a token or contract address, or add evidence details.'
+    const state = verificationInputPresence(text)
+    const { input, hasAddress: address, hasRecord: record } = state
     if (/network/i.test(error) && /(supported|format|enum|value)/i.test(error))
       return 'Choose a supported target network: Solana, Ethereum, Base, or Arbitrum Mainnet.'
+    if (verificationInputIsGuidance(error, state)) return serviceId === 'verify.deep'
+      ? 'Enter a token or contract address to continue.'
+      : 'Enter a token or contract address, or add evidence details.'
+    if (!state.validObject || (!address && !record))
+      return error === 'Enter a label for this evidence detail.'
+        ? 'Add a short label for this evidence detail.'
+        : 'Review the verification details and correct the highlighted input.'
     const network = typeof input.network === 'string' ? input.network : 'solana-mainnet-beta'
     const selectedEvm = ['ethereum-mainnet', 'base-mainnet', 'arbitrum-mainnet'].includes(network)
     const value = typeof input.mint === 'string' ? input.mint : typeof input.asset === 'string' ? input.asset : ''
