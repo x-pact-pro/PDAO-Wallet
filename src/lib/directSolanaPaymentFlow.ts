@@ -2,6 +2,7 @@ import bs58 from 'bs58'
 import { PublicKey, Transaction } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519'
 import type { NativeRpc, NativeReview } from './nativeSend'
+import { DirectSolanaWalletApprovalError } from './directSolanaPaymentErrors'
 import {
   buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY,
   SOLANA_SPL_TOKEN_PROGRAM, verifyDirectSolanaPaymentSignature,
@@ -292,10 +293,16 @@ export async function submitDirectSolanaPayment(input: {
   if (!valid) throw new Error('The payment review expired. Prepare it again before signing.')
   await assertCurrent()
   const unsigned = base64(await review.transfer.transaction.serialize({ requireAllSignatures: false, verifySignatures: false }))
-  const wire = await sign({ transactionBase64: unsigned, version: 'legacy', requiredSigners: [review.transfer.payer] })
-  const signedWire = await verifyDirectSolanaPaymentSignature(review.transfer, wire)
-  const signed = Transaction.from(signedWire)
-  if (!signed.signature) throw new Error('The signed payment has no payer signature.')
+  let signedWire: Uint8Array
+  let signed: Transaction
+  try {
+    const wire = await sign({ transactionBase64: unsigned, version: 'legacy', requiredSigners: [review.transfer.payer] })
+    signedWire = await verifyDirectSolanaPaymentSignature(review.transfer, wire)
+    signed = Transaction.from(signedWire)
+    if (!signed.signature) throw new Error('The signed payment has no payer signature.')
+  } catch {
+    throw new DirectSolanaWalletApprovalError()
+  }
   const reference = bs58.encode(signed.signature)
   await assertCurrent()
   if (readDirectSolanaPending(storage)) throw new Error('Another direct payment is already being recovered.')

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { directSolanaPaymentMessage } from './directSolanaPaymentMessage'
+import { DirectSolanaWalletApprovalError } from './directSolanaPaymentErrors'
 
 describe('direct Solana payment messages', () => {
   it('explains the common preflight failure without saying the payment was sent', () => {
@@ -41,6 +42,16 @@ describe('direct Solana payment messages', () => {
       expect(directSolanaPaymentMessage(new Error(message))).toContain('No payment was sent.')
       expect(directSolanaPaymentMessage(new Error(message))).toContain('Solana could not verify')
     }
+  })
+
+  it('keeps wallet approval failures separate from RPC preparation errors', () => {
+    const walletFailure = new DirectSolanaWalletApprovalError()
+    expect(directSolanaPaymentMessage(walletFailure)).toContain('approve it again')
+    expect(directSolanaPaymentMessage(walletFailure)).toContain('No payment was sent.')
+    expect(directSolanaPaymentMessage(new Error('Solana returned an invalid payment response.')))
+      .toContain('Solana could not verify')
+    expect(directSolanaPaymentMessage(new Error('The wallet returned an invalid payment response.')))
+      .not.toContain('Solana could not verify')
   })
 
   it('does not describe merchant or fee-account problems as payer balance problems', () => {
