@@ -99,7 +99,7 @@ describe('direct EVM token checkout', () => {
     expect(() => createDirectEvmTokenCall({ ...input, amount: '0.0000001' }, base, { symbol: 'USDC', address: token, decimals: 6 })).toThrow(/6 decimal places/)
     expect(() => createDirectEvmTokenCall(input, base, { symbol: 'USDC', address: token, decimals: 37 })).toThrow(/decimals/)
     expect(() => createDirectEvmTokenCall({ ...input, payer: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, base, { symbol: 'USDC', address: token, decimals: 6 }))
-      .toThrow(/PDAO fee address/)
+      .toThrow(/PDAO treasury/)
   })
 
   it('prepares exact approval before payment and resets a nonzero allowance first', async () => {
@@ -179,6 +179,18 @@ describe('direct EVM token checkout', () => {
     // The helper checks the event asset against the expected token after revalidating router settings.
     await expect(verifyDirectEvmSettlement(settleFixture.rpc, deployment, payment, settlementHash, token)).resolves.toBeUndefined()
     await expect(verifyDirectEvmSettlement(settleFixture.rpc, deployment, payment, settlementHash, ZeroAddress)).rejects.toThrow(/does not match/)
+  })
+
+  it('restores a token payment when the PDAO treasury is also the merchant', async () => {
+    const f = fixture({ allowance: 1_100_000n })
+    const input = newDirectEvmTokenPaymentInput('base', payer, PDAO_EVM_DIRECT_PAYMENT_TREASURY, '1', token)
+    const review = await prepareDirectEvmTokenPayment(f.rpc, input, base)
+    const payment = createDirectEvmTokenPending(input, base, review)
+    const state = storage()
+    saveDirectEvmTokenPending(state, payment)
+    expect(readDirectEvmTokenPending(state)).toMatchObject({
+      merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY, principal: '1000000', fee: '100000', total: '1100000',
+    })
   })
 
   it('recovers a native transaction only when the saved token intent matches exactly', async () => {
