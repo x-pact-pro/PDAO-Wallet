@@ -22,7 +22,7 @@ export function directSolanaPaymentMessage(reason: unknown) {
   if (/^PDAO fee token account/i.test(message)) return 'The PDAO fee destination is not ready for this token. No payment was sent; try again later.'
   if (/different from the paying wallet/i.test(message)) return 'Choose a recipient address different from your paying wallet.'
   if (/review expired/i.test(message)) return 'The payment review expired. Review the latest amount and fees again.'
-  if (/^Payment details or wallet changed\./i.test(message)) return 'The wallet or payment details changed. Review this payment again.'
+  if (/^(?:Payment details or wallet changed|The local wallet changed)\./i.test(message)) return 'The selected wallet or payment details changed. Select the wallet again and review the payment.'
   if (/wallet changed (?:the transaction|the merchant payment|another signer)|wallet returned an invalid (?:payment transaction|payment approval|payment signature|signature for the selected account)|invalid signature for the selected account|prepared solana transaction contains an invalid signature|changed another signer/i.test(message))
     return 'The wallet returned a payment that differs from the reviewed transaction. No payment was sent. Prepare and review the payment again before approving.'
   if (/Unlock this wallet once|passphrase did not unlock this wallet/i.test(message)) return 'This wallet locked after review or the passphrase did not unlock it. Unlock it with the current passphrase, then review the payment again.'

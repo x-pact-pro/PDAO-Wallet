@@ -65,6 +65,8 @@ describe('direct Solana payment messages', () => {
       .not.toContain('Solana could not verify')
     expect(directSolanaPaymentMessage(new Error('Unlock this wallet once before signing.')))
       .not.toContain('approve it again')
+    expect(directSolanaPaymentMessage(new Error('The local wallet changed. Select it and review the payment again.')))
+      .toContain('Select the wallet again')
     expect(directSolanaPaymentMessage(new Error('The passphrase did not unlock this wallet.')))
       .toContain('current passphrase')
   })
