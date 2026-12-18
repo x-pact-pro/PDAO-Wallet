@@ -192,7 +192,16 @@ export function serviceInputMessage(serviceId: string | undefined, text: string,
     if (!address && !record) return serviceId === 'verify.deep'
       ? 'Enter a token or contract address to continue.'
       : 'Enter a token or contract address, or add evidence details.'
-    return 'Check the address and selected network, then try again.'
+    if (/network/i.test(error) && /(supported|format|enum|value)/i.test(error))
+      return 'Choose a supported target network: Solana, Ethereum, Base, or Arbitrum Mainnet.'
+    const network = typeof input.network === 'string' ? input.network : 'solana-mainnet-beta'
+    const selectedEvm = ['ethereum-mainnet', 'base-mainnet', 'arbitrum-mainnet'].includes(network)
+    const value = typeof input.mint === 'string' ? input.mint : typeof input.asset === 'string' ? input.asset : ''
+    if (value && selectedEvm && !/^0x[0-9a-fA-F]{40}$/.test(value))
+      return 'Enter a valid token contract address for the selected network.'
+    if (value && !selectedEvm && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value))
+      return 'Enter a valid Solana token address.'
+    return 'Check that this is the token or contract address for the selected network.'
   }
   return 'Review the requested information and try again.'
 }

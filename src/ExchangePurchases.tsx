@@ -81,7 +81,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const serviceId = service?.id
   const inputError = service ? validateServiceInput(service.inputSchema, inputText, service.id) : undefined
   const inputMessage = serviceInputMessage(serviceId, inputText, inputError)
-  const inputMessageIsError = inputMessage?.startsWith('Check ') ?? false
+  const inputMessageIsError = Boolean(inputError)
   const purchase = purchases.find(item => item.jobId === activeId)
   const observed = purchase ? observations[purchase.jobId] : undefined
   const external = connectedWallets.filter(canSign)

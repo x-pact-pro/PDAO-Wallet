@@ -89,11 +89,15 @@ describe('Exchange catalog presentation', () => {
     expect(validateServiceInput(service.input_schema, '{"unknown":"value"}')).toContain('not an input field')
   })
 
-  it('shows a plain-language prompt for an untouched verification form', () => {
+  it('shows a plain-language prompt for incomplete or network-mismatched verification input', () => {
     expect(serviceInputMessage('verify.deep', '{"network":"solana-mainnet-beta"}', 'Enter at least one non-empty field: “mint”, “asset”.'))
       .toBe('Enter a token or contract address to continue.')
     expect(serviceInputMessage('verify.basic', '{"mint":"invalid"}', 'The mint is invalid.'))
-      .toBe('Check the address and selected network, then try again.')
+      .toBe('Enter a valid Solana token address.')
+    expect(serviceInputMessage('verify.deep', '{"network":"base-mainnet","mint":"So11111111111111111111111111111111111111112"}', '“mint” does not match the required format.'))
+      .toBe('Enter a valid token contract address for the selected network.')
+    expect(serviceInputMessage('verify.deep', '{"network":"unsupported","mint":"0x4200000000000000000000000000000000000006"}', 'Choose a supported value for “network”.'))
+      .toBe('Choose a supported target network: Solana, Ethereum, Base, or Arbitrum Mainnet.')
     expect(serviceInputMessage('risk.score', '{}', 'The wallet field is required.'))
       .toBe('Review the requested information and try again.')
   })
