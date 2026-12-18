@@ -118,6 +118,8 @@ const EthereumSwapDesk = lazy(() => import('./EthereumSwapDesk'))
 const LifiEvmDesk = lazy(() => import('./LifiEvmDesk'))
 const CrossChainDesk = lazy(() => import('./CrossChainDesk'))
 const CrossChainSwap = lazy(() => import('./CrossChainSwap').then(module => ({ default: module.CrossChainSwap })))
+
+const SOLANA_DAPP_STORE_URI = 'solanadappstore://details?id=com.pdaowallet'
 const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
 const SprRegistration = lazy(() => import('./SprRegistration').then(module => ({ default: module.SprRegistration })))
 const SprSpend = lazy(() => import('./SprSpend').then(module => ({ default: module.SprSpend })))
@@ -992,6 +994,11 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
+      <a className="pdao-entry-store-link pdao-entry-store-link--hero" href={SOLANA_DAPP_STORE_URI}>
+        <Store size={16} aria-hidden="true" />
+        <span>Get it on Solana dApp Store</span>
+        <ArrowUpRight size={15} aria-hidden="true" />
+      </a>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
@@ -1006,6 +1013,19 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           </div>
           <button className="pdao-entry-guest" type="button" onClick={onEnter}>Continue without signing in <ArrowRight size={14} /></button>
         </div>
+        <section className="pdao-entry-download" aria-labelledby="pdao-entry-download-title">
+          <div className="pdao-entry-download-copy">
+            <span className="pdao-entry-download-eyebrow">PDAO WALLET FOR SEEKER</span>
+            <h2 id="pdao-entry-download-title">Take PDAO Wallet with you.</h2>
+            <p>Get the Android app from the Solana dApp Store.</p>
+          </div>
+          <a className="pdao-entry-store-link pdao-entry-store-link--download" href={SOLANA_DAPP_STORE_URI}>
+            <Store size={17} aria-hidden="true" />
+            <span>Get it on Solana dApp Store</span>
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </a>
+          <small className="pdao-entry-download-note">Opens in the Solana dApp Store on Seeker devices. Desktop visitors can continue using this web wallet.</small>
+        </section>
       </div>
     </section>
     <footer className="pdao-entry-footer">
