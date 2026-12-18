@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { Contract, ContractFactory, JsonRpcProvider, Network, Wallet, formatEther, getAddress, getBytes, keccak256 } from 'ethers'
 import { assertEvmFeeRecipientNotPaymentToken, assertSharedEvmFeeRecipient, readEvmFeeRecipient, readExistingEvmDeploymentReceipts } from './fee-recipient.mjs'
+import { assertNoExistingRouterConfirmation, readMainnetRegistry } from './mainnet-registry.mjs'
 import { assertDeploymentConfirmation, buildDeploymentConfirmation, buildPreparedDeploymentReceipt, writePrivateDeploymentReceipt } from './deployment-intent.mjs'
 import { matchesRuntimeTemplate, normalizeRuntimeCode } from './runtime-code.mjs'
 
@@ -79,6 +80,7 @@ const packageDir = path.dirname(fileURLToPath(import.meta.url))
 const artifactPath = path.join(packageDir, '..', 'artifacts/contracts/PdaoDirectPaymentRouter.sol/PdaoDirectPaymentRouter.json')
 const allowlistPath = path.join(packageDir, '..', 'config/evm-payment-token-allowlist.json')
 const feeRecipientPath = path.join(packageDir, '..', 'config/fee-recipient.json')
+const registryPath = path.join(packageDir, '..', '..', '..', 'deployments/mainnet.json')
 const outputDir = path.join(packageDir, '..', 'deployment-results')
 const receiptPath = path.join(outputDir, `${chain.chainId}.json`)
 if (!existsSync(artifactPath)) {
@@ -93,6 +95,13 @@ if (existsSync(receiptPath)) {
   console.error(`A local deployment receipt already exists for chain ${chain.chainId}; refusing to create a duplicate.`)
   process.exit(2)
 }
+let registryReview
+try {
+  registryReview = readMainnetRegistry(registryPath)
+} catch (error) {
+  console.error(error.message)
+  process.exit(2)
+}
 
 let deployerPrivateKey = ''
 let alchemyKey = ''
@@ -105,6 +114,11 @@ try {
   if (!Array.isArray(configuredTokens) || configuredTokens.length > 32) throw new Error('No valid token allowlist exists for this network.')
   const paymentTokens = configuredTokens.map(({ address }) => getAddress(address))
   if (new Set(paymentTokens.map((address) => address.toLowerCase())).size !== paymentTokens.length) throw new Error('The token allowlist contains duplicates.')
+
+  console.log(`Authoritative mainnet registry SHA-256: ${registryReview.sha256}`)
+  console.log(`Review ${registryPath} and confirm no PdaoDirectPaymentRouter is deployed on chain ${chain.chainId}.`)
+  const typedRegistryReview = await ask(`Type NO_EXISTING_PDAO_ROUTER:${chain.chainId}:${registryReview.sha256} to confirm: `)
+  assertNoExistingRouterConfirmation(typedRegistryReview, { chainId: chain.chainId, sha256: registryReview.sha256 })
 
   const feeRecipient = assertSharedEvmFeeRecipient(
     readEvmFeeRecipient(feeRecipientPath),
