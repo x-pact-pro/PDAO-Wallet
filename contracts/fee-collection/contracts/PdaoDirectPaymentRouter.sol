@@ -88,11 +88,16 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
         _validate(merchant, merchantPrincipal, orderId, deadline);
         pdaoFee = feeFor(merchantPrincipal);
         if (merchantPrincipal > type(uint256).max - pdaoFee) revert AmountOverflow();
-        if (msg.value != merchantPrincipal + pdaoFee) revert IncorrectNativeValue();
+        uint256 total = merchantPrincipal + pdaoFee;
+        if (msg.value != total) revert IncorrectNativeValue();
 
         paidOrderIds[msg.sender][orderId] = true;
-        _sendNative(merchant, merchantPrincipal);
-        _sendNative(payable(feeRecipient), pdaoFee);
+        if (merchant == feeRecipient) {
+            _sendNative(merchant, total);
+        } else {
+            _sendNative(merchant, merchantPrincipal);
+            _sendNative(payable(feeRecipient), pdaoFee);
+        }
 
         emit PaymentSettled(orderId, msg.sender, merchant, address(0), merchantPrincipal, pdaoFee, deadline);
     }
@@ -117,8 +122,12 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
 
         TokenBalanceSnapshot memory beforeBalances = _snapshotTokenBalances(token, msg.sender, merchant);
         paidOrderIds[msg.sender][orderId] = true;
-        token.safeTransferFrom(msg.sender, merchant, merchantPrincipal);
-        token.safeTransferFrom(msg.sender, feeRecipient, pdaoFee);
+        if (merchant == feeRecipient) {
+            token.safeTransferFrom(msg.sender, merchant, totalDebit);
+        } else {
+            token.safeTransferFrom(msg.sender, merchant, merchantPrincipal);
+            token.safeTransferFrom(msg.sender, feeRecipient, pdaoFee);
+        }
         _validateTokenBalanceDeltas(token, merchant, totalDebit, merchantPrincipal, pdaoFee, beforeBalances);
 
         emit PaymentSettled(orderId, msg.sender, merchant, address(token), merchantPrincipal, pdaoFee, deadline);
@@ -133,9 +142,10 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
     }
 
     function _validate(address merchant, uint256 merchantPrincipal, bytes32 orderId, uint64 deadline) private view {
-        // Require a real merchant payout and keep both destinations distinct from the payer.
+        // The merchant may be the treasury; when they match, settlement combines
+        // principal and fee into one transfer. Both destinations stay distinct from the payer.
         if (merchant == address(0) || merchant == msg.sender || feeRecipient == msg.sender ||
-            merchant == feeRecipient || merchant == address(this)) revert InvalidAddress();
+            merchant == address(this)) revert InvalidAddress();
         if (merchantPrincipal == 0) revert InvalidAmount();
         if (orderId == bytes32(0)) revert InvalidOrderId();
         if (block.timestamp > deadline) revert ExpiredOrder();
@@ -167,6 +177,14 @@ contract PdaoDirectPaymentRouter is ReentrancyGuard {
     ) private view {
         uint256 payerAfter = token.balanceOf(msg.sender);
         uint256 merchantAfter = token.balanceOf(merchant);
+        if (merchant == feeRecipient) {
+            if (payerAfter > beforeBalances.payer || beforeBalances.payer - payerAfter != totalDebit ||
+                merchantAfter < beforeBalances.merchant || merchantAfter - beforeBalances.merchant != totalDebit) {
+                revert InexactTokenTransfer();
+            }
+            return;
+        }
+
         uint256 treasuryAfter = token.balanceOf(feeRecipient);
         // Exact recipient deltas alone do not catch tokens that debit an extra
         // sender-side tax while crediting both destinations the requested amounts.

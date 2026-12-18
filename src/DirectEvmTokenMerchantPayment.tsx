@@ -10,7 +10,7 @@ import {
 import { evmFeeTransactionFields } from './lib/evmFees'
 import type { WalletRecord } from './lib/walletVault'
 import {
-  assertDirectEvmRouter, clearDirectEvmTokenPending, createDirectEvmTokenPending,
+  PDAO_EVM_DIRECT_PAYMENT_TREASURY, assertDirectEvmRouter, clearDirectEvmTokenPending, createDirectEvmTokenPending,
   directEvmAvailableNetworks, directEvmRouterConfig, directEvmTokenPaymentBlocksNewTransactions,
   directEvmTokenPaymentPendingKey,
   finalizeDirectEvmTokenPending,
@@ -400,6 +400,8 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
         <span>Network <strong>{network ? networkLabels[network] : ''} Mainnet</strong></span>
         <span>Merchant receives <strong>{formatDirectEvmTokenAmount(currentReview.principal, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
         <span>PDAO fee · 10% <strong>{formatDirectEvmTokenAmount(currentReview.fee, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
+        {currentReview.input.merchant.toLowerCase() === PDAO_EVM_DIRECT_PAYMENT_TREASURY.toLowerCase() &&
+          <span>The PDAO treasury receives the principal and fee together.</span>}
         <span className="direct-payment-total">Total token amount <strong>{formatDirectEvmTokenAmount(currentReview.total, currentReview.token.decimals)} {currentReview.token.symbol}</strong></span>
         <span>Network fee (estimate) <strong>{formatDirectEvmTokenAmount(currentReview.nativeReview.feeUnits, 18)} ETH</strong></span>
         <span>Merchant address <strong>{short(currentReview.input.merchant)}</strong></span>

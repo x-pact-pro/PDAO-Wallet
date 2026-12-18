@@ -116,6 +116,16 @@ contract RejectNativeRecipient {
     }
 }
 
+contract CountingNativeRecipient {
+    uint256 public receiveCalls;
+    uint256 public totalReceived;
+
+    receive() external payable {
+        receiveCalls += 1;
+        totalReceived += msg.value;
+    }
+}
+
 contract ReenteringNativeRecipient {
     address public immutable router;
     bytes32 public immutable nestedOrderId;

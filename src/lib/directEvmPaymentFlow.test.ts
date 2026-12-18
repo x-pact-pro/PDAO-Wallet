@@ -92,14 +92,37 @@ describe('direct EVM merchant payments', () => {
     expect(call.value).toBe(parseEther('1.1'))
   })
 
-  it('rejects self-payments, treasury/router payments, wrong networks and expired orders', () => {
+  it('rejects self-payments, payer-to-treasury and router payments, wrong networks and expired orders', () => {
     const input = { network: 'base' as const, payer, merchant, amount: '0.1', orderId, deadline: Math.floor(Date.now() / 1000) + 600 }
-    expect(() => createDirectEvmCall({ ...input, merchant: payer }, deployment)).toThrow('different')
-    expect(() => createDirectEvmCall({ ...input, payer: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, deployment)).toThrow('PDAO fee address')
-    expect(() => createDirectEvmCall({ ...input, merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, deployment)).toThrow('different')
-    expect(() => createDirectEvmCall({ ...input, merchant: router }, deployment)).toThrow('different')
+    expect(() => createDirectEvmCall({ ...input, merchant: payer }, deployment)).toThrow('must differ')
+    expect(() => createDirectEvmCall({ ...input, payer: PDAO_EVM_DIRECT_PAYMENT_TREASURY }, deployment)).toThrow('PDAO treasury')
+    expect(() => createDirectEvmCall({ ...input, merchant: router }, deployment)).toThrow('must differ')
     expect(() => createDirectEvmCall({ ...input, network: 'ethereum' }, deployment)).toThrow('does not match')
     expect(() => createDirectEvmCall({ ...input, deadline: 1 }, deployment)).toThrow('expired')
+  })
+
+  it('allows the PDAO treasury as merchant and encodes the reviewed gross payment', () => {
+    const input = { network: 'base' as const, payer, merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY,
+      amount: '1', orderId, deadline: Math.floor(Date.now() / 1000) + 600 }
+    const call = createDirectEvmCall(input, deployment)
+    const [to, principal] = new Interface(DIRECT_EVM_ROUTER_ABI).decodeFunctionData('payNative', call.data)
+    expect(to).toBe(PDAO_EVM_DIRECT_PAYMENT_TREASURY)
+    expect(principal).toBe(parseEther('1'))
+    expect(call.value).toBe(parseEther('1.1'))
+  })
+
+  it('allows PDAO treasury ERC-20 merchant checkout and records the combined total', () => {
+    const tokenAddress = '0x4444444444444444444444444444444444444444'
+    const token = { symbol: 'USDC', address: tokenAddress, decimals: 6 }
+    const configured = { ...deployment, allowedTokens: [token] }
+    const input = { network: 'base' as const, payer, merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY,
+      amount: '1', tokenAddress, orderId, deadline: Math.floor(Date.now() / 1000) + 600 }
+    const call = createDirectEvmTokenCall(input, configured, token)
+    const [asset, recipient, principal] = new Interface(DIRECT_EVM_ROUTER_ABI).decodeFunctionData('payToken', call.data)
+    expect(asset).toBe(tokenAddress)
+    expect(recipient).toBe(PDAO_EVM_DIRECT_PAYMENT_TREASURY)
+    expect(principal).toBe(1_000_000n)
+    expect(call.total).toBe(1_100_000n)
   })
 
   it('rejects a token contract as the merchant address before building ERC-20 calldata', () => {
@@ -135,6 +158,14 @@ describe('direct EVM merchant payments', () => {
     expect(readDirectEvmPending(storage)).toMatchObject({ network: 'base', router, payer, merchant, principal: parseEther('1').toString(), fee: parseEther('0.1').toString(), total: parseEther('1.1').toString() })
     storage.setItem('pdao-direct-evm-payment-pending-v1', JSON.stringify({ ...pending, total: parseEther('1.2').toString() }))
     expect(() => readDirectEvmPending(storage)).toThrow('saved direct payment')
+  })
+
+  it('round-trips a pending payment whose merchant and PDAO fee recipient are the same', () => {
+    const input = newDirectEvmPaymentInput('base', payer, PDAO_EVM_DIRECT_PAYMENT_TREASURY, '1')
+    const pending = createDirectEvmPending(input, deployment, review(input))
+    const storage = memoryStorage()
+    saveDirectEvmPending(storage, pending)
+    expect(readDirectEvmPending(storage)).toMatchObject({ merchant: PDAO_EVM_DIRECT_PAYMENT_TREASURY, payer })
   })
 
   it('requires the verified live router and exactly matching PaymentSettled receipt evidence', async () => {

@@ -152,13 +152,31 @@ describe('PdaoDirectPaymentRouter', function () {
     const principal = 10_000n
     const orderId = ethers.id('same-order')
 
-    await expect(router.connect(payer).payNative(treasury.address, principal, orderId, deadline, { value: 11_000n }))
-      .to.be.revertedWithCustomError(router, 'InvalidAddress')
     await expect(router.connect(payer).payNative(ethers.ZeroAddress, principal, orderId, deadline, { value: 11_000n }))
       .to.be.revertedWithCustomError(router, 'InvalidAddress')
     await router.connect(payer).payNative(merchant.address, principal, orderId, deadline, { value: 11_000n })
     await router.connect(other).payNative(merchant.address, principal, orderId, deadline, { value: 11_000n })
     expect(await router.paidOrderIds(other.address, orderId)).to.equal(true)
+  })
+
+  it('settles native merchant principal and fee to the same PDAO treasury in one payout', async function () {
+    const [payer] = await ethers.getSigners()
+    const treasury = await ethers.deployContract('CountingNativeRecipient')
+    const router = await ethers.deployContract('PdaoDirectPaymentRouter', [await treasury.getAddress(), []])
+    const now = BigInt((await ethers.provider.getBlock('latest')).timestamp)
+    const principal = 10_000n
+    const fee = 1_000n
+    const orderId = ethers.id('treasury-is-merchant-native')
+    const deadline = now + DAY
+
+    await expect(router.connect(payer).payNative(await treasury.getAddress(), principal, orderId, deadline, { value: principal + fee }))
+      .to.emit(router, 'PaymentSettled')
+      .withArgs(orderId, payer.address, await treasury.getAddress(), ethers.ZeroAddress, principal, fee, deadline)
+
+    expect(await treasury.receiveCalls()).to.equal(1n)
+    expect(await treasury.totalReceived()).to.equal(principal + fee)
+    expect(await router.paidOrderIds(payer.address, orderId)).to.equal(true)
+    expect(await ethers.provider.getBalance(await router.getAddress())).to.equal(0n)
   })
 
   it('rejects payer, treasury, and merchant self-payment destinations', async function () {
@@ -247,6 +265,31 @@ describe('PdaoDirectPaymentRouter', function () {
     expect(await token.balanceOf(treasury.address)).to.equal(fee)
     expect(await token.balanceOf(payer.address)).to.equal(0n)
     expect(await token.balanceOf(await router.getAddress())).to.equal(0n)
+  })
+
+  it('settles ERC-20 merchant principal and fee to the same PDAO treasury with one exact transfer', async function () {
+    const token = await ethers.deployContract('MockERC20')
+    const { payer, treasury, router, deadline } = await fixture([await token.getAddress()])
+    const principal = 20_000n
+    const fee = 2_000n
+    const total = principal + fee
+    const orderId = ethers.id('treasury-is-merchant-token')
+    await token.mint(payer.address, total)
+    await token.connect(payer).approve(await router.getAddress(), total)
+
+    const tx = await router.connect(payer).payToken(await token.getAddress(), treasury.address, principal, orderId, deadline)
+    await expect(tx)
+      .to.emit(router, 'PaymentSettled')
+      .withArgs(orderId, payer.address, treasury.address, await token.getAddress(), principal, fee, deadline)
+    const receipt = await tx.wait()
+    const transferTopic = token.interface.getEvent('Transfer').topicHash
+    const transferLogs = receipt.logs.filter(log => log.address.toLowerCase() === token.target.toLowerCase() && log.topics[0] === transferTopic)
+
+    expect(transferLogs).to.have.length(1)
+    expect(await token.balanceOf(treasury.address)).to.equal(total)
+    expect(await token.balanceOf(payer.address)).to.equal(0n)
+    expect(await token.balanceOf(await router.getAddress())).to.equal(0n)
+    expect(await router.paidOrderIds(payer.address, orderId)).to.equal(true)
   })
 
   it('rejects sending an ERC-20 payment to the token contract itself', async function () {

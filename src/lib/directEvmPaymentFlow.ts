@@ -228,8 +228,8 @@ export function createDirectEvmCall(input: DirectEvmPaymentInput, deployment: Di
   if (!/^0x[\da-f]{64}$/i.test(input.orderId) || /^0x0{64}$/i.test(input.orderId)) throw new Error('The payment order is invalid.')
   const payer = canonicalAddress(input.payer, 'payer')
   const merchant = canonicalAddress(input.merchant, 'merchant')
-  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) {
-    throw new Error('Choose a paying wallet and merchant address that are both different from the PDAO fee address and each other.')
+  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.router) {
+    throw new Error('The paying wallet must differ from the PDAO treasury; the merchant must differ from the payer and payment router.')
   }
   const principal = parseDirectEvmAmount(input.amount)
   const fee = directEvmFeeFor(principal)
@@ -300,8 +300,8 @@ export function createDirectEvmTokenCall(input: DirectEvmTokenPaymentInput, depl
     throw new Error('Choose a verified payment token for this network.')
   }
   if (!Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 36) throw new Error('The payment token decimals could not be verified.')
-  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.feeRecipient || merchant === deployment.router) {
-    throw new Error('Choose a paying wallet and merchant address that are both different from the PDAO fee address and each other.')
+  if (payer === deployment.feeRecipient || merchant === payer || merchant === deployment.router) {
+    throw new Error('The paying wallet must differ from the PDAO treasury; the merchant must differ from the payer and payment router.')
   }
   if (merchant === tokenAddress) throw new Error('Choose a merchant address different from the selected token contract.')
   const principal = parseDirectEvmTokenAmount(input.amount, token.decimals)
@@ -427,8 +427,8 @@ export function readDirectEvmPending(storage: DirectEvmStorage): DirectEvmPaymen
   const router = canonicalAddress(row.router, 'router')
   const payer = canonicalAddress(row.payer, 'payer')
   const merchant = canonicalAddress(row.merchant, 'merchant')
-  if (payer === merchant || merchant === router || merchant === getAddress(PDAO_EVM_DIRECT_PAYMENT_TREASURY)) {
-    throw new Error('The saved payment contains an invalid merchant address. Do not submit another payment yet.')
+  if (payer === merchant || payer === getAddress(PDAO_EVM_DIRECT_PAYMENT_TREASURY) || merchant === router) {
+    throw new Error('The saved payment contains an invalid payer or merchant address. Do not submit another payment yet.')
   }
   return Object.freeze({
     schema: row.schema, id: row.id, nativePendingId: row.nativePendingId, network: row.network,
@@ -510,9 +510,9 @@ export function readDirectEvmTokenPending(storage: DirectEvmStorage): DirectEvmT
   const payer = canonicalAddress(row.payer, 'payer')
   const merchant = canonicalAddress(row.merchant, 'merchant')
   const tokenAddress = canonicalAddress(row.tokenAddress, 'token')
-  if (merchant === payer || merchant === router || merchant === getAddress(PDAO_EVM_DIRECT_PAYMENT_TREASURY) ||
+  if (merchant === payer || payer === getAddress(PDAO_EVM_DIRECT_PAYMENT_TREASURY) || merchant === router ||
       (row.stage === 'payment-ready' && row.nativePendingId !== null)) {
-    throw new Error('The saved token payment recovery data is inconsistent. Do not start another payment yet.')
+    throw new Error('The saved token payment has an invalid payer or merchant address. Do not start another payment yet.')
   }
   return Object.freeze({ schema: row.schema, id: row.id, nativePendingId: row.nativePendingId, stage: row.stage,
     transactionHash: transactionHash?.toLowerCase() ?? null,
