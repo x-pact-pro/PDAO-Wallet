@@ -1212,6 +1212,25 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
       terms_hash_binding: "required_for_keyed_paid_checkout",
       replay: "original_quote_or_status",
     });
+    const sellerPrivatePayIdempotency = await request("/api/external/jobs/privatepay/idempotency");
+    assert.equal(sellerPrivatePayIdempotency.statusCode, 200);
+    assert.deepEqual(JSON.parse(sellerPrivatePayIdempotency.body), {
+      version: 1,
+      scope: "external_privatepay",
+      idempotency_key_format: "uuidv4",
+      payer_scoped: true,
+      terms_hash_binding: true,
+      replay: "original_quote_or_status",
+    });
+    const sellerPrivatePayMissingKey = await request("/api/external/jobs", "POST", {
+      service_id: service.id,
+      input: { subject: "protected seller checkout" },
+      payer: sellerPayer,
+      payment_mode: "privatepay",
+      expected_terms_hash: sellerOffer.terms_hash,
+    });
+    assert.equal(sellerPrivatePayMissingKey.statusCode, 400);
+    assert.equal(JSON.parse(sellerPrivatePayMissingKey.body).code, "PRIVATEPAY_IDEMPOTENCY_KEY_REQUIRED");
     const sellerCreateKey = "6ba7b811-9dad-41d1-80b4-00c04fd430c8";
     const sellerCreateHeaders = { "Idempotency-Key": sellerCreateKey };
     const staleSellerTerms = sellerOffer.terms_hash === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
