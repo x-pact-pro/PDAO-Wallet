@@ -1,10 +1,12 @@
 import bs58 from 'bs58'
-import { Message, MessageV0, Transaction, VersionedTransaction, type Connection } from '@solana/web3.js'
+import { Message, MessageV0, MessageV1, Transaction, VersionedTransaction, type Connection } from '@solana/web3.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 
 const MAX_MESSAGE_BYTES = 16_384
 const MAX_TRANSACTION_BYTES = 1232
+const RETIRED_PENDING_TTL_MS = 30 * 60 * 1000
+const SOLANA_JOURNAL_HISTORY_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -55,11 +57,12 @@ function isTransactionMessageForAccount(messageBytes: Uint8Array, address: strin
   const parsers = [
     () => Message.from(messageBytes),
     () => MessageV0.deserialize(messageBytes),
+    () => MessageV1.deserialize(messageBytes),
   ]
   for (const parse of parsers) {
     try {
       const message = parse()
-      const accountKeys = message instanceof Message ? message.accountKeys : message.staticAccountKeys
+      const accountKeys = message.version === 'legacy' ? message.accountKeys : message.staticAccountKeys
       const requiredSigners = accountKeys.slice(0, message.header.numRequiredSignatures)
       const serialized = message.serialize()
       if (requiredSigners.some(key => key.toBase58() === address) &&
@@ -217,6 +220,7 @@ export type WalletConnectSolanaJournalRecord = Readonly<{
   requestDigest: string
   signature: string
   createdAt: number
+  retiredAt?: number
   status: 'pending' | 'accepted' | 'failed' | 'unknown'
 }>
 
@@ -249,6 +253,7 @@ function readSolanaJournal(storage: WalletConnectSolanaJournalStorage, key: stri
         typeof value.requestDigest !== 'string' || !/^[0-9a-f]{64}$/.test(value.requestDigest) ||
         typeof value.signature !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(value.signature) ||
         typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt) ||
+        (value.retiredAt !== undefined && (typeof value.retiredAt !== 'number' || !Number.isSafeInteger(value.retiredAt))) ||
         !['pending', 'accepted', 'failed', 'unknown'].includes(String(value.status))) {
       throw new Error('The saved app transaction history contains an invalid entry.')
     }
@@ -317,9 +322,15 @@ export function findWalletConnectSolanaJournal(
 export function retireWalletConnectSolanaSession(storage: WalletConnectSolanaJournalStorage, walletScope: string, topic: string): number {
   const key = solanaJournalKey(walletScope)
   const rows = readSolanaJournal(storage, key)
-  // Keep pending/unknown records so an in-flight broadcast can persist its signature after disconnect.
-  const retained = rows.filter(row => row.topic !== topic || !['accepted', 'failed'].includes(row.status))
+  const retiredAt = Date.now()
+  // Preserve only broadcasts that are currently in flight; their completion will remove the retired row.
+  const retained = rows.flatMap(row => row.topic !== topic
+    ? [row]
+    : row.status === 'pending' ? [{ ...row, retiredAt }] : [])
   if (retained.length !== rows.length) storage.setItem(key, JSON.stringify({ version: 1, records: retained }))
+  else if (rows.some(row => row.topic === topic && row.status === 'pending')) {
+    storage.setItem(key, JSON.stringify({ version: 1, records: retained }))
+  }
   return rows.length - retained.length
 }
 
@@ -332,7 +343,14 @@ function beginSolanaJournal(
   signature: string,
 ) {
   const key = solanaJournalKey(walletScope)
-  const rows = readSolanaJournal(storage, key)
+  const existingRows = readSolanaJournal(storage, key)
+  const now = Date.now()
+  const rows = existingRows.filter(row => {
+    if (row.retiredAt !== undefined) return now - row.retiredAt <= RETIRED_PENDING_TTL_MS
+    if (row.status === 'pending') return true
+    return now - row.createdAt <= SOLANA_JOURNAL_HISTORY_TTL_MS
+  })
+  if (rows.length !== existingRows.length) storage.setItem(key, JSON.stringify({ version: 1, records: rows }))
   const id = String(requestId)
   if (!topic || topic.length > 128 || !id || id.length > 128 || !/^[0-9a-f]{64}$/.test(requestDigest)) {
     throw new Error('The app transaction reference is invalid.')
@@ -357,8 +375,12 @@ function updateSolanaJournal(
   const key = solanaJournalKey(walletScope)
   const rows = readSolanaJournal(storage, key)
   const index = rows.findIndex(row => row.topic === topic && row.requestId === String(requestId))
-  if (index < 0) throw new Error('The transaction reference could not be saved.')
+  if (index < 0) return
   if (rows[index].status === 'accepted' || rows[index].status === 'failed') return
+  if (rows[index].retiredAt !== undefined && status !== 'pending') {
+    storage.setItem(key, JSON.stringify({ version: 1, records: rows.filter((_, rowIndex) => rowIndex !== index) }))
+    return
+  }
   const next = [...rows]
   next[index] = { ...next[index], status }
   storage.setItem(key, JSON.stringify({ version: 1, records: next }))
@@ -407,6 +429,7 @@ export async function submitWalletConnectSolanaTransaction(options: {
   try {
     if (options.isRetired()) {
       updateSolanaJournal(options.storage, options.walletScope, options.topic, options.requestId, 'unknown')
+      retireWalletConnectSolanaSession(options.storage, options.walletScope, options.topic)
       throw new Error('The app connection ended after approval. PDAO did not send the transaction; reconnect and ask the app to prepare it again.')
     }
     const signedWire = decodeBase64Transaction(signedTransaction)

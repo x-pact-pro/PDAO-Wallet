@@ -56,7 +56,10 @@ describe('WalletConnect Solana request decoding', () => {
     const instruction = SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: recipient, lamports: 1 })
     const legacy = new Transaction({ feePayer: wallet.publicKey, recentBlockhash: blockhash }).add(instruction)
     const v0 = new TransactionMessage({ payerKey: wallet.publicKey, recentBlockhash: blockhash, instructions: [instruction] }).compileToV0Message()
-    for (const message of [legacy.compileMessage().serialize(), v0.serialize()]) {
+    const v1 = await import('@solana/web3.js').then(({ MessageV1 }) => MessageV1.compile({
+      payerKey: wallet.publicKey, recentBlockhash: blockhash, instructions: [instruction],
+    }))
+    for (const message of [legacy.compileMessage().serialize(), v0.serialize(), v1.serialize()]) {
       const encoded = bs58.encode(message)
       expect(() => parseWalletConnectSolanaMessage({ message: encoded, pubkey: wallet.publicKey.toBase58() }, wallet.publicKey.toBase58()))
       .toThrow('transaction message')
@@ -212,6 +215,8 @@ describe('WalletConnect Solana request decoding', () => {
     expect(retireWalletConnectSolanaSession(storage, 'wallet-4', 'topic-4')).toBe(0)
     releaseSend(walletConnectSolanaTransactionSignature(signed, account))
     await expect(inFlight).resolves.toMatchObject({ status: 'accepted', reused: false })
+    expect(findWalletConnectSolanaJournal(storage, 'wallet-4', 'topic-4', 12,
+      (await import('./walletConnectSolana')).walletConnectSolanaRequestDigest(request))).toBeUndefined()
   })
 
   it('reports an observed on-chain execution failure without resending the signed transaction', async () => {
