@@ -18,7 +18,7 @@ async function getQuoteFromDynamoDB(quoteId) {
   if (!process.env.AGENT_EXCHANGE_QUOTES_TABLE) return undefined;
   const command = new GetItemCommand({
     TableName: process.env.AGENT_EXCHANGE_QUOTES_TABLE,
-    Key: { quoteId: { S: quoteId } },
+    Key: { id: { S: quoteId } },
   });
   const response = await dynamoDbClient.send(command);
   return response.Item;
@@ -32,6 +32,7 @@ async function storeQuoteInDynamoDB(quote) {
   const command = new PutItemCommand({
     TableName: tableName,
     Item: {
+      id: { S: paymentId },
       quoteId: { S: paymentId },
       createdAt: { S: new Date().toISOString() },
     },
