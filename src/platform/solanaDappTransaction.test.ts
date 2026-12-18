@@ -25,6 +25,11 @@ describe('external Solana transaction review', () => {
 
     await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction })).resolves.toBeUndefined()
     expect(simulateTransaction).toHaveBeenCalledOnce()
+    const signedSimulation = vi.fn(async (..._args: unknown[]) => response(null))
+    await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction: signedSimulation }, {
+      sigVerify: true, minContextSlot: 10,
+    })).resolves.toBeUndefined()
+    expect(signedSimulation.mock.calls[0][1]).toMatchObject({ sigVerify: true, minContextSlot: 10 })
     simulateTransaction.mockImplementationOnce(async () => response({ InstructionError: [0, 'InsufficientFunds'] }))
     await expect(simulateSolanaDappTransaction(encode(wire), { simulateTransaction }))
       .rejects.toThrow(/did not pass Solana network simulation/)
@@ -43,7 +48,7 @@ describe('external Solana transaction review', () => {
 
     expect(review).toMatchObject({ version: 'legacy', feePayer: payer.publicKey.toBase58(), requiredSigners: [payer.publicKey.toBase58()] })
     expect(review.instructions[0]).toMatchObject({
-      programName: 'System Program', summary: 'Transfer 0.000025 SOL', requiresAttention: false,
+      programName: 'System Program', summary: `Transfer 0.000025 SOL · Recipient: ${destination.toBase58()}`, requiresAttention: false,
       accounts: [payer.publicKey.toBase58(), destination.toBase58()],
     })
     const other = await Keypair.generate()
@@ -91,7 +96,10 @@ describe('external Solana transaction review', () => {
     expect(() => inspectSolanaDappTransaction(encoded, payer.publicKey.toBase58())).toThrow('load every referenced address table')
     const review = inspectSolanaDappTransaction(encoded, payer.publicKey.toBase58(), [table])
     expect(review.lookupTableAddresses).toEqual([table.key.toBase58()])
-    expect(review.instructions[0]).toMatchObject({ summary: 'Transfer 0.0000075 SOL', accounts: [payer.publicKey.toBase58(), destination.toBase58()] })
+    expect(review.instructions[0]).toMatchObject({
+      summary: `Transfer 0.0000075 SOL · Recipient: ${destination.toBase58()}`,
+      accounts: [payer.publicKey.toBase58(), destination.toBase58()],
+    })
   })
 
   it('rejects malformed, oversized, empty, and lookup-table transactions that cannot be reviewed', async () => {

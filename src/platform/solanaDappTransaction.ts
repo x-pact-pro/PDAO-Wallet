@@ -59,6 +59,7 @@ export function solanaDappLookupTableAddresses(transactionBase64: string): strin
 export async function simulateSolanaDappTransaction(
   transactionBase64: string,
   connection: Pick<Connection, 'simulateTransaction'>,
+  options: { sigVerify?: boolean; minContextSlot?: number } = {},
 ): Promise<void> {
   const wire = decodeWire(transactionBase64)
   let transaction: VersionedTransaction
@@ -67,7 +68,8 @@ export async function simulateSolanaDappTransaction(
   let result
   try {
     result = await connection.simulateTransaction(transaction, {
-      commitment: 'confirmed', sigVerify: false, innerInstructions: true,
+      commitment: 'confirmed', sigVerify: options.sigVerify ?? false, innerInstructions: true,
+      ...(options.minContextSlot !== undefined ? { minContextSlot: options.minContextSlot } : {}),
     })
   } catch {
     throw new Error('PDAO could not safely simulate this transaction, so it did not request a signature. Reconnect and try again.')
@@ -84,12 +86,12 @@ function u64(data: Uint8Array, offset: number): bigint | undefined {
   return result
 }
 
-function summarize(programId: string, data: Uint8Array): { summary: string; requiresAttention: boolean } {
+function summarize(programId: string, data: Uint8Array, recipient?: string): { summary: string; requiresAttention: boolean } {
   if (programId === SystemProgram.programId.toBase58() && data.length === 12 && data[0] === 2 && data[1] === 0 && data[2] === 0 && data[3] === 0) {
     const amount = u64(data, 4)
     if (amount !== undefined) {
       const sol = `${(amount / 1_000_000_000n).toString()}.${(amount % 1_000_000_000n).toString().padStart(9, '0')}`.replace(/0+$/, '').replace(/\.$/, '')
-      return { summary: `Transfer ${sol || '0'} SOL`, requiresAttention: false }
+      return { summary: `Transfer ${sol || '0'} SOL${recipient ? ` · Recipient: ${recipient}` : ''}`, requiresAttention: false }
     }
   }
   if ((programId === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' || programId === 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb') && data.length >= 9) {
@@ -118,7 +120,7 @@ function makeReview(
     if (!programId || accounts.some(account => !account)) throw new Error('This transaction uses unresolved lookup-table addresses that PDAO cannot review safely.')
     const program = programId.toBase58()
     const accountAddresses = accounts.map(account => account!.toBase58())
-    const { summary, requiresAttention } = summarize(program, data)
+    const { summary, requiresAttention } = summarize(program, data, accountAddresses[1])
     return { programId: program, programName: PROGRAM_NAMES.get(program) ?? 'Program', accounts: accountAddresses, dataHex: [...data].map(byte => byte.toString(16).padStart(2, '0')).join(''), summary, requiresAttention }
   })
   return {
