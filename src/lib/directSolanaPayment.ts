@@ -1,6 +1,7 @@
 import { ed25519 } from '@noble/curves/ed25519'
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction, type Blockhash } from '@solana/web3.js'
 import { DirectSolanaPaymentIntegrityError } from './directSolanaPaymentErrors'
+import { TOKEN_2022_PROGRAM } from './swapMint'
 
 export const PDAO_SOLANA_DIRECT_PAYMENT_TREASURY = '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL'
 export const SOLANA_SPL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
@@ -12,7 +13,7 @@ const associatedTokenProgram = new PublicKey(SOLANA_ASSOCIATED_TOKEN_PROGRAM)
 
 export type DirectSolanaAsset =
   | Readonly<{ kind: 'sol' }>
-  | Readonly<{ kind: 'spl'; mint: string; decimals: number }>
+  | Readonly<{ kind: 'spl'; mint: string; decimals: number; tokenProgram?: typeof SOLANA_SPL_TOKEN_PROGRAM | typeof TOKEN_2022_PROGRAM }>
 
 export type DirectSolanaPaymentInput = Readonly<{
   payer: string
@@ -61,13 +62,13 @@ function amounts(principal: bigint) {
   return { fee, total }
 }
 
-async function ata(owner: PublicKey, mint: PublicKey) {
+async function ata(owner: PublicKey, mint: PublicKey, program: PublicKey) {
   return PublicKey.findProgramAddress(
-    [owner.toBytes(), tokenProgram.toBytes(), mint.toBytes()], associatedTokenProgram,
+    [owner.toBytes(), program.toBytes(), mint.toBytes()], associatedTokenProgram,
   ).then(([address]) => address)
 }
 
-function createAta(payer: PublicKey, owner: PublicKey, mint: PublicKey, address: PublicKey) {
+function createAta(payer: PublicKey, owner: PublicKey, mint: PublicKey, address: PublicKey, program: PublicKey) {
   return new TransactionInstruction({
     programId: associatedTokenProgram,
     keys: [
@@ -76,13 +77,13 @@ function createAta(payer: PublicKey, owner: PublicKey, mint: PublicKey, address:
       { pubkey: owner, isSigner: false, isWritable: false },
       { pubkey: mint, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      { pubkey: tokenProgram, isSigner: false, isWritable: false },
+      { pubkey: program, isSigner: false, isWritable: false },
     ],
     data: Uint8Array.of(1), // Associated Token Account CreateIdempotent.
   })
 }
 
-function transferChecked(source: PublicKey, mint: PublicKey, destination: PublicKey, payer: PublicKey, amount: bigint, decimals: number) {
+function transferChecked(source: PublicKey, mint: PublicKey, destination: PublicKey, payer: PublicKey, amount: bigint, decimals: number, program: PublicKey) {
   const data = new Uint8Array(10)
   data[0] = 12 // SPL Token TransferChecked.
   let remaining = amount
@@ -92,7 +93,7 @@ function transferChecked(source: PublicKey, mint: PublicKey, destination: Public
   }
   data[9] = decimals
   return new TransactionInstruction({
-    programId: tokenProgram,
+    programId: program,
     keys: [
       { pubkey: source, isSigner: false, isWritable: true },
       { pubkey: mint, isSigner: false, isWritable: false },
@@ -141,21 +142,25 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
       throw new Error('The token has invalid decimal precision.')
     }
     const mint = canonicalAddress(input.asset.mint, 'token mint')
+    const program = new PublicKey(input.asset.tokenProgram || SOLANA_SPL_TOKEN_PROGRAM)
+    if (!program.equals(tokenProgram) && !program.equals(new PublicKey(TOKEN_2022_PROGRAM))) {
+      throw new Error('This Solana token program is not supported.')
+    }
     const [source, merchantAta, treasuryAta] = await Promise.all([
-      ata(payer, mint), ata(merchant, mint), ata(treasury, mint),
+      ata(payer, mint, program), ata(merchant, mint, program), ata(treasury, mint, program),
     ])
     if (input.createMerchantAta === true || (merchantAta.equals(treasuryAta) && input.createTreasuryAta === true)) {
-      transaction.add(createAta(payer, merchant, mint, merchantAta))
+      transaction.add(createAta(payer, merchant, mint, merchantAta, program))
     }
     if (input.createTreasuryAta === true && !merchantAta.equals(treasuryAta)) {
-      transaction.add(createAta(payer, treasury, mint, treasuryAta))
+      transaction.add(createAta(payer, treasury, mint, treasuryAta, program))
     }
     if (merchantAta.equals(treasuryAta)) {
-      transaction.add(transferChecked(source, mint, merchantAta, payer, total, input.asset.decimals))
+      transaction.add(transferChecked(source, mint, merchantAta, payer, total, input.asset.decimals, program))
     } else {
       transaction.add(
-        transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals),
-        transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals),
+        transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals, program),
+        transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals, program),
       )
     }
     merchantTokenAccount = merchantAta.toBase58()

@@ -1,6 +1,7 @@
 import bs58 from 'bs58'
 import { PublicKey, Transaction } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519'
+import { decodeSwapMint, TOKEN_2022_PROGRAM } from './swapMint'
 import type { NativeRpc, NativeReview } from './nativeSend'
 import {
   buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY,
@@ -12,6 +13,7 @@ export const DIRECT_SOLANA_ASSETS = Object.freeze({
   SOL: Object.freeze({ kind: 'sol' as const, symbol: 'SOL', name: 'Solana', decimals: 9 }),
   USDC: Object.freeze({ kind: 'spl' as const, symbol: 'USDC', name: 'USD Coin', decimals: 6, mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }),
   USDT: Object.freeze({ kind: 'spl' as const, symbol: 'USDT', name: 'Tether USD', decimals: 6, mint: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB' }),
+  PDAO: Object.freeze({ kind: 'spl' as const, symbol: 'PDAO', name: 'PDAO', decimals: 6, mint: '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump', tokenProgram: TOKEN_2022_PROGRAM }),
 })
 export type DirectSolanaAssetKey = keyof typeof DIRECT_SOLANA_ASSETS
 export const directSolanaPaymentPendingKey = 'pdao-direct-solana-payment-pending-v1'
@@ -94,7 +96,10 @@ function fromLamports(value: unknown): bigint {
 }
 function assetDescriptor(key: DirectSolanaAssetKey): DirectSolanaAsset {
   const asset = DIRECT_SOLANA_ASSETS[key]
-  return asset.kind === 'sol' ? { kind: 'sol' } : { kind: 'spl', mint: asset.mint, decimals: asset.decimals }
+  return asset.kind === 'sol' ? { kind: 'sol' } : {
+    kind: 'spl', mint: asset.mint, decimals: asset.decimals,
+    ...('tokenProgram' in asset ? { tokenProgram: asset.tokenProgram } : {}),
+  }
 }
 export function parseDirectSolanaAmount(input: string, asset: DirectSolanaAssetKey): bigint {
   const decimals = DIRECT_SOLANA_ASSETS[asset].decimals
@@ -123,10 +128,28 @@ function accountData(value: unknown): { owner: string; bytes: Uint8Array } | nul
   }
   return { owner: row.owner, bytes: fromBase64(row.data[0]) }
 }
-function tokenAccount(value: unknown): TokenAccount {
+function tokenAccount(value: unknown, expectedProgram: string): TokenAccount {
   const account = accountData(contextual(value))
   if (!account) return { exists: false }
-  if (account.owner !== SOLANA_SPL_TOKEN_PROGRAM || account.bytes.length !== 165) throw new Error('This token account is not a classic SPL account.')
+  if (account.owner !== expectedProgram || account.bytes.length < 165) throw new Error('This token account does not match the selected token program.')
+  if (expectedProgram === SOLANA_SPL_TOKEN_PROGRAM && account.bytes.length !== 165) throw new Error('This classic SPL account has an unsupported layout.')
+  if (expectedProgram === TOKEN_2022_PROGRAM && account.bytes.length !== 165) {
+    const bytes = account.bytes
+    if (bytes.length <= 166 || bytes[165] !== 2) throw new Error('This Token-2022 account has an invalid extension layout.')
+    let immutableOwner = false
+    for (let offset = 166; offset < bytes.length;) {
+      if (offset + 4 > bytes.length) throw new Error('This Token-2022 account has a truncated extension.')
+      const view = new DataView(bytes.buffer, bytes.byteOffset + offset, bytes.byteLength - offset)
+      const extensionType = view.getUint16(0, true), extensionLength = view.getUint16(2, true)
+      offset += 4
+      if (offset + extensionLength > bytes.length || extensionType !== 7 || extensionLength !== 0 || immutableOwner) {
+        throw new Error('This Token-2022 account uses an unsupported extension.')
+      }
+      immutableOwner = true
+      offset += extensionLength
+    }
+    if (!immutableOwner) throw new Error('This Token-2022 account is missing its immutable-owner extension.')
+  }
   const state = account.bytes[108]
   if (state !== 1 && state !== 2) throw new Error('This token account is not initialized.')
   return {
@@ -144,9 +167,16 @@ function assertTokenAccount(account: TokenAccount, owner: string, mint: string, 
 }
 function mintInfo(value: unknown, mint: string): number {
   const account = accountData(contextual(value))
-  if (!account || account.owner !== SOLANA_SPL_TOKEN_PROGRAM || account.bytes.length !== 82 || account.bytes[45] !== 1) {
-    throw new Error('The selected stablecoin mint is not a valid classic SPL token.')
+  if (!account) throw new Error('The selected token mint does not exist.')
+  if (mint === DIRECT_SOLANA_ASSETS.PDAO.mint) {
+    const decoded = decodeSwapMint(new PublicKey(mint), account.owner, account.bytes)
+    if (decoded.program !== DIRECT_SOLANA_ASSETS.PDAO.tokenProgram) {
+      throw new Error('The official PDAO mint is not owned by the supported Token-2022 program.')
+    }
+    return decoded.decimals
   }
+  if (account.owner !== SOLANA_SPL_TOKEN_PROGRAM || account.bytes.length !== 82 || account.bytes[45] !== 1)
+    throw new Error('The selected stablecoin mint is not a valid classic SPL token.')
   const decimals = account.bytes[44]!
   if (mint !== DIRECT_SOLANA_ASSETS.USDC.mint && mint !== DIRECT_SOLANA_ASSETS.USDT.mint) throw new Error('This token is not enabled for direct checkout.')
   return decimals
@@ -169,10 +199,11 @@ export async function prepareDirectSolanaPayment(rpc: NativeRpc, input: DirectSo
     const decimals = await rpc.readSolanaTransfer('getAccountInfo', [asset.mint, { encoding: 'base64', commitment: 'confirmed' }], value => mintInfo(value, asset.mint))
     if (decimals !== asset.decimals) throw new Error('The official token precision does not match the on-chain mint.')
     const probe = await buildDirectSolanaPayment({ payer: input.payer, merchant: input.merchant, principal, blockhash, asset })
+    const tokenProgram = asset.tokenProgram || SOLANA_SPL_TOKEN_PROGRAM
     const [source, merchant, treasury] = await Promise.all([
-      rpc.readSolanaTransfer('getAccountInfo', [probe.sourceTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], tokenAccount),
-      rpc.readSolanaTransfer('getAccountInfo', [probe.merchantTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], tokenAccount),
-      rpc.readSolanaTransfer('getAccountInfo', [probe.treasuryTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], tokenAccount),
+      rpc.readSolanaTransfer('getAccountInfo', [probe.sourceTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], value => tokenAccount(value, tokenProgram)),
+      rpc.readSolanaTransfer('getAccountInfo', [probe.merchantTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], value => tokenAccount(value, tokenProgram)),
+      rpc.readSolanaTransfer('getAccountInfo', [probe.treasuryTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], value => tokenAccount(value, tokenProgram)),
     ])
     assertTokenAccount(source, input.payer, asset.mint, 'Your')
     if (source.amount < probe.total) throw new Error(`Your ${input.asset} balance does not cover the payment and 10% fee.`)
@@ -182,7 +213,8 @@ export async function prepareDirectSolanaPayment(rpc: NativeRpc, input: DirectSo
     if (treasury.exists) assertTokenAccount(treasury, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, asset.mint, 'PDAO fee')
     else createTreasuryAta = true
     if (createMerchantAta || createTreasuryAta) {
-      const rentPerAccount = await rpc.readSolanaTransfer('getMinimumBalanceForRentExemption', [165, { commitment: 'confirmed' }], fromLamports)
+      const tokenAccountSize = tokenProgram === TOKEN_2022_PROGRAM ? 170 : 165
+      const rentPerAccount = await rpc.readSolanaTransfer('getMinimumBalanceForRentExemption', [tokenAccountSize, { commitment: 'confirmed' }], fromLamports)
       if (rentPerAccount === 0n) throw new Error('Solana did not return the required token-account rent.')
       const sameRecipientAccount = probe.merchantTokenAccount === probe.treasuryTokenAccount
       const accountCount = sameRecipientAccount

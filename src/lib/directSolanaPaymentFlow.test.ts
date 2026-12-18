@@ -5,7 +5,8 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { describe, expect, it } from 'vitest'
 import { DirectSolanaWalletApprovalError } from './directSolanaPaymentErrors'
 import type { NativeReview, NativeRpc } from './nativeSend'
-import { buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, SOLANA_SPL_TOKEN_PROGRAM } from './directSolanaPayment'
+import { buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, SOLANA_ASSOCIATED_TOKEN_PROGRAM, SOLANA_SPL_TOKEN_PROGRAM } from './directSolanaPayment'
+import { TOKEN_2022_PROGRAM } from './swapMint'
 import {
   DIRECT_SOLANA_ASSETS, parseDirectSolanaAmount, prepareDirectSolanaPayment,
   readDirectSolanaPending, retryDirectSolanaPayment, submitDirectSolanaPayment,
@@ -15,6 +16,42 @@ const blockhash = 'SysvarRent111111111111111111111111111111111'
 const context = (value: unknown) => ({ context: { slot: 123 }, value })
 const address = (seed: number) => new PublicKey(ed25519.getPublicKey(new Uint8Array(32).fill(seed))).toBase58()
 const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
+const concat = (...parts: Uint8Array[]) => {
+  const result = new Uint8Array(parts.reduce((size, part) => size + part.length, 0))
+  let offset = 0
+  for (const part of parts) { result.set(part, offset); offset += part.length }
+  return result
+}
+const u32le = (value: number) => { const bytes = new Uint8Array(4); new DataView(bytes.buffer).setUint32(0, value, true); return bytes }
+const borshText = (value: string) => { const bytes = new TextEncoder().encode(value); return concat(u32le(bytes.length), bytes) }
+
+function pdaoMintData() {
+  const mint = new PublicKey(DIRECT_SOLANA_ASSETS.PDAO.mint).toBytes()
+  const metadata = concat(new Uint8Array(32), mint, borshText('PDAO'), borshText('PDAO'), borshText(''), u32le(0))
+  const pointer = concat(new Uint8Array(32), mint)
+  const data = new Uint8Array(166 + 4 + pointer.length + 4 + metadata.length)
+  data[44] = 6
+  data[45] = 1
+  data[165] = 1
+  let offset = 166
+  const view = new DataView(data.buffer)
+  view.setUint16(offset, 18, true); view.setUint16(offset + 2, pointer.length, true)
+  data.set(pointer, offset + 4); offset += 4 + pointer.length
+  view.setUint16(offset, 19, true); view.setUint16(offset + 2, metadata.length, true)
+  data.set(metadata, offset + 4)
+  return data
+}
+
+function pdaoTokenAccount(owner: string, amount: bigint) {
+  const data = new Uint8Array(170)
+  data.set(new PublicKey(DIRECT_SOLANA_ASSETS.PDAO.mint).toBytes(), 0)
+  data.set(new PublicKey(owner).toBytes(), 32)
+  new DataView(data.buffer).setBigUint64(64, amount, true)
+  data[108] = 1
+  data[165] = 2
+  data[166] = 7 // ImmutableOwner, which the Associated Token program adds to Token-2022 ATAs.
+  return { owner: TOKEN_2022_PROGRAM, executable: false, data: [encode(data), 'base64'] }
+}
 
 function memoryStorage() {
   const values = new Map<string, string>()
@@ -49,6 +86,7 @@ function solanaRpc(balance = 2_000_000_000) {
 describe('direct Solana merchant payment flow', () => {
   it('parses exact token units and rejects ambiguous or over-precise amounts', () => {
     expect(parseDirectSolanaAmount('12.340001', 'USDC')).toBe(12_340_001n)
+    expect(parseDirectSolanaAmount('1.234567', 'PDAO')).toBe(1_234_567n)
     expect(parseDirectSolanaAmount('0.000000001', 'SOL')).toBe(1n)
     expect(() => parseDirectSolanaAmount('01', 'SOL')).toThrow('valid amount')
     expect(() => parseDirectSolanaAmount('0.0000000001', 'SOL')).toThrow('decimal places')
@@ -96,6 +134,47 @@ describe('direct Solana merchant payment flow', () => {
     expect(review.createTreasuryAta).toBe(true)
     expect(review.rentLamports).toBe(4_078_560n)
     expect(review.transfer.transaction.instructions).toHaveLength(4)
+  })
+
+  it('reviews official PDAO using the constrained Token-2022 mint and immutable-owner ATA layout', async () => {
+    const payer = address(124), merchant = address(125), mint = DIRECT_SOLANA_ASSETS.PDAO.mint
+    const probe = await buildDirectSolanaPayment({ payer, merchant, principal: 10_000_000n, blockhash,
+      asset: { kind: 'spl', mint, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM } })
+    const rpc = mockRpc((method, params) => {
+      if (method === 'getLatestBlockhash') return context({ blockhash, lastValidBlockHeight: 10_000 })
+      if (method === 'getAccountInfo') {
+        const key = params[0]
+        if (key === mint) return context({ owner: TOKEN_2022_PROGRAM, executable: false, data: [encode(pdaoMintData()), 'base64'] })
+        if (key === probe.sourceTokenAccount) return context(pdaoTokenAccount(payer, 20_000_000n))
+        if (key === probe.merchantTokenAccount || key === probe.treasuryTokenAccount) return context(null)
+      }
+      if (method === 'getMinimumBalanceForRentExemption') {
+        expect(params[0]).toBe(170)
+        return 2_039_280
+      }
+      if (method === 'getFeeForMessage') return context(5_000)
+      if (method === 'getBalance') return context(10_000_000)
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    const review = await prepareDirectSolanaPayment(rpc, { payer, merchant, amount: '10', asset: 'PDAO' })
+    expect(review.transfer).toMatchObject({ principal: 10_000_000n, fee: 1_000_000n, total: 11_000_000n })
+    expect(review.sourceTokenBalance).toBe(20_000_000n)
+    expect(review.rentLamports).toBe(4_078_560n)
+    expect(review.transfer.transaction.instructions.map(instruction => instruction.programId.toBase58()))
+      .toEqual([SOLANA_ASSOCIATED_TOKEN_PROGRAM, SOLANA_ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_2022_PROGRAM])
+  })
+
+  it('rejects the PDAO mint if it is not owned by the supported Token-2022 program', async () => {
+    const payer = address(126), merchant = address(127), mint = DIRECT_SOLANA_ASSETS.PDAO.mint
+    const rpc = mockRpc((method, params) => {
+      if (method === 'getLatestBlockhash') return context({ blockhash, lastValidBlockHeight: 10_000 })
+      if (method === 'getAccountInfo' && params[0] === mint) {
+        return context({ owner: SOLANA_SPL_TOKEN_PROGRAM, executable: false, data: [encode(pdaoMintData().subarray(0, 82)), 'base64'] })
+      }
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    await expect(prepareDirectSolanaPayment(rpc, { payer, merchant, amount: '1', asset: 'PDAO' }))
+      .rejects.toThrow('official PDAO mint is not owned by the supported Token-2022 program')
   })
 
   it('allows the PDAO treasury as the USDC merchant and charges rent for its ATA only once', async () => {
