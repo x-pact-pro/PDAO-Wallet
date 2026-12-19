@@ -130,6 +130,12 @@ Resources:
                 Action:
                   - iam:GetRole
                 Resource: arn:aws:iam::535182441609:role/pdao-wallet-beta-lambda-role
+              - Sid: ManageWalletLambdaInlinePolicyForReviewedReleases
+                Effect: Allow
+                Action:
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                Resource: arn:aws:iam::535182441609:role/pdao-wallet-beta-lambda-role
               - Sid: ReadWalletApiGatewayEndpointForChangeSets
                 Effect: Allow
                 Action:
