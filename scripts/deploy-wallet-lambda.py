@@ -413,6 +413,15 @@ def has_only_public_jupiter_trade_template_delta(current: dict, desired: dict) -
     return stripped == baseline
 
 
+def has_exact_deployed_template_match(current: dict, desired: dict) -> bool:
+    """Accept an already-deployed reviewed template, ignoring descriptive wording only."""
+    current_copy = copy.deepcopy(current)
+    desired_copy = copy.deepcopy(desired)
+    current_copy.pop("Description", None)
+    desired_copy.pop("Description", None)
+    return current_copy == desired_copy
+
+
 def summarize_changes(changes: list[dict]) -> list[dict]:
     """Return reviewable CloudFormation change metadata without property values."""
     summary = []
@@ -487,9 +496,9 @@ def main(archive_path: Path, template_path: Path) -> None:
     deployed_template = deployed_template_response.get("TemplateBody")
     if isinstance(deployed_template, str):
         deployed_template = json.loads(deployed_template)
-    if not isinstance(deployed_template, dict) or not has_only_public_jupiter_trade_template_delta(
-        deployed_template,
-        decoded_template,
+    if not isinstance(deployed_template, dict) or not (
+        has_exact_deployed_template_match(deployed_template, decoded_template)
+        or has_only_public_jupiter_trade_template_delta(deployed_template, decoded_template)
     ):
         raise SystemExit(
             "Refusing the release: the desired backend template must differ from the deployed template only by the reviewed public Jupiter routes and rate-limit resources."
