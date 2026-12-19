@@ -26,7 +26,9 @@ jobs:
           persist-credentials: false
       - id: version
         name: Read the canonical desktop version
-        run: echo "version=$(node -p \"require('./desktop/electron/package.json').version\")" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(node -p 'require("./desktop/electron/package.json").version')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
