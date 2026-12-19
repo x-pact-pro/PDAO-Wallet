@@ -19,7 +19,7 @@ const WALLET_UNLOCK_IDLE_MS = 5 * 60_000
 const unlockedWalletKeys = new Map<string, { key: CryptoKey; lastUsedAt: number }>()
 let walletSessionListenersInstalled = false
 function announceWalletSessionState(walletId: string, unlocked: boolean) {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(WALLET_SESSION_STATE_EVENT, { detail: { walletId, unlocked } }))
   }
 }
