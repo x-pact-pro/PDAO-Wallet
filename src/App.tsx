@@ -2768,13 +2768,13 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
         </section>
         <section className="bot-panel bot-delegation card-surface" aria-labelledby="bot-delegation-title">
           <h3 id="bot-delegation-title">Trade approval</h3>
-          <p>The bot returns suggestions only. Every order needs a current quote, your review, and an individual wallet signature.</p>
+          <p>Bot suggestions need individual wallet approval. For automated Solana swaps, use a separate signed mandate with clear trading limits.</p>
           <div className="bots-intro card-surface">
             <div className="bots-intro-icon" aria-hidden="true"><Bot size={22} /></div>
             <div className="bots-landing-summary">
               <h2>Bot execution</h2>
               <div aria-live="polite">
-                {trading.execution === 'local-configuration-only' && <p>Automated orders are not configured. Bots can suggest trades; your wallet signs each order.</p>}
+                <p>Solana automation needs a separate signed mandate and an unlocked dedicated wallet. Check availability and manage the mandate in Trade.</p>
                 <p>Remote positions: {countLabel(trading.positions)} · Remote fills: {countLabel(trading.fills)}</p>
               </div>
             </div>
@@ -2787,20 +2787,24 @@ function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToas
           >
             Open wallet-signed trading desk
           </button>}
-          <p>Automated trading is not active here yet. Open the wallet trading desk to review a quote and approve each transaction yourself.</p>
+          {solanaPolicy && <button type="button" className="button-primary" onClick={() => selectTab('Trade', true)}>
+            Set up automated Solana trading
+          </button>}
+          <p>Orders run only after the owner signs a limited mandate and starts the local executor. It stops when this workspace closes or the dedicated wallet locks.</p>
           {solanaPolicy && <details className="assistant-plans">
             <summary>Private balance &amp; bot permissions</summary>
             <div className="assistant-plans-content">
               <button type="button" className="text-action" onClick={onOpenPrivateBalance}>View my private balance <ArrowRight size={14} /></button>
-              <p>Bot permissions do not include a standing trade mandate. Each trade must be reviewed and signed from the trading desk.</p>
+              <p>Saved bot preferences do not authorize trades. Solana automation requires a separate signed mandate with order, daily and lifetime limits. Manage it in Trade; without an active mandate, suggestions need individual wallet approval.</p>
             </div>
           </details>}
         </section>
       </div>
       <aside className="bot-side-stack">
         <section className="bot-panel card-surface agent-access-panel">
-          <div className="bot-panel-heading"><div><span className="small-label">AGENT ACCESS</span><h3>Automated trading</h3></div><span className="agent-access-state"><i /> NOT ACTIVE</span></div>
-          <p>Automated trading is unavailable. Your wallet stays separate; review every order and approve it in your wallet.</p>
+          <div className="bot-panel-heading"><div><span className="small-label">LOCAL TRADING</span><h3>Automated trading</h3></div><span className="agent-access-state"><i /> ON DEVICE</span></div>
+          <p>A signed mandate can authorize capped SOL/USDC swaps. Check current availability and manage the mandate in Trade. Execution stays on this device while the dedicated wallet is unlocked and the workspace remains open.</p>
+          <button type="button" className="button-secondary" onClick={() => selectTab('Trade', true)}>Manage trading mandate <ArrowRight size={14} /></button>
         </section>
         <section className="bot-panel card-surface autopilot-panel">
           <div className="bot-panel-heading"><div><span className="small-label">PRIVATEPAY AUTOPILOT</span><h3>Configuration status</h3></div><button className="refresh-inline" onClick={() => void refreshAutopilot()}><RefreshCw size={13} /> Refresh</button></div>
