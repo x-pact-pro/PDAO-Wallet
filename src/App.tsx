@@ -38,6 +38,7 @@ import { useJupiterEstimate } from './useJupiterEstimate'
 import { DEFAULT_SWAP_SLIPPAGE_BPS, parseTokenAmount } from './lib/swapAmounts'
 import { AdaptiveSwapApiError, prepareAdaptiveJupiterBuild } from './lib/jupiterBuildFlow'
 import { useSwapBalance } from './useSwapBalance'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 import { TradeRouteMenu, type TradeVenue } from './TradeRouteMenu'
 import { SwapLimitDesk } from './SwapLimitDesk'
 import { connectEmbeddedWallet, disconnectEmbeddedWallet, embeddedWalletErrorMessage, subscribeToEmbeddedWalletChanges } from './lib/embeddedWallet'
@@ -1521,7 +1522,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const from = inputToken.symbol
   const to = outputToken.symbol
   const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
-  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [payerId, setPayerId] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [reviewedSwap, setReviewedSwap] = useState<{
@@ -1575,20 +1575,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const selectedExternal = connectedSolana.find(wallet => `external:${wallet.id}` === payerId)
   const selectedLocal = localSolanaWallets.find(wallet => `local:${wallet.id}` === payerId)
   const payerAddress = selectedExternal?.address ?? selectedLocal?.solanaAddress ?? ''
+  const localWalletUnlocked = useWalletSessionUnlocked(selectedLocal?.id)
   const [balanceRefresh, setBalanceRefresh] = useState(0)
-  useEffect(() => {
-    if (!selectedLocal) {
-      setLocalWalletUnlocked(false)
-      return
-    }
-    let active = true
-    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
-      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(selectedLocal.id))
-    })
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [selectedLocal?.id])
   const inputBalance = useSwapBalance(payerAddress, inputMint, inspection && {
     payer: payerAddress, mint: inputMint, maxNetworkFee: inspection.maxNetworkFee, maxAccountRent: inspection.maxAccountRent,
   }, balanceRefresh, outputMint, tradeRpc)
@@ -1843,7 +1831,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
             setPassphrase('')
           }
           const signed = await signPreparedSolanaTransaction(latest, undefined, prepared, payerAddress)
-          setLocalWalletUnlocked(true)
           return signed
         },
         onReceipt(receipt) {
@@ -1854,7 +1841,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
     } catch (reason) {
       if (operation.current === request && mounted.current && !request.signal.aborted) {
         if (!(reason instanceof Error && reason.message === 'The passphrase did not unlock this wallet.' && Date.now() < order.expiresAt)) clearQuote()
-        if (reason instanceof Error && reason.message.includes('Unlock this wallet once')) setLocalWalletUnlocked(false)
         setPassphrase('')
         if (reason instanceof JupiterSimulationError || reason instanceof JupiterInstructionReviewError) {
           setError(reason)

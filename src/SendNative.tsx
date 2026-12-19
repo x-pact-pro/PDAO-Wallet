@@ -17,6 +17,7 @@ import {
 } from './lib/nativeSend'
 import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
 import { directEvmTokenPaymentBlocksNewTransactions } from './lib/directEvmPaymentFlow'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 
 type TransferAccount = { id: string; chain: NativeChain; network: NativeNetwork; name: string; address: string; local?: WalletRecord; external?: ConnectedExternalWallet }
 type ReviewedAccount = { transfer: NativeReview; account: TransferAccount; revision: number }
@@ -123,7 +124,6 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const [recipient, setRecipient] = useState('')
   const [amount, setAmount] = useState('')
   const [passphrase, setPassphrase] = useState('')
-  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [review, setReview] = useState<ReviewedAccount | null>(null)
   const [observation, setObservation] = useState<NativeObservation | null>(null)
   const [recoveryHash, setRecoveryHash] = useState('')
@@ -138,22 +138,7 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   const pending = observation?.pending
   const pendingNetwork = pending && transferNetwork(pending.chain, pending.network)
   const status = observation?.status
-
-  useEffect(() => {
-    if (!selected?.local) {
-      setLocalWalletUnlocked(false)
-      return
-    }
-    setLocalWalletUnlocked(false)
-    setPassphrase('')
-    let active = true
-    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
-      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(selected.local!.id))
-    })
-    refresh()
-    const timer = window.setInterval(refresh, 10_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [selected?.local?.id])
+  const localWalletUnlocked = useWalletSessionUnlocked(selected?.local?.id)
 
   function invalidate() {
     revision.current++
@@ -323,7 +308,6 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
             },
           })
         } catch (reason) {
-          if (reason instanceof Error && reason.message.includes('Unlock this wallet')) setLocalWalletUnlocked(false)
           const stored = readNativePending(window.localStorage)
           setObservation(stored ? { pending: stored, status: 'pending' } : null)
           window.dispatchEvent(new Event(nativePendingKey))
@@ -353,7 +337,6 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
   function selectAccount(id: string) {
     invalidate()
     setPassphrase('')
-    setLocalWalletUnlocked(false)
     setAccountId(id)
   }
 
@@ -364,7 +347,6 @@ export function SendNative({ records, connectedWallets, initialDraft }: {
       const { unlockWallet } = await import('./lib/walletVault')
       await unlockWallet(selected.local, passphrase)
       setPassphrase('')
-      setLocalWalletUnlocked(true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not unlock this wallet on this device.')
     }
