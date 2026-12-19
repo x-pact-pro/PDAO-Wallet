@@ -376,6 +376,14 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
 
     def test_public_jupiter_template_must_be_the_only_deployed_template_delta(self):
         desired = json.loads((MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json").read_text())
+        self.assertTrue(DEPLOY.has_exact_deployed_template_match(desired, desired))
+        description_drift = copy.deepcopy(desired)
+        description_drift["Description"] = "Current descriptive wording"
+        self.assertTrue(DEPLOY.has_exact_deployed_template_match(description_drift, desired))
+        unrelated_drift = copy.deepcopy(desired)
+        unrelated_drift["Resources"]["WalletFunction"]["Properties"]["Timeout"] = 90
+        self.assertFalse(DEPLOY.has_exact_deployed_template_match(unrelated_drift, desired))
+
         current = copy.deepcopy(desired)
         current["Conditions"].pop("HasPublicJupiterTrade")
         for resource_id in (
