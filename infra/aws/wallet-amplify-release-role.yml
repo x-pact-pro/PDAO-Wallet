@@ -105,6 +105,11 @@ Resources:
                 Action:
                   - dynamodb:DescribeTable
                 Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits
+              - Sid: ReadWalletPrimaryTableArnForReviewedReleases
+                Effect: Allow
+                Action:
+                  - dynamodb:DescribeTable
+                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta
               - Sid: CreateWalletPublicTradeRateLimitTableForReviewedReleases
                 Effect: Allow
                 Action:
