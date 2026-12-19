@@ -6,6 +6,7 @@ import { hasChromeAskAccess, isChromeAskPage } from '../platform/chromeAskPermis
 import { solanaMainnetRpcUrl } from './solanaMainnet'
 
 const gateway = `${BILLING_API_ORIGIN}/v1/trade/solana-rpc`
+const publicGateway = `${BILLING_API_ORIGIN}/v1/trade/solana-rpc/public`
 const reads = new Set(['getGenesisHash', 'getSlot', 'getBlockTime', 'getBlockHeight', 'getLatestBlockhash', 'getFeeForMessage', 'getBalance',
   'isBlockhashValid', 'getMinimumBalanceForRentExemption', 'getMultipleAccounts', 'getAccountInfo',
   'getProgramAccounts', 'getSignatureStatuses', 'getTransaction'])
@@ -65,14 +66,17 @@ function isSignedSubmission(method: string, params: unknown) {
   return Boolean(shape && shape.signatureCount === 1 && shape.present === 1 && shape.missing === 0)
 }
 
-/** The funded provider route is available only to an authenticated Wallet user. */
-export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.window?.PDAO_CONFIG?.walletApi, requireProtected = false) {
+/** Trading uses the authenticated route for signed-in users and a throttled public route for guests. */
+export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.window?.PDAO_CONFIG?.walletApi,
+  requireConfiguredGateway = false, allowAnonymous = false) {
   const protectedRoute = config?.jupiterTradeRpc === true && getToken !== undefined
-  const endpoint = protectedRoute ? gateway : solanaMainnetRpcUrl
+  const publicRoute = !protectedRoute && allowAnonymous && config?.jupiterTradeRpcPublic === true
+  const gatewayRoute = protectedRoute || publicRoute
+  const endpoint = protectedRoute ? gateway : publicRoute ? publicGateway : solanaMainnetRpcUrl
 
   async function post(body: string, signal?: AbortSignal | null) {
     const { method, params } = JSON.parse(body)
-    if (requireProtected && !protectedRoute) throw Error('Solana trading is temporarily unavailable in this release.')
+    if (requireConfiguredGateway && !gatewayRoute) throw Error('Solana trading is temporarily unavailable in this release.')
     if (!reads.has(method) && !isUnsignedSimulation(method, params) && !isSignedSimulation(method, params) && !isSignedSubmission(method, params)) {
       throw Error('This Trade connection supports reads and unsigned simulation, plus signed user submission only.')
     }
@@ -80,9 +84,11 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
     const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline
     bounded.throwIfAborted()
     const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' })
-    if (protectedRoute) {
+    if (gatewayRoute) {
       if (config.origin !== BILLING_API_ORIGIN) throw Error('Trading is temporarily unavailable in this release.')
       if (isChromeAskPage() && !await abortable(hasChromeAskAccess(), bounded)) throw Error('Allow the extension to connect to your wallet before trading.')
+    }
+    if (protectedRoute) {
       bounded.throwIfAborted()
       let token: string | undefined
       try { token = await abortable(getToken({ authorizationParams: { audience: BILLING_API_AUDIENCE } }), bounded) }
@@ -90,7 +96,7 @@ export function createJupiterTradeRpc(getToken?: GetToken, config = globalThis.w
       if (typeof token !== 'string' || !token || /\s/.test(token)) throw Error('Sign in again to continue with this trade.')
       headers.set('Authorization', `Bearer ${token}`)
     }
-    if (method === 'sendTransaction' && !protectedRoute) {
+    if (method === 'sendTransaction' && !gatewayRoute) {
       throw Error('Sign in again to continue with this trade.')
     }
     bounded.throwIfAborted()

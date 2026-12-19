@@ -206,7 +206,8 @@ export async function prepareDirectSolanaPayment(rpc: NativeRpc, input: DirectSo
       rpc.readSolanaTransfer('getAccountInfo', [probe.treasuryTokenAccount, { encoding: 'base64', commitment: 'confirmed' }], value => tokenAccount(value, tokenProgram)),
     ])
     assertTokenAccount(source, input.payer, asset.mint, 'Your')
-    if (source.amount < probe.total) throw new Error(`Your ${input.asset} balance does not cover the payment and 10% fee.`)
+    const requiredTokenDebit = input.payer === input.merchant ? probe.fee : probe.total
+    if (source.amount < requiredTokenDebit) throw new Error(`Your ${input.asset} balance does not cover the ${input.payer === input.merchant ? '10% fee' : 'payment and 10% fee'}.`)
     sourceTokenBalance = source.amount
     if (merchant.exists) assertTokenAccount(merchant, input.merchant, asset.mint, 'Merchant')
     else createMerchantAta = true
@@ -233,7 +234,7 @@ export async function prepareDirectSolanaPayment(rpc: NativeRpc, input: DirectSo
     }),
     rpc.readSolanaTransfer('getBalance', [input.payer, { commitment: 'confirmed' }], value => fromLamports(contextual(value))),
   ])
-  const debit = asset.kind === 'sol' ? preliminary.total : 0n
+  const debit = asset.kind === 'sol' ? input.payer === input.merchant ? preliminary.fee : preliminary.total : 0n
   if (payerBalance < debit + networkFeeLamports + rentLamports) {
     throw new Error(asset.kind === 'sol'
       ? 'Your SOL balance does not cover the amount, 10% fee, and network fee.'
@@ -480,10 +481,14 @@ export async function observeDirectSolanaPayment(rpc: NativeRpc, pendingInput: D
       const payer = transferIndex(keys, pending.payer), merchant = transferIndex(keys, pending.merchant), treasury = transferIndex(keys, pending.treasury)
       const merchantDelta = fromLamports(post[merchant]) - fromLamports(pre[merchant])
       const treasuryDelta = fromLamports(post[treasury]) - fromLamports(pre[treasury])
-      const recipientsMatch = pending.merchant === pending.treasury
-        ? merchantDelta === principal + fee
-        : merchantDelta === principal && treasuryDelta === fee
-      if (fromLamports(pre[payer]) - fromLamports(post[payer]) !== principal + fee + actualFeeLamports || !recipientsMatch) {
+      const selfRecipient = pending.payer === pending.merchant
+      const recipientsMatch = selfRecipient
+        ? merchantDelta === -(fee + actualFeeLamports) && treasuryDelta === fee
+        : pending.merchant === pending.treasury
+          ? merchantDelta === principal + fee
+          : merchantDelta === principal && treasuryDelta === fee
+      const expectedPayerDebit = (selfRecipient ? fee : principal + fee) + actualFeeLamports
+      if (fromLamports(pre[payer]) - fromLamports(post[payer]) !== expectedPayerDebit || !recipientsMatch) {
         throw new Error('The SOL receipt does not prove the reviewed merchant and fee amounts.')
       }
     } else {
@@ -498,10 +503,14 @@ export async function observeDirectSolanaPayment(rpc: NativeRpc, pendingInput: D
       const merchantAfter = tokenAmount(post, merchant, pending.merchant, mint) ?? 0n
       const treasuryBefore = tokenAmount(pre, treasury, pending.treasury, mint) ?? 0n
       const treasuryAfter = tokenAmount(post, treasury, pending.treasury, mint) ?? 0n
-      const recipientsMatch = reconstructed.merchantTokenAccount === reconstructed.treasuryTokenAccount
-        ? merchantAfter - merchantBefore === principal + fee
-        : merchantAfter - merchantBefore === principal && treasuryAfter - treasuryBefore === fee
-      if (sourceBefore - sourceAfter !== principal + fee || !recipientsMatch) {
+      const selfRecipient = pending.payer === pending.merchant
+      const recipientsMatch = selfRecipient
+        ? merchantAfter - merchantBefore === -(sourceBefore - sourceAfter) && sourceBefore - sourceAfter === fee && treasuryAfter - treasuryBefore === fee
+        : reconstructed.merchantTokenAccount === reconstructed.treasuryTokenAccount
+          ? merchantAfter - merchantBefore === principal + fee
+          : merchantAfter - merchantBefore === principal && treasuryAfter - treasuryBefore === fee
+      const expectedTokenDebit = selfRecipient ? fee : principal + fee
+      if (sourceBefore - sourceAfter !== expectedTokenDebit || !recipientsMatch) {
         throw new Error('The token receipt does not prove the reviewed merchant and fee amounts.')
       }
     }

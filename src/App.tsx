@@ -118,6 +118,7 @@ const EthereumSwapDesk = lazy(() => import('./EthereumSwapDesk'))
 const LifiEvmDesk = lazy(() => import('./LifiEvmDesk'))
 const CrossChainDesk = lazy(() => import('./CrossChainDesk'))
 const CrossChainSwap = lazy(() => import('./CrossChainSwap').then(module => ({ default: module.CrossChainSwap })))
+const DelegatedTrading = lazy(() => import('./DelegatedTrading').then(module => ({ default: module.DelegatedTrading })))
 
 const SOLANA_DAPP_STORE_URI = 'solanadappstore://details?id=com.pdaowallet'
 const SprDeposit = lazy(() => import('./SprDeposit').then(module => ({ default: module.SprDeposit })))
@@ -902,7 +903,7 @@ function App() {
           onDisconnectExternal={disconnectExternal} onRescanWallets={rescanWalletProviders}
         />
         </>}
-        {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
+        {section === 'bots' && <BotsWorkspace key={user?.sub ?? 'guest'} accountScope={user?.sub ?? 'guest'} connectedWallets={connectedWallets} prices={prices} catalog={botCatalog} onToast={setToast} onNavigate={changeSection} onOpenTradeDesk={openTradeDesk} onOpenPrivateBalance={openBotPrivateBalance} onAuthorizePlans={authEnabled ? () => startHumanSignIn(undefined, 'bots') : undefined} />}
         {section === 'payments' && !invalidEntry && <Payments key={`${user?.sub ?? 'guest'}-${entry ? routeHash : ''}`} initialIntent={entry?.kind === 'payment' ? entry.intent : undefined} services={services} catalogState={serviceState} onRefreshCatalog={refreshServices} onToast={setToast} onNavigate={changeSection} connectedWallets={connectedWallets} />}
         {section === 'cards' && <CardEarlyAccess key={user?.sub ?? 'guest'} signIn={() => startHumanSignIn(undefined, 'cards')} authEnabled={authEnabled} />}
         {section === 'identity' && <Identity dockConfigured={authEnabled && Boolean(authConfig.dockConnection)} onDockLogin={() => {
@@ -995,15 +996,14 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
       <a className="pdao-entry-store-link pdao-entry-store-link--hero" href={SOLANA_DAPP_STORE_URI}>
-        <Store size={16} aria-hidden="true" />
-        <span>Get it on Solana dApp Store</span>
-        <ArrowUpRight size={15} aria-hidden="true" />
+        <img src={`${import.meta.env.BASE_URL}assets/solana-dapp-store-badge-white.svg`} alt="Get it on the Solana dApp Store" />
       </a>
     </header>
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
-        <h1 id="wallet-entry-title">Get started</h1>
-        <p>Choose how to access your wallet: create one, import one, connect an existing wallet, or continue without signing in.</p>
+        <span className="pdao-entry-eyebrow">SELF-CUSTODY · PDAO UTILITY BUILT IN</span>
+        <h1 id="wallet-entry-title">Your wallet.<br /><em>Put PDAO to work.</em></h1>
+        <p>Explore Solana and Ethereum, then use PDAO for direct Solana payments. Review the recipient, fee and network cost before approving with your wallet.</p>
         <div className="pdao-entry-actions">
           <button className="pdao-entry-primary" type="button" onClick={onConnectWeb3}><Wallet size={17} /> Connect wallet <ArrowRight size={16} /></button>
           <button className="pdao-entry-google" type="button" onClick={onGoogle}><span className="wallet-google-initial" aria-hidden="true">G</span> Continue with Google</button>
@@ -1013,16 +1013,25 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           </div>
           <button className="pdao-entry-guest" type="button" onClick={onEnter}>Continue without signing in <ArrowRight size={14} /></button>
         </div>
+        <section className="pdao-entry-utility" aria-labelledby="pdao-entry-utility-title">
+          <span className="pdao-entry-download-eyebrow">$PDAO · BUILT FOR REAL USE</span>
+          <h2 id="pdao-entry-utility-title">PDAO powers a payment option built into the wallet.</h2>
+          <p>Put PDAO to work in a core wallet feature: pay a Solana address directly. Before approval, review the recipient, payment amount, disclosed 10% platform fee, total and estimated SOL network cost together.</p>
+          <div className="pdao-entry-utility-points" aria-label="PDAO payment benefits">
+            <span>Use PDAO in Payments</span><span>Fee shown upfront</span><span>You approve</span>
+          </div>
+          <p className="pdao-entry-holder-note">PDAO has a practical transactional role in the product, while remaining optional alongside SOL, USDC and USDT. Eligible holders may separately qualify for first-party service credits and discounts under the published balance-history rules and exclusions.</p>
+          <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-token.html`}>How PDAO works in the wallet <ArrowUpRight size={13} aria-hidden="true" /></a>
+          <a className="pdao-entry-utility-link" href="https://agent.pdaowallet.com/holder-benefits" target="_blank" rel="noopener noreferrer">View PDAO holder benefits <ArrowUpRight size={13} aria-hidden="true" /></a>
+        </section>
         <section className="pdao-entry-download" aria-labelledby="pdao-entry-download-title">
           <div className="pdao-entry-download-copy">
-            <span className="pdao-entry-download-eyebrow">PDAO WALLET FOR SEEKER</span>
+            <span className="pdao-entry-download-eyebrow pdao-entry-store-eyebrow"><img src={`${import.meta.env.BASE_URL}assets/solana-dapp-store-icon.svg`} alt="" width="18" height="18" /> PDAO WALLET FOR SEEKER</span>
             <h2 id="pdao-entry-download-title">Take PDAO Wallet with you.</h2>
             <p>Get the Android app from the Solana dApp Store.</p>
           </div>
           <a className="pdao-entry-store-link pdao-entry-store-link--download" href={SOLANA_DAPP_STORE_URI}>
-            <Store size={17} aria-hidden="true" />
-            <span>Get it on Solana dApp Store</span>
-            <ArrowUpRight size={15} aria-hidden="true" />
+            <img src={`${import.meta.env.BASE_URL}assets/solana-dapp-store-badge-white.svg`} alt="Get it on the Solana dApp Store" />
           </a>
           <small className="pdao-entry-download-note">Opens in the Solana dApp Store on Seeker devices. Desktop visitors can continue using this web wallet.</small>
         </section>
@@ -1471,11 +1480,12 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const { user, isAuthenticated, getAccessTokenSilently } = useAuth0()
   const tradeRpc = useMemo(
     () => createJupiterTradeRpc(isAuthenticated ? options => getAccessTokenSilently(options) : undefined,
-      globalThis.window?.PDAO_CONFIG?.walletApi, true),
+      globalThis.window?.PDAO_CONFIG?.walletApi, true, !isAuthenticated),
     [isAuthenticated, getAccessTokenSilently],
   )
   const tradeApi = useMemo(
-    () => createJupiterApi(isAuthenticated ? options => getAccessTokenSilently(options) : undefined),
+    () => createJupiterApi(isAuthenticated ? options => getAccessTokenSilently(options) : undefined,
+      globalThis.window?.PDAO_CONFIG?.walletApi, !isAuthenticated),
     [isAuthenticated, getAccessTokenSilently],
   )
   const draftScope = user?.sub ?? 'guest'
@@ -1527,7 +1537,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   const priceFloorRejected = error instanceof JupiterSimulationError && error.kind === 'price-floor'
   const [awaitingToleranceReview, setAwaitingToleranceReview] = useState(false)
   const estimate = useJupiterEstimate(inputToken.address, outputToken.address, amount.trim(),
-    Boolean(!isAuthenticated || order || busy || quoteRejected || awaitingToleranceReview),
+    Boolean(order || busy || quoteRejected || awaitingToleranceReview),
     slippageMode === 'manual' ? slippageBps : undefined, tradeRpc, tradeApi)
   const [alternateRequest, setAlternateRequest] = useState<AlternateRouteRequest>()
   const [execution, setExecution] = useState<JupiterReceipt | null>(readJupiterReceipt)
@@ -1729,10 +1739,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
   }
   const getQuote = async (alternate?: AlternateRouteRequest) => {
     if (operation.current || pending || !payerAddress || !amount.trim()) return
-    if (!isAuthenticated) {
-      setError(JUPITER_AUTH_REQUIRED)
-      return
-    }
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('quote'); clearQuote()
@@ -1804,10 +1810,6 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
 
   const executeSwap = async () => {
     if (!order || !inspection || !payerAddress || pending || operation.current) return
-    if (!isAuthenticated) {
-      setError(JUPITER_AUTH_REQUIRED)
-      return
-    }
     const request = new AbortController()
     const revision = payerRevision.current
     operation.current = request; setBusy('reinspect'); setError('')
@@ -1989,16 +1991,15 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         onCheck={() => setReceiptCheck(value => value + 1)}
         onContinue={() => { clearQuote(); setAcknowledgedSignature(execution.signature) }} />}
       {(chainState === 'finalized' || chainState === 'failed') && <SwapReceiptDetails key={execution.signature} receipt={execution} tradeRpc={tradeRpc} />}</div>}
-    {(!isAuthenticated || (!order && !pending && !payerAddress)) && <div className="swap-wallet-required" role="status">
+    {!order && !pending && !payerAddress && <div className="swap-wallet-required" role="status">
       <div className="swap-setup-copy">
-        <b>{!payerAddress ? 'Connect a wallet to swap' : 'Sign in to continue'}</b>
-        <p>{!payerAddress ? 'Your wallet will show the quote and ask you to approve each swap.' : 'Sign in once to request a swap quote. You approve every swap in your wallet.'}</p>
+        <b>Connect a wallet to swap</b>
+        <p>Your wallet will show the quote and ask you to approve each swap.</p>
       </div>
       <div className="swap-setup-actions">
-        {!isAuthenticated && onAuthorizeTrade && <button type="button" className="button-secondary" onClick={onAuthorizeTrade}>Sign in with Google</button>}
-        {!order && !pending && !payerAddress && <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
+        <button type="button" className="button-primary trade-submit" onClick={connectAnotherWallet}>
           {connectedSolana.length || localSolanaWallets.length ? 'Choose wallet' : 'Connect wallet'}<Wallet size={16} />
-        </button>}
+        </button>
       </div>
     </div>}
     <SwapRecoveryHistory storageKey={jupiterReceiptKey} currentSignature={execution?.signature} tradeRpc={tradeRpc} />
@@ -2009,7 +2010,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (record.solanaAddress) setPayerId(`local:${record.id}`)
     }} summary="Create, restore, or import a wallet" />}
     {!order && payerAddress && <button type="button" className="button-primary trade-submit"
-      onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(!isAuthenticated || busy || pending || !amount.trim())}>
+      onClick={() => void getQuote(quoteRejected ? alternateRequest : undefined)} disabled={Boolean(busy || pending || !amount.trim())}>
       {busy === 'quote' ? 'Getting quote…' : quoteRejected ? 'Get a fresh quote' : 'Review swap'}<ArrowRight size={16} /></button>}
     {busy === 'quote' && <button type="button" className="button-secondary trade-cancel" onClick={() => {
       operation.current?.abort(); operation.current = null; setBusy(null); clearQuote()
@@ -2019,7 +2020,7 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
         ? 'Your PDAO wallet is unlocked on this device. Review the amounts, then approve each swap here.'
         : 'Enter your current wallet passphrase once to unlock this device. You will still approve every swap here.'}</p>}
       {selectedLocal && !localWalletUnlocked && <label className="trade-passphrase">Current wallet passphrase<input type="password" autoComplete="current-password" disabled={Boolean(busy)} value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Current wallet passphrase" /></label>}
-      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(!isAuthenticated || busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve & sign in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
+      <button type="button" className="button-primary trade-submit" onClick={() => void executeSwap()} disabled={Boolean(busy || pending || !payerAddress || (selectedLocal && !localWalletUnlocked && !passphrase))}>{busy === 'reinspect' ? 'Rechecking quote…' : busy === 'execute' ? (selectedLocal ? 'Signing reviewed swap…' : 'Waiting for wallet…') : selectedLocal ? 'Approve in PDAO Wallet' : `Review in ${selectedExternal?.name ?? 'wallet'}`}<ArrowLeftRight size={16} /></button>
       <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { clearQuote(); setPassphrase('') }}>Discard quote</button>
     </div>}
     <details className="routed-trade-help"><summary>Swap details and help</summary>
@@ -2454,7 +2455,7 @@ function WalletConnections({ accountScope, walletRecords, standardWallets, evmPr
 
 const botTabs = ['Trade', 'Policy', 'Vault', 'Team Bots'] as const
 type BotTab = typeof botTabs[number]
-function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onOpenTradeDesk, onOpenPrivateBalance, onAuthorizePlans }: { accountScope: string; prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void; onOpenTradeDesk: (venue: TradeVenue) => void; onOpenPrivateBalance: () => void; onAuthorizePlans?: () => void }) {
+function BotsWorkspace({ accountScope, connectedWallets, prices, catalog, onToast, onNavigate, onOpenTradeDesk, onOpenPrivateBalance, onAuthorizePlans }: { accountScope: string; connectedWallets: ConnectedExternalWallet[]; prices: Market[]; catalog: BotStatusRead<BotCatalogService[]>; onToast: (message: string) => void; onNavigate: (section: Section) => void; onOpenTradeDesk: (venue: TradeVenue) => void; onOpenPrivateBalance: () => void; onAuthorizePlans?: () => void }) {
   const [tab, setTab] = useState<BotTab>('Trade')
   const [savedPolicy, setSavedPolicy] = useState(() => readBotPolicyState(accountScope))
   const [draft, setDraft] = useState<Partial<BotPolicy>>({})
@@ -2831,6 +2832,12 @@ function BotsWorkspace({ accountScope, prices, catalog, onToast, onNavigate, onO
       </> : <>
         <div className="bot-trade-unavailable"><ShieldCheck size={17} /><p>{solanaPolicy ? 'Public swaps are turned off by your private-only setting.' : 'Choose Solana, Ethereum or Base in your policy to see the matching trade routes.'}</p><button type="button" className="button-secondary" onClick={() => selectTab('Policy', true)}>Review settings <ArrowRight size={14} /></button></div>
       </>}
+    </section>}
+    {tab === 'Trade' && <section className="bot-panel card-surface" aria-label="Local trade mandate controls">
+      <Suspense fallback={<p role="status">Preparing local trading controls…</p>}>
+        <DelegatedTrading key={`${accountScope}:${policy.strategy}`} accountScope={accountScope}
+          connectedWallets={connectedWallets} activationAllowed={policySaved && publicDesksAllowed} strategy={policy.strategy} />
+      </Suspense>
     </section>}
     </div>
   </section>

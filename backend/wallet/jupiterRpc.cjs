@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { getAlchemyApiKey } = require('./providerSecrets.cjs')
+const { consumePublicTradeRateLimit } = require('./publicTradeRateLimit.cjs')
 
 const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
@@ -149,16 +150,22 @@ async function providerRead(url, request, keys) {
   // Preserve u64 JSON number tokens and bank evidence, including result.value.err, byte for byte.
   return raw
 }
-async function jupiterTradeRpc(event, { issuer, identityIssuer, audience, reply }) {
-  try { principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
-  catch (e) {
-    const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
-      ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
-    console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'solana-rpc', reason }))
-    return reply(e.statusCode === 401 ? 401 : 503, { error: 'trade_rpc_authorization_required' })
-  }
+async function jupiterTradeRpc(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false }) {
   const request = parseRequest(event)
   if (!request) return reply(400, { error: 'trade_rpc_invalid_request' })
+  if (allowAnonymous) {
+    const limit = await consumePublicTradeRateLimit(event)
+    if (limit.state === 'limited') return reply(429, { error: 'trade_rpc_rate_limited' })
+    if (limit.state !== 'allowed') return reply(503, { error: 'trade_rpc_public_route_unavailable' })
+  } else {
+    try { principalFromVerifiedAuthorizer(event, { issuer, identityIssuer, audience, publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',') }) }
+    catch (e) {
+      const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
+        ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
+      console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'solana-rpc', reason }))
+      return reply(e.statusCode === 401 ? 401 : 503, { error: 'trade_rpc_authorization_required' })
+    }
+  }
   let alchemy
   try { alchemy = await getAlchemyApiKey() }
   catch { return reply(503, { error: 'trade_rpc_unavailable' }) }

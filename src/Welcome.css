@@ -33,27 +33,26 @@
 .pdao-entry-store-link {
   min-width: 0;
   min-height: 44px;
-  padding: 0 13px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  border: 1px solid rgb(236 87 111 / 48%);
-  border-radius: 9px;
-  background: linear-gradient(135deg, #b82740, #7d1c31);
-  box-shadow: inset 0 1px rgb(255 255 255 / 8%), 0 8px 24px rgb(118 22 44 / 20%);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.25;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
   text-decoration: none;
-  transition: border-color .18s, background .18s, transform .18s;
+  transition: filter .18s, transform .18s;
+}
+
+.pdao-entry-store-link img {
+  display: block;
+  width: 164px;
+  height: auto;
 }
 
 .pdao-entry-store-link:hover {
   transform: translateY(-1px);
-  border-color: #f27c91;
-  background: linear-gradient(135deg, #cb304c, #92233a);
+  filter: drop-shadow(0 8px 18px rgb(118 22 44 / 35%));
 }
 
 .pdao-entry-store-link:focus-visible {
@@ -61,14 +60,12 @@
   outline-offset: 3px;
 }
 
-.pdao-entry-store-link > svg {
-  flex: none;
-}
-
 .pdao-entry-store-link--hero {
   min-height: 40px;
   white-space: nowrap;
 }
+
+.pdao-entry-store-link--hero img { width: 144px; }
 
 .pdao-entry-grid {
   width: min(100%, 420px);
@@ -93,6 +90,20 @@
   color: #f7f3f5;
   font: 600 clamp(24px, 5vw, 29px)/1.25 'DM Sans', Inter, system-ui, sans-serif;
   letter-spacing: -.025em;
+}
+
+.pdao-entry-eyebrow {
+  display: block;
+  margin-bottom: 9px;
+  color: #ef9dab;
+  font: 600 9px/1.4 'DM Mono', monospace;
+  letter-spacing: .13em;
+}
+
+.pdao-entry-copy h1 em {
+  color: #f08b9c;
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-weight: 500;
 }
 
 .pdao-entry-copy > p {
@@ -137,6 +148,66 @@
   background: linear-gradient(115deg, rgb(116 25 44 / 22%), rgb(21 17 23 / 82%) 72%);
 }
 
+.pdao-entry-utility {
+  margin-top: 16px;
+  padding: 15px 16px 16px;
+  border: 1px solid rgb(239 141 158 / 27%);
+  border-radius: 11px;
+  background: radial-gradient(ellipse at 0 0, rgb(143 35 57 / 24%), transparent 72%), #171319;
+}
+
+.pdao-entry-utility h2 {
+  margin: 10px 0 5px;
+  color: #fbf4f5;
+  font: 600 15px/1.3 'Commissioner', sans-serif;
+}
+
+.pdao-entry-utility p {
+  margin: 0;
+  color: #c4b8c0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.pdao-entry-utility-points {
+  margin-top: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pdao-entry-utility-points span {
+  padding: 5px 8px;
+  border: 1px solid rgb(239 141 158 / 20%);
+  border-radius: 999px;
+  background: rgb(121 35 53 / 15%);
+  color: #f1c4cc;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.pdao-entry-utility .pdao-entry-holder-note {
+  margin-top: 10px;
+  color: #a99da6;
+  font-size: 10px;
+}
+
+.pdao-entry-utility-link {
+  width: fit-content;
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f2a0ae;
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.pdao-entry-utility-link:hover { color: #ffd3da; }
+.pdao-entry-utility-link:focus-visible { outline: 2px solid #ff9ba8; outline-offset: 3px; }
+
 .pdao-entry-download-copy {
   min-width: 0;
 }
@@ -161,9 +232,19 @@
   line-height: 1.5;
 }
 
+.pdao-entry-store-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdao-entry-store-eyebrow img { display: block; }
+
 .pdao-entry-store-link--download {
   white-space: nowrap;
 }
+
+.pdao-entry-store-link--download img { width: 178px; }
 
 .pdao-entry-download-note {
   grid-column: 1 / -1;
@@ -283,9 +364,7 @@
     font-size: 10px;
   }
 
-  .pdao-entry-store-link--hero svg:last-child {
-    display: none;
-  }
+  .pdao-entry-store-link--hero img { width: 126px; }
 
   .pdao-entry-grid {
     min-height: auto;
@@ -308,12 +387,18 @@
     width: 100%;
   }
 
+  .pdao-entry-store-link--download img { width: min(100%, 196px); }
+
   .pdao-entry-footer {
     min-height: 48px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pdao-entry-store-link {
+    transition: none;
+  }
+
   .pdao-entry-actions button {
     transition: none;
   }

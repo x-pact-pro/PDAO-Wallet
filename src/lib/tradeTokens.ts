@@ -149,11 +149,12 @@ export function pickerTokens(scope: TradeTokenScope, input: string, favorites: r
 export async function searchTradeTokens(
   input: string, scope: TradeTokenScope, signal: AbortSignal,
   getToken?: Parameters<typeof createJupiterApi>[0],
+  allowAnonymous = false,
 ): Promise<TradeToken[]> {
   const query = tokenNameQuery(input)
   if (!query || scope.tokens !== undefined || pastedTradeToken(input) ||
       !scope.chains.includes('solana') || scope.restrictByChain?.solana !== undefined) return []
-  const response = await createJupiterApi(getToken).searchTokens(query, signal)
+  const response = await createJupiterApi(getToken, undefined, allowAnonymous).searchTokens(query, signal)
   if (!response.ok) throw new Error('Token search unavailable.')
   const body = await response.json()
   if (!Array.isArray(body?.tokens)) throw new Error('Invalid token search response.')
@@ -174,9 +175,10 @@ export async function searchTradeTokens(
 export async function recentTradeTokens(
   scope: TradeTokenScope, signal: AbortSignal,
   getToken?: Parameters<typeof createJupiterApi>[0],
+  allowAnonymous = false,
 ): Promise<TradeToken[]> {
   if (!scope.chains.includes('solana') || scope.tokens !== undefined || scope.restrictByChain?.solana !== undefined) return []
-  const response = await createJupiterApi(getToken).recentTokens(signal)
+  const response = await createJupiterApi(getToken, undefined, allowAnonymous).recentTokens(signal)
   if (!response.ok) throw new Error('Recent Solana launches are unavailable.')
   const body = await response.json()
   if (!Array.isArray(body?.tokens)) throw new Error('Invalid recent-token response.')

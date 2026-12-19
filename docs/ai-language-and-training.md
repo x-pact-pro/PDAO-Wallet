@@ -132,11 +132,16 @@ catalog networks receive the relevant reference in either role. PrivatePAY
 is the checkout/payment service; x402 is its HTTP 402 challenge/proof protocol,
 not a second charge or a privacy guarantee. The dated public catalog read
 has 27 entries (26 capabilities plus PrivatePAY), with 23 paid and three free
-capabilities. Capability target networks vary; ordinary settlement remains
-quoted USDC on Solana. The owner's 2026-11-18 brief describes converting earned
-platform revenue to PDAO for treasury. The context labels this as intended
-economics pending implementation and receipt verification, never as permission
-to convert customer principal, collect an extra charge or change provider prices.
+capabilities. Capability target networks vary; ordinary Agent Exchange
+settlement remains quoted USDC on Solana. The Wallet separately supports PDAO
+as an optional Token-2022 asset in its direct Solana address-payment flow; its
+review shows the payment amount, disclosed 10% platform fee and estimated SOL
+network cost before wallet approval. This first-party Wallet use does not make
+PDAO the general Agent Exchange settlement asset. The owner's 2026-11-18 brief
+describes converting earned platform revenue to PDAO for treasury; that remains
+intended economics pending implementation and receipt verification, never
+permission to convert customer principal, collect an extra charge or change
+provider prices.
 Old brief package prices and purported security certifications are not adopted.
 
 Scoped founder follow-ups include the organizer-published first-place Poland

@@ -102,6 +102,31 @@ describe('Alchemy wallet-signed swap execution', () => {
     expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
   })
 
+  it('writes the local signing boundary after inspection and simulation, immediately before signing', async () => {
+    const f = await fixture()
+    const events: string[] = []
+    f.reinspect.mockImplementationOnce(async () => { events.push('reinspect'); return f.inspection })
+    f.connection.simulateTransaction.mockImplementationOnce(async () => {
+      events.push('simulate')
+      const response = { context: { slot: 1 }, value: { err: null, logs: [], accounts: null, unitsConsumed: 1000, returnData: null } } as unknown as Awaited<ReturnType<Connection['simulateTransaction']>>
+      return response
+    })
+    f.sign.mockImplementationOnce(async () => { events.push('sign'); return f.signedTransaction })
+    f.connection.sendRawTransaction.mockImplementationOnce(async () => { events.push('submit'); return f.receipt.signature })
+    await executeJupiterSwap({ ...f, beforeSign: () => { events.push('begin') } })
+    expect(events).toEqual(['reinspect', 'simulate', 'begin', 'sign', 'submit'])
+  })
+
+  it('does not request a wallet signature or submit when the signing boundary cannot be saved', async () => {
+    const f = await fixture()
+    const beforeSign = vi.fn(() => { throw new Error('Exchange signing boundary unavailable') })
+    await expect(executeJupiterSwap({ ...f, beforeSign })).rejects.toThrow('Exchange signing boundary unavailable')
+    expect(beforeSign).toHaveBeenCalledOnce()
+    expect(f.sign).not.toHaveBeenCalled()
+    expect(f.connection.sendRawTransaction).not.toHaveBeenCalled()
+    expect(readJupiterReceipt(f.storage)).toBeNull()
+  })
+
   it('captures the exact signed price units and preserves old or malformed optional receipt data safely', async () => {
     const f = await fixture()
     expect(f.receipt.priceReview).toEqual({

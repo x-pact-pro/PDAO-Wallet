@@ -1,6 +1,10 @@
 import fs from 'node:fs'
 
 const source = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+const productGuide = fs.readFileSync(new URL('../public/llms.txt', import.meta.url), 'utf8')
+const robots = fs.readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8')
+const structuredGuide = JSON.parse(fs.readFileSync(new URL('../public/llms.json', import.meta.url), 'utf8'))
 
 if (/wallets\.map\(wallet => connectSolanaWallet\(wallet, true\)/.test(source)) {
   throw new Error('Wallet discovery must not trigger an authorization request')
@@ -32,13 +36,48 @@ if (source.includes('Continue with email') || source.includes('Create an account
 const welcomeWiring = source.match(/<Welcome\b[\s\S]*?\/>/)?.[0] ?? ''
 const customerWelcome = source.match(/function Welcome\b[\s\S]*?\n}/)?.[0] ?? ''
 for (const message of [
-  'Get started',
-  'Choose how to access your wallet: create one, import one, connect an existing wallet, or continue without signing in.',
+  'Your wallet.',
+  'Put PDAO to work.',
+  '$PDAO · BUILT FOR REAL USE',
+  'PDAO powers a payment option built into the wallet.',
+  'pay a Solana address directly',
+  'disclosed 10% platform fee',
+  'Eligible holders may separately qualify for first-party service credits and discounts under the published balance-history rules',
 ]) {
   if (!customerWelcome.includes(message)) throw new Error(`Missing customer-facing wallet-entry copy: ${message}`)
 }
-if (/One wallet for every move|Swap, send and pay from one wallet|You review and approve every transaction|A clearer view of your wallet|A better home for your crypto|A simpler way to manage crypto|Your wallet\. Your call\.|Your crypto, on your terms\.|Your crypto, under your control\.|self-custody|make swaps/.test(customerWelcome)) {
-  throw new Error('Promotional or technical wallet-entry copy must not return to the customer welcome screen')
+if (/guaranteed returns|risk-free|automatic profit|revenue share|guaranteed demand/i.test(customerWelcome)) {
+  throw new Error('Wallet-entry copy must not promise investment returns or token demand')
+}
+
+const utility = structuredGuide.tokenUtility
+if (structuredGuide.canonicalUrl !== 'https://pdaowallet.com/' ||
+    structuredGuide.discovery?.plainTextProductGuide !== 'https://pdaowallet.com/llms.txt' ||
+    structuredGuide.discovery?.structuredProductGuide !== 'https://pdaowallet.com/llms.json' ||
+    utility?.symbol !== 'PDAO' || utility?.network !== 'Solana' || utility?.tokenProgram !== 'Token-2022' ||
+    utility?.mint !== '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump' ||
+    !/pay a Solana address/i.test(utility?.use ?? '') ||
+    !/10% platform fee/i.test(utility?.commercialRole ?? '') ||
+    !/transactional purpose/i.test(utility?.commercialRole ?? '') ||
+    !/before the user approves/i.test(utility?.commercialRole ?? '') ||
+    !/10% platform fee/i.test(utility?.feeDisclosure ?? '') ||
+    /PDAO (?:guarantees?|will generate) (?:returns?|yield|demand)|holders? (?:are guaranteed|will receive) (?:returns?|yield|revenue)/i.test(utility?.commercialRole ?? '') ||
+    !Array.isArray(utility?.claimsNotEstablished) || !utility.claimsNotEstablished.includes('Price appreciation or investment return') ||
+    !utility.claimsNotEstablished.includes('Yield or revenue share')) {
+  throw new Error('Structured discovery must identify PDAO payment utility and its commercial role without promising investment returns')
+}
+if (!html.includes('rel="alternate" type="text/plain" title="PDAO Wallet product guide" href="https://pdaowallet.com/llms.txt"') ||
+    !html.includes('rel="alternate" type="application/json" title="PDAO Wallet structured product guide" href="https://pdaowallet.com/llms.json"') ||
+    !productGuide.includes('## $PDAO: product utility built into PDAO Wallet') ||
+    !productGuide.includes('10% platform fee') ||
+    !robots.includes('Allow: /llms.txt') || !robots.includes('Allow: /llms.json')) {
+  throw new Error('Plain-text and structured product guides must be exposed through canonical HTML discovery and robots.txt')
+}
+for (const asset of ['solana-dapp-store-badge-black.svg', 'solana-dapp-store-badge-white.svg', 'solana-dapp-store-icon.svg']) {
+  if (!fs.existsSync(new URL(`../public/assets/${asset}`, import.meta.url))) throw new Error(`Missing official Solana dApp Store brand asset: ${asset}`)
+}
+if (/publish\.solanamobile\.com/i.test(html + productGuide + JSON.stringify(structuredGuide))) {
+  throw new Error('Public discovery and website content must not expose the private publisher portal')
 }
 if (customerWelcome.includes('pdao-entry-security')) {
   throw new Error('The wallet-entry screen must keep its safety detail concise')

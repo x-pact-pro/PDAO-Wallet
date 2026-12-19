@@ -263,11 +263,12 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
       {reviewQuote ? <div className="direct-payment-review" aria-live="polite">
         <b>Review payment</b>
         <span>Network <strong>Solana Mainnet</strong></span>
-        <span>Merchant receives <strong>{formatDirectSolanaAmount(reviewQuote.transfer.principal, asset)} {asset}</strong></span>
+        <span>{reviewQuote.transfer.payer === reviewQuote.transfer.merchant ? 'Payment amount · returns to your wallet' : 'Merchant receives'} <strong>{formatDirectSolanaAmount(reviewQuote.transfer.principal, asset)} {asset}</strong></span>
+        {reviewQuote.transfer.payer === reviewQuote.transfer.merchant && <p role="status">The recipient is your paying wallet. The payment amount returns to you; the 10% fee and network cost are still charged.</p>}
         <span>PDAO fee · 10% <strong>{formatDirectSolanaAmount(reviewQuote.transfer.fee, asset)} {asset}</strong></span>
         {reviewQuote.transfer.merchant === PDAO_SOLANA_DIRECT_PAYMENT_TREASURY &&
           <p role="status">The PDAO treasury receives the merchant amount and fee together.</p>}
-        <span className="direct-payment-total">You pay <strong>{formatDirectSolanaAmount(reviewQuote.transfer.total, asset)} {asset}</strong></span>
+        <span className="direct-payment-total">{reviewQuote.transfer.payer === reviewQuote.transfer.merchant ? 'Payment cost' : 'You pay'} <strong>{formatDirectSolanaAmount(reviewQuote.transfer.payer === reviewQuote.transfer.merchant ? reviewQuote.transfer.fee : reviewQuote.transfer.total, asset)} {asset}</strong></span>
         {reviewQuote.rentLamports > 0n && <span>One-time token account setup <strong>{formatUnits(reviewQuote.rentLamports, 9)} SOL</strong></span>}
         <span>Network fee (estimate) <strong>{formatUnits(reviewQuote.networkFeeLamports, 9)} SOL</strong></span>
         <details className="direct-payment-more"><summary>Payment details</summary>

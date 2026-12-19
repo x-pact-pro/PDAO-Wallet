@@ -9,7 +9,7 @@ import { buildDirectSolanaPayment, PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, SOLANA_A
 import { TOKEN_2022_PROGRAM } from './swapMint'
 import {
   DIRECT_SOLANA_ASSETS, parseDirectSolanaAmount, prepareDirectSolanaPayment,
-  readDirectSolanaPending, retryDirectSolanaPayment, submitDirectSolanaPayment,
+  observeDirectSolanaPayment, readDirectSolanaPending, retryDirectSolanaPayment, submitDirectSolanaPayment,
 } from './directSolanaPaymentFlow'
 
 const blockhash = 'SysvarRent111111111111111111111111111111111'
@@ -103,6 +103,40 @@ describe('direct Solana merchant payment flow', () => {
       .rejects.toThrow('balance does not cover')
   })
 
+  it('supports a SOL payment addressed to the paying wallet and checks only its fee plus network cost', async () => {
+    const payer = address(113)
+    const review = await prepareDirectSolanaPayment(solanaRpc(105_000), { payer, merchant: payer, amount: '0.001', asset: 'SOL' })
+    expect(review.transfer.transaction.instructions).toHaveLength(1)
+    expect(review.transfer.fee).toBe(100_000n)
+    expect(review.networkFeeLamports).toBe(5_000n)
+  })
+
+  it('verifies a finalized self-address SOL receipt as fee plus network debit only', async () => {
+    const seed = new Uint8Array(32).fill(114), payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58()
+    const review = await prepareDirectSolanaPayment(solanaRpc(), { payer, merchant: payer, amount: '0.001', asset: 'SOL' })
+    const transaction = review.transfer.transaction
+    transaction.signatures = [{ publicKey: new PublicKey(payer), signature: Buffer.from(ed25519.sign(transaction.serializeMessage(), seed)) }]
+    const wire = await transaction.serialize({ requireAllSignatures: true, verifySignatures: true })
+    const reference = bs58.encode(transaction.signature!)
+    const keys = transaction.compileMessage().accountKeys.map(key => key.toBase58())
+    const preBalances = keys.map(key => key === payer ? 2_000_000_000 : key === PDAO_SOLANA_DIRECT_PAYMENT_TREASURY ? 4_000_000_000 : 0)
+    const postBalances = keys.map(key => key === payer ? 1_999_895_000 : key === PDAO_SOLANA_DIRECT_PAYMENT_TREASURY ? 4_000_100_000 : 0)
+    const rpc = mockRpc(method => {
+      if (method === 'getSignatureStatuses') return context([{ confirmationStatus: 'confirmed', slot: 123, err: null }])
+      if (method === 'getTransaction') return { transaction: [encode(wire), 'base64'], slot: 123,
+        meta: { err: null, fee: 5_000, preBalances, postBalances } }
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    const result = await observeDirectSolanaPayment(rpc, {
+      id: 'self-sol', payer, merchant: payer, treasury: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, asset: 'SOL',
+      principal: review.transfer.principal.toString(), fee: review.transfer.fee.toString(), total: review.transfer.total.toString(),
+      blockhash: review.transfer.blockhash, lastValidBlockHeight: review.lastValidBlockHeight,
+      networkFeeLamports: review.networkFeeLamports.toString(), rentLamports: '0', createMerchantAta: false,
+      createTreasuryAta: false, messageBase64: review.transfer.messageBase64, reference, acknowledged: true,
+    })
+    expect(result.status).toBe('confirmed')
+  })
+
   it('checks official USDC accounts and includes rent for each missing recipient ATA', async () => {
     const payer = address(121), merchant = address(122), mint = DIRECT_SOLANA_ASSETS.USDC.mint
     const probe = await buildDirectSolanaPayment({ payer, merchant, principal: 10_000_000n, blockhash, asset: { kind: 'spl', mint, decimals: 6 } })
@@ -162,6 +196,59 @@ describe('direct Solana merchant payment flow', () => {
     expect(review.rentLamports).toBe(4_078_560n)
     expect(review.transfer.transaction.instructions.map(instruction => instruction.programId.toBase58()))
       .toEqual([SOLANA_ASSOCIATED_TOKEN_PROGRAM, SOLANA_ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_2022_PROGRAM])
+  })
+
+  it('supports a self-address PDAO payment with only the fee balance and creates only the treasury ATA', async () => {
+    const payer = address(128), mint = DIRECT_SOLANA_ASSETS.PDAO.mint
+    const probe = await buildDirectSolanaPayment({ payer, merchant: payer, principal: 10_000_000n, blockhash,
+      asset: { kind: 'spl', mint, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM } })
+    const rpc = mockRpc((method, params) => {
+      if (method === 'getLatestBlockhash') return context({ blockhash, lastValidBlockHeight: 10_000 })
+      if (method === 'getAccountInfo') {
+        const key = params[0]
+        if (key === mint) return context({ owner: TOKEN_2022_PROGRAM, executable: false, data: [encode(pdaoMintData()), 'base64'] })
+        if (key === probe.sourceTokenAccount) return context(pdaoTokenAccount(payer, 1_000_000n))
+        if (key === probe.treasuryTokenAccount) return context(null)
+      }
+      if (method === 'getMinimumBalanceForRentExemption') return 2_039_280
+      if (method === 'getFeeForMessage') return context(5_000)
+      if (method === 'getBalance') return context(2_044_280)
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    const review = await prepareDirectSolanaPayment(rpc, { payer, merchant: payer, amount: '10', asset: 'PDAO' })
+    expect(review.sourceTokenBalance).toBe(1_000_000n)
+    expect(review.transfer.transaction.instructions.map(instruction => instruction.programId.toBase58()))
+      .toEqual([SOLANA_ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM])
+    expect(review.transfer.fee).toBe(1_000_000n)
+  })
+
+  it('verifies a finalized self-address PDAO receipt as a Token-2022 fee transfer only', async () => {
+    const seed = new Uint8Array(32).fill(129), payer = new PublicKey(ed25519.getPublicKey(seed)).toBase58()
+    const mint = DIRECT_SOLANA_ASSETS.PDAO.mint
+    const transfer = await buildDirectSolanaPayment({ payer, merchant: payer, principal: 10_000_000n, blockhash,
+      asset: { kind: 'spl', mint, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM } })
+    transfer.transaction.signatures = [{ publicKey: new PublicKey(payer), signature: Buffer.from(ed25519.sign(transfer.transaction.serializeMessage(), seed)) }]
+    const wire = await transfer.transaction.serialize({ requireAllSignatures: true, verifySignatures: true })
+    const reference = bs58.encode(transfer.transaction.signature!)
+    const keys: string[] = transfer.transaction.compileMessage().accountKeys.map(key => key.toBase58() as string)
+    const sourceIndex = keys.indexOf(transfer.sourceTokenAccount!)
+    const treasuryIndex = keys.indexOf(transfer.treasuryTokenAccount!)
+    const tokenBalance = (accountIndex: number, owner: string, amount: string) => ({ accountIndex, owner, mint,
+      uiTokenAmount: { amount, decimals: 6, uiAmount: Number(amount) / 1_000_000 } })
+    const rpc = mockRpc(method => {
+      if (method === 'getSignatureStatuses') return context([{ confirmationStatus: 'confirmed', slot: 124, err: null }])
+      if (method === 'getTransaction') return { transaction: [encode(wire), 'base64'], slot: 124,
+        meta: { err: null, fee: 5_000, preTokenBalances: [tokenBalance(sourceIndex, payer, '1000000'), tokenBalance(treasuryIndex, transfer.treasury, '0')],
+          postTokenBalances: [tokenBalance(sourceIndex, payer, '0'), tokenBalance(treasuryIndex, transfer.treasury, '1000000')] } }
+      throw new Error(`Unexpected RPC request: ${method}`)
+    })
+    const result = await observeDirectSolanaPayment(rpc, {
+      id: 'self-pdao', payer, merchant: payer, treasury: transfer.treasury, asset: 'PDAO',
+      principal: transfer.principal.toString(), fee: transfer.fee.toString(), total: transfer.total.toString(),
+      blockhash: transfer.blockhash, lastValidBlockHeight: 10_000, networkFeeLamports: '5000', rentLamports: '0',
+      createMerchantAta: false, createTreasuryAta: false, messageBase64: transfer.messageBase64, reference, acknowledged: true,
+    })
+    expect(result.status).toBe('confirmed')
   })
 
   it('rejects the PDAO mint if it is not owned by the supported Token-2022 program', async () => {

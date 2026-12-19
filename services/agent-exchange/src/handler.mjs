@@ -49,6 +49,7 @@ import { encodePaymentResponseHeader } from "@x402/core/http";
 import { configuredQuestIds, createQuestlineClient, participationMessage, readQuestlinePullStatus, validateAndPushQuest, assertSolanaWallet, verifyWalletSignature } from "./questline.mjs";
 import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
 import { persistPrivatePayCheckoutPaid, persistPrivatePayCheckoutPending, persistPrivatePayCheckoutState, readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
+import { createPublicTradeApi } from "./public-trade.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -6015,6 +6016,11 @@ async function handle(e) {
     path = pathOf(e),
     body = method === "GET" ? {} : parseBody(e);
   if (method === "OPTIONS") return json({}, 204);
+  const publicTradeMatch = path.match(/^\/api\/bot-trades\/([a-z-]+)$/);
+  if (publicTradeMatch) {
+    const result = await createPublicTradeApi({ storage: await store() }).dispatch(method, publicTradeMatch[1], body);
+    return json(result.body, result.statusCode);
+  }
   const questlineResponse = await questlineRoute(path, method, body, e.queryStringParameters || {});
   if (questlineResponse) return questlineResponse;
   if ((method === "GET" || method === "POST") && path === "/api/alibaba/spi") {

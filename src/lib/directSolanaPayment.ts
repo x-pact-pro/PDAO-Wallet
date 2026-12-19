@@ -121,7 +121,7 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
   const merchant = canonicalAddress(input.merchant, 'merchant address')
   const treasury = canonicalAddress(PDAO_SOLANA_DIRECT_PAYMENT_TREASURY, 'PDAO fee address')
   const blockhash = canonicalAddress(input.blockhash, 'recent blockhash')
-  if (payer.equals(merchant) || payer.equals(treasury)) throw new Error('Choose a recipient address different from the paying wallet.')
+  if (payer.equals(treasury)) throw new Error('The PDAO fee wallet cannot be used as the paying wallet.')
   const { fee, total } = amounts(input.principal)
   const transaction = new Transaction({ feePayer: payer, recentBlockhash: String(blockhash.toBase58()) as Blockhash })
   let sourceTokenAccount: string | undefined
@@ -132,10 +132,8 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
     if (merchant.equals(treasury)) {
       transaction.add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: total }))
     } else {
-      transaction.add(
-        SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: input.principal }),
-        SystemProgram.transfer({ fromPubkey: payer, toPubkey: treasury, lamports: fee }),
-      )
+      if (!merchant.equals(payer)) transaction.add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: merchant, lamports: input.principal }))
+      transaction.add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: treasury, lamports: fee }))
     }
   } else if (input.asset.kind === 'spl') {
     if (!Number.isInteger(input.asset.decimals) || input.asset.decimals < 0 || input.asset.decimals > 255) {
@@ -158,10 +156,8 @@ export async function buildDirectSolanaPayment(input: DirectSolanaPaymentInput):
     if (merchantAta.equals(treasuryAta)) {
       transaction.add(transferChecked(source, mint, merchantAta, payer, total, input.asset.decimals, program))
     } else {
-      transaction.add(
-        transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals, program),
-        transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals, program),
-      )
+      if (!source.equals(merchantAta)) transaction.add(transferChecked(source, mint, merchantAta, payer, input.principal, input.asset.decimals, program))
+      transaction.add(transferChecked(source, mint, treasuryAta, payer, fee, input.asset.decimals, program))
     }
     merchantTokenAccount = merchantAta.toBase58()
     treasuryTokenAccount = treasuryAta.toBase58()
