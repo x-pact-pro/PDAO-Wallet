@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import importlib.util
+import copy
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -88,6 +90,8 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             "Action:\n                  - apigateway:POST\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes",
             "Sid: UpdateWalletApiCorsForReviewedReleases",
             "Action:\n                  - apigateway:PATCH\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk",
+            "Sid: ReadWalletBackendTemplateForReviewedReleases",
+            "Action:\n                  - cloudformation:GetTemplate\n                Resource: arn:aws:cloudformation:us-east-1:535182441609:stack/pdao-wallet-beta-backend/*",
             "Sid: ReadWalletHttpApiRoutesForCloudFormation",
             "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
             "Sid: RollBackWalletHttpApiRouteCreates",
@@ -336,6 +340,107 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         route = template["Resources"]["PostMarketTopPricesRoute"]["Properties"]
         route["AuthorizationType"] = "NONE"
         self.assertFalse(DEPLOY.has_expected_market_top_prices_route(template))
+
+    def test_public_jupiter_routes_have_exact_rate_limit_and_iam_scope(self):
+        template_path = MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json"
+        desired = json.loads(template_path.read_text())
+        self.assertTrue(DEPLOY.has_expected_public_jupiter_trade(desired))
+
+        bad_route = copy.deepcopy(desired)
+        bad_route["Resources"]["PostJupiterApiPublicRoute"]["Properties"]["AuthorizationType"] = "JWT"
+        self.assertFalse(DEPLOY.has_expected_public_jupiter_trade(bad_route))
+
+        broad_policy = copy.deepcopy(desired)
+        policy = broad_policy["Resources"]["WalletApiRole"]["Properties"]["Policies"]
+        public_policy = next(row for row in policy if row.get("Fn::If", [None])[0] == "HasPublicJupiterTrade")
+        public_policy["Fn::If"][1]["PolicyDocument"]["Statement"][0]["Action"] = "dynamodb:*"
+        self.assertFalse(DEPLOY.has_expected_public_jupiter_trade(broad_policy))
+
+        unencrypted_table = copy.deepcopy(desired)
+        unencrypted_table["Resources"]["JupiterPublicRateLimitTable"]["Properties"]["SSESpecification"]["SSEEnabled"] = False
+        self.assertFalse(DEPLOY.has_expected_public_jupiter_trade(unencrypted_table))
+
+    def test_public_jupiter_template_must_be_the_only_deployed_template_delta(self):
+        desired = json.loads((MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json").read_text())
+        current = copy.deepcopy(desired)
+        current["Conditions"].pop("HasPublicJupiterTrade")
+        for resource_id in (
+            "JupiterPublicRateLimitTable",
+            "PostJupiterTradeRpcPublicRoute",
+            "PostJupiterApiPublicRoute",
+        ):
+            current["Resources"].pop(resource_id)
+        policies = current["Resources"]["WalletApiRole"]["Properties"]["Policies"]
+        policies[:] = [row for row in policies if row.get("Fn::If", [None])[0] != "HasPublicJupiterTrade"]
+        variables = current["Resources"]["WalletFunction"]["Properties"]["Environment"]["Variables"]
+        variables.pop("JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME")
+        self.assertTrue(DEPLOY.has_only_public_jupiter_trade_template_delta(current, desired))
+
+        drifted_current = copy.deepcopy(current)
+        drifted_current["Resources"]["WalletApiRole"]["Properties"]["Policies"].append({"Effect": "Allow", "Action": "*"})
+        self.assertFalse(DEPLOY.has_only_public_jupiter_trade_template_delta(drifted_current, desired))
+
+        unrelated_desired = copy.deepcopy(desired)
+        unrelated_desired["Resources"]["WalletFunction"]["Properties"]["Timeout"] = 90
+        self.assertFalse(DEPLOY.has_only_public_jupiter_trade_template_delta(current, unrelated_desired))
+
+    def test_change_set_accepts_only_public_jupiter_rate_limit_additions(self):
+        lambda_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletFunction",
+            "ResourceType": "AWS::Lambda::Function", "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [
+                {"Target": {"Attribute": "Properties", "Name": "Code", "RequiresRecreation": "Never"}},
+                {"Target": {"Attribute": "Properties", "Name": "Environment", "RequiresRecreation": "Never"}},
+                {"Target": {"Attribute": "Properties", "Name": "Role", "RequiresRecreation": "Never"}},
+            ],
+        }}
+        integration_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletIntegration",
+            "ResourceType": "AWS::ApiGatewayV2::Integration", "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [{"Target": {"Attribute": "Properties", "Name": "IntegrationUri", "RequiresRecreation": "Never"}}],
+        }}
+        role_change = {"Type": "Resource", "ResourceChange": {
+            "Action": "Modify", "LogicalResourceId": "WalletApiRole",
+            "ResourceType": "AWS::IAM::Role", "Replacement": "False", "Scope": ["Properties"],
+            "Details": [
+                {"Target": {"Attribute": "Properties", "Name": "Policies", "RequiresRecreation": "Never"}},
+                {"Target": {"Attribute": "Properties", "Name": "Policies", "RequiresRecreation": "Never"}},
+            ],
+        }}
+        table_add = {"Type": "Resource", "ResourceChange": {
+            "Action": "Add", "LogicalResourceId": "JupiterPublicRateLimitTable",
+            "ResourceType": "AWS::DynamoDB::Table", "Replacement": None,
+        }}
+        rpc_route_add = {"Type": "Resource", "ResourceChange": {
+            "Action": "Add", "LogicalResourceId": "PostJupiterTradeRpcPublicRoute",
+            "ResourceType": "AWS::ApiGatewayV2::Route", "Replacement": None,
+        }}
+        api_route_add = {"Type": "Resource", "ResourceChange": {
+            "Action": "Add", "LogicalResourceId": "PostJupiterApiPublicRoute",
+            "ResourceType": "AWS::ApiGatewayV2::Route", "Replacement": None,
+        }}
+        changes = [lambda_change, integration_change, role_change, table_add, rpc_route_add, api_route_add]
+        self.assertFalse(DEPLOY.allowed_change_set(changes))
+        self.assertTrue(DEPLOY.allowed_change_set(changes, allow_public_jupiter_trade=True))
+
+        broad_role_change = copy.deepcopy(role_change)
+        broad_role_change["ResourceChange"]["Details"][0]["Target"]["Name"] = "AssumeRolePolicyDocument"
+        self.assertFalse(DEPLOY.allowed_change_set(
+            [lambda_change, integration_change, broad_role_change, table_add, rpc_route_add, api_route_add],
+            allow_public_jupiter_trade=True,
+        ))
+
+        replacing_table = copy.deepcopy(table_add)
+        replacing_table["ResourceChange"]["Replacement"] = "True"
+        self.assertFalse(DEPLOY.allowed_change_set(
+            [lambda_change, integration_change, role_change, replacing_table, rpc_route_add, api_route_add],
+            allow_public_jupiter_trade=True,
+        ))
+
+        missing_limiter = [lambda_change, integration_change, role_change, rpc_route_add, api_route_add]
+        self.assertFalse(DEPLOY.allowed_change_set(missing_limiter, allow_public_jupiter_trade=True))
 
     def test_change_summary_reports_only_property_names_not_values(self):
         changes = [{

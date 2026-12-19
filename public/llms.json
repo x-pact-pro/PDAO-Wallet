@@ -52,6 +52,7 @@
     "status": "Integrated product utility: PDAO is an optional payment asset in PDAO Wallet's core Solana direct-address payment feature. It is not required to use the wallet.",
     "use": "A user can choose the configured PDAO Token-2022 asset to pay a Solana address directly from PDAO Wallet. The selected asset is used for the payment amount and disclosed platform fee; SOL, USDC and USDT are also available.",
     "commercialRole": "PDAO has a concrete transactional purpose in a core PDAO Wallet feature, rather than appearing only as a portfolio balance or roadmap item. For a direct Solana address payment, selecting PDAO denominates the payment and disclosed 10% platform fee in PDAO. The wallet shows the recipient, amount, fee, total and estimated SOL network cost before the user approves. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
+    "arabicSummary": "لدى PDAO استخدام عملي داخل ميزة الدفع المباشر إلى عناوين سولانا في المحفظة. يمكن للمستخدم اختيارها كأصل للدفع، وتعرض المحفظة المبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. الاستخدام اختياري؛ كما تتوفر SOL وUSDC وUSDT. هذه منفعة منتج واضحة وليست وعدًا بالطلب أو السعر أو العائد أو حصة من الإيرادات.",
     "detailsUrl": "https://pdaowallet.com/pdao-token.html",
     "customerValue": [
       "Spend PDAO in PDAO Wallet's core direct-payment feature; SOL, USDC and USDT are also supported.",

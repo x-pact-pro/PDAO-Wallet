@@ -95,6 +95,11 @@ Resources:
                   - cloudformation:DescribeStackEvents
                   - cloudformation:ListChangeSets
                 Resource: arn:aws:cloudformation:us-east-1:535182441609:stack/pdao-wallet-beta-backend/*
+              - Sid: ReadWalletBackendTemplateForReviewedReleases
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplate
+                Resource: arn:aws:cloudformation:us-east-1:535182441609:stack/pdao-wallet-beta-backend/*
               - Sid: ReadWalletLambdaExecutionRoleForChangeSets
                 Effect: Allow
                 Action:

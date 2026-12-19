@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import re
@@ -45,6 +46,7 @@ def allowed_change_set(
     *,
     allow_evm_rpc_route: bool = False,
     allow_market_top_prices_route: bool = False,
+    allow_public_jupiter_trade: bool = False,
     allow_retired_amplify_cors_pruning: bool = False,
 ) -> bool:
     """Allow Lambda Code, its direct API URI, and explicitly reviewed route additions.
@@ -69,8 +71,24 @@ def allowed_change_set(
         allowed_route_ids.add("PostMarketTopPricesRoute")
     if allow_retired_amplify_cors_pruning:
         allowed_route_ids.add("WalletHttpApi")
+    if allow_public_jupiter_trade:
+        allowed_route_ids.update({
+            "PostJupiterTradeRpcPublicRoute",
+            "PostJupiterApiPublicRoute",
+        })
     allowed_resources = expected_resources | allowed_route_ids
+    if allow_public_jupiter_trade:
+        allowed_resources.update({"JupiterPublicRateLimitTable", "WalletApiRole"})
     if not expected_resources.issubset(grouped) or not set(grouped).issubset(allowed_resources):
+        return False
+    public_route_ids = {"PostJupiterTradeRpcPublicRoute", "PostJupiterApiPublicRoute"}
+    if set(grouped) & public_route_ids and not {
+        "JupiterPublicRateLimitTable", "WalletApiRole",
+    }.issubset(grouped):
+        return False
+    if not (set(grouped) & public_route_ids) and set(grouped) & {
+        "JupiterPublicRateLimitTable", "WalletApiRole",
+    }:
         return False
 
     function_changes = grouped["WalletFunction"]
@@ -79,6 +97,9 @@ def allowed_change_set(
     for function in function_changes:
         resource = function.get("ResourceChange", {})
         details = resource.get("Details", [])
+        allowed_function_properties = {"Code"}
+        if allow_public_jupiter_trade:
+            allowed_function_properties.update({"Environment", "Role"})
         if (
             function.get("Type") != "Resource"
             or resource.get("Action") != "Modify"
@@ -86,9 +107,10 @@ def allowed_change_set(
             or resource.get("Replacement") not in ("False", False)
             or resource.get("Scope") != ["Properties"]
             or not details
+            or not any(detail.get("Target", {}).get("Name") == "Code" for detail in details)
             or any(
                 detail.get("Target", {}).get("Attribute") != "Properties"
-                or detail.get("Target", {}).get("Name") != "Code"
+                or detail.get("Target", {}).get("Name") not in allowed_function_properties
                 or detail.get("Target", {}).get("RequiresRecreation") != "Never"
                 for detail in details
             )
@@ -114,6 +136,39 @@ def allowed_change_set(
     )
     if not valid_integration:
         return False
+    if "WalletApiRole" in grouped:
+        role_changes = grouped["WalletApiRole"]
+        role_resource = role_changes[0].get("ResourceChange", {}) if len(role_changes) == 1 else {}
+        role_details = role_resource.get("Details", [])
+        if not (
+            allow_public_jupiter_trade
+            and len(role_changes) == 1
+            and role_changes[0].get("Type") == "Resource"
+            and role_resource.get("Action") == "Modify"
+            and role_resource.get("ResourceType") == "AWS::IAM::Role"
+            and role_resource.get("Replacement") in ("False", False)
+            and role_resource.get("Scope") == ["Properties"]
+            and role_details
+            and all(
+                detail.get("Target", {}).get("Attribute") == "Properties"
+                and detail.get("Target", {}).get("Name") == "Policies"
+                and detail.get("Target", {}).get("RequiresRecreation") == "Never"
+                for detail in role_details
+            )
+        ):
+            return False
+    if "JupiterPublicRateLimitTable" in grouped:
+        table_changes = grouped["JupiterPublicRateLimitTable"]
+        table_resource = table_changes[0].get("ResourceChange", {}) if len(table_changes) == 1 else {}
+        if not (
+            allow_public_jupiter_trade
+            and len(table_changes) == 1
+            and table_changes[0].get("Type") == "Resource"
+            and table_resource.get("Action") == "Add"
+            and table_resource.get("ResourceType") == "AWS::DynamoDB::Table"
+            and table_resource.get("Replacement") in ("False", False, None)
+        ):
+            return False
     for route_id in allowed_route_ids:
         if route_id not in grouped:
             continue
@@ -215,6 +270,149 @@ def has_expected_market_top_prices_route(template: dict) -> bool:
     )
 
 
+def has_expected_public_jupiter_trade(template: dict) -> bool:
+    """Validate public Jupiter routes and their narrowly-scoped rate limiter."""
+    resources = template.get("Resources", {})
+    conditions = template.get("Conditions", {})
+    expected_condition = {
+        "Fn::Or": [
+            {"Condition": "HasJupiterTradeRpc"},
+            {"Condition": "HasJupiterApi"},
+        ]
+    }
+    table = resources.get("JupiterPublicRateLimitTable", {})
+    expected_table = {
+        "Condition": "HasPublicJupiterTrade",
+        "Type": "AWS::DynamoDB::Table",
+        "Properties": {
+            "TableName": "pdao-wallet-beta-public-trade-limits",
+            "BillingMode": "PAY_PER_REQUEST",
+            "AttributeDefinitions": [{"AttributeName": "pk", "AttributeType": "S"}],
+            "KeySchema": [{"AttributeName": "pk", "KeyType": "HASH"}],
+            "TimeToLiveSpecification": {"AttributeName": "expiresAt", "Enabled": True},
+            "SSESpecification": {"SSEEnabled": True},
+            "Tags": [
+                {"Key": "Project", "Value": "PDAO-Wallet"},
+                {"Key": "Environment", "Value": "beta"},
+            ],
+        },
+    }
+    expected_policy = {
+        "Fn::If": [
+            "HasPublicJupiterTrade",
+            {
+                "PolicyName": "PDAOJupiterPublicTradeRateLimit",
+                "PolicyDocument": {
+                    "Version": "2012-10-17",
+                    "Statement": [{
+                        "Effect": "Allow",
+                        "Action": "dynamodb:UpdateItem",
+                        "Resource": {"Fn::GetAtt": ["JupiterPublicRateLimitTable", "Arn"]},
+                    }],
+                },
+            },
+            {"Ref": "AWS::NoValue"},
+        ]
+    }
+    role = resources.get("WalletApiRole", {})
+    policies = role.get("Properties", {}).get("Policies", [])
+    function = resources.get("WalletFunction", {})
+    function_properties = function.get("Properties", {})
+    variables = function_properties.get("Environment", {}).get("Variables", {})
+    expected_routes = {
+        "PostJupiterTradeRpcPublicRoute": (
+            "HasJupiterTradeRpc", "POST /v1/trade/solana-rpc/public",
+        ),
+        "PostJupiterApiPublicRoute": (
+            "HasJupiterApi", "POST /v1/trade/jupiter/public",
+        ),
+    }
+    if not (
+        conditions.get("HasPublicJupiterTrade") == expected_condition
+        and table == expected_table
+        and role.get("Type") == "AWS::IAM::Role"
+        and isinstance(policies, list)
+        and policies.count(expected_policy) == 1
+        and function.get("Type") == "AWS::Lambda::Function"
+        and function_properties.get("Role") == {"Fn::GetAtt": ["WalletApiRole", "Arn"]}
+        and variables.get("JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME") == {
+            "Fn::If": [
+                "HasPublicJupiterTrade",
+                {"Ref": "JupiterPublicRateLimitTable"},
+                {"Ref": "AWS::NoValue"},
+            ]
+        }
+    ):
+        return False
+    expected_target = {"Fn::Join": ["", ["integrations/", {"Ref": "WalletIntegration"}]]}
+    for logical_id, (condition, route_key) in expected_routes.items():
+        if resources.get(logical_id) != {
+            "Condition": condition,
+            "Type": "AWS::ApiGatewayV2::Route",
+            "Properties": {
+                "ApiId": {"Ref": "WalletHttpApi"},
+                "RouteKey": route_key,
+                "Target": expected_target,
+                "AuthorizationType": "NONE",
+            },
+        }:
+            return False
+    return True
+
+
+def has_only_public_jupiter_trade_template_delta(current: dict, desired: dict) -> bool:
+    """Require the deployed template to differ only by the validated Jupiter feature."""
+    if not has_expected_public_jupiter_trade(desired):
+        return False
+    stripped = copy.deepcopy(desired)
+    for key in ("JupiterPublicRateLimitTable", "PostJupiterTradeRpcPublicRoute", "PostJupiterApiPublicRoute"):
+        if key not in stripped.get("Resources", {}):
+            return False
+        stripped["Resources"].pop(key)
+    if "HasPublicJupiterTrade" not in stripped.get("Conditions", {}):
+        return False
+    stripped["Conditions"].pop("HasPublicJupiterTrade")
+    policies = stripped.get("Resources", {}).get("WalletApiRole", {}).get("Properties", {}).get("Policies", [])
+    expected_policy = {
+        "Fn::If": [
+            "HasPublicJupiterTrade",
+            {
+                "PolicyName": "PDAOJupiterPublicTradeRateLimit",
+                "PolicyDocument": {
+                    "Version": "2012-10-17",
+                    "Statement": [{
+                        "Effect": "Allow",
+                        "Action": "dynamodb:UpdateItem",
+                        "Resource": {"Fn::GetAtt": ["JupiterPublicRateLimitTable", "Arn"]},
+                    }],
+                },
+            },
+            {"Ref": "AWS::NoValue"},
+        ]
+    }
+    if policies.count(expected_policy) != 1:
+        return False
+    policies.remove(expected_policy)
+    function = stripped.get("Resources", {}).get("WalletFunction", {}).get("Properties", {})
+    variables = function.get("Environment", {}).get("Variables", {})
+    expected_table_ref = {
+        "Fn::If": [
+            "HasPublicJupiterTrade",
+            {"Ref": "JupiterPublicRateLimitTable"},
+            {"Ref": "AWS::NoValue"},
+        ]
+    }
+    if variables.get("JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME") != expected_table_ref:
+        return False
+    variables.pop("JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME")
+    baseline = copy.deepcopy(current)
+    # CloudFormation does not treat the top-level Description as a resource
+    # change; the deployed stack predates the current description wording.
+    stripped.pop("Description", None)
+    baseline.pop("Description", None)
+    return stripped == baseline
+
+
 def summarize_changes(changes: list[dict]) -> list[dict]:
     """Return reviewable CloudFormation change metadata without property values."""
     summary = []
@@ -268,6 +466,8 @@ def main(archive_path: Path, template_path: Path) -> None:
         raise SystemExit("Alchemy EVM Trade RPC must use the existing JWT authorizer and Wallet Lambda integration.")
     if not has_expected_market_top_prices_route(decoded_template):
         raise SystemExit("Alchemy top prices must use the existing JWT authorizer and Wallet Lambda integration.")
+    if not has_expected_public_jupiter_trade(decoded_template):
+        raise SystemExit("Public Jupiter routes must use the reviewed IP rate-limit table and narrowly scoped IAM policy.")
 
     cloudformation = boto3.client("cloudformation", region_name=REGION)
     s3 = boto3.client("s3", region_name=REGION)
@@ -280,6 +480,20 @@ def main(archive_path: Path, template_path: Path) -> None:
         raise SystemExit("The existing Wallet backend stack ARN did not match the pinned account and region.")
     if stack["StackStatus"] not in STABLE_STACK_STATUSES:
         raise SystemExit(f"Wallet backend stack is not stable: {stack['StackStatus']}.")
+    deployed_template_response = cloudformation.get_template(
+        StackName=STACK_NAME,
+        TemplateStage="Original",
+    )
+    deployed_template = deployed_template_response.get("TemplateBody")
+    if isinstance(deployed_template, str):
+        deployed_template = json.loads(deployed_template)
+    if not isinstance(deployed_template, dict) or not has_only_public_jupiter_trade_template_delta(
+        deployed_template,
+        decoded_template,
+    ):
+        raise SystemExit(
+            "Refusing the release: the desired backend template must differ from the deployed template only by the reviewed public Jupiter routes and rate-limit resources."
+        )
     current_parameters = {
         row["ParameterKey"]: row["ParameterValue"]
         for row in stack.get("Parameters", [])
@@ -357,11 +571,12 @@ def main(archive_path: Path, template_path: Path) -> None:
         changes,
         allow_evm_rpc_route=True,
         allow_market_top_prices_route=True,
+        allow_public_jupiter_trade=True,
         allow_retired_amplify_cors_pruning=allow_cors_pruning,
     ):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
         raise SystemExit(
-            "Refusing the change set: only WalletFunction code, its direct API Gateway integration, and the reviewed EVM RPC/top-prices route additions may change without replacement. "
+            "Refusing the change set: only WalletFunction code, its direct API Gateway integration, reviewed route additions, retired-origin CORS pruning, and the exact Jupiter public rate-limit resources may change without replacement. "
             "Safe change summary: "
             + json.dumps(summarize_changes(changes), sort_keys=True)
         )
