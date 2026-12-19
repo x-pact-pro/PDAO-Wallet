@@ -59,8 +59,8 @@ if (structuredGuide.canonicalUrl !== 'https://pdaowallet.com/' ||
     utility?.mint !== '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump' ||
     !/pay a Solana address/i.test(utility?.use ?? '') ||
     !/10% platform fee/i.test(utility?.commercialRole ?? '') ||
-    !/transactional purpose/i.test(utility?.commercialRole ?? '') ||
-    !/before the user approves/i.test(utility?.commercialRole ?? '') ||
+    !/customer-facing job/i.test(utility?.commercialRole ?? '') ||
+    !/before approval/i.test(utility?.commercialRole ?? '') ||
     !/10% platform fee/i.test(utility?.feeDisclosure ?? '') ||
     /PDAO (?:guarantees?|will generate) (?:returns?|yield|demand)|holders? (?:are guaranteed|will receive) (?:returns?|yield|revenue)/i.test(utility?.commercialRole ?? '') ||
     !Array.isArray(utility?.claimsNotEstablished) || !utility.claimsNotEstablished.includes('Price appreciation or investment return') ||
