@@ -193,6 +193,33 @@
   line-height: 1.2;
 }
 
+.pdao-entry-payment-cta {
+  min-height: 37px;
+  margin-top: 12px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgb(239 141 158 / 38%);
+  border-radius: 8px;
+  background: linear-gradient(115deg, rgb(132 30 53 / 54%), rgb(77 24 39 / 45%));
+  color: #ffe3e8;
+  font: 650 10px/1 'DM Sans', system-ui, sans-serif;
+  cursor: pointer;
+  transition: border-color .18s, background .18s, transform .18s;
+}
+
+.pdao-entry-payment-cta:hover {
+  transform: translateY(-1px);
+  border-color: rgb(255 171 185 / 64%);
+  background: linear-gradient(115deg, rgb(156 37 62 / 66%), rgb(92 27 45 / 56%));
+}
+
+.pdao-entry-payment-cta:focus-visible {
+  outline: 2px solid #ff9ba8;
+  outline-offset: 3px;
+}
+
 .pdao-entry-utility .pdao-entry-holder-note {
   margin-top: 10px;
   color: #a99da6;
@@ -398,6 +425,39 @@
   .pdao-entry-footer {
     min-height: 48px;
   }
+}
+
+@media (min-width: 760px) {
+  .pdao-entry-grid {
+    width: min(100%, 1080px);
+  }
+
+  .pdao-entry-copy {
+    padding: clamp(30px, 4vw, 48px);
+    display: grid;
+    grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+    grid-template-areas:
+      "eyebrow utility"
+      "title utility"
+      "intro utility"
+      "actions utility"
+      "download download";
+    align-items: start;
+    column-gap: clamp(30px, 5vw, 68px);
+  }
+
+  .pdao-entry-copy > .pdao-entry-eyebrow { grid-area: eyebrow; }
+  .pdao-entry-copy > h1 { grid-area: title; }
+  .pdao-entry-copy > p { grid-area: intro; }
+  .pdao-entry-copy > .pdao-entry-actions { grid-area: actions; }
+  .pdao-entry-copy > .pdao-entry-utility { grid-area: utility; margin-top: 0; padding: 22px; }
+  .pdao-entry-copy > .pdao-entry-download { grid-area: download; margin-top: 26px; }
+
+  .pdao-entry-utility h2 { font-size: 19px; }
+  .pdao-entry-utility p { font-size: 12px; }
+  .pdao-entry-utility .pdao-entry-commercial-note,
+  .pdao-entry-utility .pdao-entry-holder-note { font-size: 11px; }
+  .pdao-entry-utility-points span { font-size: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

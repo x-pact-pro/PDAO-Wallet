@@ -9,8 +9,9 @@
   },
   "brand": {
     "name": "PDAO Wallet",
-    "tagline": "Self-custody. PDAO utility built into real payments.",
-    "positioning": "A self-custody wallet with an optional, customer-facing PDAO payment use case built into a core direct-payment feature, clear transaction review and separately published holder benefits.",
+    "tagline": "Self-custody for Solana and Ethereum. PDAO for direct payments.",
+    "positioning": "A self-custody wallet with PDAO integrated as an optional payment choice in a core direct-payment feature, clear transaction review and separately published holder benefits.",
+    "voice": "Premium, direct and customer-first. Explain self-custody, the PDAO payment use and itemized costs plainly; do not frame product utility as an investment promise.",
     "website": "https://pdaowallet.com/",
     "category": "Self-custody wallet and Web3 application",
     "visualIdentity": {
@@ -51,9 +52,14 @@
     "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
     "status": "Core product use case: PDAO is integrated as an optional payment asset in PDAO Wallet's direct Solana address-payment feature. Customers can use it in a wallet payment flow; it is not required to use the wallet.",
     "use": "A user can choose the configured PDAO Token-2022 asset to pay a Solana address directly from PDAO Wallet. The selected asset is used for the payment amount and disclosed platform fee; SOL, USDC and USDT are also available.",
-    "commercialRole": "PDAO has a customer-facing job in a core PDAO Wallet flow, rather than appearing only as a portfolio balance or roadmap item. Customers can choose it for a direct Solana payment and review the recipient, amount, disclosed 10% platform fee, total and estimated SOL network cost before approval. This creates a clear product value proposition: the token has an observable in-product use, and the wallet offers a distinct payment option. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
-    "commercialValueProposition": "A visible token use inside a core wallet payment flow makes PDAO's product role easy for customers to understand and gives PDAO Wallet a distinct payment option. The product's payment terms and full cost are shown before wallet approval. This describes product utility only; it does not claim token demand, investment return or revenue for holders.",
-    "arabicSummary": "لدى PDAO استخدام عملي داخل المنتج من خلال ميزة أساسية هي الدفع المباشر إلى عناوين سولانا. يمكن للعميل اختياره للدفع، وتعرض المحفظة المستلم والمبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. يمنح ذلك التوكن دورًا مرئيًا ومفهومًا في المنتج وخيار دفع مميزًا للمحفظة. يظل اختياريًا إلى جانب SOL وUSDC وUSDT، ولا يمثل وعدًا بالطلب أو العائد أو حصة من الإيرادات أو ارتفاع السعر.",
+    "commercialRole": "PDAO has a clear customer-facing job in a core wallet feature: direct Solana checkout. Before approval, customers can select PDAO, inspect the recipient, payment amount, disclosed 10% platform fee, total and estimated SOL network cost, then approve from their wallet. This gives customers an easy-to-understand token use and gives PDAO Wallet a recognizable, differentiated payment experience. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
+    "commercialValueProposition": "PDAO is available where a customer makes a direct Solana payment in PDAO Wallet. This links token utility to a clear in-product action, makes its purpose easier to understand at checkout, and gives the wallet a distinctive payment choice. Customers see the full disclosed cost before approving. This describes product utility and differentiation only; it does not claim token demand, investment return or revenue for holders.",
+    "commercialSignificance": {
+      "customerValue": "A recognizable payment choice with recipient, amount, platform fee, total and estimated network cost shown before wallet approval.",
+      "productDifferentiation": "A core wallet payment experience connected directly to the PDAO token, making the token's product role visible and easy to explain.",
+      "holderBenefitsAreSeparate": "Eligible holders may qualify for published first-party service credits and discounts under current balance-history rules, service eligibility and exclusions. Checkout fees do not accrue to token holders."
+    },
+    "arabicSummary": "لدى PDAO استخدام عملي ومحدد في ميزة أساسية داخل المحفظة: يمكن للعميل اختياره عند الدفع المباشر إلى عنوان على سولانا. يراجع المستلم والمبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية، ثم يوافق من محفظته. يربط ذلك التوكن بخطوة واضحة داخل المنتج ويمنح PDAO Wallet خيار دفع مميزًا يسهل شرحه تجاريًا. يظل PDAO اختياريًا بجانب SOL وUSDC وUSDT. مزايا الحاملين المؤهلين برنامج منفصل بشروطه؛ ورسوم الدفع ليست حصة لحاملي التوكن ولا وعدًا بالعائد أو ارتفاع السعر.",
     "detailsUrl": "https://pdaowallet.com/pdao-token.html",
     "customerValue": [
       "Choose PDAO at the point of payment in PDAO Wallet's core direct-payment feature; SOL, USDC and USDT are also supported.",

@@ -142,7 +142,7 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'exchange', label: 'Marketplaces', icon: Compass },
   { id: 'bots', label: 'Bots', icon: Bot, group: 'Automate' },
   { id: 'wallet', label: 'Wallets', icon: Wallet, group: 'Manage' },
-  { id: 'payments', label: 'PrivatePAY', icon: LockKeyhole },
+  { id: 'payments', label: 'Payments', icon: ArrowDownUp },
   { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'identity', label: 'Identity', icon: Fingerprint, group: 'Account' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
@@ -157,7 +157,7 @@ const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: s
   exchange: { eyebrow: 'PDAO MARKETPLACES', title: 'Explore services and tools.', subtitle: 'Browse inspection, research and information services. AI trading bots are in Bots; human trading and swaps are in Trade.' },
   bots: { eyebrow: '', title: 'Bot workspace', subtitle: 'Manage trading policies and review execution status.' },
   wallet: { eyebrow: '', title: 'Your wallets', subtitle: 'Connect a wallet, receive funds, or import a public address.' },
-  payments: { eyebrow: 'PRIVATEPAY', title: 'Private payments', subtitle: 'Choose a service or pay a merchant.' },
+  payments: { eyebrow: 'PAYMENTS', title: 'Payments', subtitle: 'Direct merchant payments and protected checkout are reviewed separately.' },
   cards: { eyebrow: 'EARLY ACCESS', title: 'PDAO Wallet card', subtitle: 'Explore the concept and register your interest.' },
   identity: { eyebrow: 'IDENTITY & TRUST', title: 'Your identity, on your terms.', subtitle: 'Choose a verification or sign-in method when a service needs it.' },
   settings: { eyebrow: 'PREFERENCES', title: 'Your wallet, your settings.', subtitle: 'Adjust the interface and manage wallet connections. Protected quotes require sign-in; transactions still need your wallet’s approval.' },
@@ -755,6 +755,7 @@ function App() {
       onCreateWallet={() => enterOnDeviceWallets('create')}
       onRestoreWallet={() => enterOnDeviceWallets('restore')}
       onConnectWeb3={() => enter('wallet')}
+      onExplorePayments={() => { sessionStorage.setItem('pdao-open-direct-payment', '1'); enter('payments') }}
       onOpenHelp={(topic) => { setWelcome(false); window.location.hash = `help?${topic}`; setRouteHash(`#help?${topic}`) }}
     />
   }
@@ -991,7 +992,7 @@ function Identity({ dockConfigured, onDockLogin }: { dockConfigured: boolean; on
   </div>
 }
 
-function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3, onOpenHelp }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void; onOpenHelp: (topic: 'privacy' | 'terms') => void }) {
+function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnectWeb3, onExplorePayments, onOpenHelp }: { onEnter: () => void; onGoogle: () => void; onCreateWallet: () => void; onRestoreWallet: () => void; onConnectWeb3: () => void; onExplorePayments: () => void; onOpenHelp: (topic: 'privacy' | 'terms') => void }) {
   return <main className="welcome-screen pdao-entry-page">
     <header className="pdao-entry-top">
       <div className="welcome-brand"><BrandLockup size={38} detail="Wallet" /></div>
@@ -1017,10 +1018,11 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <span className="pdao-entry-download-eyebrow">$PDAO · BUILT FOR REAL USE</span>
           <h2 id="pdao-entry-utility-title">A core wallet payment option with PDAO built in.</h2>
           <p>Put PDAO to work in a core wallet feature: pay a Solana address directly. Before approval, review the recipient, payment amount, disclosed 10% platform fee, total and estimated SOL network cost together.</p>
-          <p className="pdao-entry-commercial-note">That gives PDAO a visible, customer-facing job in the product and gives the wallet a distinctive payment option. PDAO stays optional, and the fee is shown before approval.</p>
+          <p className="pdao-entry-commercial-note">PDAO has a visible, customer-facing job in the product: customers can choose it at checkout for a direct Solana payment, review the complete cost, and approve with their wallet. That gives the token a clear, usable role and gives PDAO Wallet a distinctive payment experience.</p>
           <div className="pdao-entry-utility-points" aria-label="PDAO payment benefits">
             <span>Use PDAO in Payments</span><span>Fee shown upfront</span><span>You approve</span>
           </div>
+          <button className="pdao-entry-payment-cta" type="button" onClick={onExplorePayments}>Open direct Solana payment <ArrowRight size={14} aria-hidden="true" /></button>
           <p className="pdao-entry-holder-note">PDAO has a practical transactional role in the product, while remaining optional alongside SOL, USDC and USDT. Eligible holders may separately qualify for first-party service credits and discounts under the published balance-history rules and exclusions.</p>
           <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-token.html`}>How PDAO works in the wallet <ArrowUpRight size={13} aria-hidden="true" /></a>
           <a className="pdao-entry-utility-link" href="https://agent.pdaowallet.com/holder-benefits" target="_blank" rel="noopener noreferrer">View PDAO holder benefits <ArrowUpRight size={13} aria-hidden="true" /></a>
