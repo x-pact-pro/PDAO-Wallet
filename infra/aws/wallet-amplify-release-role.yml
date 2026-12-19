@@ -110,6 +110,16 @@ Resources:
                 Action:
                   - dynamodb:CreateTable
                 Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits
+              - Sid: ManageWalletPublicTradeRateLimitTableMetadataAndRollback
+                Effect: Allow
+                Action:
+                  - dynamodb:DeleteTable
+                  - dynamodb:ListTagsOfResource
+                  - dynamodb:TagResource
+                  - dynamodb:UntagResource
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:UpdateTimeToLive
+                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits
               - Sid: ReadWalletLambdaExecutionRoleForChangeSets
                 Effect: Allow
                 Action:

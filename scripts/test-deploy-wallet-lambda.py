@@ -96,6 +96,8 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             "Action:\n                  - dynamodb:DescribeTable\n                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits",
             "Sid: CreateWalletPublicTradeRateLimitTableForReviewedReleases",
             "Action:\n                  - dynamodb:CreateTable\n                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits",
+            "Sid: ManageWalletPublicTradeRateLimitTableMetadataAndRollback",
+            "Action:\n                  - dynamodb:DeleteTable\n                  - dynamodb:ListTagsOfResource\n                  - dynamodb:TagResource\n                  - dynamodb:UntagResource\n                  - dynamodb:DescribeTimeToLive\n                  - dynamodb:UpdateTimeToLive\n                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits",
             "Sid: ReadWalletHttpApiRoutesForCloudFormation",
             "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
             "Sid: RollBackWalletHttpApiRouteCreates",
