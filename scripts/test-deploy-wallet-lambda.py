@@ -92,6 +92,8 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             "Action:\n                  - apigateway:PATCH\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk",
             "Sid: ReadWalletBackendTemplateForReviewedReleases",
             "Action:\n                  - cloudformation:GetTemplate\n                Resource: arn:aws:cloudformation:us-east-1:535182441609:stack/pdao-wallet-beta-backend/*",
+            "Sid: ReadWalletPublicTradeRateLimitTableForCloudFormation",
+            "Action:\n                  - dynamodb:DescribeTable\n                Resource: arn:aws:dynamodb:us-east-1:535182441609:table/pdao-wallet-beta-public-trade-limits",
             "Sid: ReadWalletHttpApiRoutesForCloudFormation",
             "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
             "Sid: RollBackWalletHttpApiRouteCreates",
