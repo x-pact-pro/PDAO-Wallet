@@ -106,6 +106,10 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
             "arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
             "Sid: RollBackWalletHttpApiRouteCreates",
             "Action:\n                  - apigateway:DELETE\n                Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*",
+            "Sid: UpdateOnlyWalletApiFunction",
+            "Action:\n                  - lambda:GetFunction\n                  - lambda:GetFunctionConfiguration\n                  - lambda:UpdateFunctionCode\n                  - lambda:UpdateFunctionConfiguration\n                Resource: arn:aws:lambda:us-east-1:535182441609:function:pdao-wallet-beta-api",
+            "Sid: PassOnlyWalletExecutionRoleToLambda",
+            "Action:\n                  - iam:PassRole\n                Resource: arn:aws:iam::535182441609:role/pdao-wallet-beta-lambda-role\n                Condition:\n                  StringEquals:\n                    iam:PassedToService: lambda.amazonaws.com",
         ):
             self.assertIn(expected, role_template)
         self.assertNotIn("apigateway:*", role_template)

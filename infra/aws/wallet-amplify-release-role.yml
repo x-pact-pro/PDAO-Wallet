@@ -163,13 +163,22 @@ Resources:
                 Action:
                   - apigateway:DELETE
                 Resource: arn:aws:apigateway:us-east-1::/apis/rhp4rjefsk/routes/*
-              - Sid: UpdateOnlyWalletMarketLambda
+              - Sid: UpdateOnlyWalletApiFunction
                 Effect: Allow
                 Action:
                   - lambda:GetFunction
                   - lambda:GetFunctionConfiguration
                   - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
                 Resource: arn:aws:lambda:us-east-1:535182441609:function:pdao-wallet-beta-api
+              - Sid: PassOnlyWalletExecutionRoleToLambda
+                Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource: arn:aws:iam::535182441609:role/pdao-wallet-beta-lambda-role
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: lambda.amazonaws.com
 
 Outputs:
   RoleArn:
