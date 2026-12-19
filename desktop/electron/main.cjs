@@ -1,6 +1,7 @@
 'use strict'
-const { app, BrowserWindow, shell, session } = require('electron')
+const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron')
 const { safeUrl, isAllowedNavigation } = require('./navigation-policy.cjs')
+const { configureLinuxUpdater } = require('./linux-updater.cjs')
 
 const WALLET_URL = 'https://pdaowallet.com/'
 function openSafeExternal(raw) {
@@ -35,6 +36,13 @@ app.whenReady().then(() => {
   const walletSession = session.fromPartition('persist:pdao-wallet-linux')
   walletSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   walletSession.setPermissionCheckHandler(() => false)
+  if (process.platform === 'linux') {
+    try {
+      configureLinuxUpdater({ app, BrowserWindow, dialog, Menu, shell })
+    } catch {
+      dialog.showErrorBox('PDAO Wallet updates unavailable', 'The signed update service is not configured. Your installed wallet can still be used safely.')
+    }
+  }
   makeWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) makeWindow()

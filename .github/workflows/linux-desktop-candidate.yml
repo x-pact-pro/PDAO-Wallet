@@ -3,20 +3,32 @@ name: PDAO Wallet Linux Desktop candidate
 on:
   pull_request:
   push:
-    branches: [release/linux-desktop-candidate]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      release_confirmation:
+        description: Enter PUBLISH_BETA only when the signed Linux beta is approved for public release
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
   build-linux:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: version
+        name: Read the canonical desktop version
+        run: |
+          VERSION="$(node -p 'require("./desktop/electron/package.json").version')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -49,40 +61,60 @@ jobs:
         run: |
           cd desktop/electron
           npx electron-builder --linux AppImage deb --x64 --publish never
+          test -s ../../release-linux/latest-linux.yml
           ls -lh ../../release-linux
       - name: Record package digest
         run: |
           cd release-linux
-          sha256sum *.AppImage *.deb > SHA256SUMS
+          sha256sum *.AppImage *.deb latest-linux.yml > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: pdao-wallet-linux-0.1.2-beta
+          name: pdao-wallet-linux-${{ steps.version.outputs.version }}
           path: |
             release-linux/*.AppImage
             release-linux/*.deb
+            release-linux/latest-linux.yml
             release-linux/SHA256SUMS
           retention-days: 7
           if-no-files-found: error
 
   publish-beta:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/linux-desktop-candidate'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.release_confirmation == 'PUBLISH_BETA'
     needs: build-linux
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@v4
         with:
-          name: pdao-wallet-linux-0.1.2-beta
+          name: pdao-wallet-linux-${{ needs.build-linux.outputs.version }}
           path: release-linux
-      - name: Verify checksums and publish immutable beta
+      - name: Sign exact-source Linux packages
+        env:
+          PDAO_LINUX_UPDATE_SIGNING_KEY: ${{ secrets.PDAO_LINUX_UPDATE_SIGNING_KEY }}
+        run: |
+          node desktop/electron/sign-linux-updates.cjs release-linux/*.AppImage release-linux/*.deb
+      - name: Verify checksums and publish signed beta
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
           cd release-linux
+          VERSION='${{ needs.build-linux.outputs.version }}'
+          TAG="v${VERSION}"
+          sha256sum *.AppImage *.deb *.sig.json latest-linux.yml > SHA256SUMS
           sha256sum -c SHA256SUMS
-          TAG="v0.1.2-linux-beta-${RELEASE_SHA:0:12}"
-          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --title "PDAO Wallet Linux 0.1.2 Beta" --notes "HTTPS desktop shell. Build checks passed; desktop Mainnet E2E and package signing are not yet verified. Verify SHA256SUMS before installation." *.AppImage *.deb SHA256SUMS
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --title "PDAO Wallet Linux ${VERSION} Beta" --notes "Signed Linux beta. AppImage updates require explicit user approval and a valid Ed25519 signature. Debian packages must be updated through the system package manager. This beta has not completed owner device QA; verify SHA256SUMS before installation." *.AppImage *.deb *.sig.json latest-linux.yml SHA256SUMS
