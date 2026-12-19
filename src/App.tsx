@@ -1017,6 +1017,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <span className="pdao-entry-download-eyebrow">$PDAO · BUILT FOR REAL USE</span>
           <h2 id="pdao-entry-utility-title">PDAO powers a payment option built into the wallet.</h2>
           <p>Put PDAO to work in a core wallet feature: pay a Solana address directly. Before approval, review the recipient, payment amount, disclosed 10% platform fee, total and estimated SOL network cost together.</p>
+          <p className="pdao-entry-commercial-note">PDAO is more than a token shown in a balance: it is a selectable asset in a real payment flow. That gives it a clear role in the wallet’s product experience, while every payment stays under the user’s control.</p>
           <div className="pdao-entry-utility-points" aria-label="PDAO payment benefits">
             <span>Use PDAO in Payments</span><span>Fee shown upfront</span><span>You approve</span>
           </div>
