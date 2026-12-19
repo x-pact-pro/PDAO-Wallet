@@ -17,6 +17,7 @@ import {
   type DirectSolanaPending,
 } from './lib/directSolanaPaymentFlow'
 import { directSolanaPaymentMessage } from './lib/directSolanaPaymentMessage'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 
 type Payer = { id: string; label: string; address: string; local?: WalletRecord; external?: Extract<ConnectedExternalWallet, { chain: 'solana' }> }
 const short = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)}`
@@ -50,39 +51,18 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
-  const [localWalletUnlocked, setLocalWalletUnlocked] = useState(false)
   const [copied, setCopied] = useState(false)
   const [expiredPaymentChecked, setExpiredPaymentChecked] = useState(false)
   const [rail, setRail] = useState<'solana' | 'evm'>('solana')
   const operation = useRef(false)
   const payer = payers.find(row => row.id === payerId) ?? (payers.length === 1 ? payers[0] : undefined)
+  const localWalletUnlocked = useWalletSessionUnlocked(payer?.local?.id)
   const pending = observation?.pending
   const currentReview = review && review.input.payer === payer?.address && review.input.merchant === merchant.trim() &&
     review.input.amount === amount.trim() && review.input.asset === asset ? review : null
 
   useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
-  useEffect(() => {
-    if (!payer?.local) {
-      setLocalWalletUnlocked(false)
-      return
-    }
-    let active = true
-    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
-      if (active) setLocalWalletUnlocked(isWalletSessionUnlocked(payer.local!.id))
-    })
-    const sessionChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
-      if (detail?.walletId === payer.local!.id && typeof detail.unlocked === 'boolean') setLocalWalletUnlocked(detail.unlocked)
-    }
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    window.addEventListener('pdao-wallet-session-state', sessionChanged)
-    return () => {
-      active = false
-      window.clearInterval(timer)
-      window.removeEventListener('pdao-wallet-session-state', sessionChanged)
-    }
-  }, [payer?.local?.id])
+  useEffect(() => { if (localWalletUnlocked) setPassphrase('') }, [localWalletUnlocked])
   useEffect(() => {
     const sync = () => {
       try {
@@ -106,7 +86,6 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     setError('')
     try { await task() }
     catch (reason) {
-      if (reason instanceof Error && (reason.message.includes('Unlock this wallet once') || reason.message.includes('passphrase did not unlock'))) setLocalWalletUnlocked(false)
       try {
         const saved = readDirectSolanaPending(window.localStorage)
         if (saved) {
@@ -173,7 +152,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   function submit() {
     if (!currentReview || !payer) return
     const savedReview = currentReview, savedPayer = payer
-    const signingPassphrase = passphrase
+    const enteredPassphrase = passphrase
     void run(async () => {
       if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
@@ -197,7 +176,9 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
               }
             } else {
               // Keep local vault, lock, and passphrase errors intact for recovery guidance.
-              encoded = await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+              const vault = await import('./lib/walletVault')
+              const signingPassphrase = vault.isWalletSessionUnlocked(savedPayer.local!.id) ? undefined : enteredPassphrase || undefined
+              encoded = await vault.signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase, prepared, savedPayer.address)
             }
             return base64Bytes(encoded)
           },
@@ -208,7 +189,6 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
         })
         setReview(null)
         setPassphrase('')
-        setLocalWalletUnlocked(Boolean(savedPayer.local))
       })
     })
   }

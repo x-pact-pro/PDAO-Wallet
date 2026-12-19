@@ -7,6 +7,7 @@ import { createJobPrivatePayClient, ExpiredPrivateJobQuote, jobInputHash, loadPr
   type JobObservation, type JobPurchase, type JobReview, type JobService, type PrivatePayJobResultProof } from './lib/exchangeJobPrivatePay'
 import { assertFresh, canonical, formatUsdc, PRIVATEPAY_ORIGIN, signPayment, type PaymentProof } from './lib/privatepay'
 import type { WalletRecord } from './lib/walletVault'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 
 type Props = { service: JobService; inputText: string; inputError?: string; accountScope: string; payer: string; signerId?: string;
   connectedWallets: readonly ConnectedExternalWallet[]; onOpenWallets: () => void }
@@ -48,6 +49,7 @@ function PurchasedResult({ job, receiptId, local, external, current }: {
   job: JobPurchase; receiptId: string; local?: WalletRecord; external?: ExternalPayer; current: (expected: JobPurchase) => JobPurchase
 }) {
   const [passphrase, setPassphrase] = useState('')
+  const localWalletUnlocked = useWalletSessionUnlocked(local?.id)
   const [read, setRead] = useState<ResultRead>()
   const pending = useRef<AbortController | null>(null)
 
@@ -61,7 +63,8 @@ function PurchasedResult({ job, receiptId, local, external, current }: {
     setPassphrase(''); setRead(undefined)
   }
   async function readResult() {
-    if (pending.current || (local && !passphrase)) return
+    if (pending.current || (local && !localWalletUnlocked && !passphrase)) return
+    const signingPassphrase = localWalletUnlocked ? undefined : passphrase || undefined
     const controller = new AbortController()
     pending.current = controller; setRead({ status: 'reading' }); setPassphrase('')
     function checkOwner(signal: AbortSignal) {
@@ -81,7 +84,7 @@ function PurchasedResult({ job, receiptId, local, external, current }: {
       if (local) {
         const vault = await import('./lib/walletVault')
         checkOwner(signal)
-        signature = await vault.signPrivatePayJobResult(local, passphrase, proof, signal)
+        signature = await vault.signPrivatePayJobResult(local, signingPassphrase, proof, signal)
       } else if (external) {
         signature = await signExternalPrivatePayJobResult(external, proof)
       } else {
@@ -104,9 +107,10 @@ function PurchasedResult({ job, receiptId, local, external, current }: {
 
   return <section aria-label="Purchased service result">
     <p>The original payer signs a message to read the result of this job.</p>
-    {local && <label>Unlock result payer<input type="password" autoComplete="off" value={passphrase}
+    {local && !localWalletUnlocked && <label>Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase}
       disabled={read?.status === 'reading'} onChange={event => setPassphrase(event.target.value)} /></label>}
-    <button type="button" className="button-secondary" disabled={read?.status === 'reading' || Boolean(local && !passphrase)}
+    {local && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Reading the result requires a read-only signature.</p>}
+    <button type="button" className="button-secondary" disabled={read?.status === 'reading' || Boolean(local && !localWalletUnlocked && !passphrase)}
       onClick={() => void readResult()}>Read purchased service result</button>
     {read?.status === 'reading' && <p role="status">Reading the purchased service result…</p>}
     {read?.status === 'error' && <p role="alert">{read.message}</p>}
@@ -142,6 +146,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
   const oneSigner = external.length + local.length === 1
   const selectedExternal = oneSigner ? external[0] : undefined
   const selectedLocal = oneSigner ? local[0] : undefined
+  const localWalletUnlocked = useWalletSessionUnlocked(selectedLocal?.id)
   const originalPayer = payer && job?.payer === payer
 
   useLayoutEffect(() => {
@@ -244,6 +249,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
   }
   function sign() {
     if (!job || !review || !reviewedPricing || !originalPayer || !oneSigner || !matchesOriginalInput) return
+    const signingPassphrase = localWalletUnlocked ? undefined : passphrase || undefined
     void run(async signal => {
       const latest = current(job)
       if (latest.submitted || latest.recovery || latest.quote?.hash !== review.hash || (await observe(latest, signal)).status !== 'awaiting_payment') throw new Error('Check this job before signing.')
@@ -252,7 +258,7 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
           signal.throwIfAborted()
           if (selectedLocal) {
             const vault = await import('./lib/walletVault'); signal.throwIfAborted()
-            return vault.signPreparedSolanaTransaction(selectedLocal, passphrase, prepared, payer)
+            return vault.signPreparedSolanaTransaction(selectedLocal, signingPassphrase, prepared, payer)
           }
           if (!selectedExternal) throw new Error('Select the original signing wallet.')
           return signWithExternalSolanaWallet(selectedExternal, prepared)
@@ -343,8 +349,9 @@ export default function ExchangeJobPrivatePay({ service, inputText, inputError, 
         {!matchesOriginalInput ? <p>Restore the original service input to review and sign this job.</p> :
           !originalPayer || !oneSigner ? <p>Select the original signing wallet to review this job. <button type="button" className="text-action" onClick={onOpenWallets}>Open signing wallets</button></p> :
           !reviewedPricing ? <button type="button" className="button-secondary" disabled={busy} onClick={prepare}>Review original job challenge</button> : !proof && <>
-            {selectedLocal && <label>Unlock job payer<input type="password" autoComplete="off" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
-            <button type="button" className="button-secondary" disabled={busy || Boolean(selectedLocal && !passphrase)} onClick={sign}>Sign reviewed job payment</button></>}
+            {selectedLocal && !localWalletUnlocked && <label>Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
+            {selectedLocal && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review the amount and fees, then sign the payment.</p>}
+            <button type="button" className="button-secondary" disabled={busy || Boolean(selectedLocal && !localWalletUnlocked && !passphrase)} onClick={sign}>Sign reviewed job payment</button></>}
       </>}
       {proof && review && reviewedPricing && originalPayer && awaiting && !verifiedReceipt && (!job.submitted || knownPending) && <>
         <button type="button" className="button-primary" disabled={busy} onClick={confirm}>{knownPending ? 'Continue with original signed proof' : `Confirm ${formatUsdc(review.attempt.intent.amount)} USDC for this job`}</button>

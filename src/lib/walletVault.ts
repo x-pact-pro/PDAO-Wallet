@@ -8,6 +8,7 @@ import { safeJsonParse, safeJsonStringify } from '@walletconnect/safe-json'
 import { checkRecoveryPhrase, toEthersMnemonic } from './mnemonic.ts'
 import { privatePayJobResultMessage, privatePayStatusMessage, type PrivatePayJobResultProof, type PrivatePayStatusProof } from './privatepayClient.ts'
 import { privatePayBalanceMessage, type BalanceChallenge } from './privatePayBalance.ts'
+import { WALLET_SESSION_STATE_EVENT } from './walletSessionState.ts'
 
 const databaseName = 'pdao-wallet-vault-v1'
 const storeName = 'wallets'
@@ -17,10 +18,8 @@ const decoder = new TextDecoder()
 const WALLET_UNLOCK_IDLE_MS = 5 * 60_000
 const unlockedWalletKeys = new Map<string, { key: CryptoKey; lastUsedAt: number }>()
 let walletSessionListenersInstalled = false
-export const WALLET_SESSION_STATE_EVENT = 'pdao-wallet-session-state'
-
 function announceWalletSessionState(walletId: string, unlocked: boolean) {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(WALLET_SESSION_STATE_EVENT, { detail: { walletId, unlocked } }))
   }
 }
@@ -110,14 +109,17 @@ function installWalletSessionListeners() {
   const touch = () => {
     const now = Date.now()
     for (const [id, session] of unlockedWalletKeys) {
-      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) unlockedWalletKeys.delete(id)
+      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
+        unlockedWalletKeys.delete(id)
+        announceWalletSessionState(id, false)
+      }
       else session.lastUsedAt = now
     }
   }
   window.addEventListener('pointerdown', touch, { passive: true })
   window.addEventListener('keydown', touch)
   window.addEventListener('touchstart', touch, { passive: true })
-  window.addEventListener('pagehide', () => unlockedWalletKeys.clear())
+  window.addEventListener('pagehide', () => lockWalletSession())
   window.setInterval(() => {
     const now = Date.now()
     for (const [id, session] of unlockedWalletKeys) {
@@ -196,6 +198,7 @@ export function isWalletSessionUnlocked(id: string) {
   if (!session) return false
   if (Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
     unlockedWalletKeys.delete(id)
+    announceWalletSessionState(id, false)
     return false
   }
   return true
@@ -426,6 +429,7 @@ async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string
   if (passphrase) {
     installWalletSessionListeners()
     unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
+    announceWalletSessionState(record.id, true)
   }
   if ('phrase' in payload) {
     const seed = await mnemonicToSeed(payload.phrase, payload.mnemonicPassphrase ?? '')
@@ -529,15 +533,15 @@ export async function signSolanaMessage(
   } finally { seed.fill(0) }
 }
 
-export async function signPrivatePayStatus(record: WalletRecord, passphrase: string, proof: PrivatePayStatusProof, signal: AbortSignal): Promise<Uint8Array> {
+export async function signPrivatePayStatus(record: WalletRecord, passphrase: string | undefined, proof: PrivatePayStatusProof, signal: AbortSignal): Promise<Uint8Array> {
   return signPayerReadMessage(record, passphrase, proof.payer, privatePayStatusMessage(proof), signal)
 }
 
-export function signPrivatePayJobResult(record: WalletRecord, passphrase: string, proof: PrivatePayJobResultProof, signal: AbortSignal) {
+export function signPrivatePayJobResult(record: WalletRecord, passphrase: string | undefined, proof: PrivatePayJobResultProof, signal: AbortSignal) {
   return signPayerReadMessage(record, passphrase, proof.payer, privatePayJobResultMessage(proof), signal)
 }
 
-async function signPayerReadMessage(record: WalletRecord, passphrase: string, payer: string, message: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
+async function signPayerReadMessage(record: WalletRecord, passphrase: string | undefined, payer: string, message: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
   if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
   if (record.solanaAddress !== payer) throw new Error('Select the original payer to read this purchase.')
   signal.throwIfAborted()
@@ -549,7 +553,7 @@ async function signPayerReadMessage(record: WalletRecord, passphrase: string, pa
   } finally { seed.fill(0) }
 }
 
-export async function signPrivatePayBalanceChallenge(record: WalletRecord, passphrase: string, proof: BalanceChallenge, signal: AbortSignal) {
+export async function signPrivatePayBalanceChallenge(record: WalletRecord, passphrase: string | undefined, proof: BalanceChallenge, signal: AbortSignal) {
   if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
   signal.throwIfAborted()
   privatePayBalanceMessage(proof, record.solanaAddress)

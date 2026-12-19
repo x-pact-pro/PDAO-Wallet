@@ -13,6 +13,7 @@ import {
 } from './lib/exchangePurchase'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import type { WalletRecord } from './lib/walletVault'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 import { exchangeRequestUserMessage } from './lib/operationUserMessage'
 import { solanaFeeLabel } from './lib/solanaFeeLabel'
 
@@ -87,6 +88,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
   const external = connectedWallets.filter(canSign)
   const selectedExternal = external.find(wallet => `external:${wallet.id}` === payerId)
   const selectedLocal = local.find(wallet => `vault:${wallet.id}` === payerId)
+  const localWalletUnlocked = useWalletSessionUnlocked(selectedLocal?.id)
   const payer = selectedExternal?.address ?? selectedLocal?.solanaAddress
   const pendingSameService = purchases.find(item => item.serviceId === service?.id && pendingPurchase(item, observations[item.jobId]))
   const directRecovery = createPending || Boolean(pendingSameService)
@@ -254,6 +256,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
 
   function approve() {
     if (!purchase || purchase.payment || !review || review.payer !== payer) return
+    const signingPassphrase = localWalletUnlocked ? undefined : passphrase || undefined
     void run('approve', async signal => withExchangePaymentLock(purchase.jobId, async () => {
       const latest = readExchangePurchases(window.localStorage, accountScope).find(item => item.jobId === purchase.jobId)
       if (!latest || latest.payment) throw new Error('Check the original job before trying another payment.')
@@ -271,7 +274,7 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         const record = (await vault.listWallets()).find(item => item.id === selectedLocal.id && item.solanaAddress === payer)
         signal.throwIfAborted()
         if (!record) throw new Error('The selected local wallet changed.')
-        signed = await vault.signPreparedSolanaTransaction(record, passphrase, review.prepared, review.payer)
+        signed = await vault.signPreparedSolanaTransaction(record, signingPassphrase, review.prepared, review.payer)
       } else {
         const connected = currentWallets.current.filter(canSign).find(wallet =>
           selectedExternal && wallet.id === selectedExternal.id && wallet.wallet === selectedExternal.wallet && wallet.address === payer)
@@ -440,8 +443,9 @@ export default function ExchangePurchases({ service, inputText, accountScope, co
         {review && <div>
           <p>Network fee <b>{solanaFeeLabel(review.feeLamports)}</b>{review.rentLamports > 0 && <>. A new USDC payment account may need a one-time reserve of up to <b>{solanaFeeLabel(review.rentLamports)}</b>.</>}</p>
           {review.walletAdjusted && <p role="status">Your wallet adjusted this payment. Review the current network fee and confirm again before it is sent.</p>}
-          {selectedLocal && <label>Wallet passphrase<input type="password" autoComplete="off" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
-          <button type="button" className="button-primary" onClick={approve} disabled={!!activity || Boolean(selectedLocal && !passphrase)}>
+          {selectedLocal && !localWalletUnlocked && <label>Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
+          {selectedLocal && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review the amount and network costs, then approve.</p>}
+          <button type="button" className="button-primary" onClick={approve} disabled={!!activity || Boolean(selectedLocal && !localWalletUnlocked && !passphrase)}>
             {review.walletAdjusted ? 'Confirm updated review and approve in wallet' : `Approve and send ${formatUsdc(review.quote.units)} USDC`}
           </button>
           <button type="button" className="text-action" disabled={!!activity} onClick={() => { setReview(undefined); setPassphrase('') }}>Cancel payment review</button>
