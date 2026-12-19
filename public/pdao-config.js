@@ -31,7 +31,9 @@ window.PDAO_CONFIG = Object.freeze({
   walletApi: Object.freeze({
     alchemyEvmTradeRpc: true,
     jupiterTradeRpc: true,
+    jupiterTradeRpcPublic: true,
     jupiterApi: true,
+    jupiterApiPublic: true,
     origin: 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com',
   }),
   publicRpc: Object.freeze({

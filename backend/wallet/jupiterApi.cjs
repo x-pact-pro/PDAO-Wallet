@@ -1,6 +1,7 @@
 'use strict'
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
+const { consumePublicTradeRateLimit } = require('./publicTradeRateLimit.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const JUPITER_KEY = /^jup_[A-Za-z0-9_-]{8,200}$/
@@ -184,21 +185,26 @@ async function lookupTokenMetadata(mints) {
   }
   return result
 }
-async function proxy(event, { issuer, identityIssuer, audience, reply }) {
-  try {
-    principalFromVerifiedAuthorizer(event, {
-      issuer, identityIssuer, audience,
-      publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',').map(id => id.trim()),
-    })
-  } catch (e) {
-    const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
-      ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
-    console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'jupiter', reason }))
-    return reply(e.statusCode === 401 ? 401 : 503, { error: 'jupiter_authorization_required' })
-  }
-
+async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false }) {
   const body = loadBody(event)
   if (!validRequest(body)) return reply(400, { error: 'jupiter_invalid_request' })
+  if (allowAnonymous) {
+    const limit = await consumePublicTradeRateLimit(event)
+    if (limit.state === 'limited') return reply(429, { error: 'jupiter_rate_limited' })
+    if (limit.state !== 'allowed') return reply(503, { error: 'jupiter_public_route_unavailable' })
+  } else {
+    try {
+      principalFromVerifiedAuthorizer(event, {
+        issuer, identityIssuer, audience,
+        publicClientIds: (process.env.BILLING_HUMAN_CLIENT_IDS ?? '').split(',').map(id => id.trim()),
+      })
+    } catch (e) {
+      const reason = typeof e?.diagnosticCode === 'string' && /^auth_[a-z_]+$/.test(e.diagnosticCode)
+        ? e.diagnosticCode : e.statusCode === 401 ? 'authentication_required' : 'auth_configuration_required'
+      console.warn(JSON.stringify({ type: 'PDAO_WALLET_AUTH_DIAGNOSTIC', route: 'jupiter', reason }))
+      return reply(e.statusCode === 401 ? 401 : 503, { error: 'jupiter_authorization_required' })
+    }
+  }
   const tokenRecent = body.action === 'token-recent'
   if (tokenRecent && recentTokensCache?.until > Date.now())
     return reply(200, recentTokensCache.body)

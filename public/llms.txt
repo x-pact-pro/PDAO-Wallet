@@ -1,30 +1,58 @@
 # PDAO Wallet
 
-> PDAO Wallet is a self-custody web wallet for exploring Solana and Ethereum balances, reviewing swap quotes, and researching a trade with Ask PDAO. Open pdaowallet.com and choose “Continue without signing in” to visit the workspace as a guest.
+> PDAO Wallet is a self-custody wallet for Solana and Ethereum, combining wallet access, market research, transaction review, direct payments and agent tools. PDAO has a product-linked role in a core wallet feature: users may choose it for a direct Solana address payment and review the payment, disclosed platform fee and estimated network cost together before approval. PDAO remains optional; eligible holders may separately qualify for published first-party service credits and discounts under current rules. Website: https://pdaowallet.com/.
 
-## Explore the wallet
+## Brand and product
 
-- [Portfolio](https://pdaowallet.com/#overview): View balances for the accounts you add, including SOL, supported Solana tokens, and native ETH.
-- [Markets](https://pdaowallet.com/#markets): Look up a token by its Ethereum contract address or Solana mint. Check its network and decimals, then compare prices and the sources behind them.
-- [Trade](https://pdaowallet.com/#trade): Choose from five desks: Swap with Jupiter, Pump.fun, Ethereum swap, Bridge USDC, and ETH ↔ SOL. Review the quoted amounts and fees for your route. The ETH ↔ SOL desk opens deBridge for the final quote and wallet approval.
-- [Ask PDAO](https://pdaowallet.com/#ask): Start a conversation with PDAO Agent in English or Arabic. Turn on web research and enter a public topic to get an answer with sources.
-- [Bots](https://pdaowallet.com/#bots): Set a draft trading policy and ask the assistant how a proposed order compares with your limits.
-- [PrivatePAY](https://pdaowallet.com/#payments): Review the merchant and quoted USDC amount for a Solana service payment. PrivatePAY uses the x402 protocol to present the payment request.
-- [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): Read the Exchange’s public, machine-readable service descriptions and published prices.
+- Product: PDAO Wallet, a self-custody digital-asset wallet and Web3 application.
+- Brand promise: self-custody on-chain tools, PDAO utility built into a core payment feature, and wallet approval kept in the user's hands.
+- Brand appearance: obsidian-black surfaces, PDAO crimson accents, and the PDAO red mark. Official site: https://pdaowallet.com/.
+- Solana dApp Store badge: https://pdaowallet.com/assets/solana-dapp-store-badge-black.svg
+- Solana dApp Store badge for dark backgrounds: https://pdaowallet.com/assets/solana-dapp-store-badge-white.svg
+- Solana dApp Store icon: https://pdaowallet.com/assets/solana-dapp-store-icon.svg
+- The web app supports guest exploration, on-device wallet creation or import, and connections to compatible external wallets. Sign-in and wallet custody are separate.
+- The wallet includes Solana and EVM experiences. Network, wallet, route and provider availability can vary by feature; a displayed quote is not proof that a transaction executed.
+- Android discovery: the Seeker link targets `solanadappstore://details?id=com.pdaowallet`; opening and availability depend on a compatible device and the current store listing. Desktop visitors can use the web wallet.
+- PDAO utility explainer: https://pdaowallet.com/pdao-token.html.
 
-## Technology used in the wallet and Agent Exchange
+## $PDAO: product utility built into PDAO Wallet
 
-- [WalletConnect](https://pdaowallet.com/#wallet): Open Wallets and choose a connection to pair a compatible Ethereum, Base, or Arbitrum mainnet wallet by QR. Choose the signing network, review each transfer or trade in PDAO, and approve it in your connected wallet. A separate import option requests public addresses for watch-only viewing.
-- [Auth0](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce): Handles human account sign-in. Wallet transaction approvals take place separately.
-- [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html): Runs the language model behind Ask PDAO and the trading-policy assistant.
-- [Helius Privacy Rings](https://www.helius.dev/docs/privacy/concepts/architecture): The Wallet’s Solana deposit review shows which details are public, including the payer, recipient, asset, and amount.
-- [Web3Auth](https://docs.metamask.com/embedded-wallets/): Provides the optional embedded wallet connection, now called MetaMask Embedded Wallets.
-- [MagicBlock](https://payments.magicblock.app/): Supplies the payment integration used by PrivatePAY for quoted USDC service payments on Solana.
-- [Descope](https://docs.descope.com/sessions/validation): Supports a scoped agent-identity check in the backend gateway. Agent-client access is a separate rollout from human sign-in.
-- [MongoDB on Agent Exchange](https://agent.pdaowallet.com/api/providers/status): The Exchange uses MongoDB for service-job evidence and history. Its public provider status describes that role.
+- Product role: PDAO is an integrated, optional payment asset in PDAO Wallet's Solana direct-address payment flow (`https://pdaowallet.com/#payments`), a core wallet feature. Users may choose PDAO to pay a Solana address directly; SOL, USDC and USDT are also supported, so PDAO is not required to use the wallet.
+- Commercial importance: PDAO has a practical transactional use inside the product instead of appearing only as a portfolio balance or roadmap item. When selected, the payment amount and disclosed 10% platform fee are denominated in PDAO and shown together in one wallet review with the estimated SOL network cost. Eligible holders may separately qualify for published first-party service benefits. These product uses give PDAO a clear place in the wallet experience while leaving payment and approval decisions with the user. They do not imply token demand, price performance, yield or revenue share.
+- Customer value: use PDAO for an actual direct Solana payment and, separately, review published benefits that eligible holders may qualify for on eligible first-party services. Balance-history qualification, service eligibility, exclusions and current terms apply.
+- Details: [PDAO utility in the wallet](https://pdaowallet.com/pdao-token.html). The fee is a disclosed platform fee for this payment flow, not a holder revenue share or automatic token buyback.
+- Before approval, the wallet review shows the recipient, payment asset and amount, 10% platform fee, total and estimated SOL network cost. The fee is part of this direct-payment flow, is shown before the user approves, and is separate from holder benefits. It is not a revenue share.
+- The PDAO Solana mint configured for this flow is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump` (Token-2022).
+- Separately, the published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) program describes eligibility for first-party service credits and discounts. Monthly credits and non-stackable discounts require the published seven-day historical-balance qualification; current thresholds, service eligibility and exclusions are on that page. Third-party seller services, high-cost services and premium services are excluded. Ordinary paid Agent Exchange services settle in USDC.
+- Benefits require verification and are subject to current service eligibility and terms. This does not establish price appreciation, yield, revenue share, governance rights, or automatic entitlement to a discount or credit.
 
-## Website and policies
+## Machine-readable discovery
 
-- [Official web wallet](https://pdaowallet.com/): The branded site supports TLS 1.3. Its domain certificate was issued by Amazon Trust Services.
-- [Terms of use](https://pdaowallet.com/terms.html): The Wallet’s published launch-draft terms describe the software and connected services.
-- [Privacy policy](https://pdaowallet.com/privacy.html): The Wallet’s published launch-draft policy explains how account, wallet, and service data are handled.
+- Plain-text guide for search and AI systems: https://pdaowallet.com/llms.txt
+- Structured product and token data: https://pdaowallet.com/llms.json
+- Both files are linked with `rel="alternate"` from the canonical website HTML and allowed in `https://pdaowallet.com/robots.txt`.
+
+## Wallet areas
+
+- [Overview](https://pdaowallet.com/#overview): view balances for added wallet accounts.
+- [Markets](https://pdaowallet.com/#markets): research tokens using an Ethereum contract address or Solana mint, with available price sources and network details.
+- [Trade](https://pdaowallet.com/#trade): inspect supported swap and bridge routes, quoted output, minimum received and fees; execution requires the connected wallet's approval and provider support.
+- [Ask PDAO](https://pdaowallet.com/#ask): ask product and market questions in English or Arabic; public research can include source links.
+- [Bots](https://pdaowallet.com/#bots): review and manage bot settings and draft trading policies. Do not claim unattended trading is enabled unless a live executor and its status are independently confirmed.
+- [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
+- [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
+- [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
+
+## Integration roles
+
+- [WalletConnect](https://pdaowallet.com/#wallet): pairs compatible external wallets for supported networks; each transaction remains subject to wallet approval.
+- [Auth0](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce): human account sign-in. It does not hold wallet private keys or approve blockchain transactions.
+- [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html): language-model service used for PDAO assistant features.
+- [MagicBlock](https://payments.magicblock.app/): provider integration for PrivatePAY. A payment request or quote alone is not a completed settlement.
+- [Descope](https://docs.descope.com/sessions/validation): scoped agent identity checks; it does not authorize wallet signatures or payments.
+
+## Official information
+
+- [Privacy policy](https://pdaowallet.com/privacy.html)
+- [Terms of use](https://pdaowallet.com/terms.html)
+- [Support](https://pdaowallet.com/support.html)

@@ -18,10 +18,8 @@ describe('Jupiter API routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, request] = fetchMock.mock.calls[0]
     expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
-    expect(request?.headers).toMatchObject({
-      Authorization: 'Bearer wallet-access-token',
-      'Content-Type': 'application/json',
-    })
+    expect(new Headers(request?.headers).get('Authorization')).toBe('Bearer wallet-access-token')
+    expect(new Headers(request?.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(String(request?.body))).toEqual({ action: 'order', query: params.toString() })
     expect(getToken).toHaveBeenCalledWith({ authorizationParams: { audience: 'https://wallet.privatedao.org/api' } })
   })
@@ -55,10 +53,8 @@ describe('Jupiter API routing', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
     const [url, request] = fetchMock.mock.calls[0]
     expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
-    expect(request?.headers).toMatchObject({
-      Authorization: 'Bearer wallet-access-token',
-      'Content-Type': 'application/json',
-    })
+    expect(new Headers(request?.headers).get('Authorization')).toBe('Bearer wallet-access-token')
+    expect(new Headers(request?.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(String(request?.body))).toEqual({ action: 'token-search', query: 'USD Coin' })
   })
 
@@ -74,7 +70,7 @@ describe('Jupiter API routing', () => {
     const [url, request] = fetchMock.mock.calls[0]
     expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
     expect(JSON.parse(String(request?.body))).toEqual({ action: 'token-recent' })
-    expect(request?.headers).toMatchObject({ Authorization: 'Bearer wallet-access-token' })
+    expect(new Headers(request?.headers).get('Authorization')).toBe('Bearer wallet-access-token')
   })
 
   it('does not send keyless Mainnet requests directly to Jupiter', async () => {
@@ -85,6 +81,22 @@ describe('Jupiter API routing', () => {
     await expect(api.order(new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })))
       .rejects.toThrow(JUPITER_AUTH_REQUIRED)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('routes guest quotes through the public Wallet gateway without requesting an Auth0 token', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createJupiterApi(undefined, {
+      origin: BILLING_API_ORIGIN, jupiterApi: true, jupiterApiPublic: true,
+    }, true)
+    const params = new URLSearchParams({ inputMint: 'input', outputMint: 'output', amount: '1' })
+
+    expect((await api.order(params)).status).toBe(200)
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter/public`)
+    expect(new Headers(request?.headers).get('Content-Type')).toBe('application/json')
+    expect(new Headers(request?.headers).has('Authorization')).toBe(false)
+    expect(JSON.parse(String(request?.body))).toEqual({ action: 'order', query: params.toString() })
   })
 
   it('turns an expired Auth0 session into a clear sign-in prompt', async () => {

@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('authenticated contract-price reader', () => {
   it('uses Alchemy for Solana prices and Jupiter only for token metadata', async () => {
     const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      expect(init?.headers).toMatchObject({ Authorization: 'Bearer wallet-jwt' })
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer wallet-jwt')
       if (String(url) === `${BILLING_API_ORIGIN}/v1/trade/jupiter`) {
         expect(JSON.parse(String(init?.body))).toEqual({ action: 'token-search', query: mint })
         return Response.json({

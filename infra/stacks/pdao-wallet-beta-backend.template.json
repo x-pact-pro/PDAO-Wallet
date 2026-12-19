@@ -96,6 +96,12 @@
         }
       ]
     },
+    "HasPublicJupiterTrade": {
+      "Fn::Or": [
+        { "Condition": "HasJupiterTradeRpc" },
+        { "Condition": "HasJupiterApi" }
+      ]
+    },
     "HasLifiApi": {
       "Fn::Not": [
         {
@@ -168,6 +174,29 @@
             "Key": "Environment",
             "Value": "beta"
           }
+        ]
+      }
+    },
+    "JupiterPublicRateLimitTable": {
+      "Condition": "HasPublicJupiterTrade",
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "pdao-wallet-beta-public-trade-limits",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          { "AttributeName": "pk", "AttributeType": "S" }
+        ],
+        "KeySchema": [
+          { "AttributeName": "pk", "KeyType": "HASH" }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        },
+        "SSESpecification": { "SSEEnabled": true },
+        "Tags": [
+          { "Key": "Project", "Value": "PDAO-Wallet" },
+          { "Key": "Environment", "Value": "beta" }
         ]
       }
     },
@@ -287,6 +316,25 @@
           },
           {
             "Fn::If": [
+              "HasPublicJupiterTrade",
+              {
+                "PolicyName": "PDAOJupiterPublicTradeRateLimit",
+                "PolicyDocument": {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "dynamodb:UpdateItem",
+                      "Resource": { "Fn::GetAtt": ["JupiterPublicRateLimitTable", "Arn"] }
+                    }
+                  ]
+                }
+              },
+              { "Ref": "AWS::NoValue" }
+            ]
+          },
+          {
+            "Fn::If": [
               "HasLifiApi",
               {
                 "PolicyName": "PDAOLifiApiRead",
@@ -388,6 +436,13 @@
           "Variables": {
             "TABLE_NAME": {
               "Ref": "WalletTable"
+            },
+            "JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME": {
+              "Fn::If": [
+                "HasPublicJupiterTrade",
+                { "Ref": "JupiterPublicRateLimitTable" },
+                { "Ref": "AWS::NoValue" }
+              ]
             },
             "AUTH_ISSUER": {
               "Ref": "Auth0Issuer"
@@ -599,6 +654,18 @@
         "AuthorizationScopes": []
       }
     },
+    "PostJupiterTradeRpcPublicRoute": {
+      "Condition": "HasJupiterTradeRpc",
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "WalletHttpApi" },
+        "RouteKey": "POST /v1/trade/solana-rpc/public",
+        "Target": {
+          "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]]
+        },
+        "AuthorizationType": "NONE"
+      }
+    },
     "PostEvmTradeRpcRoute": {
       "Condition": "HasJupiterTradeRpc",
       "Type": "AWS::ApiGatewayV2::Route",
@@ -649,6 +716,18 @@
           "Ref": "WalletJwtAuthorizerId"
         },
         "AuthorizationScopes": []
+      }
+    },
+    "PostJupiterApiPublicRoute": {
+      "Condition": "HasJupiterApi",
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "WalletHttpApi" },
+        "RouteKey": "POST /v1/trade/jupiter/public",
+        "Target": {
+          "Fn::Join": ["", ["integrations/", { "Ref": "WalletIntegration" }]]
+        },
+        "AuthorizationType": "NONE"
       }
     },
     "GetMarketNetworksRoute": {

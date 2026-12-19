@@ -22,30 +22,36 @@ const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/jupiter-
 const issuer = 'https://wallet-auth.example/', arn = 'arn:aws:secretsmanager:us-east-1:000000000000:secret:privatedao/wallet/test-ABC123'
 const keys = { ALCHEMY_API_KEY: 'fixture-only-alchemy-key' }
 const path = '/v1/trade/solana-rpc'
+const publicPath = '/v1/trade/solana-rpc/public'
 const config = { origin: BILLING_API_ORIGIN, jupiterTradeRpc: true }
+const publicConfig = { ...config, jupiterTradeRpcPublic: true }
 const human = { iss: issuer, aud: BILLING_API_AUDIENCE, sub: 'auth0|test', azp: 'wallet-client', exp: Math.floor(Date.now() / 1000) + 1000 }
 const envelope = (method, params = []) => ({ jsonrpc: '2.0', id: '1', method, params })
-const event = (body, claims = human) => ({ rawPath: path, requestContext: { http: { method: 'POST' }, authorizer: { jwt: { claims } } }, body: JSON.stringify(body) })
+const event = (body, claims = human, route = path, sourceIp = '198.51.100.10') => ({
+  rawPath: route, requestContext: { http: { method: 'POST', sourceIp }, authorizer: { jwt: { claims } } }, body: JSON.stringify(body),
+})
 const ok = (id, result) => Response.json({ jsonrpc: '2.0', id, result })
 const genesis = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 const bankError = { InstructionError: [3, { Custom: 6001 }] }
 const simConfig = { commitment: 'confirmed', encoding: 'base64', sigVerify: false, innerInstructions: true }
-function packaged(upstream = vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)), overrides = {}) {
+function packaged(upstream = vi.fn(async (_url, init) => ok(JSON.parse(init.body).id, genesis)), overrides = {}, rateLimit = vi.fn(async () => {})) {
   const secret = vi.fn(async () => ({ SecretString: JSON.stringify(keys) }))
   const logs = vi.fn(), exports = {}
   class Command { constructor(input) { this.input = input } }
   class SecretsManagerClient { send(command) { return secret(command.input) } }
+  class DynamoDBClient { send(command) { return rateLimit(command.input) } }
   runInNewContext(source, {
     exports, Buffer, URL, AbortSignal, fetch: upstream, console: { info: logs, error: logs, warn: logs },
-    process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: BILLING_API_AUDIENCE, BILLING_HUMAN_CLIENT_IDS: 'wallet-client', JUPITER_TRADE_RPC_SECRET_ARN: arn, ...overrides } },
+    process: { env: { AUTH_ISSUER: issuer, AUTH_AUDIENCE: BILLING_API_AUDIENCE, BILLING_HUMAN_CLIENT_IDS: 'wallet-client',
+      JUPITER_TRADE_RPC_SECRET_ARN: arn, JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME: 'pdao-wallet-beta-public-trade-limits', ...overrides } },
     require(name) {
       if (name === '@aws-sdk/client-secrets-manager') return { SecretsManagerClient, GetSecretValueCommand: Command }
-      if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient: class {} }
+      if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, UpdateItemCommand: Command }
       if (name === 'node:crypto') return nodeRequire(name)
       throw Error('Unexpected dependency')
     },
   })
-  return { call: exports.handler, upstream, secret, logs }
+  return { call: exports.handler, upstream, secret, logs, rateLimit }
 }
 function browser(gateway) {
   const getToken = vi.fn(async () => 'fixture-wallet-jwt')
@@ -59,6 +65,17 @@ function browser(gateway) {
   vi.stubGlobal('fetch', http)
   return { client: createJupiterTradeRpc(getToken, config), getToken, http }
 }
+function publicBrowser(gateway) {
+  const http = vi.fn(async (url, init) => {
+    expect(url).toBe(BILLING_API_ORIGIN + publicPath)
+    expect(init.headers.has('Authorization')).toBe(false)
+    expect(init).toMatchObject({ redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' })
+    const result = await gateway.call(event(JSON.parse(init.body), null, publicPath))
+    return new Response(result.body, { status: result.statusCode, headers: result.headers })
+  })
+  vi.stubGlobal('fetch', http)
+  return { client: createJupiterTradeRpc(undefined, publicConfig, true, true), http }
+}
 afterEach(() => vi.unstubAllGlobals())
 describe('Wallet Jupiter Trade RPC', () => {
   it('conditionally renders one JWT route with an exact secret binding', () => {
@@ -71,12 +88,48 @@ describe('Wallet Jupiter Trade RPC', () => {
     expect(policy[1].PolicyDocument.Statement).toEqual([{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: { Ref: 'JupiterTradeRpcSecretArn' } }])
     expect(policy[2]).toEqual({ Ref: 'AWS::NoValue' })
   })
+  it('renders a separate public RPC route backed by the IP limiter table', () => {
+    expect(template.Resources.PostJupiterTradeRpcPublicRoute).toMatchObject({
+      Condition: 'HasJupiterTradeRpc',
+      Properties: { RouteKey: `POST ${publicPath}`, AuthorizationType: 'NONE' },
+    })
+    expect(template.Resources.JupiterPublicRateLimitTable.Properties).toMatchObject({
+      BillingMode: 'PAY_PER_REQUEST',
+      TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true },
+    })
+    const policy = template.Resources.WalletApiRole.Properties.Policies.map(p => p['Fn::If'])
+      .find(p => p?.[0] === 'HasPublicJupiterTrade')
+    expect(policy[1].PolicyDocument.Statement).toEqual([{
+      Effect: 'Allow', Action: 'dynamodb:UpdateItem', Resource: { 'Fn::GetAtt': ['JupiterPublicRateLimitTable', 'Arn'] },
+    }])
+  })
   it('requires a verified human Wallet audience and app before reading credentials', async () => {
     const p = packaged()
     for (const claims of [null, { ...human, aud: 'other' }, { ...human, azp: 'foreign' }, { ...human, gty: 'client-credentials' }, { ...human, exp: 0 }]) {
       expect((await p.call(event(envelope('getGenesisHash'), claims))).statusCode).toBe(401)
     }
     expect(p.secret).not.toHaveBeenCalled(); expect(p.upstream).not.toHaveBeenCalled()
+  })
+  it('allows guests to read and submit only a locally signed transaction through the rate-limited Alchemy gateway', async () => {
+    const rateLimit = vi.fn(async input => {
+      expect(input.TableName).toBe('pdao-wallet-beta-public-trade-limits')
+      expect(input.Key.pk.S).toMatch(/^PUBLIC_TRADE#\d+#(?:[a-f0-9]{64})$/)
+      expect(input.Key.pk.S).not.toContain('198.51.100.10')
+    })
+    const p = packaged(vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body)
+      return ok(request.id, request.method === 'getGenesisHash' ? genesis : '5'.repeat(64))
+    }), {}, rateLimit)
+    const ui = publicBrowser(p)
+    expect(await ui.client.request('getGenesisHash', [])).toBe(genesis)
+    const signed = Buffer.concat([Buffer.from([1]), Buffer.alloc(64, 1), Buffer.from([0x81, 1, 0, 0])]).toString('base64')
+    expect(await ui.client.request('sendTransaction', [signed, {
+      encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0,
+    }])).toBe('5'.repeat(64))
+    expect(ui.http).toHaveBeenCalledTimes(2)
+    expect(p.rateLimit).toHaveBeenCalledTimes(2)
+    expect(p.secret).toHaveBeenCalledOnce()
+    expect(p.upstream.mock.calls.every(([url]) => url === `https://solana-mainnet.g.alchemy.com/v2/${keys.ALCHEMY_API_KEY}`)).toBe(true)
   })
   it('rejects writes, batches, unsupported parameters, and signed packets before I/O', async () => {
     const p = packaged(), encoded = fixture.order.transaction

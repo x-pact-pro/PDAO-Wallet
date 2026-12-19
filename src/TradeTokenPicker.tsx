@@ -27,7 +27,7 @@ function shortAddress(address: string) {
 }
 
 export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, onClose, title = 'Select token' }: TradeTokenPickerProps) {
-  const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0()
+  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const clipboardEdit = useRef(false)
@@ -46,11 +46,9 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
   const current = remote?.key === key ? remote : undefined
   const rows = pickerTokens(scope, query, favorites, current?.rows ?? [], favoritesOnly)
   const canSearch = tokens === undefined && !favoritesOnly && !localInput && Boolean(tokenNameQuery(query)) &&
-    !pastedTradeToken(query) && visibleChains.includes('solana') && restrictByChain?.solana === undefined && isAuthenticated
+    !pastedTradeToken(query) && visibleChains.includes('solana') && restrictByChain?.solana === undefined
   const canLoadRecent = tokens === undefined && !favoritesOnly && !localInput && !query.trim() &&
-    visibleChains.includes('solana') && restrictByChain?.solana === undefined && isAuthenticated
-  const needsDiscoveryLogin = !isAuthenticated && tokens === undefined && !favoritesOnly &&
-    visibleChains.includes('solana') && (tokenNameQuery(query) || !query.trim())
+    visibleChains.includes('solana') && restrictByChain?.solana === undefined
 
   useLayoutEffect(() => {
     const node = dialog.current
@@ -76,8 +74,10 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
     controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true })
     try {
       const matches = query.trim()
-        ? await searchTradeTokens(query, scope, controller.signal, options => getAccessTokenSilently(options))
-        : await recentTradeTokens(scope, controller.signal, options => getAccessTokenSilently(options))
+        ? await searchTradeTokens(query, scope, controller.signal,
+          isAuthenticated ? options => getAccessTokenSilently(options) : undefined, !isAuthenticated)
+        : await recentTradeTokens(scope, controller.signal,
+          isAuthenticated ? options => getAccessTokenSilently(options) : undefined, !isAuthenticated)
       if (!controller.signal.aborted) setRemote({ key, state: 'done', rows: matches })
     } catch {
       if (!controller.signal.aborted) setRemote({ key, state: 'error', rows: [] })
@@ -180,13 +180,9 @@ export function TradeTokenPicker({ chains, tokens, restrictByChain, onSelect, on
           {canSearch && (!current || current.state === 'loading') ? 'Looking for tokens…' :
             canLoadRecent && (!current || current.state === 'loading') ? 'Loading recently added tokens…' :
             current?.state === 'error' ? 'Could not load tokens. Try again.' :
-            needsDiscoveryLogin
-              ? 'Sign in to find tokens, or paste an address.' :
             !rows.length ? (favoritesOnly && !query ? 'No favorite tokens on this network.' : 'No matching tokens.') : null}
         </div>
-        {needsDiscoveryLogin
-          ? <button className="trade-picker-public" type="button" onClick={() => void loginWithRedirect()}>Sign in</button>
-          : (canSearch || canLoadRecent) && current?.state === 'error' && <button className="trade-picker-public" type="button"
+        {(canSearch || canLoadRecent) && current?.state === 'error' && <button className="trade-picker-public" type="button"
             onClick={() => setRetry(previous => previous + 1)}>Try again</button>}
       </div>
     </div>

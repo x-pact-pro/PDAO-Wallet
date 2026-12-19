@@ -17,7 +17,7 @@ const image = 'https://static.jup.ag/token.png'
 const signal = new AbortController().signal
 afterEach(() => vi.unstubAllGlobals())
 beforeEach(() => vi.stubGlobal('window', { PDAO_CONFIG: { walletApi: {
-  origin: BILLING_API_ORIGIN, jupiterApi: true,
+  origin: BILLING_API_ORIGIN, jupiterApi: true, jupiterApiPublic: true,
 } } }))
 
 describe('picker address policy', () => {
@@ -118,8 +118,18 @@ describe('authenticated Jupiter token name search', () => {
     expect(fetcher).toHaveBeenCalledOnce()
     expect(fetcher.mock.calls[0][0]).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter`)
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ action: 'token-search', query: 'Match' })
-    expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer wallet-jwt' })
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer wallet-jwt')
     expect(getToken).toHaveBeenCalledOnce()
+  })
+  it('allows guest token search through the public Wallet route', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ provider: 'jupiter', tokens: [
+      { address: pumpMint, name: pump.name, symbol: pump.symbol, decimals: 6 },
+    ] }))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(searchTradeTokens('Match', mixed, signal, undefined, true)).resolves.toEqual([pump])
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(fetcher.mock.calls[0][0]).toBe(`${BILLING_API_ORIGIN}/v1/trade/jupiter/public`)
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)
   })
   it('loads recent Solana launches and preserves Jupiter verification and risk labels', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({

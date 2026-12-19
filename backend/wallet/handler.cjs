@@ -69,6 +69,10 @@ exports.handler = async event => {
       const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
       return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
     }
+    if (method === 'POST' && path === '/v1/trade/solana-rpc/public') {
+      const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
+      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true })
+    }
     if (method === 'POST' && path === '/v1/trade/evm-rpc') {
       const { evmTradeRpc } = require('./evmTradeRpc.cjs')
       return await evmTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
@@ -76,6 +80,10 @@ exports.handler = async event => {
     if (method === 'POST' && path === '/v1/trade/jupiter') {
       const { proxy } = require('./jupiterApi.cjs')
       return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+    }
+    if (method === 'POST' && path === '/v1/trade/jupiter/public') {
+      const { proxy } = require('./jupiterApi.cjs')
+      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true })
     }
     if ((method === 'GET' && path === '/v1/market/networks') ||
         (method === 'POST' && [

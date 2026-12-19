@@ -107,7 +107,7 @@ describe('atomic public Solana merchant payments', () => {
     },
   )
 
-  it('rejects zero, negative, overflow, invalid keys, and recipient collisions', async () => {
+  it('rejects zero, negative, overflow, invalid keys, and the treasury as payer', async () => {
     const payer = key()
     const merchant = key()
     const base = { payer, merchant, principal: 100n, blockhash, asset: { kind: 'sol' } as const }
@@ -116,10 +116,23 @@ describe('atomic public Solana merchant payments', () => {
     }
     await expect(buildDirectSolanaPayment({ ...base, payer: 'bad-address' })).rejects.toThrow('payer address')
     await expect(buildDirectSolanaPayment({ ...base, blockhash: 'bad-blockhash' })).rejects.toThrow('recent blockhash')
-    await expect(buildDirectSolanaPayment({ ...base, merchant: payer })).rejects.toThrow('different from the paying wallet')
+    const selfPayment = await buildDirectSolanaPayment({ ...base, merchant: payer })
+    expect(selfPayment.transaction.instructions).toHaveLength(1)
+    const selfPaymentFee = SystemInstruction.decodeTransfer(selfPayment.transaction.instructions[0]!)
+    expect([selfPaymentFee.toPubkey.toBase58(), selfPaymentFee.lamports]).toEqual([selfPayment.treasury, selfPayment.fee])
     const pdaoMerchant = await buildDirectSolanaPayment({ ...base, merchant: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })
     expect(pdaoMerchant.merchant).toBe(PDAO_SOLANA_DIRECT_PAYMENT_TREASURY)
-    await expect(buildDirectSolanaPayment({ ...base, payer: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })).rejects.toThrow('different from the paying wallet')
+    await expect(buildDirectSolanaPayment({ ...base, payer: PDAO_SOLANA_DIRECT_PAYMENT_TREASURY })).rejects.toThrow('fee wallet cannot be used as the paying wallet')
+  })
+
+  it('charges only the fee when a token payment is addressed to the paying wallet', async () => {
+    const payer = key(), mint = key()
+    const review = await buildDirectSolanaPayment({ payer, merchant: payer, principal: 100n, blockhash,
+      asset: { kind: 'spl', mint, decimals: 6 } })
+    expect(review.transaction.instructions).toHaveLength(1)
+    const fee = review.transaction.instructions[0]!
+    expect(fee.programId.toBase58()).toBe(SOLANA_SPL_TOKEN_PROGRAM)
+    expect(u64le(fee.data)).toBe(review.fee)
   })
 
   it('accepts the exact payer signature and rejects a wallet-altered message', async () => {

@@ -15,12 +15,30 @@ case "${1:-}" in
     analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
     test "$("$analyzer" manifest application-id "$apk")" = "$package"
     permissions="$("$analyzer" manifest permissions "$apk")"
-    for permission in android.permission.RECORD_AUDIO android.permission.MODIFY_AUDIO_SETTINGS; do
+    for permission in android.permission.RECORD_AUDIO android.permission.MODIFY_AUDIO_SETTINGS android.permission.DUMP; do
       if grep -Fxq "$permission" <<<"$permissions"; then
-        echo "APK unexpectedly requests microphone permission $permission" >&2
+        echo "APK unexpectedly requests unnecessary permission $permission" >&2
         exit 1
       fi
     done
+    if ! "$analyzer" manifest print "$apk" | python3 -c '
+import sys
+import xml.etree.ElementTree as ET
+
+android = "{http://schemas.android.com/apk/res/android}"
+root = ET.parse(sys.stdin).getroot()
+for intent in root.findall("./queries/intent"):
+    actions = {node.get(android + "name") for node in intent.findall("action")}
+    data = intent.find("data")
+    if ("android.intent.action.VIEW" in actions and data is not None
+            and data.get(android + "scheme") == "solanadappstore"
+            and data.get(android + "host") == "details"):
+        raise SystemExit(0)
+print("APK is missing the Solana dApp Store package-visibility query", file=sys.stderr)
+raise SystemExit(1)
+'; then
+      exit 1
+    fi
     python3 scripts/android_web_assets.py "$apk" com.pdaowallet "${3:-dist}"
     ;;
   run)

@@ -44,7 +44,7 @@ async function submitOnce(connection: ReceiptConnection, signedTransaction: stri
 }
 
 export async function executeJupiterSwap({
-  order, inspection, connection, storage, assertCurrent, reinspect, sign, onReceipt,
+  order, inspection, connection, storage, assertCurrent, reinspect, beforeSign, sign, onReceipt,
   acknowledgedSignature, withLock = withJupiterExecutionLock,
 }: {
   order: JupiterIntent
@@ -53,6 +53,7 @@ export async function executeJupiterSwap({
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   assertCurrent(): void
   reinspect(transaction: ReturnType<typeof decodeJupiterTransaction>): Promise<InspectedSwap>
+  beforeSign?(): Promise<void> | void
   sign(transaction: PreparedSolanaTransaction): Promise<string>
   onReceipt(receipt: JupiterReceipt): void
   acknowledgedSignature?: string
@@ -85,6 +86,8 @@ export async function executeJupiterSwap({
     })
     if (simulation.value.err !== null)
       throw new Error('The swap did not pass a fresh Solana simulation. PDAO did not request a signature. Refresh the quote and try again.')
+    current()
+    await beforeSign?.()
     current()
     const signed = await sign({ transactionBase64: order.transactionBase64, version: 'v0', requiredSigners: [order.payer] })
     current()

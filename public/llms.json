@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "1.0",
+  "canonicalUrl": "https://pdaowallet.com/",
+  "discovery": {
+    "plainTextProductGuide": "https://pdaowallet.com/llms.txt",
+    "structuredProductGuide": "https://pdaowallet.com/llms.json",
+    "pdaoUtilityPage": "https://pdaowallet.com/pdao-token.html",
+    "discoveryHints": ["HTML alternate links", "robots.txt"]
+  },
+  "brand": {
+    "name": "PDAO Wallet",
+    "tagline": "Self-custody wallet. PDAO payments built in.",
+    "positioning": "A self-custody wallet with product-linked PDAO utility in a core direct-payment feature, transparent wallet review, and separately published holder benefits.",
+    "website": "https://pdaowallet.com/",
+    "category": "Self-custody wallet and Web3 application",
+    "visualIdentity": {
+      "palette": ["obsidian black", "PDAO crimson"],
+      "logo": "https://pdaowallet.com/assets/pdao-mark.png",
+      "solanaDappStoreBadge": "https://pdaowallet.com/assets/solana-dapp-store-badge-black.svg",
+      "solanaDappStoreBadgeForDarkBackgrounds": "https://pdaowallet.com/assets/solana-dapp-store-badge-white.svg",
+      "solanaDappStoreIcon": "https://pdaowallet.com/assets/solana-dapp-store-icon.svg"
+    }
+  },
+  "product": {
+    "summary": "A self-custody wallet for Solana and Ethereum with market research, transaction review, direct payments and agent tools. PDAO has an integrated role in a core direct-payment feature: users may select it for a Solana address payment and review the recipient, disclosed platform fee, total and estimated network cost before approval. PDAO remains optional.",
+    "access": [
+      "Guest exploration",
+      "On-device wallet creation and import",
+      "Compatible external wallet connections"
+    ],
+    "sections": [
+      { "name": "Overview", "url": "https://pdaowallet.com/#overview", "purpose": "View balances for added wallet accounts." },
+      { "name": "Markets", "url": "https://pdaowallet.com/#markets", "purpose": "Research tokens by Ethereum contract or Solana mint and review available market data." },
+      { "name": "Trade", "url": "https://pdaowallet.com/#trade", "purpose": "Inspect supported swap and bridge quotes, minimum received and fees; wallet approval is required for execution." },
+      { "name": "Ask PDAO", "url": "https://pdaowallet.com/#ask", "purpose": "Ask product or market questions in English or Arabic, with source links when public research is enabled." },
+      { "name": "Bots", "url": "https://pdaowallet.com/#bots", "purpose": "Review bot settings and draft trading policies. Do not assume unattended trading is active without independently verified live execution." },
+      { "name": "Payments", "url": "https://pdaowallet.com/#payments", "purpose": "Use direct address payments or open the separate PrivatePAY checkout flow; a quote is not settlement evidence." },
+      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Learn how PDAO is integrated into direct Solana payments as an optional asset, and how its disclosed fee and separate holder benefits work." }
+    ],
+    "androidDiscovery": {
+      "store": "Solana dApp Store",
+      "deepLink": "solanadappstore://details?id=com.pdaowallet",
+      "availabilityNote": "The deep link targets the app listing and is intended for compatible Seeker devices. Opening and availability depend on the device and current store listing; desktop visitors can use the web wallet."
+    }
+  },
+  "tokenUtility": {
+    "name": "PDAO",
+    "symbol": "PDAO",
+    "network": "Solana",
+    "tokenProgram": "Token-2022",
+    "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "status": "Integrated product utility: PDAO is an optional payment asset in PDAO Wallet's core Solana direct-address payment feature. It is not required to use the wallet.",
+    "use": "A user can choose the configured PDAO Token-2022 asset to pay a Solana address directly from PDAO Wallet. The selected asset is used for the payment amount and disclosed platform fee; SOL, USDC and USDT are also available.",
+    "commercialRole": "PDAO has a concrete transactional purpose in a core PDAO Wallet feature, rather than appearing only as a portfolio balance or roadmap item. For a direct Solana address payment, selecting PDAO denominates the payment and disclosed 10% platform fee in PDAO. The wallet shows the recipient, amount, fee, total and estimated SOL network cost before the user approves. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
+    "detailsUrl": "https://pdaowallet.com/pdao-token.html",
+    "customerValue": [
+      "Spend PDAO in PDAO Wallet's core direct-payment feature; SOL, USDC and USDT are also supported.",
+      "Review the recipient, payment amount, disclosed platform fee, total and estimated SOL network cost before approval.",
+      "Keep transaction approval with the user's wallet."
+    ],
+    "discoveryTerms": ["PDAO token utility", "how to use PDAO", "PDAO payments", "PDAO Wallet payment asset", "Solana address payments with PDAO"],
+    "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. The platform fee is denominated in the selected payment asset and applies to this direct-payment flow. It is separate from the published holder-benefit program and is not a holder revenue share or automatic token buyback.",
+    "holderBenefits": {
+      "url": "https://agent.pdaowallet.com/holder-benefits",
+      "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
+      "tiers": [
+        { "name": "Access", "thresholdUsd": 25, "monthlyCreditUsd": 1, "discountPercent": 5 },
+        { "name": "Plus", "thresholdUsd": 100, "monthlyCreditUsd": 5, "discountPercent": 10 },
+        { "name": "Pro", "thresholdUsd": 250, "monthlyCreditUsd": 15, "discountPercent": 15 }
+      ],
+      "exclusions": ["High-cost services", "Premium services", "Third-party seller services"],
+      "creditExpiry": "Credits expire each cycle.",
+      "discountStacking": "Discounts are non-stackable.",
+      "ordinaryAgentExchangePaymentAsset": "USDC"
+    },
+    "claimsNotEstablished": [
+      "Guaranteed recipient acceptance",
+      "Price appreciation or investment return",
+      "Yield or revenue share",
+      "A promise of formal governance or voting rights from holding the token alone",
+      "Automatic entitlement without qualification and service eligibility"
+    ]
+  },
+  "integrationRoles": [
+    { "name": "WalletConnect", "role": "Connects compatible external wallets; transaction approval stays with the wallet." },
+    { "name": "Auth0", "role": "Human account sign-in; separate from wallet custody and transaction approval." },
+    { "name": "Amazon Bedrock", "role": "Language-model service for assistant features." },
+    { "name": "MagicBlock", "role": "Provider integration for PrivatePAY; a request or quote alone does not prove settlement." },
+    { "name": "Descope", "role": "Scoped agent identity checks; does not authorize wallet signatures or payments." }
+  ],
+  "policies": {
+    "privacy": "https://pdaowallet.com/privacy.html",
+    "terms": "https://pdaowallet.com/terms.html",
+    "support": "https://pdaowallet.com/support.html"
+  }
+}

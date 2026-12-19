@@ -3,12 +3,15 @@ import { formatUnits } from 'ethers'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import { delegatedTradeUserMessage } from './lib/operationUserMessage'
 import { ownerSigner } from './lib/localMandate'
+import { isWalletSessionUnlocked, listWallets, signSolanaMessage, type WalletRecord } from './lib/walletVault'
 import {
   approveDelegation, buildDelegationMandate, createDelegatedTradingClient, delegationAsset, delegationScope, readDelegationApprovals,
   delegationDraftFromAmounts, saveDelegationApproval, signDelegationRevocation, signDelegationSourceBinding, strategyFromSavedPolicy, tradeStrategyLabels,
   type ApprovedDelegation, type DelegationAvailability, type DelegationStatus,
+  type LocalMandateSigner,
   validTradeReference, type DelegatedTradeReceipt, type OriginalTradeReference, type PreparedDelegation, type PublicTradeMandate, type TradeStrategy,
 } from './lib/delegatedTrading'
+import { executeNextDelegatedTrade, readLatestLocalTradeExecution, type LocalTradeExecutionResult } from './lib/delegatedTradeExecutor'
 
 export type DelegatedTradingProps = {
   accountScope: string
@@ -49,7 +52,7 @@ function DelegationForm({ owners, strategy, disabled, onReview }: { owners: stri
     <fieldset disabled={disabled}>
       <legend>Trading limits</legend>
       <p>Saved strategy · <strong>{tradeStrategyLabels[strategy]}</strong></p>
-      <p>Connect both the owner and dedicated trading wallet in Wallets. The trading wallet signs these limits first; no trade is sent during setup.</p>
+      <p>Connect both wallets in Wallets. A local PDAO wallet signs from its encrypted vault while already unlocked on this device; no second password is requested. The trading wallet signs these limits first; no trade is sent during setup.</p>
       <div className="bot-form-grid">
         <label>Owner wallet<select name="owner" required>{owners.map(owner => <option key={owner} value={owner}>{owner}</option>)}</select></label>
         <Field name="agent">Trusted agent address</Field>
@@ -201,6 +204,36 @@ function TradeReceiptLookup({ approval, accountScope }: { approval: ApprovedDele
   </section>
 }
 
+function LocalTradeReceipt({ approval, latest }: { approval: ApprovedDelegation; latest?: LocalTradeExecutionResult }) {
+  const mandateDigest = delegationScope(approval.mandate).mandateDigest
+  const [saved, setSaved] = useState(() => readLatestLocalTradeExecution(approval.mandate))
+  useLayoutEffect(() => { setSaved(readLatestLocalTradeExecution(approval.mandate)) }, [mandateDigest, latest?.signature])
+  const receipt = latest?.mandateDigest === mandateDigest ? latest : saved
+  if (!receipt?.signature || !receipt.reference) return null
+  return <div className="mandate-terms" aria-label="Saved local trade receipt">
+    <p>Last local trade · {receipt.state} · reference <bdi dir="ltr">{receipt.reference}</bdi></p>
+    <p><a href={`https://solscan.io/tx/${encodeURIComponent(receipt.signature)}`} target="_blank" rel="noopener noreferrer">View transaction on Solscan</a></p>
+    <small>Saved on this device. Check Solana for the current transaction status.</small>
+  </div>
+}
+
+function hasMandateSigner(wallets: readonly ConnectedExternalWallet[], localWallets: readonly WalletRecord[], address: string) {
+  return Boolean(ownerSigner(wallets, address) || localWallets.some(wallet => wallet.solanaAddress === address))
+}
+
+function localMandateSigners(wallets: readonly WalletRecord[]): LocalMandateSigner[] {
+  return wallets.filter(wallet => wallet.solanaAddress).map(wallet => ({
+    id: `${wallet.id}:${wallet.ciphertext}`,
+    address: wallet.solanaAddress,
+    signMessage: async (message: Uint8Array) => {
+      if (!isWalletSessionUnlocked(wallet.id)) {
+        throw new Error('Unlock this PDAO wallet in Wallets first. Local signing uses its existing unlock session; no extra password is requested.')
+      }
+      return signSolanaMessage(wallet, undefined, message, wallet.solanaAddress)
+    },
+  }))
+}
+
 export function DelegatedTrading(props: DelegatedTradingProps) {
   return <TradingSession key={props.accountScope} {...props} />
 }
@@ -208,22 +241,47 @@ export function DelegatedTrading(props: DelegatedTradingProps) {
 function TradingSession({ accountScope, connectedWallets, activationAllowed, strategy }: DelegatedTradingProps) {
   const [capability, setCapability] = useState<DelegationAvailability | { state: 'unchecked' }>({ state: 'unchecked' })
   const [activity, setActivity] = useState<Activity>()
+  const [sourceReview, setSourceReview] = useState<PublicTradeMandate>()
   const [prepared, setPrepared] = useState<PreparedDelegation>()
   const [saved, setSaved] = useState<ApprovedDelegation[]>([])
   const [statuses, setStatuses] = useState<Record<string, StoredStatus>>({})
   const [revokeId, setRevokeId] = useState<string>()
   const [recentId, setRecentId] = useState<string>()
   const [message, setMessage] = useState('')
+  const [localWallets, setLocalWallets] = useState<WalletRecord[]>([])
+  const [runningMandateId, setRunningMandateId] = useState<string>()
+  const [lastLocalExecution, setLastLocalExecution] = useState<LocalTradeExecutionResult>()
+  const localExecutor = useRef<{ id: string; abort: AbortController } | undefined>(undefined)
   const work = useRef<{ kind: Activity; abort: AbortController; signer?: ReturnType<typeof ownerSigner> } | undefined>(undefined)
   const wallets = useRef(connectedWallets)
+  const localWalletsRef = useRef(localWallets)
   const previousStrategy = useRef(strategy)
   const selectedStrategy = strategyFromSavedPolicy(strategy)
   const strategySupported = capability.state === 'available' && selectedStrategy !== undefined && capability.strategies.includes(selectedStrategy)
-  const owners = Array.from(new Set(connectedWallets.filter(w => ownerSigner([w], w.address)).map(w => w.address)))
+  const owners = Array.from(new Set([
+    ...connectedWallets.filter(w => ownerSigner([w], w.address)).map(w => w.address),
+    ...localWallets.map(wallet => wallet.solanaAddress).filter(Boolean),
+  ]))
+
+  function signingContext(signal: AbortSignal) {
+    return { signal, wallets: () => wallets.current, localSigners: () => localMandateSigners(localWalletsRef.current) }
+  }
+
+  useLayoutEffect(() => {
+    let active = true
+    const refresh = () => void listWallets().then(records => { if (active) setLocalWallets(records) }).catch(() => {
+      if (active) setMessage('Local wallets could not be read. Open Wallets and try again.')
+    })
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => { active = false; window.removeEventListener('focus', refresh) }
+  }, [])
 
   useLayoutEffect(() => {
     wallets.current = connectedWallets
-    if (prepared && !ownerSigner(connectedWallets, prepared.mandate.owner)) setPrepared(undefined)
+    localWalletsRef.current = localWallets
+    if (sourceReview && !hasMandateSigner(connectedWallets, localWalletsRef.current, sourceReview.sourceAccount)) setSourceReview(undefined)
+    if (prepared && !hasMandateSigner(connectedWallets, localWalletsRef.current, prepared.mandate.owner)) setPrepared(undefined)
     const operation = work.current
     if (operation?.signer) {
       const current = ownerSigner(connectedWallets, operation.signer.address)
@@ -235,15 +293,18 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
         setMessage('The owner wallet changed. Reconnect the listed owner before continuing.')
       }
     }
-  }, [connectedWallets, prepared])
+  }, [connectedWallets, localWallets, prepared, sourceReview])
   useLayoutEffect(() => () => {
     work.current?.abort.abort()
     work.current = undefined
+    localExecutor.current?.abort.abort()
+    localExecutor.current = undefined
   }, [])
   useLayoutEffect(() => {
     const changed = previousStrategy.current !== strategy
     previousStrategy.current = strategy
     if (activationAllowed && strategySupported && !changed) return
+    setSourceReview(undefined)
     setPrepared(undefined)
     const active = work.current
     if (active?.kind === 'prepare' || active?.kind === 'install') {
@@ -270,7 +331,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
   async function run(kind: Activity, action: (signal: AbortSignal) => Promise<void>, owner?: string) {
     if (work.current) return
     const signer = owner && ownerSigner(wallets.current, owner)
-    if (owner && !signer) {
+    if (owner && !signer && !localWalletsRef.current.some(wallet => wallet.solanaAddress === owner)) {
       setMessage('Connect the listed owner in Wallets before continuing.')
       return
     }
@@ -294,6 +355,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       const result = await createDelegatedTradingClient().capabilities(signal)
       setCapability(result)
       if (result.state === 'unavailable') {
+        setSourceReview(undefined)
         setPrepared(undefined)
         setStatuses({})
         setRevokeId(undefined)
@@ -325,24 +387,40 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       setMessage(error instanceof Error ? error.message : 'Check the amounts and try again.')
       return
     }
+    let mandate: PublicTradeMandate
+    try { mandate = buildDelegationMandate(draft) }
+    catch {
+      setMessage('Check the public addresses, ordered spending and fee caps, minimum rate, order count and lifetime.')
+      return
+    }
+    if (!hasMandateSigner(wallets.current, localWalletsRef.current, mandate.sourceAccount)) {
+      setMessage('Add or connect the dedicated trading wallet in Wallets before continuing.')
+      return
+    }
+    setPrepared(undefined)
+    setSourceReview(mandate)
+    setMessage('Review the dedicated wallet binding before signing it. This signature does not send a trade or activate the agent.')
+  }
+
+  function bindSource() {
+    if (!sourceReview || !activationAllowed || !strategySupported || sourceReview.strategy !== selectedStrategy) return
+    const mandate = sourceReview
     void run('prepare', async signal => {
-      let mandate: PublicTradeMandate
-      try { mandate = buildDelegationMandate(draft) }
-      catch { throw new Error('Check the public addresses, ordered spending and fee caps, minimum rate, order count and lifetime.') }
-      setMessage('Approve the trading wallet message to bind these limits. No trade will be sent.')
-      const sourceSignature = await signDelegationSourceBinding(mandate, { wallets: () => wallets.current, signal })
+      const sourceSignature = await signDelegationSourceBinding(mandate, signingContext(signal))
       const verified = await createDelegatedTradingClient().prepare(mandate, sourceSignature, signal)
-      if (!ownerSigner(wallets.current, mandate.owner)) throw new Error('The selected owner disconnected. Reconnect and review again.')
+      if (!hasMandateSigner(wallets.current, localWalletsRef.current, mandate.owner)) throw new Error('The selected owner disconnected. Reconnect and review again.')
+      if (!hasMandateSigner(wallets.current, localWalletsRef.current, mandate.sourceAccount)) throw new Error('The dedicated trading wallet disconnected. Review the request again.')
+      setSourceReview(undefined)
       setPrepared(verified)
       setMessage('Trading wallet proof verified. Review the limits before signing the owner approval.')
-    }, draft.owner)
+    }, mandate.sourceAccount)
   }
 
   function activate() {
     if (!activationAllowed || !prepared || !strategySupported || prepared.mandate.strategy !== selectedStrategy) return
     const review = prepared
     void run('install', async signal => {
-      const approval = await approveDelegation(review, { wallets: () => wallets.current, signal })
+      const approval = await approveDelegation(review, signingContext(signal))
       // Keep the exact proof before dispatch so status and revocation survive an ambiguous response.
       try { saveDelegationApproval(window.localStorage, accountScope, approval) }
       catch { throw new Error('The approval could not be saved for recovery. Activation was not sent.') }
@@ -374,9 +452,10 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
 
   function revoke(approval: ApprovedDelegation) {
     const id = delegationScope(approval.mandate).mandateDigest
-    if (revokeId !== id || capability.state !== 'available') return
+    if (revokeId !== id) return
+    if (localExecutor.current?.id === id) stopLocalExecutor()
     void run('revoke', async signal => {
-      const revocation = await signDelegationRevocation(approval, { wallets: () => wallets.current, signal })
+      const revocation = await signDelegationRevocation(approval, signingContext(signal))
       report(id, 'unverified')
       try { await createDelegatedTradingClient().revoke(approval, revocation, signal) }
       catch {
@@ -386,6 +465,69 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       report(id, 'revoked')
       setRevokeId(undefined)
     }, approval.mandate.owner)
+  }
+
+  function stopLocalExecutor() {
+    localExecutor.current?.abort.abort()
+    localExecutor.current = undefined
+    setRunningMandateId(undefined)
+    setMessage('Local executor stopped. No new agent orders will be signed.')
+  }
+
+  function startLocalExecutor(approval: ApprovedDelegation) {
+    if (localExecutor.current || capability.state !== 'available' || !capability.executable) return
+    const mandate = approval.mandate
+    const sourceWallet = localWalletsRef.current.find(wallet => wallet.solanaAddress === mandate.sourceAccount)
+    if (!sourceWallet || !isWalletSessionUnlocked(sourceWallet.id)) {
+      setMessage('Unlock the dedicated trading wallet in Wallets first. The local executor does not request another password.')
+      return
+    }
+    const id = delegationScope(mandate).mandateDigest
+    const abort = new AbortController()
+    const installationId = crypto.randomUUID().replaceAll('-', '')
+    localExecutor.current = { id, abort }
+    setRunningMandateId(id)
+    setMessage('Local executor is watching for signed agent orders while this Bots workspace remains open.')
+    void (async () => {
+      const exchange = createDelegatedTradingClient()
+      while (!abort.signal.aborted) {
+        try {
+          const current = await exchange.status(approval, abort.signal)
+          if (current === 'not-found' || current.state !== 'active' || !current.executable) {
+            setMessage('The mandate is no longer executable. The local executor stopped without signing another trade.')
+            break
+          }
+          const latestWallet = (await listWallets()).find(wallet => wallet.id === sourceWallet.id)
+          if (!latestWallet || latestWallet.solanaAddress !== mandate.sourceAccount || !isWalletSessionUnlocked(latestWallet.id)) {
+            setMessage('The dedicated wallet is locked or unavailable. Unlock it to resume local execution.')
+            await new Promise(resolve => window.setTimeout(resolve, 5_000))
+            continue
+          }
+          const result = await executeNextDelegatedTrade({ approval, sourceWallet: latestWallet,
+            installationId, signal: abort.signal })
+          if (result.state === 'finalized') {
+            setLastLocalExecution(result)
+            setMessage(`Agent order ${result.reference} finalized on Solana. Watching for the next signed order.`)
+            await new Promise(resolve => window.setTimeout(resolve, 5_000))
+            continue
+          }
+          if (result.state !== 'empty') {
+            setLastLocalExecution(result)
+            setMessage(`Agent order ${result.reference} ended as ${result.state}. The executor stopped to prevent a duplicate.`)
+            break
+          }
+          await new Promise(resolve => window.setTimeout(resolve, 10_000))
+        } catch (error) {
+          if (abort.signal.aborted) break
+          setMessage(error instanceof Error ? error.message : 'Local agent execution stopped on an error.')
+          await new Promise(resolve => window.setTimeout(resolve, 10_000))
+        }
+      }
+      if (localExecutor.current?.abort === abort) {
+        localExecutor.current = undefined
+        setRunningMandateId(undefined)
+      }
+    })()
   }
 
   return <section aria-label="Public delegated trading">
@@ -403,14 +545,29 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
     </>}
     {capability.state === 'available' && !activationAllowed && <p>Save a Solana policy that permits public trading to activate a new mandate.</p>}
     {capability.state === 'available' && !strategySupported && <p>Your saved strategy is for planning. Save a supported strategy to activate a mandate: {capability.strategies.map(value => tradeStrategyLabels[value]).join(', ')}.</p>}
-    {strategySupported && activationAllowed && selectedStrategy && !prepared && (owners.length > 0
+    {strategySupported && activationAllowed && selectedStrategy && !prepared && !sourceReview && (owners.length > 0
       ? <DelegationForm owners={owners} strategy={selectedStrategy} disabled={!!activity} onReview={prepare} />
       : <p>Connect an owner wallet with Solana mainnet message signing in Wallets to review a new mandate.</p>)}
+    {sourceReview && activationAllowed && strategySupported && sourceReview.strategy === selectedStrategy && <>
+      <h4>Review dedicated trading wallet limits</h4>
+      <DelegationTerms mandate={sourceReview} />
+      <p>{localWallets.some(wallet => wallet.solanaAddress === sourceReview.sourceAccount)
+        ? 'PDAO Wallet will sign from the unlocked local vault on this device.'
+        : 'Your connected wallet will request a message signature.'} The dedicated wallet binds only these limits. The owner must separately approve the mandate afterward; no trade is sent during setup.</p>
+      <button className="button-primary" type="button" disabled={!!activity || !hasMandateSigner(connectedWallets, localWallets, sourceReview.sourceAccount)} onClick={bindSource}>
+        {localWallets.some(wallet => wallet.solanaAddress === sourceReview.sourceAccount) ? 'Sign wallet limits locally' : 'Sign wallet limits'}
+      </button>
+      <button className="text-action" type="button" disabled={!!activity} onClick={() => { setSourceReview(undefined); setMessage('') }}>Cancel review</button>
+    </>}
     {prepared && activationAllowed && strategySupported && prepared.mandate.strategy === selectedStrategy && <>
       <h4>Review public trading approval</h4>
       <DelegationTerms mandate={prepared.mandate} />
-      <p>Sign only if you authorize this agent to place public orders within these limits.</p>
-      <button className="button-primary" type="button" disabled={!!activity} onClick={activate}>Sign and activate</button>
+      <p>{localWallets.some(wallet => wallet.solanaAddress === prepared.mandate.owner)
+        ? 'PDAO Wallet will sign from the unlocked local vault on this device.'
+        : 'Your connected wallet will request a message signature.'} This activates the agent only for the public orders and limits shown above.</p>
+      <button className="button-primary" type="button" disabled={!!activity} onClick={activate}>
+        {localWallets.some(wallet => wallet.solanaAddress === prepared.mandate.owner) ? 'Sign and activate locally' : 'Sign and activate'}
+      </button>
       <button className="text-action" type="button" disabled={!!activity} onClick={() => { setPrepared(undefined); setMessage('') }}>Cancel review</button>
     </>}
     {saved.map(approval => {
@@ -423,16 +580,29 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
         <DelegationTerms mandate={m} />
         <p role="status">{typeof status === 'object' ? <>Exchange reported <strong>{status.state}</strong> at {new Date(status.asOf).toISOString()}. Orders recorded: {status.orders}.</>
           : status === 'revoked' ? 'Agent Exchange confirmed revocation.'
-            : status === 'not-found' ? 'Exchange has no recorded installation for this approval.' : 'Current Exchange status is unverified.'}</p>
-        <button className="button-secondary" type="button" disabled={!!activity || capability.state !== 'available'} onClick={() => checkStatus(approval)}>Check mandate status</button>
+            : status === 'not-found' ? 'Exchange has no recorded installation for this approval.' : 'Current Exchange status is unverified.'}
+          {typeof status === 'object' && !status.executable && status.state !== 'revoked' && ' Automated trading is off for this saved approval; you can still revoke it.'}</p>
+        <button className="button-secondary" type="button" disabled={!!activity} onClick={() => checkStatus(approval)}>Check mandate status</button>
         {capability.state === 'available' && <TradeReceiptLookup key={JSON.stringify([accountScope, id, owners])} approval={approval} accountScope={accountScope} />}
+        <LocalTradeReceipt approval={approval} latest={lastLocalExecution?.mandateDigest === id ? lastLocalExecution : undefined} />
         {!revoked && revokeId !== id && <button className="text-action" type="button"
-          disabled={!!activity || capability.state !== 'available' || !ownerSigner(connectedWallets, m.owner)}
+          disabled={!!activity || !hasMandateSigner(connectedWallets, localWallets, m.owner)}
           onClick={() => { setRevokeId(id); setMessage('') }}>Review revocation</button>}
-        {!revoked && !ownerSigner(connectedWallets, m.owner) && <p>Connect the listed owner wallet to sign a revocation.</p>}
+        {!revoked && !hasMandateSigner(connectedWallets, localWallets, m.owner) && <p>Connect the listed owner wallet to sign a revocation.</p>}
+        {capability.state === 'available' && typeof status === 'object' && status.state === 'active' && status.executable &&
+          <div className="local-trade-executor" role="group" aria-label="Local autonomous trading executor">
+            <p>Local execution uses the dedicated wallet already unlocked on this device. The agent may request swaps only within this signed mandate; execution pauses when this workspace closes or the wallet locks.</p>
+            {runningMandateId === id
+              ? <button className="button-secondary" type="button" onClick={stopLocalExecutor}>Stop local executor</button>
+              : <button className="button-primary" type="button" disabled={!!runningMandateId || !localWallets.some(wallet =>
+                  wallet.solanaAddress === m.sourceAccount && isWalletSessionUnlocked(wallet.id))}
+                onClick={() => startLocalExecutor(approval)}>Start local executor</button>}
+          </div>}
         {!revoked && revokeId === id && <>
           <p>Revocation blocks new orders after Exchange confirms it. Orders already claimed may still settle.</p>
-          <button className="button-primary" type="button" disabled={!!activity || !ownerSigner(connectedWallets, m.owner)} onClick={() => revoke(approval)}>Sign and revoke</button>
+          <button className="button-primary" type="button" disabled={!!activity || !hasMandateSigner(connectedWallets, localWallets, m.owner)} onClick={() => revoke(approval)}>
+            {localWallets.some(wallet => wallet.solanaAddress === m.owner) ? 'Sign and revoke locally' : 'Sign and revoke'}
+          </button>
           <button className="text-action" type="button" disabled={!!activity} onClick={() => setRevokeId(undefined)}>Cancel revocation</button>
         </>}
       </details>

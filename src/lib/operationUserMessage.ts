@@ -14,6 +14,8 @@ export function exchangeRequestUserMessage(value: string) {
 export function delegatedTradeUserMessage(value: string) {
   if (/declined|rejected by user/i.test(value)) return 'Your wallet declined this trading request.'
   if (/insufficient funds|not enough/i.test(value)) return 'Your wallet may not have enough funds for this trade and its network fee.'
+  if (/unlock this pdao wallet/i.test(value)) return 'Unlock this PDAO wallet in Wallets first. Local signing will use that unlock session without asking for another password.'
+  if (/local wallet changed/i.test(value)) return 'The local wallet changed. Review the trading approval again.'
   if (/dedicated trading wallet|source wallet/i.test(value)) return 'Connect the dedicated trading wallet with Solana message signing, then review this request again.'
   if (/owner wallet|connect.*wallet|wallet.*connect/i.test(value)) return 'Connect the listed owner wallet and review this request again.'
   if (/expired|slippage|minimum output|price moved/i.test(value)) return 'The quote changed. Refresh it and review the updated terms.'

@@ -7,6 +7,7 @@ import type { ConnectedExternalWallet } from './externalWallets'
 import { delegationDraftFromAmounts as convertDelegationDraftFromAmounts, type DelegationAmountInputs } from './delegationAmounts'
 import { parseTradePriceReview, tradePriceSummary } from './executionPrice'
 import { SOL_MINT } from './jupiterOrder'
+import { PDAO_JUPITER_FEE_BPS } from './jupiterPlatformFee'
 import { ownerSigner, supportsOwnerMessage, type LocalMandate, type MandateScope } from './localMandate'
 import { decodeBase64, encodeBase64, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC } from './privatepay'
 import { exact, SOL_ASSET, validateMandate } from './spr-bot-wire.mjs'
@@ -18,14 +19,15 @@ export type ApprovedDelegation = PreparedDelegation & Readonly<{ ownerSignature:
 type Revocation = Readonly<{ scope: MandateScope; ownerSignature: string }>
 export type DelegationState = 'active' | 'scheduled' | 'expired' | 'revoked'
 export type DelegationStatus = Readonly<{
-  state: DelegationState; asOf: number; orders: number; totalUnits: string; totalFee: string; dailyUnits: string; dailyFee: string
+  state: DelegationState; executable: boolean; reason: 'BOT_TRADE_NOT_CONFIGURED' | null;
+  asOf: number; orders: number; totalUnits: string; totalFee: string; dailyUnits: string; dailyFee: string
 }>
 type DelegationCapability = Readonly<{
   mode: 'public_trade'; network: 'solana-mainnet'; venues: readonly ['jupiter'];
   signingDomain: typeof signingDomain; strategies: readonly TradeStrategy[]
 } & ({ executable: true; reason: null } | { executable: false; reason: 'BOT_TRADE_NOT_CONFIGURED' })>
 export type DelegationAvailability =
-  | Readonly<{ state: 'available'; strategies: readonly TradeStrategy[] }>
+  | Readonly<{ state: 'available'; executable: true; strategies: readonly TradeStrategy[] }>
   | Readonly<{ state: 'unavailable' }>
 export type DelegationDraft = Readonly<{
   owner: string; agent: string; sourceAccount: string; direction: 'sol' | 'usdc'; strategy: TradeStrategy;
@@ -40,7 +42,17 @@ export function delegationDraftFromAmounts(values: DelegationAmountInputs): Dele
 }
 
 type SignatureKind = 'source-binding' | 'mandate' | 'revoke'
-type SignContext = { wallets: () => readonly ConnectedExternalWallet[]; signal: AbortSignal }
+export type LocalMandateSigner = Readonly<{
+  /** Stable local-wallet identity (include the encrypted record revision). */
+  id: string
+  address: string
+  signMessage(message: Uint8Array): Promise<Uint8Array>
+}>
+type SignContext = {
+  wallets: () => readonly ConnectedExternalWallet[]
+  localSigners?: () => readonly LocalMandateSigner[]
+  signal: AbortSignal
+}
 const route = `${PRIVATEPAY_ORIGIN}/api/bot-trades`
 const signingDomain = 'PrivateDAO Exchange public trade v2'
 export const tradeStrategyLabels: Readonly<Record<TradeStrategy, string>> = Object.freeze({
@@ -107,6 +119,83 @@ export function delegationScope(mandate: PublicTradeMandate): MandateScope {
     mandateDigest: bytesToHex(sha256(new TextEncoder().encode(canonicalJson(validatePublicMandate(mandate))))) })
 }
 
+export type SignedAgentTradeIntent = Readonly<{
+  version: 1
+  mode: 'public_trade'
+  reference: string
+  mandateId: string
+  mandateDigest: string
+  issuedAt: number
+  expiresAt: number
+  review: Readonly<Record<string, unknown>>
+  signature: string
+}>
+export type PublicTradeSubmission = Readonly<{
+  reference: string; mandateDigest: string; requestDigest: string; state: 'reserved' | 'claimed'; expiresAt: number; replay: boolean
+}>
+export type ClaimedPublicTradeIntent = Readonly<{
+  reference: string; mandateDigest: string; requestDigest: string; claimExpiresAt: number; intent: SignedAgentTradeIntent
+}>
+export type PublicTradeSigningBoundary = Readonly<{
+  reference: string; mandateDigest: string; requestDigest: string; replay: boolean
+}>
+export type VerifiedAgentTradeIntent = Readonly<{
+  reference: string
+  mandateId: string
+  mandateDigest: string
+  issuedAt: number
+  expiresAt: number
+  requestDigest: string
+  order: ReturnType<typeof reviewedOrder>
+}>
+const agentIntentDomain = 'PrivateDAO Exchange agent trade intent v1'
+const agentIntentKeys = ['version', 'mode', 'reference', 'mandateId', 'mandateDigest', 'issuedAt', 'expiresAt', 'review'] as const
+const maxAgentIntentTtlMs = 30_000
+const maxAgentIntentClockSkewMs = 5_000
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value)
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`).join(',')}}`
+  }
+  throw new Error('The agent trade intent contains unsupported data.')
+}
+
+export function agentTradeIntentSigningBytes(value: Omit<SignedAgentTradeIntent, 'signature'>): Uint8Array {
+  exact(value, agentIntentKeys)
+  return new TextEncoder().encode(`${agentIntentDomain}\n${stableJson(value)}`)
+}
+
+/** Verify the agent's bounded, short-lived proposal against the already owner-signed mandate. */
+export function validateAgentTradeIntent(value: unknown, mandateInput: PublicTradeMandate, now = Date.now()): VerifiedAgentTradeIntent {
+  exact(value, [...agentIntentKeys, 'signature'])
+  const intent = value as SignedAgentTradeIntent
+  const mandate = validatePublicMandate(mandateInput)
+  const scope = delegationScope(mandate)
+  if (intent.version !== 1 || intent.mode !== 'public_trade' || !validTradeReference(intent.reference) ||
+      intent.mandateId !== mandate.mandateId || intent.mandateDigest !== scope.mandateDigest ||
+      !Number.isSafeInteger(intent.issuedAt) || !Number.isSafeInteger(intent.expiresAt) ||
+      !Number.isSafeInteger(now) || now < 0 || intent.issuedAt > now + maxAgentIntentClockSkewMs ||
+      intent.issuedAt < now - maxAgentIntentTtlMs || intent.expiresAt <= now ||
+      intent.expiresAt <= intent.issuedAt || intent.expiresAt - intent.issuedAt > maxAgentIntentTtlMs ||
+      now < mandate.validFrom || now >= mandate.expiresAt) {
+    throw new Error('The agent trade request is stale or does not match the active mandate.')
+  }
+  const unsigned = Object.fromEntries(agentIntentKeys.map(key => [key, (intent as unknown as Record<string, unknown>)[key]])) as Omit<SignedAgentTradeIntent, 'signature'>
+  let signature: Uint8Array
+  try { signature = decodeBase64(intent.signature, 88) }
+  catch { throw new Error('The agent trade request signature is invalid.') }
+  const message = agentTradeIntentSigningBytes(unsigned)
+  if (signature.length !== 64 || !ed25519.verify(signature, message, bs58.decode(mandate.agent), { zip215: false })) {
+    throw new Error('The agent trade request signature is invalid.')
+  }
+  const order = reviewedOrder(intent.review, mandate)
+  return Object.freeze({ reference: intent.reference, mandateId: intent.mandateId, mandateDigest: intent.mandateDigest,
+    issuedAt: intent.issuedAt, expiresAt: intent.expiresAt, requestDigest: bytesToHex(sha256(message)), order })
+}
+
 function canonicalJson(body: object) { return JSON.stringify(body, Object.keys(body).sort()) }
 
 function scopeMatches(value: unknown, expected: MandateScope) {
@@ -153,6 +242,22 @@ function validateApproval(value: unknown): ApprovedDelegation {
 async function signWalletMessage(kind: SignatureKind, body: PublicTradeMandate | MandateScope, address: string, context: SignContext) {
   const message = publicTradeSigningBytes(kind, body)
   context.signal.throwIfAborted()
+  const localSigner = context.localSigners?.().find(candidate => candidate.address === address)
+  if (localSigner) {
+    let signature: Uint8Array
+    try { signature = await localSigner.signMessage(message.slice()) }
+    catch (error) {
+      if (error instanceof Error && /unlock this pdao wallet/i.test(error.message)) throw error
+      throw new Error('Local wallet signing was cancelled or the selected wallet could not sign.')
+    }
+    context.signal.throwIfAborted()
+    const current = context.localSigners?.().find(candidate => candidate.address === address)
+    if (!current || current.id !== localSigner.id) throw new Error('The local wallet changed. Review the mandate again.')
+    if (!(signature instanceof Uint8Array) || signature.length !== 64) throw new Error('The local wallet returned an invalid signature.')
+    const encoded = encodeBase64(signature)
+    verifySignature(kind, body, address, encoded)
+    return encoded
+  }
   const signer = ownerSigner(context.wallets(), address)
   const account = signer?.wallet.accounts.find(a => supportsOwnerMessage(a, address))
   const feature = (signer?.wallet.features as Partial<SolanaSignMessageFeature> | undefined)?.[SolanaSignMessage]
@@ -235,6 +340,18 @@ function checkState(value: unknown, expected: MandateScope): DelegationState {
   throw new Error('Exchange did not confirm the requested mandate scope.')
 }
 
+function checkRecordedState(value: unknown, expected: MandateScope) {
+  const { mode, executable, reason, state, scope } = value as {
+    mode: unknown; executable: unknown; reason: unknown; state: DelegationState; scope: unknown
+  }
+  const available = executable === true && reason === null
+  const disabled = executable === false && reason === 'BOT_TRADE_NOT_CONFIGURED'
+  if (mode === 'public_trade' && (available || disabled) && mandateStates.includes(state) && scopeMatches(scope, expected)) {
+    return { state, executable, reason } as const
+  }
+  throw new Error('Exchange did not confirm the requested mandate scope.')
+}
+
 function parseCapability(value: unknown): DelegationCapability {
   exact(value, ['mode', 'executable', 'venues', 'network', 'reason', 'signingDomain', 'strategies'])
   const { mode, executable, venues, network, reason } = value as Record<string, unknown>
@@ -289,7 +406,7 @@ function reviewedOrder(value: unknown, mandate: PublicTradeMandate) {
   const requestMinimum = r.requestMinOutputUnits === undefined ? null : receiptUnits(r.requestMinOutputUnits)
   const slippageBps = r.slippageBps === undefined ? null : basisPoints(r.slippageBps)
   const feeBps = basisPoints(r.platformFeeBps), feeMint = r.platformFeeMint
-  if ((feeBps === 0 ? feeMint !== null : feeMint !== SOL_MINT && feeMint !== PRIVATEPAY_USDC) ||
+  if (feeBps !== PDAO_JUPITER_FEE_BPS || feeMint !== mandate.destination ||
       feeCap > BigInt(mandate.maxOrderFee) || BigInt(review.inputUnits) + (inputSol ? feeCap : 0n) > BigInt(mandate.maxOrderUnits) ||
       BigInt(requestMinimum ?? review.minimumOutputUnits) * BigInt(mandate.minRateDenominator) < BigInt(review.inputUnits) * BigInt(mandate.minRateNumerator) ||
       (requestMinimum !== null && BigInt(requestMinimum) > BigInt(review.minimumOutputUnits))) throw new Error(invalidReceipt)
@@ -340,7 +457,7 @@ function parseReceipt(value: unknown, mandate: PublicTradeMandate, original: Ori
 export type DelegatedTradeReceipt = ReturnType<typeof parseReceipt>
 
 export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
-  async function request(action: 'capabilities' | 'prepare' | 'install' | 'status' | 'revoke' | 'receipt', signal: AbortSignal, body?: object) {
+  async function request(action: 'capabilities' | 'prepare' | 'install' | 'status' | 'revoke' | 'receipt' | 'submit' | 'next' | 'begin', signal: AbortSignal, body?: object) {
     signal.throwIfAborted()
     const response = await fetcher(`${route}/${action}`, {
       method: body ? 'POST' : 'GET', headers: body ? { accept: 'application/json', 'content-type': 'application/json' } : { accept: 'application/json' },
@@ -362,7 +479,7 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
     async capabilities(signal: AbortSignal): Promise<DelegationAvailability> {
       try {
         const capability = parseCapability(await request('capabilities', signal))
-        return capability.executable ? { state: 'available', strategies: Object.freeze([...capability.strategies]) } : { state: 'unavailable' }
+        return capability.executable ? { state: 'available', executable: true, strategies: Object.freeze([...capability.strategies]) } : { state: 'unavailable' }
       } catch {
         signal.throwIfAborted()
         return { state: 'unavailable' }
@@ -382,6 +499,59 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
       if (typeof (data as { replay?: unknown }).replay !== 'boolean') throw new Error('Invalid Exchange installation response.')
       return checkState(data, delegationScope(checked.mandate))
     },
+    async submit(approval: ApprovedDelegation, intent: SignedAgentTradeIntent, signal: AbortSignal): Promise<PublicTradeSubmission> {
+      const checked = validateApproval(approval)
+      const verified = validateAgentTradeIntent(intent, checked.mandate)
+      const data = await request('submit', signal, { mandateEnvelope: checked, intent })
+      exact(data, ['mode', 'state', 'reference', 'mandateDigest', 'requestDigest', 'expiresAt', 'replay'])
+      const row = data as Record<string, unknown>
+      if (row.mode !== 'public_trade' || !['reserved', 'claimed'].includes(String(row.state)) ||
+          row.reference !== verified.reference || row.mandateDigest !== verified.mandateDigest || row.requestDigest !== verified.requestDigest ||
+          row.expiresAt !== verified.expiresAt || typeof row.replay !== 'boolean')
+        throw new Error('Agent Exchange did not confirm this signed trade request.')
+      return Object.freeze({ reference: verified.reference, mandateDigest: verified.mandateDigest,
+        requestDigest: verified.requestDigest, state: row.state as PublicTradeSubmission['state'], expiresAt: verified.expiresAt, replay: row.replay })
+    },
+    async next(approval: ApprovedDelegation, installationId: string, signal: AbortSignal): Promise<ClaimedPublicTradeIntent | null> {
+      const checked = validateApproval(approval)
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(installationId)) throw new Error('The local executor installation ID is invalid.')
+      const data = await request('next', signal, { mandateEnvelope: checked, installationId })
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Agent Exchange returned an invalid local trade response.')
+      const row = data as Record<string, unknown>
+      if (row.mode === 'public_trade' && row.state === 'empty') {
+        exact(row, ['mode', 'state', 'mandateDigest', 'asOf'])
+        if (row.mandateDigest !== delegationScope(checked.mandate).mandateDigest ||
+            !Number.isSafeInteger(row.asOf) || (row.asOf as number) < 0 || (row.asOf as number) > 8_640_000_000_000_000)
+          throw new Error('Agent Exchange returned an invalid empty queue response.')
+        return null
+      }
+      exact(row, ['mode', 'state', 'reference', 'mandateDigest', 'requestDigest', 'claimExpiresAt', 'intent'])
+      if (row.mode !== 'public_trade' || row.state !== 'claimed' || typeof row.claimExpiresAt !== 'string')
+        throw new Error('Agent Exchange returned an invalid claimed trade request.')
+      const verified = validateAgentTradeIntent(row.intent, checked.mandate)
+      const claimExpiresAt = Date.parse(row.claimExpiresAt)
+      if (row.reference !== verified.reference || row.mandateDigest !== verified.mandateDigest ||
+          row.requestDigest !== verified.requestDigest || !Number.isSafeInteger(claimExpiresAt) || claimExpiresAt <= Date.now())
+        throw new Error('The claimed agent trade request does not match its signed mandate.')
+      return Object.freeze({ reference: verified.reference, mandateDigest: verified.mandateDigest,
+        requestDigest: verified.requestDigest, claimExpiresAt, intent: row.intent as SignedAgentTradeIntent })
+    },
+    async begin(approval: ApprovedDelegation, claimed: ClaimedPublicTradeIntent, installationId: string, signal: AbortSignal): Promise<PublicTradeSigningBoundary> {
+      const checked = validateApproval(approval)
+      const verified = validateAgentTradeIntent(claimed.intent, checked.mandate)
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(installationId) || claimed.reference !== verified.reference ||
+          claimed.mandateDigest !== verified.mandateDigest || claimed.requestDigest !== verified.requestDigest ||
+          claimed.claimExpiresAt <= Date.now()) throw new Error('The local trade claim is stale or does not match its signed request.')
+      const data = await request('begin', signal, { mandateEnvelope: checked, reference: verified.reference,
+        requestDigest: verified.requestDigest, installationId })
+      exact(data, ['mode', 'state', 'reference', 'mandateDigest', 'requestDigest', 'replay'])
+      const row = data as Record<string, unknown>
+      if (row.mode !== 'public_trade' || row.state !== 'signing' || row.reference !== verified.reference ||
+          row.mandateDigest !== verified.mandateDigest || row.requestDigest !== verified.requestDigest || typeof row.replay !== 'boolean')
+        throw new Error('Agent Exchange did not confirm the local signing boundary.')
+      return Object.freeze({ reference: verified.reference, mandateDigest: verified.mandateDigest,
+        requestDigest: verified.requestDigest, replay: row.replay })
+    },
     async status(approval: ApprovedDelegation, signal: AbortSignal): Promise<DelegationStatus | 'not-found'> {
       const checked = validateApproval(approval)
       let data: unknown
@@ -390,8 +560,8 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
         if (error instanceof DelegationError && error.status === 404 && error.code === 'SPR_UNKNOWN_MANDATE') return 'not-found'
         throw error
       }
-      exact(data, ['mode', 'executable', 'state', 'scope', 'asOf', 'orders', 'totalUnits', 'totalFee', 'dailyUnits', 'dailyFee'])
-      const state = checkState(data, delegationScope(checked.mandate))
+      exact(data, ['mode', 'executable', 'reason', 'state', 'scope', 'asOf', 'orders', 'totalUnits', 'totalFee', 'dailyUnits', 'dailyFee'])
+      const { state, executable, reason } = checkRecordedState(data, delegationScope(checked.mandate))
       const { asOf, orders, totalUnits, totalFee, dailyUnits, dailyFee } = data as DelegationStatus
       const m = checked.mandate
       if (!Number.isSafeInteger(asOf) || asOf < 0 || asOf > 8_640_000_000_000_000 ||
@@ -403,7 +573,7 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
           (state !== 'revoked' && state !== (asOf >= m.expiresAt ? 'expired' : asOf < m.validFrom ? 'scheduled' : 'active'))) {
         throw new Error('Invalid Exchange mandate status.')
       }
-      return Object.freeze({ state, asOf, orders, totalUnits, totalFee, dailyUnits, dailyFee })
+      return Object.freeze({ state, executable, reason, asOf, orders, totalUnits, totalFee, dailyUnits, dailyFee })
     },
     async receipt(approval: ApprovedDelegation, original: OriginalTradeReference, signal: AbortSignal): Promise<DelegatedTradeReceipt> {
       const checked = validateApproval(approval)
@@ -427,8 +597,9 @@ export function createDelegatedTradingClient(fetcher: typeof fetch = fetch) {
       if (!scopeMatches(revocation.scope, expected)) throw new Error('The revocation applies to a different mandate.')
       verifySignature('revoke', expected, expected.owner, revocation.ownerSignature)
       const data = await request('revoke', signal, { scope: expected, ownerSignature: revocation.ownerSignature })
-      exact(data, ['mode', 'executable', 'state', 'scope', 'replay'])
-      if (typeof (data as { replay?: unknown }).replay !== 'boolean' || checkState(data, expected) !== 'revoked') {
+      exact(data, ['mode', 'executable', 'reason', 'state', 'scope', 'asOf', 'orders', 'totalUnits', 'totalFee', 'dailyUnits', 'dailyFee', 'replay'])
+      const recorded = checkRecordedState(data, expected)
+      if (typeof (data as { replay?: unknown }).replay !== 'boolean' || recorded.state !== 'revoked') {
         throw new Error('Exchange did not confirm revocation.')
       }
     },
