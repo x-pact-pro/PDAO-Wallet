@@ -91,11 +91,27 @@ class MemoryIndexedDB {
   }
 }
 
+const walletSessionListeners = new Map<string, Set<EventListener>>()
+const walletSessionTestWindow = {
+  addEventListener: (type: string, listener: EventListener) => {
+    const group = walletSessionListeners.get(type) ?? new Set<EventListener>()
+    group.add(listener)
+    walletSessionListeners.set(type, group)
+  },
+  removeEventListener: (type: string, listener: EventListener) => walletSessionListeners.get(type)?.delete(listener),
+  dispatchEvent: (event: Event) => {
+    for (const listener of walletSessionListeners.get(event.type) ?? []) listener(event)
+    return true
+  },
+  setInterval: () => 0,
+}
+
 const vaultPassphrase = 'test-only vault passphrase'
 let memoryIndexedDB: MemoryIndexedDB
 
 beforeEach(() => {
   lockWalletSession()
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: walletSessionTestWindow })
   memoryIndexedDB = new MemoryIndexedDB()
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: memoryIndexedDB })
 })
@@ -235,21 +251,6 @@ describe('local wallet import and export helpers', () => {
     const keypair = await Keypair.generate()
     const record = await saveWalletPrivateKey('solana', bs58.encode(keypair.secretKey), vaultPassphrase)
     const states: boolean[] = []
-    const listeners = new Map<string, Set<EventListener>>()
-    const testWindow = {
-      addEventListener: (type: string, listener: EventListener) => {
-        const group = listeners.get(type) ?? new Set<EventListener>()
-        group.add(listener)
-        listeners.set(type, group)
-      },
-      removeEventListener: (type: string, listener: EventListener) => listeners.get(type)?.delete(listener),
-      dispatchEvent: (event: Event) => {
-        for (const listener of listeners.get(event.type) ?? []) listener(event)
-        return true
-      },
-      setInterval: () => 0,
-    }
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: testWindow })
     const onSessionState = (event: Event) => {
       const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
       if (detail?.walletId === record.id && typeof detail.unlocked === 'boolean') states.push(detail.unlocked)
@@ -271,7 +272,6 @@ describe('local wallet import and export helpers', () => {
       expect(isWalletSessionUnlocked(record.id)).toBe(false)
     } finally {
       window.removeEventListener(WALLET_SESSION_STATE_EVENT, onSessionState)
-      Reflect.deleteProperty(globalThis, 'window')
     }
   })
 
