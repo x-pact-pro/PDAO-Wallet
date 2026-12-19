@@ -7,6 +7,7 @@ import {
   supportsBalanceRead, type BalanceWallet,
 } from './lib/privatePayBalance'
 import type { WalletRecord } from './lib/walletVault'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 
 export type PrivatePayBalanceProps = { owner?: PaymentOwner; localPayer?: WalletRecord; externalPayer?: BalanceWallet }
 
@@ -126,6 +127,7 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
   const [balanceOpen, setBalanceOpen] = useState(false)
   const active = useRef<AbortController | null>(null)
   const [passphrase, setPassphrase] = useState('')
+  const localWalletUnlocked = useWalletSessionUnlocked(localPayer?.id)
   useLayoutEffect(() => () => active.current?.abort(), [])
   const canRead = Boolean(owner && (localPayer || (externalPayer && supportsBalanceRead(externalPayer))))
 
@@ -134,7 +136,7 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
     const request = new AbortController()
     active.current = request
     setBusy(true); setError('')
-    const unlockPhrase = passphrase
+    const unlockPhrase = localWalletUnlocked ? undefined : passphrase || undefined
     setPassphrase('')
     try {
       const challenge = await client.challenge(owner.payer, request.signal)
@@ -163,8 +165,9 @@ function BalancePanel({ owner, localPayer, externalPayer, scope }: PrivatePayBal
     {owner && <div className="quote-reference"><span>Selected wallet</span><code title={owner.payer}>{owner.payer.slice(0, 6)}…{owner.payer.slice(-4)}</code></div>}
     {!canRead && <p>{externalPayer ? 'Connect a wallet that supports secure read approvals.' : 'Choose a Solana wallet to view its protected balance.'}</p>}
     {canRead && <p>Your wallet will ask you to approve a read-only message. It cannot send or move funds.</p>}
-    {localPayer && canRead && <label>Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
-    <button type="button" className="button-secondary" disabled={!canRead || busy || Boolean(localPayer && !passphrase)} onClick={() => void read()}>
+    {localPayer && canRead && !localWalletUnlocked && <label>Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
+    {localPayer && canRead && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Read balance to approve a read-only message.</p>}
+    <button type="button" className="button-secondary" disabled={!canRead || busy || Boolean(localPayer && !localWalletUnlocked && !passphrase)} onClick={() => void read()}>
       {busy ? 'Reading balance…' : amount !== undefined ? 'Refresh balance' : 'Read balance'}
     </button>
     {amount !== undefined && <p role="status">Available protected balance: <strong>{amount} USDC</strong></p>}

@@ -18,6 +18,7 @@ import {
   type DirectEvmPaymentPending, type DirectEvmPaymentReview,
 } from './lib/directEvmPaymentFlow'
 import { readDirectSolanaPending, walletTransactionSubmitLockKey } from './lib/directSolanaPaymentFlow'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 import DirectEvmTokenMerchantPayment from './DirectEvmTokenMerchantPayment'
 
 type EvmNetwork = (typeof DIRECT_EVM_NETWORKS)[number]
@@ -82,38 +83,14 @@ function DirectEvmNativePayment({ wallets, connectedWallets, onOpenWallets }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
-  const [unlockedWalletId, setUnlockedWalletId] = useState<string | null>(null)
   const operation = useRef(false)
   const payer = payers.find(row => row.id === payerId) ?? (payers.length === 1 ? payers[0] : undefined)
   const deployment = network ? directEvmRouterConfig(network) : null
   const currentReview = review && payer && network === review.input.network && payer.address.toLowerCase() === review.input.payer.toLowerCase() &&
     merchant.trim() === review.input.merchant && amount.trim() === review.input.amount ? review : null
-  const localWalletUnlocked = Boolean(payer?.local && unlockedWalletId === payer.local.id)
+  const localWalletUnlocked = useWalletSessionUnlocked(payer?.local?.id)
 
   useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
-  useEffect(() => {
-    if (!payer?.local) {
-      setUnlockedWalletId(null)
-      return
-    }
-    let active = true
-    const walletId = payer.local.id
-    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
-      if (active) setUnlockedWalletId(isWalletSessionUnlocked(walletId) ? walletId : null)
-    })
-    const sessionChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
-      if (detail?.walletId === walletId && typeof detail.unlocked === 'boolean') setUnlockedWalletId(detail.unlocked ? walletId : null)
-    }
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    window.addEventListener('pdao-wallet-session-state', sessionChanged)
-    return () => {
-      active = false
-      window.clearInterval(timer)
-      window.removeEventListener('pdao-wallet-session-state', sessionChanged)
-    }
-  }, [payer?.local?.id])
   useEffect(() => {
     const sync = () => {
       try {
@@ -142,7 +119,6 @@ function DirectEvmNativePayment({ wallets, connectedWallets, onOpenWallets }: {
     setError('')
     try { await task() }
     catch (reason) {
-      if (reason instanceof Error && /Unlock this wallet once/i.test(reason.message)) setUnlockedWalletId(null)
       setError(userMessage(reason))
     }
     finally { operation.current = false; setBusy(false) }

@@ -9,6 +9,8 @@ import {
   exportWalletRecoveryPhrase,
   isWalletSessionUnlocked,
   lockWalletSession,
+  signPrivatePayJobResult,
+  signPrivatePayStatus,
   signNativeEvmMessage,
   unlockWallet,
   saveWallet,
@@ -17,6 +19,8 @@ import {
   signPreparedSolanaTransaction,
   type WalletRecord,
 } from './walletVault'
+import { PRIVATEPAY_ORIGIN, type PrivatePayOrigin } from './exchangeOrigin'
+import { privatePayJobResultMessage, privatePayStatusMessage } from './privatepayClient'
 
 type StoredDatabase = { stores: Map<string, Map<string, WalletRecord>> }
 
@@ -199,10 +203,30 @@ describe('local wallet import and export helpers', () => {
     }, record.solanaAddress)
     expect(await Transaction.from(Buffer.from(signed, 'base64')).verifySignatures()).toBe(true)
 
+    const proof = {
+      origin: PRIVATEPAY_ORIGIN as PrivatePayOrigin,
+      payer: record.solanaAddress,
+      requestId: `pp_${'1'.repeat(32)}`,
+      paymentId: '2'.repeat(64),
+      issuedAt: Math.floor(Date.now() / 1000),
+    }
+    const statusSignature = await signPrivatePayStatus(record, undefined, proof, new AbortController().signal)
+    expect(await verifyAsync(statusSignature, privatePayStatusMessage(proof), keypair.publicKey.toBytes(), { zip215: false })).toBe(true)
+    const resultProof = { ...proof, jobId: 'job_session-test', receiptId: `rvr_${'3'.repeat(32)}` }
+    const resultSignature = await signPrivatePayJobResult(record, undefined, resultProof, new AbortController().signal)
+    expect(await verifyAsync(resultSignature, privatePayJobResultMessage(resultProof), keypair.publicKey.toBytes(), { zip215: false })).toBe(true)
+
     lockWalletSession(record.id)
     await expect(signPreparedSolanaTransaction(record, undefined, {
       transactionBase64: encoded, version: 'legacy', requiredSigners: [record.solanaAddress],
     }, record.solanaAddress)).rejects.toThrow('Unlock this wallet once')
+    await expect(signPrivatePayStatus(record, undefined, proof, new AbortController().signal))
+      .rejects.toThrow('Unlock this wallet once')
+
+    await signPreparedSolanaTransaction(record, vaultPassphrase, {
+      transactionBase64: encoded, version: 'legacy', requiredSigners: [record.solanaAddress],
+    }, record.solanaAddress)
+    expect(isWalletSessionUnlocked(record.id)).toBe(true)
   })
 
   it('round-trips a BIP39 recovery phrase and optional BIP39 passphrase without persisting plaintext', async () => {

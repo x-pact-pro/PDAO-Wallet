@@ -10,6 +10,7 @@ import { merchantRecordKey, merchantStatus, openMerchantCheckout, parseExternalL
   startNextMerchantPurchase, submitMerchantPayment, terminalMerchantStatus, type SavedMerchantPurchase, type ExternalLink, type MerchantOffer, type MerchantCheckout,
   type MerchantReview, type MerchantSignature, type MerchantStatus } from './lib/externalPrivatePay'
 import { createSellerHandoff, readSellerOffer, savedSellerOffer, type SellerOffer } from './lib/externalPrivatePaySeller'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 
 export type ExternalPrivatePayProps = {
   payer?: string
@@ -50,6 +51,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
     !localPayer && externalPayer && externalPayer.address === payer && externalPayer.account.address === payer &&
     externalPayer.account.chains.includes('solana:mainnet') && (!externalPayer.solanaChain || externalPayer.solanaChain === 'solana:mainnet') ?
       `external:${externalPayer.id}` : undefined
+  const localWalletUnlocked = useWalletSessionUnlocked(signerId?.startsWith('vault:') ? localPayer?.id : undefined)
   useLayoutEffect(() => {
     current.current?.abort(); current.current = undefined
     setBusy(false); setPassword(''); setPayment(undefined)
@@ -133,6 +135,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
       const review = payment.review
       if (action === 'sign') {
         setPayment({ ...observed, review })
+        const signingPassphrase = localWalletUnlocked ? undefined : password || undefined
         try {
           const signed = await signMerchantPayment(review, async prepared => {
             signal.throwIfAborted()
@@ -141,7 +144,7 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
             if (!localPayer || localPayer.solanaAddress !== payer) throw new Error('Select the original on-device wallet.')
             const vault = await import('./lib/walletVault')
             signal.throwIfAborted()
-            return vault.signPreparedSolanaTransaction(localPayer, password, prepared, payer)
+            return vault.signPreparedSolanaTransaction(localPayer, signingPassphrase, prepared, payer)
           }, signal)
           signal.throwIfAborted(); setPayment({ ...observed, review, signed })
         } finally { if (!signal.aborted) setPassword('') }
@@ -205,9 +208,10 @@ function Panel({ scope, payer, treasury, onOpenWalletConnect, onOpenExchange, lo
       {canPrepare && !payment.review && <button type="button" className="button-secondary" disabled={busy} onClick={() => merchantAction('prepare')}>Review merchant payment</button>}
       {canPrepare && payment.review && !payment.signed && <>
         <p>Pay from <code>{payer}</code>. Review expires {new Date(payment.review.expiresAt).toLocaleString()}.</p>
-        {signerId && localPayer && <label>Unlock on-device wallet<input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} /></label>}
+        {signerId && localPayer && !localWalletUnlocked && <label>Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>}
+        {signerId && localPayer && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review the amount and sign the payment.</p>}
         {!signerId && <p>Select the original signing wallet to approve this payment.</p>}
-        <button type="button" className="button-secondary" disabled={busy || !signerId || Boolean(localPayer && !password)} onClick={() => merchantAction('sign')}>Sign reviewed payment</button>
+        <button type="button" className="button-secondary" disabled={busy || !signerId || Boolean(localPayer && !localWalletUnlocked && !password)} onClick={() => merchantAction('sign')}>Sign reviewed payment</button>
       </>}
       {canPrepare && payment.signed && <button type="button" className="button-primary" disabled={busy} onClick={() => merchantAction('submit')}>Confirm and submit merchant payment</button>}
     </>}

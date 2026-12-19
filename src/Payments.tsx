@@ -3,6 +3,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowUpRight, ChevronDown, ShieldCheck } from 'lucide-react'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
 import type { WalletRecord } from './lib/walletVault'
+import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 import { canonical, formatUsdc, type PaymentOwner } from './lib/privatepay'
 import { PRIVATEPAY_STATUS_ENDPOINT, createPrivatePayClient, createPrivatePayStatusReader, signExternalPrivatePayStatus, type PrivatePayStatusSigner } from './lib/privatepayClient'
 import { openPrivatePayRecovery } from './lib/privatepayRecovery'
@@ -78,6 +79,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const [railCheck, setRailCheck] = useState(0)
   const [holder, setHolder] = useState<{ key: string; session: Session }>()
   const localPayer = wallets.find(wallet => `local:${wallet.id}` === payerId)
+  const localWalletUnlocked = useWalletSessionUnlocked(localPayer?.id)
   const externalPayer = connectedWallets.find((wallet): wallet is Extract<ConnectedExternalWallet, { chain: 'solana' }> =>
     wallet.chain === 'solana' && `external:${wallet.id}` === payerId)
   const payer = localPayer?.solanaAddress ?? externalPayer?.address
@@ -166,6 +168,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const checkStatus = async () => {
     if (!session || !attempt || state.busy || statusApproval.current) return
     const signingOwner = ownerKey
+    const signingPassphrase = localWalletUnlocked ? undefined : passphrase || undefined
     const approve: PrivatePayStatusSigner = async (proof, signal) => {
       const guard = () => {
         signal.throwIfAborted()
@@ -177,7 +180,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       if (localPayer) {
         const vault = await import('./lib/walletVault')
         guard()
-        signature = await vault.signPrivatePayStatus(localPayer, passphrase, proof, signal)
+        signature = await vault.signPrivatePayStatus(localPayer, signingPassphrase, proof, signal)
       } else if (externalPayer) {
         signature = await signExternalPrivatePayStatus(externalPayer, proof)
       } else throw new Error('Select the original payer to read this purchase.')
@@ -287,7 +290,8 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
             {attempt.paymentId && <div className="quote-reference"><span>Payment reference</span><code>{attempt.paymentId}</code></div>}
             {state.retryAt && <div className="quote-reference"><span>Next status check</span><code>{new Date(state.retryAt).toLocaleTimeString()}</code></div>}
           </details>}
-        {localPayer && attempt.paymentId && <label className="payment-passphrase">Unlock local wallet<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} autoComplete="current-password" /></label>}
+        {localPayer && attempt.paymentId && !localWalletUnlocked && <label className="payment-passphrase">Unlock using your current wallet passphrase<input type="password" value={passphrase} onChange={event => setPassphrase(event.target.value)} autoComplete="current-password" /></label>}
+        {localPayer && attempt.paymentId && localWalletUnlocked && <p role="status">Wallet unlocked on this device. The next signature only verifies payment status.</p>}
         {state.stage === 'pending' && <section className="payment-step settlement-step"><p>Your payment is still processing. Reopen this page with the same account and wallet to check it. Checking status never sends another payment.</p></section>}
         {state.stage === 'paid' && <section className="payment-step settlement-step"><b>{state.receiptVerified ? 'Payment receipt verified' : 'Payment accepted · receipt check needed'}</b>
           {state.receiptVerified && <details className="payment-technical-details"><summary>Receipt reference</summary><code>{state.reference}</code></details>}
@@ -297,7 +301,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         {state.stage === 'expired' && <p>This checkout expired. Check its status before starting another one.</p>}
         {attempt.paymentId && <section className="payment-step">
           <p>Approve one read-only message with the original wallet to check this payment. No funds move.</p>
-          <button className="button-secondary payment-step-button" disabled={state.busy || Boolean(localPayer && !passphrase)} onClick={() => void checkStatus()}>{state.busy ? 'Working…' : 'Sign to check payment status'}</button>
+          <button className="button-secondary payment-step-button" disabled={state.busy || Boolean(localPayer && !localWalletUnlocked && !passphrase)} onClick={() => void checkStatus()}>{state.busy ? 'Working…' : 'Sign to check payment status'}</button>
         </section>}
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
