@@ -54,17 +54,16 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const entryLink = initialIntent?.rail === 'walletconnect' && isWalletConnectPayEntryLink(initialIntent.link) ? initialIntent.link : undefined
   const [walletConnectRequest, setWalletConnectRequest] = useState<{ link: string }>()
   const walletConnectLink = walletConnectRequest?.link ?? entryLink
-  const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(entryLink))
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(Boolean(entryLink))
   const [directPaymentFocus, setDirectPaymentFocus] = useState(false)
-  const directPaymentDetails = useRef<HTMLDetailsElement>(null)
+  const directPaymentPanel = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (privateEntry) heading.current?.focus() }, [privateEntry])
   useEffect(() => {
     if (sessionStorage.getItem('pdao-open-direct-payment') !== '1') return
     sessionStorage.removeItem('pdao-open-direct-payment')
     setDirectPaymentFocus(true)
-    setOtherWaysOpen(true)
-    window.requestAnimationFrame(() => directPaymentDetails.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    window.requestAnimationFrame(() => directPaymentPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }, [])
   const [merchant, setMerchant] = useState('')
   const [merchantError, setMerchantError] = useState(false)
@@ -210,7 +209,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
       onSaved={record => setWallets(rows => [...rows.filter(row => row.id !== record.id), record])}
       connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} /></Suspense>
   useEffect(() => {
-    if (entryLink || merchant || merchantError || walletConnectRequest) setOtherWaysOpen(true)
+    if (entryLink || merchant || merchantError || walletConnectRequest) setMoreOptionsOpen(true)
   }, [entryLink, merchant, merchantError, walletConnectRequest])
   return <div className="payments-layout">
     <section className="payment-intro">
@@ -223,9 +222,14 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
           }}>Check again</button>}
       </div><ShieldCheck size={19} /></div>
     </section>
+    <div ref={directPaymentPanel} className="payment-primary-merchant">
+      <Suspense fallback={<div className="payment-step-note">Loading payment form…</div>}>
+        <DirectMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} />
+      </Suspense>
+    </div>
     <section className="payment-form card-surface">
       <div className="payment-form-head">
-        <span className="payment-form-title">What would you like to pay for?</span>
+        <span className="payment-form-title">Pay for a PDAO service</span>
       </div>
       <label>Choose what to pay for<select value={serviceId} disabled={state.busy} onChange={event => {
         const next = paymentServices.find(service => service.id === event.target.value)
@@ -315,12 +319,9 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
     </section>
-    <details ref={directPaymentDetails} className="payment-other-options" open={otherWaysOpen} onToggle={event => setOtherWaysOpen(event.currentTarget.open)}>
-      <summary>{directPaymentFocus ? 'Direct merchant payment' : 'Other ways to pay'}<ChevronDown size={16} aria-hidden="true" /></summary>
+    <details className="payment-other-options" open={moreOptionsOpen} onToggle={event => setMoreOptionsOpen(event.currentTarget.open)}>
+      <summary>More payment options<ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="payment-other-options-content">
-        <Suspense fallback={<div className="payment-step-note">Loading direct payment…</div>}>
-          <DirectMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} />
-        </Suspense>
         <section className="merchant-pay-option" aria-label="Pay a merchant link">
           <h3>Pay a merchant link</h3>
           <ExternalPrivatePay payer={owner?.payer} treasury={merchant} localPayer={localPayer} externalPayer={externalPayer} onOpenExchange={() => onNavigate('exchange')}
