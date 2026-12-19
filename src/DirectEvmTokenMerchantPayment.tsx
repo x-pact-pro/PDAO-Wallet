@@ -33,6 +33,7 @@ const short = (address: string) => `${address.slice(0, 7)}…${address.slice(-5)
 function userMessage(reason: unknown): string {
   const message = reason instanceof Error ? reason.message : ''
   if (/Enter a valid token amount|decimal places|positive token amount/.test(message)) return message
+  if (/Unlock this wallet once|passphrase did not unlock/i.test(message)) return 'Unlock this wallet in Wallets, then review and approve the payment.'
   if (/balance does not cover|network costs/i.test(message)) return 'Your balance does not cover this payment and its network costs.'
   if (/review expired/i.test(message)) return 'The review expired. Check the amount and current network fee again.'
   if (/wallet changed|details or wallet changed/i.test(message)) return 'Your wallet or payment details changed. Review the payment again.'
@@ -72,6 +73,7 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [passphrase, setPassphrase] = useState('')
+  const [unlockedWalletId, setUnlockedWalletId] = useState<string | null>(null)
   const operation = useRef(false)
   const payers = useMemo<Payer[]>(() => {
     if (!network) return []
@@ -87,10 +89,34 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
   const payer = payers.find(row => row.id === payerId) ?? payers.find(row => row.address.toLowerCase() === pending?.payer.toLowerCase()) ?? (payers.length === 1 ? payers[0] : undefined)
   const currentReview = review && payer && deployment && network === review.input.network && tokenAddress.toLowerCase() === review.input.tokenAddress.toLowerCase() &&
     payer.address.toLowerCase() === review.input.payer.toLowerCase() && merchant.trim() === review.input.merchant && amount.trim() === review.input.amount ? review : null
+  const localWalletUnlocked = Boolean(payer?.local && unlockedWalletId === payer.local.id)
 
   useEffect(() => { if (!network && available[0]) setNetwork(available[0]) }, [network, available])
   useEffect(() => { if (!tokenAddress && tokens[0]) setTokenAddress(tokens[0].address) }, [tokenAddress, tokens])
   useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
+  useEffect(() => {
+    if (!payer?.local) {
+      setUnlockedWalletId(null)
+      return
+    }
+    let active = true
+    const walletId = payer.local.id
+    const refresh = () => void import('./lib/walletVault').then(({ isWalletSessionUnlocked }) => {
+      if (active) setUnlockedWalletId(isWalletSessionUnlocked(walletId) ? walletId : null)
+    })
+    const sessionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
+      if (detail?.walletId === walletId && typeof detail.unlocked === 'boolean') setUnlockedWalletId(detail.unlocked ? walletId : null)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    window.addEventListener('pdao-wallet-session-state', sessionChanged)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('pdao-wallet-session-state', sessionChanged)
+    }
+  }, [payer?.local?.id])
   useEffect(() => {
     if (!pending) return
     const matching = payers.find(row => row.address.toLowerCase() === pending.payer.toLowerCase())
@@ -151,7 +177,10 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
     setBusy(true)
     setError('')
     try { await task() }
-    catch (reason) { setError(userMessage(reason)) }
+    catch (reason) {
+      if (reason instanceof Error && /Unlock this wallet once|passphrase did not unlock/i.test(reason.message)) setUnlockedWalletId(null)
+      setError(userMessage(reason))
+    }
     finally { operation.current = false; setBusy(false) }
   }
 
@@ -273,6 +302,7 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
   function submit() {
     if (!currentReview || !payer || !deployment || !pending || !['reset-approval', 'approve', 'pay'].includes(currentReview.action)) return
     const savedReview = currentReview, savedPayer = payer, savedDeployment = deployment, savedPayment = pending
+    const signingPassphrase = localWalletUnlocked ? undefined : passphrase || undefined
     void run(async () => {
       if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use a supported browser window.')
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
@@ -308,7 +338,7 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
             sign: async () => {
               if (!savedPayer.local) throw new Error('Choose a compatible wallet to approve this token payment.')
               const transaction = reviewedEvmTransfer(savedReview.nativeReview)
-              const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(savedPayer.local, passphrase || undefined, {
+              const wire = await (await import('./lib/walletVault')).signNativeEvmTransaction(savedPayer.local, signingPassphrase, {
                 to: transaction.to, value: BigInt(transaction.value), data: transaction.data, gasLimit: savedReview.nativeReview.gas,
                 ...evmFeeTransactionFields(savedReview.nativeReview.fee), chainId: chainNumber(savedReview.input.network), nonce: savedReview.nativeReview.nonce,
               })
@@ -409,8 +439,9 @@ export default function DirectEvmTokenMerchantPayment({ wallets, connectedWallet
           <span>Paying wallet <strong>{short(currentReview.input.payer)}</strong></span>
         </details>
         {actionNote && <p>{actionNote}</p>}
-        {payer?.local && <label className="direct-payment-field">Unlock PDAO Wallet on this device<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Wallet passphrase" /></label>}
-        <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !passphrase)} onClick={submit}>{busy ? 'Waiting for wallet…' : actionText} <ArrowUpRight size={15} /></button>
+        {payer?.local && !localWalletUnlocked && <label className="direct-payment-field">Unlock using your current wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Current wallet passphrase" /></label>}
+        {payer?.local && localWalletUnlocked && <p role="status">Wallet unlocked on this device. Review the amount and tap “{actionText}” to sign this step.</p>}
+        <button type="button" className="button-primary" disabled={busy || (Boolean(payer?.local) && !localWalletUnlocked && !passphrase)} onClick={submit}>{busy ? 'Waiting for wallet…' : actionText} <ArrowUpRight size={15} /></button>
         <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(clearFlow)}>Cancel review</button>
       </div> : pending
         ? <button type="button" className="button-secondary direct-payment-prepare" disabled={busy} onClick={() => void run(async () => { await prepareSavedPayment(pending) })}>Review saved payment <ArrowRight size={15} /></button>
