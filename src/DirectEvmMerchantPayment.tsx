@@ -33,7 +33,8 @@ const explorers: Record<EvmNetwork, string | null> = {
 function userMessage(reason: unknown): string {
   const message = reason instanceof Error ? reason.message : ''
   if (/Enter a valid positive amount|positive amount|decimal places/.test(message)) return message
-  if (/Unlock this wallet once|passphrase did not unlock/i.test(message)) return 'Unlock this wallet in Wallets, then review and approve the payment.'
+  if (/passphrase did not unlock/i.test(message)) return 'That passphrase did not unlock this wallet. Check it and try again.'
+  if (/Unlock this wallet once/i.test(message)) return 'This wallet is locked. Enter its current passphrase to continue.'
   if (/balance does not cover|not enough/i.test(message)) return 'Your balance does not cover the payment and its network costs.'
   if (/review expired/i.test(message)) return 'The review expired. Check the amount and current network fee again.'
   if (/wallet changed|account changed|details or wallet changed/i.test(message)) return 'Your wallet or payment details changed. Review the payment again.'
@@ -141,7 +142,7 @@ function DirectEvmNativePayment({ wallets, connectedWallets, onOpenWallets }: {
     setError('')
     try { await task() }
     catch (reason) {
-      if (reason instanceof Error && /Unlock this wallet once|passphrase did not unlock/i.test(reason.message)) setUnlockedWalletId(null)
+      if (reason instanceof Error && /Unlock this wallet once/i.test(reason.message)) setUnlockedWalletId(null)
       setError(userMessage(reason))
     }
     finally { operation.current = false; setBusy(false) }
