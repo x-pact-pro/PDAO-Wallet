@@ -23,13 +23,18 @@ export function useWalletSessionUnlocked(walletId?: string): boolean {
         setUnlockedWalletId(detail.unlocked ? selectedId : null)
       }
     }
+    const pageHidden = () => setUnlockedWalletId(null)
     refresh()
     const timer = window.setInterval(refresh, 15_000)
     window.addEventListener(WALLET_SESSION_STATE_EVENT, sessionChanged)
+    window.addEventListener('pagehide', pageHidden)
+    window.addEventListener('pageshow', refresh)
     return () => {
       active = false
       window.clearInterval(timer)
       window.removeEventListener(WALLET_SESSION_STATE_EVENT, sessionChanged)
+      window.removeEventListener('pagehide', pageHidden)
+      window.removeEventListener('pageshow', refresh)
     }
   }, [walletId])
 

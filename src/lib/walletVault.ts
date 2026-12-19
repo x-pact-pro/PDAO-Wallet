@@ -109,14 +109,17 @@ function installWalletSessionListeners() {
   const touch = () => {
     const now = Date.now()
     for (const [id, session] of unlockedWalletKeys) {
-      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) unlockedWalletKeys.delete(id)
+      if (now - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
+        unlockedWalletKeys.delete(id)
+        announceWalletSessionState(id, false)
+      }
       else session.lastUsedAt = now
     }
   }
   window.addEventListener('pointerdown', touch, { passive: true })
   window.addEventListener('keydown', touch)
   window.addEventListener('touchstart', touch, { passive: true })
-  window.addEventListener('pagehide', () => unlockedWalletKeys.clear())
+  window.addEventListener('pagehide', () => lockWalletSession())
   window.setInterval(() => {
     const now = Date.now()
     for (const [id, session] of unlockedWalletKeys) {
@@ -195,6 +198,7 @@ export function isWalletSessionUnlocked(id: string) {
   if (!session) return false
   if (Date.now() - session.lastUsedAt >= WALLET_UNLOCK_IDLE_MS) {
     unlockedWalletKeys.delete(id)
+    announceWalletSessionState(id, false)
     return false
   }
   return true

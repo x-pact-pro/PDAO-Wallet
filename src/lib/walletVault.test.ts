@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Buffer } from 'node:buffer'
 import { verifyAsync } from '@noble/ed25519'
 import bs58 from 'bs58'
@@ -21,6 +21,7 @@ import {
 } from './walletVault'
 import { PRIVATEPAY_ORIGIN, type PrivatePayOrigin } from './exchangeOrigin'
 import { privatePayJobResultMessage, privatePayStatusMessage } from './privatepayClient'
+import { WALLET_SESSION_STATE_EVENT } from './walletSessionState'
 
 type StoredDatabase = { stores: Map<string, Map<string, WalletRecord>> }
 
@@ -101,6 +102,7 @@ beforeEach(() => {
 
 afterEach(() => {
   lockWalletSession()
+  vi.restoreAllMocks()
   Reflect.deleteProperty(globalThis, 'indexedDB')
 })
 
@@ -227,6 +229,50 @@ describe('local wallet import and export helpers', () => {
       transactionBase64: encoded, version: 'legacy', requiredSigners: [record.solanaAddress],
     }, record.solanaAddress)
     expect(isWalletSessionUnlocked(record.id)).toBe(true)
+  })
+
+  it('announces when an expired or page-hidden wallet session is cleared', async () => {
+    const keypair = await Keypair.generate()
+    const record = await saveWalletPrivateKey('solana', bs58.encode(keypair.secretKey), vaultPassphrase)
+    const states: boolean[] = []
+    const listeners = new Map<string, Set<EventListener>>()
+    const testWindow = {
+      addEventListener: (type: string, listener: EventListener) => {
+        const group = listeners.get(type) ?? new Set<EventListener>()
+        group.add(listener)
+        listeners.set(type, group)
+      },
+      removeEventListener: (type: string, listener: EventListener) => listeners.get(type)?.delete(listener),
+      dispatchEvent: (event: Event) => {
+        for (const listener of listeners.get(event.type) ?? []) listener(event)
+        return true
+      },
+      setInterval: () => 0,
+    }
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: testWindow })
+    const onSessionState = (event: Event) => {
+      const detail = (event as CustomEvent<{ walletId?: string; unlocked?: boolean }>).detail
+      if (detail?.walletId === record.id && typeof detail.unlocked === 'boolean') states.push(detail.unlocked)
+    }
+    window.addEventListener(WALLET_SESSION_STATE_EVENT, onSessionState)
+    try {
+      await unlockWallet(record, vaultPassphrase)
+      const originalNow = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(originalNow + 5 * 60_000)
+      window.dispatchEvent(new Event('pointerdown'))
+      expect(states).toEqual([true, false])
+      expect(isWalletSessionUnlocked(record.id)).toBe(false)
+
+      vi.restoreAllMocks()
+      states.length = 0
+      await unlockWallet(record, vaultPassphrase)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(states).toEqual([true, false])
+      expect(isWalletSessionUnlocked(record.id)).toBe(false)
+    } finally {
+      window.removeEventListener(WALLET_SESSION_STATE_EVENT, onSessionState)
+      Reflect.deleteProperty(globalThis, 'window')
+    }
   })
 
   it('round-trips a BIP39 recovery phrase and optional BIP39 passphrase without persisting plaintext', async () => {

@@ -62,6 +62,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
     review.input.amount === amount.trim() && review.input.asset === asset ? review : null
 
   useEffect(() => { if (!payerId && payers[0]) setPayerId(payers[0].id) }, [payerId, payers])
+  useEffect(() => { if (localWalletUnlocked) setPassphrase('') }, [localWalletUnlocked])
   useEffect(() => {
     const sync = () => {
       try {
@@ -151,7 +152,7 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
   function submit() {
     if (!currentReview || !payer) return
     const savedReview = currentReview, savedPayer = payer
-    const signingPassphrase = passphrase
+    const enteredPassphrase = passphrase
     void run(async () => {
       if (!navigator.locks) throw new Error('This browser cannot safely lock wallet transactions. Use the regular wallet send screen.')
       await navigator.locks.request(walletTransactionSubmitLockKey, { ifAvailable: true }, async lock => {
@@ -175,7 +176,9 @@ export default function DirectMerchantPayment({ wallets, connectedWallets, onOpe
               }
             } else {
               // Keep local vault, lock, and passphrase errors intact for recovery guidance.
-              encoded = await (await import('./lib/walletVault')).signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase || undefined, prepared, savedPayer.address)
+              const vault = await import('./lib/walletVault')
+              const signingPassphrase = vault.isWalletSessionUnlocked(savedPayer.local!.id) ? undefined : enteredPassphrase || undefined
+              encoded = await vault.signPreparedSolanaTransaction(savedPayer.local!, signingPassphrase, prepared, savedPayer.address)
             }
             return base64Bytes(encoded)
           },
