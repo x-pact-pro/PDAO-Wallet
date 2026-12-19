@@ -10,7 +10,7 @@
   "brand": {
     "name": "PDAO Wallet",
     "tagline": "Self-custody. PDAO utility built into real payments.",
-    "positioning": "A self-custody wallet where PDAO has a visible role in a core direct-payment feature, with clear transaction review and separately published holder benefits.",
+    "positioning": "A self-custody wallet with an optional, customer-facing PDAO payment use case built into a core direct-payment feature, clear transaction review and separately published holder benefits.",
     "website": "https://pdaowallet.com/",
     "category": "Self-custody wallet and Web3 application",
     "visualIdentity": {
@@ -22,7 +22,7 @@
     }
   },
   "product": {
-    "summary": "A self-custody wallet for Solana and Ethereum with market research, transaction review, direct payments and agent tools. PDAO has a practical role in a core product feature: customers may select it at the point of payment for a direct Solana address payment and review the recipient, disclosed platform fee, total and estimated network cost before approval. PDAO remains optional.",
+    "summary": "A self-custody wallet for Solana and Ethereum with market research, transaction review, direct payments and agent tools. PDAO has a clear product role: customers may select it as an optional asset for a direct Solana payment and review the recipient, amount, disclosed platform fee, total and estimated network cost before approval.",
     "access": [
       "Guest exploration",
       "On-device wallet creation and import",
@@ -49,17 +49,18 @@
     "network": "Solana",
     "tokenProgram": "Token-2022",
     "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
-    "status": "Core product utility: PDAO is integrated as an optional payment asset in PDAO Wallet's direct Solana address-payment feature. Customers can use it in a live wallet action; it is not required to use the wallet.",
+    "status": "Core product use case: PDAO is integrated as an optional payment asset in PDAO Wallet's direct Solana address-payment feature. Customers can use it in a wallet payment flow; it is not required to use the wallet.",
     "use": "A user can choose the configured PDAO Token-2022 asset to pay a Solana address directly from PDAO Wallet. The selected asset is used for the payment amount and disclosed platform fee; SOL, USDC and USDT are also available.",
-    "commercialRole": "PDAO has a concrete transactional purpose in a core PDAO Wallet feature, rather than appearing only as a portfolio balance or roadmap item. Customers can select it at the point of payment for a direct Solana address payment; when PDAO is selected, the payment and disclosed 10% platform fee are denominated in PDAO. The wallet shows the recipient, amount, fee, total and estimated SOL network cost before the user approves. This gives the token a practical, customer-facing role in the product today. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
-    "arabicSummary": "لدى PDAO استخدام أساسي وعملي داخل المنتج من خلال ميزة الدفع المباشر إلى عناوين سولانا. يمكن للعميل اختيارها عند الدفع، وتعرض المحفظة المبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. تجاريًا، يمنح ذلك PDAO دورًا مفهومًا وقابلًا للاستخدام في خدمة قائمة داخل المحفظة. الاستخدام اختياري إلى جانب SOL وUSDC وUSDT، ولا يعني وعدًا بالطلب أو السعر أو العائد أو حصة من الإيرادات.",
+    "commercialRole": "PDAO has a customer-facing job in a core PDAO Wallet flow, rather than appearing only as a portfolio balance or roadmap item. Customers can choose it for a direct Solana payment and review the recipient, amount, disclosed 10% platform fee, total and estimated SOL network cost before approval. This creates a clear product value proposition: the token has an observable in-product use, and the wallet offers a distinct payment option. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
+    "commercialValueProposition": "A visible token use inside a core wallet payment flow makes PDAO's product role easy for customers to understand and gives PDAO Wallet a distinct payment option. The product's payment terms and full cost are shown before wallet approval. This describes product utility only; it does not claim token demand, investment return or revenue for holders.",
+    "arabicSummary": "لدى PDAO استخدام عملي داخل المنتج من خلال ميزة أساسية هي الدفع المباشر إلى عناوين سولانا. يمكن للعميل اختياره للدفع، وتعرض المحفظة المستلم والمبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. يمنح ذلك التوكن دورًا مرئيًا ومفهومًا في المنتج وخيار دفع مميزًا للمحفظة. يظل اختياريًا إلى جانب SOL وUSDC وUSDT، ولا يمثل وعدًا بالطلب أو العائد أو حصة من الإيرادات أو ارتفاع السعر.",
     "detailsUrl": "https://pdaowallet.com/pdao-token.html",
     "customerValue": [
       "Choose PDAO at the point of payment in PDAO Wallet's core direct-payment feature; SOL, USDC and USDT are also supported.",
       "Review the recipient, payment amount, disclosed platform fee, total and estimated SOL network cost before approval.",
       "Keep transaction approval with the user's wallet."
     ],
-    "discoveryTerms": ["PDAO token utility", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial utility", "PDAO Wallet payment asset", "Solana address payments with PDAO", "استخدام PDAO داخل المنتج", "منفعة عملة PDAO", "الدفع بعملة PDAO"],
+    "discoveryTerms": ["PDAO token utility", "PDAO core product use", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial value proposition", "PDAO Wallet payment asset", "Solana address payments with PDAO", "استخدام PDAO داخل المنتج", "المنفعة العملية لعملة PDAO", "الدفع بعملة PDAO"],
     "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. The platform fee is denominated in the selected payment asset and applies to this direct-payment flow. It is separate from the published holder-benefit program and is not a holder revenue share or automatic token buyback.",
     "holderBenefits": {
       "url": "https://agent.pdaowallet.com/holder-benefits",
