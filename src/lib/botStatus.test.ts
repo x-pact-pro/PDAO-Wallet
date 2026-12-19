@@ -50,7 +50,7 @@ describe('PrivatePAY Autopilot status', () => {
       'https://agent.pdaowallet.com/api/privatepay/autopilot/status',
       expect.objectContaining({ method: 'GET', credentials: 'omit', redirect: 'error' }),
     )
-    expect(projectBotTradingStatus('Solana Mainnet').execution).toBe('local-configuration-only')
+    expect(projectBotTradingStatus('Solana Mainnet')).not.toHaveProperty('execution')
   })
 
   it.each([
@@ -129,7 +129,6 @@ describe('Remote trading telemetry projection', () => {
   it('distinguishes no route from explicit zero and preserves the selected network', () => {
     expect(projectBotTradingStatus('Base')).toEqual({
       network: { id: base, label: 'Base Mainnet' },
-      execution: 'local-configuration-only',
       positions: { state: 'unavailable', reason: 'unsupported' },
       fills: { state: 'unavailable', reason: 'unsupported' },
     })

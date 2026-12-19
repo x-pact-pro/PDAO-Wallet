@@ -44,7 +44,7 @@ function Field({ name, children, numeric = false, decimal = false, maxLength = 4
     spellCheck={false} autoComplete="off" /></label>
 }
 
-function DelegationForm({ owners, strategy, disabled, onReview }: { owners: string[]; strategy: TradeStrategy; disabled: boolean; onReview: (form: FormData) => void }) {
+function DelegationForm({ owners, sourceWallets, strategy, disabled, onReview }: { owners: string[]; sourceWallets: string[]; strategy: TradeStrategy; disabled: boolean; onReview: (form: FormData) => void }) {
   const [direction, setDirection] = useState('sol')
   const input = direction === 'sol' ? 'SOL' : 'USDC'
   const output = direction === 'sol' ? 'USDC' : 'SOL'
@@ -52,11 +52,14 @@ function DelegationForm({ owners, strategy, disabled, onReview }: { owners: stri
     <fieldset disabled={disabled}>
       <legend>Trading limits</legend>
       <p>Saved strategy · <strong>{tradeStrategyLabels[strategy]}</strong></p>
-      <p>Connect both wallets in Wallets. A local PDAO wallet signs from its encrypted vault while already unlocked on this device; no second password is requested. The trading wallet signs these limits first; no trade is sent during setup.</p>
+      <p>Choose a dedicated wallet in your local vault. It must be unlocked here to sign limits and run the executor. The owner signs the trading limits before any order can be sent.</p>
       <div className="bot-form-grid">
         <label>Owner wallet<select name="owner" required>{owners.map(owner => <option key={owner} value={owner}>{owner}</option>)}</select></label>
         <Field name="agent">Trusted agent address</Field>
-        <Field name="sourceAccount">Dedicated trading wallet address</Field>
+        <label>Dedicated local trading wallet<select name="sourceAccount" required defaultValue="">
+          <option value="" disabled>Select a wallet in this vault</option>
+          {sourceWallets.map(address => <option key={address} value={address}>{address}</option>)}
+        </select></label>
         <label>Swap direction<select name="direction" value={direction} onChange={event => setDirection(event.target.value)}>
           <option value="sol">SOL → USDC</option><option value="usdc">USDC → SOL</option>
         </select></label>
@@ -278,9 +281,17 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
   }, [])
 
   useLayoutEffect(() => {
+    const controller = new AbortController()
+    void createDelegatedTradingClient().capabilities(controller.signal).then(result => {
+      if (!controller.signal.aborted) setCapability(result)
+    })
+    return () => controller.abort()
+  }, [])
+
+  useLayoutEffect(() => {
     wallets.current = connectedWallets
     localWalletsRef.current = localWallets
-    if (sourceReview && !hasMandateSigner(connectedWallets, localWalletsRef.current, sourceReview.sourceAccount)) setSourceReview(undefined)
+    if (sourceReview && !localWalletsRef.current.some(wallet => wallet.solanaAddress === sourceReview.sourceAccount)) setSourceReview(undefined)
     if (prepared && !hasMandateSigner(connectedWallets, localWalletsRef.current, prepared.mandate.owner)) setPrepared(undefined)
     const operation = work.current
     if (operation?.signer) {
@@ -397,6 +408,15 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       setMessage('Add or connect the dedicated trading wallet in Wallets before continuing.')
       return
     }
+    const sourceWallet = localWalletsRef.current.find(wallet => wallet.solanaAddress === mandate.sourceAccount)
+    if (!sourceWallet) {
+      setMessage('Choose a dedicated wallet from your local vault so trading can be signed on this device.')
+      return
+    }
+    if (!isWalletSessionUnlocked(sourceWallet.id)) {
+      setMessage('Unlock the dedicated local trading wallet before reviewing its limits.')
+      return
+    }
     setPrepared(undefined)
     setSourceReview(mandate)
     setMessage('Review the dedicated wallet binding before signing it. This signature does not send a trade or activate the agent.')
@@ -435,6 +455,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
         const outcome = await exchange.status(approval, signal)
         report(id, outcome)
         if (outcome === 'not-found') setMessage('Exchange has no recorded installation for this approval. Check status before taking another action.')
+        else if (typeof outcome === 'object' && outcome.state === 'active' && outcome.executable) startLocalExecutor(approval)
       } catch {
         signal.throwIfAborted()
         throw new Error('Activation could not be confirmed. Check the saved mandate’s status or revoke it before starting another approval.')
@@ -487,7 +508,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
     const installationId = crypto.randomUUID().replaceAll('-', '')
     localExecutor.current = { id, abort }
     setRunningMandateId(id)
-    setMessage('Local executor is watching for signed agent orders while this Bots workspace remains open.')
+    setMessage('Local executor is watching for signed agent orders while the Trade workspace remains open.')
     void (async () => {
       const exchange = createDelegatedTradingClient()
       while (!abort.signal.aborted) {
@@ -532,7 +553,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
 
   return <section aria-label="Public delegated trading">
     <h3>Public delegated trading</h3>
-    <p>Review a Jupiter SOL/USDC mandate for your dedicated source account. Swap output returns to that account.</p>
+    <p>Review a Jupiter SOL/USDC mandate for a dedicated local wallet. After you sign and activate its limits, execution starts on this device if that wallet is unlocked. Swap output returns to that account.</p>
     <button className="button-secondary" type="button" disabled={!!activity} onClick={checkCapability}>
       {capability.state === 'unchecked' ? 'Check Exchange availability' : 'Refresh Exchange availability'}
     </button>
@@ -546,16 +567,17 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
     {capability.state === 'available' && !activationAllowed && <p>Save a Solana policy that permits public trading to activate a new mandate.</p>}
     {capability.state === 'available' && !strategySupported && <p>Your saved strategy is for planning. Save a supported strategy to activate a mandate: {capability.strategies.map(value => tradeStrategyLabels[value]).join(', ')}.</p>}
     {strategySupported && activationAllowed && selectedStrategy && !prepared && !sourceReview && (owners.length > 0
-      ? <DelegationForm owners={owners} strategy={selectedStrategy} disabled={!!activity} onReview={prepare} />
+      ? localWallets.some(wallet => wallet.solanaAddress)
+        ? <DelegationForm owners={owners} sourceWallets={localWallets.flatMap(wallet => wallet.solanaAddress ? [wallet.solanaAddress] : [])} strategy={selectedStrategy} disabled={!!activity} onReview={prepare} />
+        : <p>Add a dedicated Solana wallet to your local vault in Wallets. Local signing is required for autonomous trading.</p>
       : <p>Connect an owner wallet with Solana mainnet message signing in Wallets to review a new mandate.</p>)}
     {sourceReview && activationAllowed && strategySupported && sourceReview.strategy === selectedStrategy && <>
       <h4>Review dedicated trading wallet limits</h4>
       <DelegationTerms mandate={sourceReview} />
-      <p>{localWallets.some(wallet => wallet.solanaAddress === sourceReview.sourceAccount)
-        ? 'PDAO Wallet will sign from the unlocked local vault on this device.'
-        : 'Your connected wallet will request a message signature.'} The dedicated wallet binds only these limits. The owner must separately approve the mandate afterward; no trade is sent during setup.</p>
-      <button className="button-primary" type="button" disabled={!!activity || !hasMandateSigner(connectedWallets, localWallets, sourceReview.sourceAccount)} onClick={bindSource}>
-        {localWallets.some(wallet => wallet.solanaAddress === sourceReview.sourceAccount) ? 'Sign wallet limits locally' : 'Sign wallet limits'}
+      <p>The dedicated wallet signs from the unlocked local vault. Afterward, the owner reviews and signs the complete mandate before the local executor can send orders.</p>
+      <button className="button-primary" type="button" disabled={!!activity || !localWallets.some(wallet =>
+        wallet.solanaAddress === sourceReview.sourceAccount && isWalletSessionUnlocked(wallet.id))} onClick={bindSource}>
+        Sign wallet limits locally
       </button>
       <button className="text-action" type="button" disabled={!!activity} onClick={() => { setSourceReview(undefined); setMessage('') }}>Cancel review</button>
     </>}
@@ -564,7 +586,7 @@ function TradingSession({ accountScope, connectedWallets, activationAllowed, str
       <DelegationTerms mandate={prepared.mandate} />
       <p>{localWallets.some(wallet => wallet.solanaAddress === prepared.mandate.owner)
         ? 'PDAO Wallet will sign from the unlocked local vault on this device.'
-        : 'Your connected wallet will request a message signature.'} This activates the agent only for the public orders and limits shown above.</p>
+        : 'Your connected wallet will request a message signature.'} This activates the agent only for the public orders and limits shown above. If activation succeeds, the local executor starts immediately while the dedicated wallet remains unlocked; no order can exceed the signed limits.</p>
       <button className="button-primary" type="button" disabled={!!activity} onClick={activate}>
         {localWallets.some(wallet => wallet.solanaAddress === prepared.mandate.owner) ? 'Sign and activate locally' : 'Sign and activate'}
       </button>

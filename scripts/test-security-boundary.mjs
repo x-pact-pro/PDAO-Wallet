@@ -2,6 +2,7 @@ import fs from 'node:fs'
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
 const app = read('../src/App.tsx')
+const delegatedTrading = read('../src/DelegatedTrading.tsx')
 const main = read('../src/main.tsx')
 const vault = read('../src/lib/walletVault.ts')
 const config = read('../public/pdao-config.js')
@@ -21,8 +22,10 @@ if (/loginWithRedirect\([^)]*(?:phrase|passphrase|privateKey|secretKey)/i.test(a
 if (!config.includes('enabled: false') || !config.includes('resourceId:')) {
   throw new Error('Descope agent access must remain explicitly disabled until scoped-token verification')
 }
-if (!app.includes('Automated trading is unavailable') || !app.includes('NOT ACTIVE')) {
-  throw new Error('The UI must not imply that delegated automated trading is active')
+if (!app.includes('Orders run only after the owner signs a limited mandate') ||
+    !delegatedTrading.includes('owner reviews and signs the complete mandate before the local executor can send orders') ||
+    !delegatedTrading.includes('If activation succeeds, the local executor starts immediately while the dedicated wallet remains unlocked')) {
+  throw new Error('Automated trading must be described as owner-authorized, bounded, and locally signed')
 }
 
 console.log('security boundary checks passed')

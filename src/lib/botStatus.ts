@@ -157,7 +157,6 @@ export function projectBotTradingStatus(
   const network = botNetwork(selectedNetwork)
   return {
     network,
-    execution: 'local-configuration-only' as const,
     positions: projectCount(observations.positions, network?.id),
     fills: projectCount(observations.fills, network?.id),
   }
