@@ -648,7 +648,7 @@ async function runSmoke() {
     }))
     console.log('Card early access passed')
 
-    await navigate(click, 'PrivatePAY', '#payments')
+    await navigate(click, 'Payments', '#payments')
     await waitFor('offline PrivatePAY guest gate', () => evaluate(offlinePrivatePayGuestGate))
     console.log('PrivatePAY guest gate passed')
   } catch (error) {

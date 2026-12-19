@@ -55,8 +55,17 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   const [walletConnectRequest, setWalletConnectRequest] = useState<{ link: string }>()
   const walletConnectLink = walletConnectRequest?.link ?? entryLink
   const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(entryLink))
+  const [directPaymentFocus, setDirectPaymentFocus] = useState(false)
+  const directPaymentDetails = useRef<HTMLDetailsElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (privateEntry) heading.current?.focus() }, [privateEntry])
+  useEffect(() => {
+    if (sessionStorage.getItem('pdao-open-direct-payment') !== '1') return
+    sessionStorage.removeItem('pdao-open-direct-payment')
+    setDirectPaymentFocus(true)
+    setOtherWaysOpen(true)
+    window.requestAnimationFrame(() => directPaymentDetails.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [])
   const [merchant, setMerchant] = useState('')
   const [merchantError, setMerchantError] = useState(false)
   const [merchantCheck, setMerchantCheck] = useState(0)
@@ -205,7 +214,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
   }, [entryLink, merchant, merchantError, walletConnectRequest])
   return <div className="payments-layout">
     <section className="payment-intro">
-      <h2 className="sr-only" ref={heading} tabIndex={privateEntry ? -1 : undefined}>Private payments</h2>
+      <h2 className="sr-only" ref={heading} tabIndex={privateEntry ? -1 : undefined}>{directPaymentFocus ? 'Direct Solana payments' : 'Payments'}</h2>
       <div className={`payment-rail ${railState}`}><span className="rail-status"><i /> {railState === 'live' ? 'READY' : railState === 'loading' ? 'CHECKING' : 'UNAVAILABLE'}</span><div><b role="status">{railState === 'live' ? 'Protected payments are ready' : railState === 'loading' ? 'Checking payment availability…' : 'Payments are temporarily unavailable'}</b>
         {(railState === 'unavailable' || (railState === 'loading' && railCheck > 0)) &&
           <button type="button" className="text-action" disabled={railState === 'loading'} onClick={() => {
@@ -306,8 +315,8 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <button className="text-action payment-reset" disabled={state.busy || Boolean(unresolved)} onClick={() => void reset()}>Close previous checkout</button>
       </div>}
     </section>
-    <details className="payment-other-options" open={otherWaysOpen} onToggle={event => setOtherWaysOpen(event.currentTarget.open)}>
-      <summary>Other ways to pay<ChevronDown size={16} aria-hidden="true" /></summary>
+    <details ref={directPaymentDetails} className="payment-other-options" open={otherWaysOpen} onToggle={event => setOtherWaysOpen(event.currentTarget.open)}>
+      <summary>{directPaymentFocus ? 'Direct merchant payment' : 'Other ways to pay'}<ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="payment-other-options-content">
         <Suspense fallback={<div className="payment-step-note">Loading direct payment…</div>}>
           <DirectMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} />
