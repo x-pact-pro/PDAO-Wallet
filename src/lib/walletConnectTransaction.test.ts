@@ -1,19 +1,29 @@
 import { Wallet } from 'ethers'
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WalletConnectEvmReviewDetails } from '../WalletConnectEvmReview'
+import * as vault from './walletVault'
 import { ARC_MIN_MAX_FEE_PER_GAS, maxEvmFeePerGas, reviewEvmFees } from './evmFees'
 import { createNativeRpc } from './nativeSend'
 import {
   assertWalletConnectReviewCurrent,
+  assertWalletConnectEvmRequestActive,
   beginWalletConnectTransactionJournal,
+  enrichWalletConnectEvmReview,
   findWalletConnectTransactionJournal,
   isWalletConnectSessionTopicRetired,
   parseWalletConnectEvmRequest,
   prepareWalletConnectEvmReview,
   pruneWalletConnectTransactionJournal,
   retireWalletConnectSessionTopic,
+  submitWalletConnectEvmTransaction,
   updateWalletConnectTransactionJournal,
   verifyWalletConnectEvmSignature,
   walletConnectNetwork,
+  walletConnectEvmReviewMatchesRequest,
+  walletConnectTokenAmount,
+  walletConnectTransactionSummary,
   type WalletConnectEvmRequest,
   type WalletConnectTxJournalStorage,
 } from './walletConnectTransaction'
@@ -21,6 +31,8 @@ import {
 const recipient = '0x1111111111111111111111111111111111111111'
 const chainId = '0x1'
 const chain = 'eip155:1'
+
+afterEach(() => vi.restoreAllMocks())
 
 function parse(params: Record<string, unknown> = {}, expectedFrom = '0x0000000000000000000000000000000000000001') {
   return parseWalletConnectEvmRequest({ method: 'eth_sendTransaction', params: [{ from: expectedFrom, to: recipient, ...params }] }, expectedFrom, chain)
@@ -64,6 +76,88 @@ describe('WalletConnect EVM transaction requests', () => {
     expect(parse({ value: '0xde0b6b3a7640000', chainId })).toEqual(request)
   })
 
+  it('decodes ERC-20 approvals and identifies unlimited allowance before signing', async () => {
+    const spender = '0x2222222222222222222222222222222222222222'
+    const data = `0x095ea7b3${'0'.repeat(24)}${spender.slice(2)}${'f'.repeat(64)}`
+    const request = parse({ to: '0x3333333333333333333333333333333333333333', data })
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', request)
+
+    expect(walletConnectTransactionSummary(review).approval).toEqual({
+      token: '0x3333333333333333333333333333333333333333',
+      spender,
+      amountBaseUnits: ((1n << 256n) - 1n).toString(),
+      amount: ((1n << 256n) - 1n).toString(),
+      unlimited: true,
+    })
+  })
+
+  it('marks Permit2 contract calls for explicit review', async () => {
+    const request = parse({ to: '0x000000000022d473030f116ddee9f6b43ac78ba3', data: '0x12345678' })
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', request)
+    expect(walletConnectTransactionSummary(review).permit2Action).toBe(true)
+  })
+
+  it('decodes ERC-20 transfer recipient and exact base-unit amount, then reads decimals for display', async () => {
+    const token = '0x3333333333333333333333333333333333333333'
+    const recipient = '0x4444444444444444444444444444444444444444'
+    const amount = 1_234_567n
+    const data = `0xa9059cbb${'0'.repeat(24)}${recipient.slice(2)}${amount.toString(16).padStart(64, '0')}`
+    const request = parse({ to: token, data })
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(undefined, {
+      eth_call: `0x${6n.toString(16).padStart(64, '0')}`,
+    }), 'ethereum', request)
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, {
+      eth_call: `0x${6n.toString(16).padStart(64, '0')}`,
+    }), prepared)
+
+    expect(review.data).toBe(data)
+    expect(walletConnectTransactionSummary(review).erc20Transfer).toEqual({
+      method: 'transfer', recipient, token, amountBaseUnits: amount.toString(), decimals: 6,
+    })
+  })
+
+  it('decodes ERC-20 approval token, spender, and allowance using token decimals', async () => {
+    const token = '0x3333333333333333333333333333333333333333'
+    const spender = '0x4444444444444444444444444444444444444444'
+    const amount = 2_500_000n
+    const data = `0x095ea7b3${'0'.repeat(24)}${spender.slice(2)}${amount.toString(16).padStart(64, '0')}`
+    const request = parse({ to: token, data })
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(undefined, {
+      eth_call: `0x${6n.toString(16).padStart(64, '0')}`,
+    }), 'ethereum', request)
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, {
+      eth_call: `0x${6n.toString(16).padStart(64, '0')}`,
+    }), prepared)
+
+    expect(walletConnectTransactionSummary(review).approval).toEqual({
+      token, spender, amountBaseUnits: amount.toString(), decimals: 6, unlimited: false, amount: amount.toString(),
+    })
+  })
+
+  it('decodes transferFrom with its distinct sender, recipient and full uint256 amount', async () => {
+    const sender = '0x2222222222222222222222222222222222222222'
+    const token = '0x3333333333333333333333333333333333333333'
+    const data = `0x23b872dd${'0'.repeat(24)}${sender.slice(2)}${'0'.repeat(24)}${recipient.slice(2)}${'f'.repeat(64)}`
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ to: token, data }))
+    expect(walletConnectTransactionSummary(review).erc20Transfer).toEqual({
+      method: 'transferFrom', sender, recipient, token, amountBaseUnits: ((1n << 256n) - 1n).toString(),
+    })
+  })
+
+  it.each([
+    `0xa9059cbb${'f'.repeat(24)}${recipient.slice(2)}${'1'.padStart(64, '0')}`,
+    `0x095ea7b3${'f'.repeat(24)}${recipient.slice(2)}${'1'.padStart(64, '0')}`,
+    '0xa9059cbb', '0x095ea7b3', '0x12345678',
+  ])('keeps unrecognized or malformed calldata visible without an invented decoded amount: %s', async data => {
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const summary = walletConnectTransactionSummary(review)
+    expect(summary.erc20Transfer).toBeUndefined()
+    expect(summary.approval).toBeUndefined()
+    const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
+    expect(html).toContain(data)
+    expect(html).toContain('Contract actions can move tokens')
+  })
+
   it('normalizes bounded access-list addresses and rejects malformed storage keys', () => {
     const slot = `0x${'ab'.repeat(32)}`
     const request = parse({ type: '0x2', accessList: [[recipient, [slot]]] })
@@ -96,6 +190,167 @@ describe('WalletConnect EVM transaction requests', () => {
     expect(review.gasLimit).toBe(25_200n)
     expect(review.maximumDebit).toBe(review.value + review.gasLimit * maxEvmFeePerGas(review.fee))
     expect(review.requestDigest).toMatch(/^0x[\da-f]{64}$/)
+  })
+
+  it('formats Arc native value and fees in eighteen-decimal USDC units', async () => {
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse())
+    const review = {
+      ...prepared,
+      network: 'arc' as const,
+      value: 1_000_000_000_000_000_000n,
+      estimatedFee: 50_404_000_000_000_000n,
+      maximumDebit: 1_050_404_000_000_000_000n,
+      fee: { type: 2 as const, maxFeePerGas: 1_000_000_000n, maxPriorityFeePerGas: 1n },
+    }
+
+    expect(walletConnectTransactionSummary(review)).toMatchObject({
+      nativeSymbol: 'USDC', nativeValue: '1.0', maximumNetworkFee: '0.050404', maximumDebit: '1.050404',
+    })
+  })
+
+  it('snapshots transaction fields and nested access lists before asynchronous preparation', async () => {
+    const slot = `0x${'ab'.repeat(32)}`
+    const original = { value: '0x10', type: '0x2', accessList: [[recipient, [slot]]] }
+    const request = parse(original)
+    const pending = prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', request)
+    Object.assign(request, { to: '0x2222222222222222222222222222222222222222', value: 999n, data: '0x1234' })
+    const list = request.accessList as Array<{ address: string; storageKeys: string[] }>
+    list[0].storageKeys[0] = `0x${'cd'.repeat(32)}`
+    const review = await pending
+    expect(review).toMatchObject({ to: recipient, value: 16n, data: '0x' })
+    expect(review.transaction.accessList).toEqual([{ address: recipient, storageKeys: [slot] }])
+    expect(walletConnectEvmReviewMatchesRequest(review, 'ethereum', parse(original))).toBe(true)
+    expect(walletConnectEvmReviewMatchesRequest(review, 'ethereum', request)).toBe(false)
+    expect(Object.isFrozen(request)).toBe(false)
+  })
+
+  it('keeps the reviewed envelope and nested fees immutable through signing', async () => {
+    const wallet = Wallet.createRandom()
+    const slot = `0x${'ab'.repeat(32)}`
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({
+      value: '0x10', type: '0x2', accessList: [[recipient, [slot]]],
+    }, wallet.address))
+    const list = review.transaction.accessList as Array<{ address: string; storageKeys: string[] }>
+    expect(Reflect.set(review, 'value', 999n)).toBe(false)
+    expect(Reflect.set(review.transaction, 'to', wallet.address)).toBe(false)
+    expect(Reflect.set(review.fee, 'maxFeePerGas', 999n)).toBe(false)
+    expect(Reflect.set(list[0], 'address', wallet.address)).toBe(false)
+    expect(Reflect.set(list[0].storageKeys, '0', `0x${'cd'.repeat(32)}`)).toBe(false)
+    const wire = await wallet.signTransaction(review.transaction)
+    expect(verifyWalletConnectEvmSignature(review, wire)).toMatch(/^0x[\da-f]{64}$/)
+  })
+
+  it.each([
+    { to: '0x2222222222222222222222222222222222222222' }, { value: '0x11' },
+    { data: '0x12345678' }, { nonce: '0x5' }, { gas: '0x6270' },
+    { gasPrice: '0x1' }, { type: '0x2' },
+    { accessList: [[recipient, [`0x${'ab'.repeat(32)}`]]] },
+  ])('does not reuse a review after app terms change: %j', async changes => {
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ value: '0x10' }))
+    expect(walletConnectEvmReviewMatchesRequest(review, 'ethereum', parse({ value: '0x10', ...changes }))).toBe(false)
+  })
+
+  it('binds the review to its account and network', async () => {
+    const request = parse()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', request)
+    expect(walletConnectEvmReviewMatchesRequest(review, 'base', request)).toBe(false)
+    expect(walletConnectEvmReviewMatchesRequest(review, 'ethereum', parse({}, recipient))).toBe(false)
+  })
+
+  it('checks the current WalletKit request, session expiry and account permissions', async () => {
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse())
+    const state = {
+      session: { expiry: 200, namespaces: { eip155: { accounts: [`${chain}:${review.from}`], methods: ['eth_sendTransaction'] } } },
+      request: { params: { chainId: chain, request: { method: 'eth_sendTransaction', params: [{ from: review.from, to: recipient }], expiryTimestamp: 150 } } },
+    }
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 100)).not.toThrow()
+    expect(() => assertWalletConnectEvmRequestActive(review, { ...state, request: undefined }, 100)).toThrow('ended')
+    expect(() => assertWalletConnectEvmRequestActive(review, { ...state, session: undefined }, 100)).toThrow('ended')
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 150)).toThrow('expired')
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 200)).toThrow('ended')
+    state.request.params.request.params[0].to = '0x2222222222222222222222222222222222222222'
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 100)).toThrow('changed')
+    state.request.params.request.params[0].to = recipient
+    state.session.namespaces.eip155.methods = []
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 100)).toThrow('no longer approved')
+    state.session.namespaces.eip155.methods = ['eth_sendTransaction']
+    state.session.namespaces.eip155.accounts = [`${chain}:${recipient}`]
+    expect(() => assertWalletConnectEvmRequestActive(review, state, 100)).toThrow('no longer approved')
+  })
+
+  it.each([2, 3])('stops signing or broadcast when the live request ends at boundary %i', async boundary => {
+    const wallet = Wallet.createRandom()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
+    const rpc = fixtureRpc()
+    const sign = vi.spyOn(vault, 'signNativeEvmTransaction').mockImplementation(async () => wallet.signTransaction(review.transaction))
+    const broadcast = vi.spyOn(rpc, 'broadcastEvmRawTransaction')
+    const guard = vi.fn().mockImplementation(() => {
+      if (guard.mock.calls.length === boundary) throw new Error('Request ended')
+    })
+    const storage = new MemoryStorage()
+    await expect(submitWalletConnectEvmTransaction({
+      rpc, review, wallet: { id: 'fixture', createdAt: 0, solanaAddress: '', evmAddress: wallet.address, salt: '', iv: '', ciphertext: '', format: 1 },
+      topic: 'topic', requestId: 1, storage, assertRequestLive: guard,
+    })).rejects.toThrow('Request ended')
+    expect(sign).toHaveBeenCalledTimes(boundary === 2 ? 0 : 1)
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(findWalletConnectTransactionJournal(storage, 'topic', 1, review.requestDigest, 'fixture')).toBeUndefined()
+  })
+
+  it('submits the reviewed signature once and recovers its reference after a lost response', async () => {
+    const wallet = Wallet.createRandom()
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({}, wallet.address))
+    const rpc = fixtureRpc()
+    const sign = vi.spyOn(vault, 'signNativeEvmTransaction').mockImplementation(async () => wallet.signTransaction(review.transaction))
+    const broadcast = vi.spyOn(rpc, 'broadcastEvmRawTransaction').mockRejectedValue(new Error('Response lost'))
+    const options = {
+      rpc, review, wallet: { id: 'fixture', createdAt: 0, solanaAddress: '', evmAddress: wallet.address, salt: '', iv: '', ciphertext: '', format: 1 as const },
+      topic: 'topic', requestId: 1, storage: new MemoryStorage(), assertRequestLive: () => {},
+    }
+    const first = await submitWalletConnectEvmTransaction(options)
+    const retry = await submitWalletConnectEvmTransaction(options)
+    expect(first).toMatchObject({ status: 'unknown', reused: false })
+    expect(retry).toEqual({ ...first, reused: true })
+    expect(sign).toHaveBeenCalledTimes(1)
+    expect(broadcast).toHaveBeenCalledTimes(1)
+    expect(verifyWalletConnectEvmSignature(review, broadcast.mock.calls[0][1])).toBe(first.transactionHash)
+  })
+
+  it('renders decoded token recipient and exact amount separately from native fees', async () => {
+    const token = '0x3333333333333333333333333333333333333333'
+    const data = `0xa9059cbb${'0'.repeat(24)}${recipient.slice(2)}${1234567n.toString(16).padStart(64, '0')}`
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ to: token, data }))
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, { eth_call: `0x${'6'.padStart(64, '0')}` }), prepared)
+    const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
+    expect(html).toContain(`Token recipient: <bdi>${recipient}</bdi>`)
+    expect(html).toContain(`Token contract: <bdi>${token}</bdi>`)
+    expect(html).toContain('1.234567 token units')
+    expect(html).toContain('Maximum native debit:')
+    expect(html).not.toContain('Total that may leave this wallet')
+    expect(html).not.toContain('type="checkbox"')
+  })
+
+  it.each([0n, (1n << 256n) - 1n])('renders revoked and unlimited allowances precisely: %s', async amount => {
+    const data = `0x095ea7b3${'0'.repeat(24)}${recipient.slice(2)}${amount.toString(16).padStart(64, '0')}`
+    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
+    expect(html).toContain(`Spender: <bdi>${recipient}</bdi>`)
+    expect(html).toContain(amount === 0n ? '0 raw token units' : 'Unlimited')
+    expect(html).toContain(amount.toString())
+  })
+
+  it.each([0, 6, 18, 80, 255])('displays exact ERC-20 uint8 decimals %i without float arithmetic', decimals => {
+    const one = `1${'0'.repeat(decimals)}`
+    expect(walletConnectTokenAmount(one, decimals)).toBe('1 token units')
+    expect(walletConnectTokenAmount('1', decimals)).toBe(decimals === 0 ? '1 token units' : `0.${'0'.repeat(decimals - 1)}1 token units`)
+  })
+
+  it.each(['0x', '0x06', `0x${256n.toString(16).padStart(64, '0')}`])('retains raw units when optional decimals metadata is invalid: %s', async result => {
+    const data = `0xa9059cbb${'0'.repeat(24)}${recipient.slice(2)}${'1'.padStart(64, '0')}`
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const enriched = await enrichWalletConnectEvmReview(fixtureRpc(undefined, { eth_call: result }), prepared)
+    expect(enriched.erc20Transfer?.decimals).toBeUndefined()
+    expect(walletConnectTokenAmount(enriched.erc20Transfer!.amountBaseUnits)).toBe('1 raw token units (decimals unavailable)')
   })
 
   it('rejects a supplied gas limit below simulation or above the block limit', async () => {
