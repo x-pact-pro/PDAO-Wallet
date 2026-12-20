@@ -21,6 +21,9 @@ This change does not publish a browser-store update or change network support.
   ERC-721 shares the latter two selectors: use ERC-165 detection, including its
   invalid-interface check and 30,000 gas cap, to show NFT IDs instead of amounts
   or allowances. Unknown metadata retains a neutral raw-argument description.
+  Only shared selectors require this probe; the standard fungible `transfer`
+  method retains its amount display. Failed, malformed or inconsistent interface
+  replies remain unknown even when `decimals()` succeeds.
   Show token contract, recipient/sender or spender and exact raw arguments
   separately from native value and maximum native fee/debit. ERC-20-compatible
   metadata supplies decimal amounts and unlimited-allowance labels.
@@ -52,8 +55,9 @@ node scripts/test-dapp-provider.mjs
 ```
 
 Local verification on 2026-12-20 passed 147 tests across six affected suites,
-TypeScript, lint and the provider bridge checks. A subsequent 66-test transaction
-suite covers the ERC-721 collision fix and ambiguous metadata fallback.
+TypeScript, lint and the provider bridge checks. A subsequent 70-test transaction
+suite covers the ERC-721 collision fix, fungible transfers on mixed-interface
+contracts and failed/malformed metadata fallback.
 A browser fixture rendered the
 actual review component at 360px and 1440px: no horizontal overflow, with the
 approval controls reachable by scrolling the dialog. This is a component check,
