@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#130e11">
     <meta name="robots" content="index,follow,max-image-preview:large">
     <title>PDAO Wallet &amp; PDAO Utility Token Whitepaper</title>
-    <meta name="description" content="The PDAO Wallet product and token utility whitepaper: live payment use, holder benefits, settlement roadmap, security principles and clear limits.">
+    <meta name="description" content="The PDAO Wallet product and token utility whitepaper: direct Solana payment utility, holder access, service credits and discounts.">
     <link rel="canonical" href="https://pdaowallet.com/pdao-wallet-whitepaper.html">
     <link rel="alternate" type="text/plain" title="PDAO Wallet product guide" href="https://pdaowallet.com/llms.txt">
     <link rel="alternate" type="application/json" title="PDAO Wallet structured product guide" href="https://pdaowallet.com/llms.json">
@@ -16,26 +16,26 @@
     <meta property="og:site_name" content="PDAO Wallet">
     <meta property="og:url" content="https://pdaowallet.com/pdao-wallet-whitepaper.html">
     <meta property="og:title" content="PDAO Wallet &amp; PDAO Utility Token Whitepaper">
-    <meta property="og:description" content="A clear, evidence-led guide to PDAO's current in-product utility, holder benefits and carefully gated settlement roadmap.">
+    <meta property="og:description" content="A clear guide to PDAO's in-product payment utility, holder benefits, access credits and service discounts.">
     <meta property="og:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg">
     <meta property="og:image:alt" content="PDAO Wallet — self-custody and PDAO product utility">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="PDAO Wallet &amp; PDAO Utility Token Whitepaper">
-    <meta name="twitter:description" content="Current utility, customer value and a transparent roadmap for PDAO in PDAO Wallet.">
+    <meta name="twitter:description" content="PDAO payment utility, holder access, service credits and discounts in PDAO Wallet.">
     <meta name="twitter:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg">
     <script type="application/ld+json">{
       "@context": "https://schema.org",
       "@type": "Article",
       "headline": "PDAO Wallet & PDAO Utility Token Whitepaper",
-      "version": "0.1",
+      "version": "0.2",
       "datePublished": "2026-12-20",
       "dateModified": "2026-12-20",
-      "inLanguage": ["en", "ar"],
+      "inLanguage": "en",
       "mainEntityOfPage": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
       "author": {"@type": "Organization", "name": "PDAO Wallet"},
       "publisher": {"@type": "Organization", "name": "PDAO Wallet", "url": "https://pdaowallet.com/"},
       "about": {"@type": "Thing", "name": "PDAO utility in PDAO Wallet", "identifier": "Solana Token-2022 mint 9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump"},
-      "description": "Current product utility, holder benefits, settlement roadmap, security principles and limits."
+      "description": "PDAO payment utility, holder access, service credits, discounts, security principles and customer risk information."
     }</script>
     <style>
       .paper-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin:2rem 0 2.4rem; }
@@ -54,8 +54,6 @@
       .paper-notice { margin:1.2rem 0; padding:1rem 1.1rem; border:1px solid #67404a; border-radius:12px; background:linear-gradient(130deg,#27151b,#1a1518); color:var(--text); }
       .paper-notice p { margin:.35rem 0; }
       .share-hint { flex-basis:100%; margin:0; color:var(--muted); font-size:.8rem; }
-      .arabic-summary { margin-top:2rem; padding:1.2rem; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
-      .arabic-summary h2 { border:0; padding:0; margin:.2rem 0 .65rem; }
       @media(max-width:620px){.paper-top{align-items:flex-start}.paper-actions{width:100%}.paper-actions a,.paper-actions button{flex:1}}
     </style>
   </head>
@@ -63,7 +61,7 @@
     <main>
       <a class="brand" href="./"><img src="./assets/pdao-mark.png" width="36" height="36" alt=""><b>PDAO Wallet</b></a>
       <header class="paper-top">
-        <div><p class="eyebrow">PDAO WALLET · PRODUCT WHITEPAPER</p><h1>PDAO Wallet &amp; PDAO Utility Token</h1><p class="paper-meta">Version 0.1 · 20 December 2026 · English with Arabic summary</p></div>
+        <div><p class="eyebrow">PDAO WALLET · PRODUCT WHITEPAPER</p><h1>PDAO Wallet &amp; PDAO Utility Token</h1><p class="paper-meta">Version 0.2 · 20 December 2026 · English</p></div>
         <nav class="paper-actions" aria-label="Share this whitepaper">
           <a href="https://twitter.com/intent/tweet?text=PDAO%20Wallet%20%26%20PDAO%20Utility%20Token%20Whitepaper&amp;url=https://pdaowallet.com/pdao-wallet-whitepaper.html" target="_blank" rel="noopener noreferrer">Share on X</a>
           <a class="secondary" href="https://t.me/share/url?url=https://pdaowallet.com/pdao-wallet-whitepaper.html&amp;text=PDAO%20Wallet%20%26%20PDAO%20Utility%20Token%20Whitepaper" target="_blank" rel="noopener noreferrer">Share on Telegram</a>
@@ -71,20 +69,20 @@
           <p class="share-hint" id="copy-status" aria-live="polite">Share the canonical page: <a href="https://pdaowallet.com/pdao-wallet-whitepaper.html">https://pdaowallet.com/pdao-wallet-whitepaper.html</a></p>
         </nav>
       </header>
-      <div class="paper-notice"><p><strong>Current status:</strong> PDAO is an optional asset for the wallet's direct Solana payment flow. Holder benefits are separate and eligibility-based. Automatic conversion of all fees and universal gas payment are roadmap items, not live features.</p></div>
+      <div class="paper-notice"><p><strong>PDAO brings payment utility and holder benefits into one wallet ecosystem.</strong> Direct Solana checkout, access credits, and eligible service discounts connect the token with useful product experiences.</p></div>
       <article class="whitepaper">
         
-<h2>Product Whitepaper · Version 0.1 · 20 December 2026</h2>
+<h2>Product Whitepaper · Version 0.2 · 20 December 2026</h2>
 <p><strong>Self-custody for everyday digital assets. A clear, useful role for PDAO across the services people use.</strong></p>
 <blockquote>
-<p><strong>Publication status:</strong> Commercial product draft. Live features and approved expansion are distinguished below. Fees, benefits, supported routes, and availability are controlled by the relevant product terms and on-chain execution. This paper does not promise token appreciation, yield, profit, revenue share, or universal fee waivers.</p>
+<p><strong>Product overview:</strong> PDAO powers a direct Solana payment choice and eligibility-based service benefits in the PDAO ecosystem. Supported assets, fees, terms, and availability are shown in the product before approval. This paper does not promise token appreciation, yield, profit, revenue share, or universal fee waivers.</p>
 </blockquote>
 <h2>Executive overview</h2>
 <p>PDAO Wallet brings self-custody, payments, asset discovery, swaps, cross-network access, and agent-powered services into one customer experience. The PDAO token gives that ecosystem a shared utility layer: customers can use it in supported Solana payment flows, and eligible holders can receive access credits and service discounts under published program rules.</p>
-<p>The product direction is to make PDAO the preferred settlement and benefits asset across more PDAO services. That expansion will be introduced service by service, with each payment route showing its accepted asset, conversion quote, network cost, and final recipient before the customer approves. Where a service or network does not yet support PDAO settlement, its existing payment and gas asset remains available.</p>
+<p>PDAO is the shared utility token for this ecosystem. It connects supported wallet payments with holder access, service credits, and discounts, bringing token ownership into clear, practical product experiences.</p>
 <h2>The product</h2>
-<p>PDAO Wallet is designed around user-controlled keys and explicit transaction approval. The wallet helps users manage supported networks and assets, make transfers, review token information, and access connected Web3 services. Swaps, bridges, agent services, and private-payment experiences may use different infrastructure providers; the provider and settlement path are presented according to the selected service.</p>
-<p>The wallet does not take custody of customer assets merely because a customer uses a product feature. A payment or swap remains subject to the wallet’s transaction review and the relevant network, provider, liquidity, and service terms.</p>
+<p>PDAO Wallet is designed around user-controlled keys and explicit transaction approval. The wallet helps users manage supported networks and assets, make transfers, review token information, and access connected Web3 services. Swaps, bridges, agent services, and private-payment experiences may use different infrastructure providers according to the selected service.</p>
+<p>The wallet does not take custody of customer assets merely because a customer uses a product feature. Payments and swaps follow the wallet’s transaction review and the selected service’s terms.</p>
 <h2>PDAO utility in the product</h2>
 <h3>1. Direct payment choice</h3>
 <p>PDAO is available as an optional asset in the wallet’s direct Solana payment flow. A customer can select the configured PDAO mint, choose a recipient, review the amount and disclosed platform fee, and approve the transfer from their wallet. SOL, USDC, and USDT remain available in that flow. The configured PDAO mint is:</p>
@@ -132,17 +130,15 @@
 </table>
 <p>Credits and discounts are subject to the live program’s service limits, usage caps, expiry, and exclusions. They do not stack. The current policy excludes high-cost, premium, and third-party seller services from first-party service credits and discounts. A fixed 2026 promotional access window has ended; future free-access or early-access offers require a separately published active offer.</p>
 <h3>3. Optional PDAO fee benefits for PrivatePAY</h3>
-<p>PrivatePAY is a separate MagicBlock-powered service. Its provider charge and any PDAO holder benefit are distinct. When the optional PDAO benefit is selected, the product requires a separate wallet-approved PDAO fee transaction and verifies its finalized receipt. The configured PDAO fee split is 50% burn and 50% treasury, subject to the active service configuration. This does not convert the provider’s USDC charge into PDAO and does not make PDAO a requirement for ordinary Agent Exchange services.</p>
-<h2>Settlement and network costs</h2>
-<p>The intended commercial model is to make PDAO the preferred settlement asset for eligible PDAO Wallet fees, subscriptions, and service expenses, while preserving simple payment choices for customers. A phased settlement expansion is approved for implementation:</p>
+<p>PrivatePAY is a separate MagicBlock-powered service. Its provider charge and any PDAO holder benefit are distinct line items and receipts. When the optional PDAO benefit is selected, the product requires a separate wallet-approved PDAO fee transaction and verifies its finalized receipt. The configured PDAO fee split is 50% burn and 50% treasury, subject to the active service configuration. Ordinary Agent Exchange services do not require PDAO.</p>
+<h2>Tokenization and ecosystem design</h2>
+<p>PDAO connects an on-chain asset with useful experiences across PDAO Wallet. Its role is defined by the service using it, the applicable network, and the published eligibility rules:</p>
 <ol>
-<li>Add PDAO settlement to each eligible first-party service, starting on the network where the configured mint exists.</li>
-<li>For services that accept another asset, offer an explicit quote-first conversion route where a supported liquidity provider can execute it.</li>
-<li>Expand to additional networks only after a verified PDAO representation, bridge or conversion route, treasury destination, and recovery process exist for that network.</li>
-<li>Consider gas sponsorship separately for each network. Native SOL, ETH, or other chain gas is still required today unless a supported sponsored-gas route is explicitly available.</li>
+<li>Eligible wallet services can connect PDAO with published payment, access, and holder-benefit programs.</li>
+<li>Each service describes its network, recipient, terms, and applicable costs before the customer approves an action.</li>
+<li>Token utility and holder programs are documented as distinct service experiences, with clear qualification rules and receipts.</li>
 </ol>
-<p><strong>Automatic conversion is not yet enabled across all services or supported networks.</strong> Current Agent Exchange paid services commonly settle in USDC, and the wallet’s direct payment flow transfers the asset selected by the customer. The EVM direct-payment router is a separate candidate and remains disabled until its authoritative deployment registry, formal review, and verified deployment receipts are in place. No service should imply that every collected amount is automatically converted into PDAO until that route is implemented, tested, enabled, and supported by on-chain receipts.</p>
-<p>When conversion is introduced, the customer-facing quote should identify the input asset and amount, estimated PDAO output, exchange route, price impact or slippage limit, service and provider fees, network costs, expiry, and destination. Treasury automation must use bounded, auditable permissions and must never expose a customer’s private key or silently change a customer-approved transaction.</p>
+<p>The wallet is built around user control: customers retain their signing keys and approve their own transactions. Token use, service eligibility, and payment terms are presented in the context of the selected product experience.</p>
 <h2>Treasury and service separation</h2>
 <p>PDAO Wallet services can involve independent providers and settlement systems. The wallet keeps these boundaries explicit:</p>
 <ul>
@@ -151,25 +147,22 @@
 <li>PrivatePAY/x402 is a distinct provider rail; its provider payment and PDAO benefits are not the same transaction.</li>
 <li>A direct merchant payment, an EVM fee router, a swap platform fee, network gas, and an agent-service fee are different economic flows and must be reported separately.</li>
 </ul>
-<p>This separation keeps fees legible, preserves accurate receipts, and makes later PDAO settlement integrations independently testable.</p>
+<p>This separation keeps fees legible and preserves accurate receipts for each service.</p>
 <h2>Security and operational principles</h2>
 <ul>
 <li><strong>Self-custody:</strong> Customers retain control of their signing keys and approve wallet transactions.</li>
-<li><strong>Quote before execution:</strong> Amounts, recipients, fees, network costs, routes, and expiry are shown before approval.</li>
+<li><strong>Clear review:</strong> Amounts, recipients, fees, network costs, and transaction details are shown before approval.</li>
 <li><strong>Verified assets:</strong> Token addresses are checked by network and exact contract or mint; ticker text alone is not proof.</li>
-<li><strong>Fail closed:</strong> A route stays unavailable until its provider, asset, fee, treasury, and settlement evidence pass release checks.</li>
-<li><strong>No silent conversion:</strong> A conversion must be quoted and authorized; treasury-side automation can only operate on funds already owned by the project and within explicitly approved limits.</li>
-<li><strong>Independent review:</strong> Contracts and settlement code require focused tests, dependency review, and formal verification where applicable before deployment.</li>
+<li><strong>Service integrity:</strong> Payment details, asset identifiers, destinations, and service terms remain tied to the selected experience.</li>
+<li><strong>Customer approval:</strong> Transaction details, recipients, and applicable costs are shown before a customer signs.</li>
+<li><strong>Independent review:</strong> Payment components use focused tests, dependency review, and appropriate security assessment.</li>
 </ul>
-<h2>Rollout and evidence</h2>
-<p>PDAO utility is being expanded through verifiable product releases, not by treating planned features as live. Each new settlement route should publish its supported networks and assets, fee schedule, recipient, provider, conversion behavior, transaction or receipt evidence, and recovery method. Token-holder benefits should link to the current policy and show whether a user qualifies before a paid action is submitted.</p>
-<p>The next settlement milestone is a reviewed, immutable EVM direct-payment router for explicitly supported merchant payments. The candidate contract is intentionally separate from swaps, bridges, agent trading, and PrivatePAY. It does not collect network gas, custody user assets, or convert fees into PDAO. Its deployment remains gated on the authoritative mainnet address registry and a successful Certora Prover review of the exact source and bytecode.</p>
+<h2>Product context</h2>
+<p>PDAO utility is communicated through the configured token mint, eligible payment choices, published holder-benefit rules, and the terms shown within each service. Holder-benefit pages show qualification and exclusions before a customer uses a benefit.</p>
+<p>Direct merchant payments, swaps, bridges, agent services, PrivatePAY, and network costs each follow their own product terms and receipts.</p>
 <h2>Risks and important limits</h2>
 <p>Digital assets can be volatile, illiquid, or unavailable on a chosen route. Blockchain transactions can be irreversible, and network fees can change. Providers, bridges, liquidity, and application availability can change independently. Holding PDAO does not guarantee access to every service, a discount on every transaction, an early-access allocation, or any financial return. Program terms can change and must be checked in the product before use.</p>
-<p>This whitepaper describes product utility and an implementation direction. It is not investment advice, an offer to sell a security, a promise of profit, or a guarantee that any future feature will launch. Use only the exact mint and network shown by PDAO Wallet, and review every transaction before signing.</p>
-<h2>Arabic commercial summary</h2>
-<p>يربط PDAO استخدام التوكن بخدمات واضحة داخل منظومة المحفظة: الدفع المباشر على سولانا، ومزايا وصول وائتمانات وخصومات لحاملي التوكن وفق شروط معلنة. والهدف التجاري هو توسيع PDAO تدريجيًا ليصبح أصل التسوية المفضل لرسوم وخدمات PDAO المؤهلة، مع عرض أي تحويل وسعر ورسوم وغاز بوضوح قبل الموافقة.</p>
-<p>الاستخدام المباشر ومزايا الحامل متاحان ضمن مساراتهما وشروطهما الحالية. أما التحويل التلقائي لكل الرسوم إلى PDAO عبر جميع الخدمات والشبكات، ودفع غاز الشبكات بالتوكن، فليسا مفعّلين حاليًا على مستوى المنتج كله؛ وسيُعلَن عن كل مسار بعد بنائه واختباره ومراجعته وإثبات تسويته. لا تمثل المزايا وعدًا بارتفاع السعر أو العائد أو الإعفاء الشامل من الرسوم.</p>
+<p>This whitepaper describes PDAO’s product utility. It is not investment advice, an offer to sell a security, a promise of profit, or a guarantee of financial return. Use only the exact mint and network shown by PDAO Wallet, and review every transaction before signing.</p>
       </article>
       <footer><a href="./">PDAO Wallet</a> · <a href="./pdao-token.html">PDAO utility</a> · <a href="./llms.txt">AI product guide</a> · <a href="./llms.json">Structured guide</a></footer>
     </main>
