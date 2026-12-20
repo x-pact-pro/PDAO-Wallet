@@ -8,7 +8,7 @@
     "https://auth.pdaowallet.com/*",
     "https://pdaowallet.com/*",
     "https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com/*",
-    "https://agent.pdaowallet.com/*",
+    "https://agents.pdaowallet.com/*",
     "https://api.coingecko.com/*",
     "https://api.jup.ag/*",
     "https://api.pay.walletconnect.com/*",

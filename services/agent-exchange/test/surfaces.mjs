@@ -141,7 +141,7 @@ test("human root is HTML while machine surfaces remain available", async () => {
   const robots = await request("/robots.txt");
   assert.match(robots.body, /Allow: \/sellers/);
   const sitemap = await request("/sitemap.xml");
-  assert.match(sitemap.body, /https:\/\/agent\.pdaowallet\.com\/sellers/);
+  assert.match(sitemap.body, /https:\/\/agents\.pdaowallet\.com\/sellers/);
   assert.match(sellerPortal.body, /Do not submit another payment/);
   assert.match(sellerPortal.body, /state\.paymentSignature=sent\.signature/);
   assert.match(sellerPortal.body, /Retry verification \(do not pay again\)/);
@@ -636,8 +636,8 @@ test("every catalog capability has a stable detail page", async () => {
     assert.match(response.headers["content-type"], /^text\/html/, service.id);
     assert.match(response.body, new RegExp(service.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), service.id);
     if (service.id === "privatepay.x402") {
-      assert.match(response.body, /https:\/\/agent\.pdaowallet\.com\/services\/privatepay-x402/, service.id);
-      assert.doesNotMatch(response.body, /https:\/\/agent\.pdaowallet\.com\/api\/privatepay\/conformance/, service.id);
+      assert.match(response.body, /https:\/\/agents\.pdaowallet\.com\/services\/privatepay-x402/, service.id);
+      assert.doesNotMatch(response.body, /https:\/\/agents\.pdaowallet\.com\/api\/privatepay\/conformance/, service.id);
       assert.match(response.body, /Activation gated/, service.id);
       assert.match(response.body, /\/api\/privatepay\/status/, service.id);
       assert.doesNotMatch(response.body, /Pay quoted USDC/, service.id);
@@ -683,11 +683,11 @@ test("every catalog capability has a stable detail page", async () => {
 test("crawler files expose the intended public surfaces", async () => {
   resetForTests();
   const robots = await request("/robots.txt");
-  assert.match(robots.body, /Sitemap: https:\/\/agent\.pdaowallet\.com\/sitemap\.xml/);
+  assert.match(robots.body, /Sitemap: https:\/\/agents\.pdaowallet\.com\/sitemap\.xml/);
   const sitemap = await request("/sitemap.xml");
   assert.equal(sitemap.statusCode, 200);
   assert.match(sitemap.headers["content-type"], /^application\/xml/);
-  assert.match(sitemap.body, /<loc>https:\/\/agent\.pdaowallet\.com\/<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/agents\.pdaowallet\.com\/<\/loc>/);
 });
 
 test("MCP and A2A machine entrypoints remain callable", async () => {
@@ -696,9 +696,9 @@ test("MCP and A2A machine entrypoints remain callable", async () => {
     const page = await request(path);
     assert.equal(page.statusCode, 200, path);
     assert.match(page.headers["content-type"], /^text\/html/, path);
-    assert.match(page.body, /agent\.pdaowallet\.com\/mcp/, path);
+    assert.match(page.body, /agents\.pdaowallet\.com\/mcp/, path);
     assert.match(page.body, /streamable-http/, path);
-    assert.match(page.body, /PDAO/, path);
+    assert.match(page.body, /PrivateDAO/, path);
   }
   const hub = await request("/connect");
   assert.match(hub.body, /ChatGPT/);
@@ -722,8 +722,8 @@ test("MCP and A2A machine entrypoints remain callable", async () => {
   const robots = await request("/robots.txt");
   assert.match(robots.body, /Allow: \/connect\/grok/);
   const sitemap = await request("/sitemap.xml");
-  assert.match(sitemap.body, /<loc>https:\/\/agent\.pdaowallet\.com\/connect\/grok<\/loc>/);
-  assert.match(sitemap.body, /<loc>https:\/\/agent\.pdaowallet\.com\/mcp<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/agents\.pdaowallet\.com\/connect\/grok<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/agents\.pdaowallet\.com\/mcp<\/loc>/);
   const a2a = await request("/a2a", "POST", { jsonrpc: "2.0", id: 1, method: "message/send", params: { message: { parts: [{ text: "discover" }] } } });
   assert.equal(a2a.statusCode, 200);
   assert.match(a2a.headers["content-type"], /^application\/json/);
@@ -1186,7 +1186,7 @@ test("external seller paid lifecycle quotes, executes once, and records attribut
     assert.equal(service.price, 0.03);
     assert.equal(service.asset, "USDC");
     assert.equal(service.seller_agent_id, registeredBody.id);
-    assert.equal(service.service_link, `https://agent.pdaowallet.com/api/registry/services/${encodeURIComponent(service.id)}`);
+    assert.equal(service.service_link, `https://agents.pdaowallet.com/api/registry/services/${encodeURIComponent(service.id)}`);
     const offerResponse = await request(`/api/registry/services/${encodeURIComponent(service.id)}`);
     assert.equal(offerResponse.statusCode, 200, offerResponse.body);
     const sellerOffer = JSON.parse(offerResponse.body);
@@ -1494,7 +1494,7 @@ test("first-party exchange appears in machine discovery without becoming an exte
   })).body);
   assert.deepEqual(search.agents, []);
   assert.equal(search.first_party.length, 1);
-  assert.equal(search.first_party[0].mcp_url, "https://agent.pdaowallet.com/mcp");
+  assert.equal(search.first_party[0].mcp_url, "https://agents.pdaowallet.com/mcp");
 
   const unrelated = JSON.parse((await handler({
     requestContext: { http: { method: "GET", path: "/api/registry/search" } },

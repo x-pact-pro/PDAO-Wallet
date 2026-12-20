@@ -17,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ORIGIN = 'https://localhost:43825'
 MAGIC = 'https://payments.magicblock.app'
-EXCHANGE = 'https://agent.pdaowallet.com'
+EXCHANGE = 'https://agents.pdaowallet.com'
 RESOURCE = 'https://merchant.example.invalid/items/coffee'
 PHRASE = ' '.join(['abandon'] * 11 + ['about'])  # Public BIP39 test vector.
 FIRST_PASSWORD = 'first fixture passphrase'

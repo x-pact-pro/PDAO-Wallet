@@ -329,7 +329,7 @@ test('same-purchase quote retry and reload preserve nonce; deliberate new purcha
     if (call.url.endsWith('/x402') && failures-- > 0) throw new Error('Lost challenge response')
   } })
   await f.session.requestQuote(intent)
-  assert.equal(JSON.parse([...f.storage.values.values()][0]).attempt.origin, 'https://agent.pdaowallet.com')
+  assert.equal(JSON.parse([...f.storage.values.values()][0]).attempt.origin, 'https://agents.pdaowallet.com')
   const resumed = createPrivatePaySession(f.sessionOptions)
   await resumed.requestQuote(intent)
   const quotes = f.calls.filter(call => call.url.endsWith('/x402'))
@@ -512,7 +512,7 @@ test('old standalone receipts keep their exact resource, payer and signing origi
     const reader = createPrivatePayStatusReader(PRIVATEPAY_STATUS_ENDPOINT, proof =>
       signAsync(privatePayStatusMessage(proof), new Uint8Array(32).fill(17)), async (url, options) => {
       gets++
-      assert.equal(url.origin, 'https://agent.pdaowallet.com')
+      assert.equal(url.origin, 'https://agents.pdaowallet.com')
       assert.equal(options.method, 'GET')
       const [, stamp, signature] = options.headers.authorization.split('.')
       const original = `PrivateDAO PrivatePAY status v1\norigin=${legacy}\npayer=${owner.payer}\nrequest_id=${attempt.requestId}\npayment_id=${id}\nissued_at=${stamp}`
@@ -530,7 +530,7 @@ test('old standalone receipts keep their exact resource, payer and signing origi
 test('an unknown stored signing origin fails before signing or transmitting a status read', async () => {
   const { attempt } = await reviewedFixture()
   const reader = createPrivatePayStatusReader(PRIVATEPAY_STATUS_ENDPOINT, () => assert.fail('unexpected signing'), () => assert.fail('unexpected request'))
-  for (const origin of [null, 'https://agent.pdaowallet.com.example', 'https://agents.pdaowallet.com.example', 'https://agents.privatedao.org/', 'https://merchant.example']) {
+  for (const origin of [null, 'https://agents.pdaowallet.com.example', 'https://agents.pdaowallet.com.example', 'https://agents.privatedao.org/', 'https://merchant.example']) {
     await assert.rejects(reader({ ...attempt, origin }, new AbortController().signal), /Unrecognized PrivatePAY origin/)
   }
 })

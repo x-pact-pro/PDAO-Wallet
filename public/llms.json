@@ -70,7 +70,7 @@
     "discoveryTerms": ["PDAO token utility", "PDAO core product use", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial value proposition", "PDAO Wallet payment asset", "Solana address payments with PDAO", "PDAO holder benefits", "PDAO service credits"],
     "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. The platform fee is denominated in the selected payment asset and applies to this direct-payment flow. It is separate from the published holder-benefit program and is not a holder revenue share or automatic token buyback.",
     "holderBenefits": {
-      "url": "https://agent.pdaowallet.com/holder-benefits",
+      "url": "https://agents.pdaowallet.com/holder-benefits",
       "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
       "tiers": [
         { "name": "Access", "thresholdUsd": 25, "monthlyCreditUsd": 1, "discountPercent": 5 },

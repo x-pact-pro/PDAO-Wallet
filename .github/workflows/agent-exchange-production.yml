@@ -25,8 +25,8 @@ env:
   SERVICE_DIR: services/agent-exchange
   AWS_REGION: ${{ vars.AGENT_EXCHANGE_AWS_REGION }}
   FUNCTION_NAME: ${{ vars.AGENT_EXCHANGE_FUNCTION_NAME }}
-  PUBLIC_BASE_URL: ${{ vars.AGENT_EXCHANGE_PUBLIC_BASE_URL }}
-  SMOKE_BASE_URL: ${{ vars.AGENT_EXCHANGE_SMOKE_BASE_URL || vars.AGENT_EXCHANGE_PUBLIC_BASE_URL }}
+  PUBLIC_BASE_URL: https://agents.pdaowallet.com
+  SMOKE_BASE_URL: https://agents.pdaowallet.com
 
 jobs:
   gate:
@@ -64,8 +64,6 @@ jobs:
           set -euo pipefail
           test -n "$AWS_REGION" || { echo "::error::AGENT_EXCHANGE_AWS_REGION is not configured."; exit 1; }
           test -n "$FUNCTION_NAME" || { echo "::error::AGENT_EXCHANGE_FUNCTION_NAME is not configured."; exit 1; }
-          test -n "$PUBLIC_BASE_URL" || { echo "::error::AGENT_EXCHANGE_PUBLIC_BASE_URL is not configured."; exit 1; }
-          test -n "$SMOKE_BASE_URL" || { echo "::error::AGENT_EXCHANGE_SMOKE_BASE_URL is not configured."; exit 1; }
           test "$AWS_REGION" = "us-east-1" || {
             echo "::error::Production Agent Exchange deployments are restricted to Virginia (us-east-1)."
             exit 1
@@ -75,7 +73,7 @@ jobs:
             exit 1
           }
           case "$PUBLIC_BASE_URL" in
-            https://agent.pdaowallet.com|https://agents.pdaowallet.com|https://agents.privatedao.org) ;;
+            https://agents.pdaowallet.com) ;;
             *) echo "::error::Public base URL must be a verified Virginia Agent Exchange domain."; exit 1 ;;
           esac
 
@@ -172,7 +170,7 @@ jobs:
         working-directory: services/agent-exchange
     environment:
       name: agent-exchange-production
-      url: ${{ vars.AGENT_EXCHANGE_PUBLIC_BASE_URL || 'https://agents.privatedao.org' }}
+      url: ${{ vars.AGENT_EXCHANGE_PUBLIC_BASE_URL || 'https://agents.pdaowallet.com' }}
     env:
       DEPLOY_SHA: ${{ needs.gate.outputs.deploy_sha }}
       ROLE_ARN: ${{ vars.AGENT_EXCHANGE_AWS_ROLE_ARN }}
@@ -361,7 +359,7 @@ jobs:
             exit 1
           fi
 
-          environment="$(jq -c '.Environment.Variables + {AGENT_EXCHANGE_PAYOUT_SECRET_ID: "pdao/agent-exchange/payout-signer", AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT: "20"} | {Variables: .}' <<< "$deployed")"
+          environment="$(jq -c '.Environment.Variables + {AGENT_DOMAIN: "agents.pdaowallet.com", AGENT_EXCHANGE_PAYOUT_SECRET_ID: "pdao/agent-exchange/payout-signer", AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT: "20"} | {Variables: .}' <<< "$deployed")"
           aws lambda update-function-configuration \
             --function-name "$FUNCTION_NAME" \
             --runtime "$LAMBDA_RUNTIME" \
@@ -375,7 +373,7 @@ jobs:
             echo "::error::Lambda code or runtime changed while reconciling production configuration."
             exit 1
           fi
-          jq -e '.Environment.Variables.AGENT_EXCHANGE_PAYOUT_SECRET_ID == "pdao/agent-exchange/payout-signer" and .Environment.Variables.AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT == "20"' <<< "$deployed" >/dev/null
+          jq -e '.Environment.Variables.AGENT_DOMAIN == "agents.pdaowallet.com" and .Environment.Variables.AGENT_EXCHANGE_PAYOUT_SECRET_ID == "pdao/agent-exchange/payout-signer" and .Environment.Variables.AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT == "20"' <<< "$deployed" >/dev/null
 
           VERSION="$(aws lambda publish-version             --function-name "$FUNCTION_NAME"             --description "github:$DEPLOY_SHA"             --query 'Version'             --output text)"
 
