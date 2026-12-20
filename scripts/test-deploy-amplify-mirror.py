@@ -425,6 +425,25 @@ class RetainedDomainRollbackTests(unittest.TestCase):
                 DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", True))
             stop_job.assert_called_once()
 
+    def test_transient_stop_failure_retries_after_reconciling_active_job(self):
+        states = [{"job": {"summary": {"jobId": "325", "status": status}}}
+                  for status in ("RUNNING", "RUNNING", "RUNNING", "CANCELLED")]
+        with (patch.object(DEPLOY.amplify, "get_job", side_effect=states),
+              patch.object(DEPLOY.amplify, "stop_job", side_effect=[TimeoutError("network"), {}]) as stop_job,
+              patch.object(DEPLOY.time, "sleep") as delay):
+            DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", True))
+        self.assertEqual(stop_job.call_count, 2)
+        delay.assert_any_call(DEPLOY.POLL_SECONDS)
+
+    def test_definitive_stop_rejection_does_not_loop_on_active_job(self):
+        with (patch.object(DEPLOY.amplify, "get_job", return_value={"job": {"summary": {"jobId": "325", "status": "CREATED"}}}),
+              patch.object(DEPLOY.amplify, "stop_job", side_effect=RuntimeError("access rejected")) as stop_job,
+              patch.object(DEPLOY.time, "sleep") as delay):
+            with self.assertRaisesRegex(RuntimeError, "rejected the stop"):
+                DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", False))
+        stop_job.assert_called_once()
+        delay.assert_not_called()
+
     def test_candidate_stop_timeout_blocks_rollback_mutations(self):
         with (patch.object(DEPLOY.amplify, "get_job", return_value={"job": {"summary": {"jobId": "325", "status": "RUNNING"}}}),
               patch.object(DEPLOY.amplify, "stop_job"),
@@ -463,6 +482,33 @@ class RetainedDomainRollbackTests(unittest.TestCase):
         deploy.assert_called_once()
         wait.assert_called_once_with(DEPLOY.DOMAIN_APP, "326")
         verify.assert_called_once_with(*self.previous.fingerprints, "rollback-326")
+
+    def test_definitive_restore_start_rejection_cancels_created_job_without_waiting(self):
+        rejected = RuntimeError("BadRequestException")
+        rejected.response = {"ResponseMetadata": {"HTTPStatusCode": 400}}
+        def rejected_start(path, reason, attempt):
+            attempt.job_id = "326"
+            attempt.start_requested = True
+            raise rejected
+        stopped = []
+        with (patch.object(DEPLOY, "stop_candidate_deployment", side_effect=lambda a: stopped.append(a.job_id)),
+              patch.object(DEPLOY, "restore_custom_headers"),
+              patch.object(DEPLOY, "deploy_verified_zip", side_effect=rejected_start),
+              patch.object(DEPLOY, "wait_for_job") as wait):
+            with self.assertRaisesRegex(RuntimeError, "BadRequestException"):
+                DEPLOY.rollback_to_previous_release(self.previous, DEPLOY.DeploymentAttempt(True, "325", True))
+        self.assertEqual(stopped, ["325", "326"])
+        wait.assert_not_called()
+
+    def test_aws_error_classification_keeps_definitive_rejections_separate(self):
+        for status in (400, 401, 403, 404, 429, 500, 503):
+            error = RuntimeError("service response")
+            error.response = {"ResponseMetadata": {"HTTPStatusCode": status}}
+            self.assertEqual(DEPLOY.ambiguous_aws_response(error), status >= 500)
+            self.assertEqual(DEPLOY.ambiguous_aws_response(error, throttling=True), status >= 500 or status == 429)
+        transport = type("ReadTimeoutError", (Exception,), {"__module__": "botocore.exceptions"})
+        self.assertTrue(DEPLOY.ambiguous_aws_response(transport()))
+        self.assertFalse(DEPLOY.ambiguous_aws_response(RuntimeError("unknown")))
 
     def test_recovery_timeout_stops_the_known_recovery_job(self):
         stopped = []

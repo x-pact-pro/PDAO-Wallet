@@ -389,6 +389,31 @@ def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: 
     verify_public_help_headers(commit)
 
 
+def ambiguous_aws_response(error: Exception, *, throttling: bool = False) -> bool:
+    """Retry transport/5xx failures, never reinterpret a definitive 4xx rejection."""
+    response = getattr(error, "response", {})
+    status = response.get("ResponseMetadata", {}).get("HTTPStatusCode") if isinstance(response, dict) else None
+    if isinstance(status, int):
+        return status >= 500 or (throttling and status == 429)
+    if isinstance(error, (TimeoutError, ConnectionError, URLError)):
+        return True
+    # botocore transport errors do not inherit Python's socket exceptions.
+    return type(error).__module__ == "botocore.exceptions" and type(error).__name__ in {
+        "EndpointConnectionError", "ConnectionClosedError", "ReadTimeoutError",
+        "ConnectTimeoutError", "HTTPClientError",
+    }
+
+
+def domain_job_status(job_id: str) -> str:
+    summary = amplify.get_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=job_id).get("job", {}).get("summary", {})
+    if summary.get("jobId") != job_id:
+        raise RuntimeError("Cannot confirm the deployment's status before rollback.")
+    status = summary.get("status")
+    if status not in ACTIVE_JOB_STATES | {"SUCCEED", "FAILED", "CANCELLED"}:
+        raise RuntimeError("Unknown candidate deployment state; rollback requires a terminal job.")
+    return status
+
+
 def stop_candidate_deployment(attempt: DeploymentAttempt) -> None:
     if not attempt.job_id:
         if not attempt.start_requested:
@@ -397,26 +422,27 @@ def stop_candidate_deployment(attempt: DeploymentAttempt) -> None:
     deadline = time.monotonic() + 5 * 60
     stop_requested = False
     while time.monotonic() < deadline:
-        summary = amplify.get_job(
-            appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id,
-        ).get("job", {}).get("summary", {})
-        if summary.get("jobId") != attempt.job_id:
-            raise RuntimeError("Cannot confirm the candidate deployment's status before rollback.")
-        status = summary.get("status")
+        status = domain_job_status(attempt.job_id)
         if status in {"SUCCEED", "FAILED", "CANCELLED"}:
             return
-        if status not in ACTIVE_JOB_STATES:
-            raise RuntimeError("Unknown candidate deployment state; rollback requires a terminal job.")
         if not stop_requested and status != "CANCELLING":
-            stop_requested = True
             try:
                 amplify.stop_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id)
+                stop_requested = True
             except PhaseDeadlineExceeded:
                 raise
-            except Exception:
+            except Exception as error:
                 # Completion may race StopJob, or its successful response may
                 # be lost. Reconcile the known job before deciding recovery is unsafe.
-                continue
+                reconciled = domain_job_status(attempt.job_id)
+                if reconciled in {"SUCCEED", "FAILED", "CANCELLED"}:
+                    return
+                if reconciled == "CANCELLING":
+                    stop_requested = True
+                elif not ambiguous_aws_response(error, throttling=True):
+                    raise RuntimeError("AWS rejected the stop request and the deployment is still active.") from error
+                # A transient error with an active job is retried after the
+                # polling delay, under the same overall cancellation deadline.
         time.sleep(POLL_SECONDS)
     raise TimeoutError("Candidate deployment has not stopped; refusing a competing rollback.")
 
@@ -443,8 +469,8 @@ def rollback_to_previous_release(previous: RollbackRelease, attempt: DeploymentA
                 job_id = deploy_verified_zip(previous.archive_path, f"Restore domain job {previous.job_id}", recovery)
             except PhaseDeadlineExceeded:
                 raise
-            except Exception:
-                if not recovery.start_requested or not recovery.job_id:
+            except Exception as error:
+                if not recovery.start_requested or not recovery.job_id or not ambiguous_aws_response(error):
                     raise
                 # No second StartDeployment: follow the uploaded job whose
                 # start response was lost, and still require all public checks.
