@@ -26,6 +26,18 @@ export class MemoryStore {
     map.set(key, next);
     return next;
   }
+  async prepareSellerSettlementBroadcast({ id, claimInstallationId, payout }) {
+    const map = this.map("Registry");
+    const current = map.get(id);
+    const claimExpiresAt = Date.parse(current?.claim_expires_at || "");
+    if (current?.kind !== "seller_settlement" || current.status !== "payable_pending_scheduled_settlement" ||
+        current.claim_installation_id !== claimInstallationId || !Number.isFinite(claimExpiresAt) || claimExpiresAt <= Date.now()) {
+      throw Object.assign(new Error("conditional seller settlement preparation failed"), { name: "ConditionalCheckFailedException" });
+    }
+    const next = { ...current, ...structuredClone(payout), status: "settlement_broadcast_pending" };
+    map.set(id, next);
+    return structuredClone(next);
+  }
   async revokePublicTradeMandate({ id, scope, signature, revokedAt }) {
     const map = this.map("Registry");
     const current = map.get(id);
@@ -209,6 +221,29 @@ export async function createStore(config) {
           ConditionExpression: "attribute_not_exists(#claimExpiresAt) OR #claimExpiresAt < :now",
           ExpressionAttributeNames: { "#claimStartedAt": "claim_started_at", "#claimExpiresAt": "claim_expires_at", "#claimInstallationId": "claim_installation_id" },
           ExpressionAttributeValues: { ":claimStartedAt": claim.claim_started_at, ":claimExpiresAt": claim.claim_expires_at, ":claimInstallationId": claim.claim_installation_id, ":now": new Date().toISOString() },
+          ReturnValues: "ALL_NEW",
+        }));
+        return result.Attributes;
+      },
+      async prepareSellerSettlementBroadcast({ id, claimInstallationId, payout }) {
+        const result = await client.send(new UpdateCommand({
+          TableName: table("Registry"),
+          Key: { id },
+          UpdateExpression: "SET #status = :nextStatus, #payoutSignature = :signature, #signedTransaction = :signedTransaction, #lastValidBlockhash = :blockhash, #lastValidBlockHeight = :blockHeight",
+          ConditionExpression: "attribute_exists(#id) AND #kind = :kind AND #status = :expectedStatus AND #claimInstallationId = :claimId AND #claimExpiresAt > :now",
+          ExpressionAttributeNames: {
+            "#id": "id", "#kind": "kind", "#status": "status", "#claimInstallationId": "claim_installation_id",
+            "#claimExpiresAt": "claim_expires_at", "#payoutSignature": "payout_signature",
+            "#signedTransaction": "signed_transaction_base64", "#lastValidBlockhash": "last_valid_blockhash",
+            "#lastValidBlockHeight": "last_valid_block_height",
+          },
+          ExpressionAttributeValues: {
+            ":kind": "seller_settlement", ":expectedStatus": "payable_pending_scheduled_settlement",
+            ":nextStatus": "settlement_broadcast_pending", ":claimId": claimInstallationId,
+            ":now": new Date().toISOString(), ":signature": payout.payout_signature,
+            ":signedTransaction": payout.signed_transaction_base64, ":blockhash": payout.last_valid_blockhash,
+            ":blockHeight": payout.last_valid_block_height,
+          },
           ReturnValues: "ALL_NEW",
         }));
         return result.Attributes;

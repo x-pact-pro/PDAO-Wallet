@@ -27,7 +27,7 @@ and PDAO Wallet roadmap are not Agent Exchange seller capabilities.
 ### Agent Exchange
 
 The canonical runtime is the repository root and the public
-runtime is `https://agents.privatedao.org`. It owns:
+runtime is `https://agents.pdaowallet.com`. It owns:
 
 - Agent Card, MCP, A2A, and OpenAPI surfaces.
 - Agent registry and seller onboarding.

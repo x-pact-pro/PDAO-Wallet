@@ -395,6 +395,62 @@ test("payment verification accepts only the canonical production USDC ATA", asyn
   }
 });
 
+test("payment verification compares SPL amounts as exact integers beyond JavaScript's safe range", async () => {
+  const originalFetch = global.fetch;
+  const signature = "6".repeat(64);
+  const treasuryOwner = "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL";
+  const treasuryTokenAccount = "5RyKShQxSkbUJ9vA2MZ1Qf2TKgnwhhS3m7mj2ZZaVh6t";
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  global.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    if (request.method === "getTransaction") return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { slot: 10, blockTime: 1700000000, transaction: { message: { instructions: [
+      { program: "spl-token", parsed: { type: "transferChecked", info: { destination: treasuryTokenAccount, amount: "9007199254740992", mint } } },
+      { program: "spl-memo", parsed: "PDAOJOB:exact-amount" },
+    ] } }, meta: { err: null } } }), { status: 200 });
+    if (request.method === "getAccountInfo") return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { data: { parsed: { info: { owner: treasuryOwner, mint } } } } } }), { status: 200 });
+    throw new Error(`unexpected RPC method: ${request.method}`);
+  };
+  try {
+    const result = await verifyPayment({ cluster: "mainnet-beta", treasury: treasuryOwner, usdcMint: mint, rpcPrimary: "https://rpc.example/primary" }, { signature }, {
+      amountAtomic: "9007199254740993", currency: "USDC", network: "solana-mainnet-beta", mint,
+      treasuryOwner, treasuryTokenAccount, paymentReference: "PDAOJOB:exact-amount",
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "payment instruction does not match quote");
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("payment verification rejects zero and out-of-range Solana atomic quote amounts before RPC", async () => {
+  const originalFetch = global.fetch;
+  let rpcCalls = 0;
+  global.fetch = async () => {
+    rpcCalls += 1;
+    throw new Error("invalid quote amounts must be rejected before RPC");
+  };
+  try {
+    for (const amountAtomic of ["0", "18446744073709551616"]) {
+      const result = await verifyPayment({
+        cluster: "mainnet-beta",
+        treasury: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+        usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        rpcPrimary: "https://rpc.example/primary",
+      }, { signature: "6".repeat(64) }, {
+        amountAtomic,
+        currency: "SOL",
+        network: "solana-mainnet-beta",
+        recipient: "2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, "quote amount is not a valid positive Solana atomic integer");
+    }
+    assert.equal(rpcCalls, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test("payment verification requires the quoted payer to be a finalized transaction signer", async () => {
   const originalFetch = global.fetch;
   const signature = "5".repeat(64);

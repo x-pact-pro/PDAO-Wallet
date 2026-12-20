@@ -2,8 +2,8 @@ import { PublicKey } from "@solana/web3.js";
 import nacl from "tweetnacl";
 
 export const PRIVATEPAY_STATUS_ORIGINS = Object.freeze([
-  "https://agent.pdaowallet.com",
   "https://agents.pdaowallet.com",
+  "https://agent.pdaowallet.com",
   "https://agents.privatedao.org",
 ]);
 

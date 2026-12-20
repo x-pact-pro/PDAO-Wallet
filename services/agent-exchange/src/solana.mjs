@@ -17,6 +17,19 @@ const forbiddenNetwork = /(devnet|testnet|localhost|127\.0\.0\.1)/i;
 const solanaSignaturePattern = /^[1-9A-HJ-NP-Za-km-z]{64,128}$/;
 const memoProgramId = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const quoteClockSkewMs = 120000;
+const MAX_SOLANA_U64 = (1n << 64n) - 1n;
+
+function atomicInteger(value) {
+  if (typeof value === "bigint") return value >= 0n && value <= MAX_SOLANA_U64 ? value : null;
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 && BigInt(value) <= MAX_SOLANA_U64 ? BigInt(value) : null;
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    try {
+      const amount = BigInt(value);
+      return amount <= MAX_SOLANA_U64 ? amount : null;
+    } catch { return null; }
+  }
+  return null;
+}
 
 function paymentReferenceMatches(instructions, expectedReference) {
   if (!expectedReference) return true;
@@ -132,6 +145,9 @@ export async function verifyPayment(config, payment, quote) {
   } catch (error) {
     return { ok: false, reason: "payment configuration is invalid" };
   }
+  const expected = atomicInteger(quote.amountAtomic);
+  if (expected === null || expected === 0n)
+    return { ok: false, reason: "quote amount is not a valid positive Solana atomic integer" };
   let tx;
   try {
     ({ result: tx } = await readRpc(config, "getTransaction", [
@@ -176,7 +192,6 @@ export async function verifyPayment(config, payment, quote) {
     if (!transactionSigners.includes(expectedPayer))
       return { ok: false, reason: "payment transaction is not signed by the quoted payer" };
   }
-  const expected = Number(quote.amountAtomic);
   if (quote.currency === "USDC") {
     const treasuryOwner = quote.treasuryOwner || quote.recipient;
     if (!treasuryOwner)
@@ -216,13 +231,14 @@ export async function verifyPayment(config, payment, quote) {
       match = (
         instruction.program === "system" &&
         info.destination === quote.recipient &&
-        Number(info.lamports) === expected
+        atomicInteger(info.lamports) === expected
       );
     else {
       if (instruction.program !== "spl-token" || !["transfer", "transferChecked"].includes(instruction.parsed?.type)) continue;
-      if (Number(info.amount ?? info.tokenAmount?.amount) > 0) transfers.push({ destination: info.destination, amount: Number(info.amount ?? info.tokenAmount?.amount), mint: info.mint || null, source: info.source || null });
+      const transferAmount = atomicInteger(info.amount ?? info.tokenAmount?.amount);
+      if (transferAmount !== null && transferAmount > 0n) transfers.push({ destination: info.destination, amountAtomic: transferAmount, mint: info.mint || null, source: info.source || null });
       if (distribution) continue;
-      if (info.destination !== quote.treasuryTokenAccount || Number(info.amount ?? info.tokenAmount?.amount) !== expected) continue;
+      if (info.destination !== quote.treasuryTokenAccount || transferAmount !== expected) continue;
       if (quote.mint && info.mint && info.mint !== quote.mint) continue;
       if (info.source && (expectedPayer || !info.mint)) {
         try {
@@ -248,7 +264,7 @@ export async function verifyPayment(config, payment, quote) {
   if (distribution) {
     match = distribution.every((item) => transfers.some((transfer) =>
       transfer.destination === item.destination &&
-      transfer.amount === Number(item.amountAtomic) &&
+      transfer.amountAtomic === atomicInteger(item.amountAtomic) &&
       (!item.mint || transfer.mint === item.mint),
     ));
   }
@@ -263,7 +279,7 @@ export async function verifyPayment(config, payment, quote) {
     cluster: "mainnet-beta",
     feeLamports: Number(tx.meta?.fee || 0),
     distribution: distribution
-      ? distribution.map((item) => ({ destination: item.destination, amountAtomic: Number(item.amountAtomic), role: item.role || "recipient" }))
+      ? distribution.map((item) => ({ destination: item.destination, amountAtomic: atomicInteger(item.amountAtomic)?.toString() ?? null, role: item.role || "recipient" }))
       : null,
     reason: match
       ? tx.meta?.err
