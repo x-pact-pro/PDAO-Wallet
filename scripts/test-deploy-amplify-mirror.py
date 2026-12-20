@@ -257,9 +257,10 @@ class RetainedDomainRollbackTests(unittest.TestCase):
         self.archive = self.root / "prior.zip"
         with ZipFile(self.archive, "w") as archive:
             archive.writestr("pdao-config.js", "config")
-            archive.writestr("index.html", '<script type="module" src="/assets/entry.js"></script><link rel="stylesheet" href="/assets/app.css">')
+            archive.writestr("index.html", '<script type="module" src="/assets/entry.js"></script><link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/wallet-intro.css">')
             archive.writestr("assets/entry.js", "prior entry bytes")
             archive.writestr("assets/app.css", "prior css bytes")
+            archive.writestr("wallet-intro.css", "prior intro bytes")
             for member, _ in DEPLOY.PUBLIC_DISCOVERY_FILES:
                 archive.writestr(member, '{"resource":"https://pdaowallet.com"}')
         self.zip_bytes = self.archive.read_bytes()
@@ -333,6 +334,7 @@ class RetainedDomainRollbackTests(unittest.TestCase):
         for host in DEPLOY.DOMAIN_HOSTS:
             self.assertIn(host + "/assets/entry.js?release=baseline-324", urls)
             self.assertIn(host + "/assets/app.css?release=baseline-324", urls)
+            self.assertIn(host + "/wallet-intro.css?release=baseline-324", urls)
         self.assertEqual(list_jobs.call_count, 2)
 
     def test_unavailable_domain_artifact_does_not_fall_back_to_older_build(self):
@@ -350,11 +352,11 @@ class RetainedDomainRollbackTests(unittest.TestCase):
             with self.assertRaises(BadZipFile):
                 DEPLOY.capture_previous_release(self.root / "retained.zip")
 
-    def test_live_boot_asset_mismatch_rejects_stale_baseline(self):
+    def test_live_unhashed_boot_asset_mismatch_rejects_stale_baseline(self):
         listed, app, job, opened = self.capture_patches()
         original = self.public_response
         def response(request, **kwargs):
-            if not isinstance(request, str) and "/assets/entry.js?" in request.full_url:
+            if not isinstance(request, str) and "/wallet-intro.css?" in request.full_url:
                 return self.response(b"different live release")
             return original(request, **kwargs)
         with listed, app, job, opened as open_url, patch.object(DEPLOY.time, "sleep"):
@@ -403,14 +405,25 @@ class RetainedDomainRollbackTests(unittest.TestCase):
                 DEPLOY.rollback_to_previous_release(self.previous, DEPLOY.DeploymentAttempt(True, "325", True))
         restore.assert_not_called()
 
-    def test_failed_zip_upload_cancels_its_pending_job_before_recovery(self):
-        states = [{"job": {"summary": {"jobId": "325", "status": status}}}
-                  for status in ("PENDING", "CANCELLED")]
-        with (patch.object(DEPLOY.amplify, "get_job", side_effect=states),
-              patch.object(DEPLOY.amplify, "stop_job") as stop_job,
-              patch.object(DEPLOY.time, "sleep")):
-            DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", False))
-        stop_job.assert_called_once()
+    def test_failed_zip_upload_cancels_created_or_pending_job_before_recovery(self):
+        for initial in ("CREATED", "PENDING"):
+            states = [{"job": {"summary": {"jobId": "325", "status": status}}}
+                      for status in (initial, "CANCELLED")]
+            with (self.subTest(status=initial), patch.object(DEPLOY.amplify, "get_job", side_effect=states),
+                  patch.object(DEPLOY.amplify, "stop_job") as stop_job,
+                  patch.object(DEPLOY.time, "sleep")):
+                DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", False))
+            stop_job.assert_called_once()
+
+    def test_terminal_transition_racing_stop_error_still_allows_recovery(self):
+        for terminal in ("SUCCEED", "FAILED", "CANCELLED"):
+            states = [{"job": {"summary": {"jobId": "325", "status": status}}}
+                      for status in ("RUNNING", terminal)]
+            with (self.subTest(status=terminal), patch.object(DEPLOY.amplify, "get_job", side_effect=states),
+                  patch.object(DEPLOY.amplify, "stop_job", side_effect=RuntimeError("already terminal")) as stop_job,
+                  patch.object(DEPLOY.time, "sleep")):
+                DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", True))
+            stop_job.assert_called_once()
 
     def test_candidate_stop_timeout_blocks_rollback_mutations(self):
         with (patch.object(DEPLOY.amplify, "get_job", return_value={"job": {"summary": {"jobId": "325", "status": "RUNNING"}}}),
@@ -426,7 +439,7 @@ class RetainedDomainRollbackTests(unittest.TestCase):
         events = []
         with (patch.object(DEPLOY, "stop_candidate_deployment", side_effect=lambda _: events.append("terminal")),
               patch.object(DEPLOY, "restore_custom_headers", side_effect=lambda h: events.append(("headers", h))),
-              patch.object(DEPLOY, "deploy_verified_zip", side_effect=lambda p, _: events.append(("zip", p.read_bytes())) or "326"),
+              patch.object(DEPLOY, "deploy_verified_zip", side_effect=lambda p, _, attempt: events.append(("zip", p.read_bytes())) or "326"),
               patch.object(DEPLOY, "wait_for_job", side_effect=lambda *_: events.append("wait")),
               patch.object(DEPLOY, "verify_public_content") as verify,
               patch.object(DEPLOY, "verify_public_help_headers") as help_headers):
@@ -434,6 +447,100 @@ class RetainedDomainRollbackTests(unittest.TestCase):
         self.assertEqual(events, ["terminal", ("headers", self.headers), ("zip", self.zip_bytes), "wait"])
         verify.assert_called_once_with(*self.previous.fingerprints, "rollback-326")
         help_headers.assert_called_once_with("rollback-326")
+
+    def test_lost_recovery_start_response_follows_same_job_without_resubmitting(self):
+        def lost_start(path, reason, attempt):
+            attempt.job_id = "326"
+            attempt.start_requested = True
+            raise TimeoutError("response lost after start")
+        with (patch.object(DEPLOY, "stop_candidate_deployment"),
+              patch.object(DEPLOY, "restore_custom_headers"),
+              patch.object(DEPLOY, "deploy_verified_zip", side_effect=lost_start) as deploy,
+              patch.object(DEPLOY, "wait_for_job") as wait,
+              patch.object(DEPLOY, "verify_public_content") as verify,
+              patch.object(DEPLOY, "verify_public_help_headers")):
+            DEPLOY.rollback_to_previous_release(self.previous, DEPLOY.DeploymentAttempt(True, "325", True))
+        deploy.assert_called_once()
+        wait.assert_called_once_with(DEPLOY.DOMAIN_APP, "326")
+        verify.assert_called_once_with(*self.previous.fingerprints, "rollback-326")
+
+    def test_recovery_timeout_stops_the_known_recovery_job(self):
+        stopped = []
+        def started(path, reason, attempt):
+            attempt.job_id = "326"
+            attempt.start_requested = True
+            return "326"
+        with (patch.object(DEPLOY, "stop_candidate_deployment", side_effect=lambda a: stopped.append(a.job_id)),
+              patch.object(DEPLOY, "restore_custom_headers"),
+              patch.object(DEPLOY, "deploy_verified_zip", side_effect=started),
+              patch.object(DEPLOY, "wait_for_job", side_effect=DEPLOY.PhaseDeadlineExceeded),
+              patch.object(DEPLOY, "verify_public_content") as verify):
+            with self.assertRaises(DEPLOY.PhaseDeadlineExceeded):
+                DEPLOY.rollback_to_previous_release(self.previous, DEPLOY.DeploymentAttempt(True, "325", True))
+        self.assertEqual(stopped, ["325", "326"])
+        verify.assert_not_called()
+
+    def test_lost_create_response_cannot_change_headers_or_start_a_job(self):
+        manifest = self.root / "release-manifest.json"
+        manifest.write_text(json.dumps({"commit": "a" * 40, "artifacts": [
+            {"file": self.archive.name, "sha256": self.previous.archive_digest},
+        ]}))
+        attempt = DEPLOY.DeploymentAttempt()
+        with (patch.object(DEPLOY.amplify, "create_deployment", side_effect=TimeoutError("create response lost")),
+              patch.object(DEPLOY.amplify, "start_deployment") as start,
+              patch.object(DEPLOY, "apply_production_custom_headers") as headers):
+            with self.assertRaisesRegex(TimeoutError, "create response lost"):
+                DEPLOY.deploy_commit("a" * 40, self.archive, manifest, "candidate", attempt)
+        self.assertTrue(attempt.create_requested)
+        self.assertFalse(attempt.headers_requested)
+        self.assertFalse(attempt.start_requested)
+        headers.assert_not_called()
+        start.assert_not_called()
+
+    def test_candidate_changes_headers_only_after_upload_succeeds(self):
+        events = []
+        attempt = DEPLOY.DeploymentAttempt()
+        def uploaded(*args, **kwargs):
+            events.append("uploaded")
+            return self.response(b"")
+        def started(**kwargs):
+            events.append("started")
+            return {"jobSummary": {"jobId": "325"}}
+        with (patch.object(DEPLOY.amplify, "create_deployment", return_value={"jobId": "325", "zipUploadUrl": "https://upload.example.invalid"}),
+              patch.object(DEPLOY, "urlopen", side_effect=uploaded),
+              patch.object(DEPLOY.amplify, "start_deployment", side_effect=started)):
+            DEPLOY.deploy_verified_zip(self.archive, "candidate", attempt, before_start=lambda: events.append("headers"))
+        self.assertEqual(events, ["uploaded", "headers", "started"])
+
+    def test_phase_deadline_interrupts_http_retry_handling_and_is_cleared(self):
+        previous = object()
+        with (patch.object(DEPLOY.signal, "signal", return_value=previous) as handler,
+              patch.object(DEPLOY.signal, "setitimer") as timer):
+            with self.assertRaises(DEPLOY.PhaseDeadlineExceeded):
+                with DEPLOY.phase_budget(30):
+                    callback = handler.call_args.args[1]
+                    with patch.object(DEPLOY, "urlopen", side_effect=lambda *_args, **_kwargs: callback()):
+                        DEPLOY.verify_public_content(*self.previous.fingerprints, "deadline-test")
+        timer.assert_any_call(DEPLOY.signal.ITIMER_REAL, 30)
+        self.assertEqual(timer.call_args.args, (DEPLOY.signal.ITIMER_REAL, 0))
+        self.assertEqual(handler.call_args.args, (DEPLOY.signal.SIGALRM, previous))
+
+    def test_web_recovery_has_its_own_job_and_bounded_credential_window(self):
+        workflow = DEPLOY.yaml.safe_load(Path(".github/workflows/amplify-production-release.yml").read_text())
+        web = workflow["jobs"]["web"]
+        self.assertEqual(web["needs"], "deploy")
+        steps = web["steps"]
+        self.assertLess(sum(step["timeout-minutes"] for step in steps), web["timeout-minutes"])
+        budget = (DEPLOY.PREFLIGHT_BUDGET_SECONDS + DEPLOY.CANDIDATE_BUDGET_SECONDS
+                  + DEPLOY.RECOVERY_BUDGET_SECONDS + DEPLOY.CLEANUP_BUDGET_SECONDS)
+        self.assertLess(budget, steps[-1]["timeout-minutes"] * 60)
+        credentials = next(s for s in steps if s.get("uses", "").startswith("aws-actions/configure-aws-credentials"))
+        self.assertLess(steps[-1]["timeout-minutes"] * 60, credentials["with"]["role-duration-seconds"])
+
+    def test_relative_and_same_origin_root_boot_assets_are_checked(self):
+        parser = DEPLOY.EntryAssets()
+        parser.feed('<script src="./pdao-config.js"></script><link rel="stylesheet" href="https://pdaowallet.com/wallet-intro.css?v=3"><script src="https://external.example/sdk.js"></script>')
+        self.assertEqual(parser.paths, {"pdao-config.js": "pdao-config.js", "wallet-intro.css": "wallet-intro.css"})
 
     def test_modified_retained_artifact_is_never_deployed(self):
         self.archive.write_bytes(b"corrupted after snapshot")

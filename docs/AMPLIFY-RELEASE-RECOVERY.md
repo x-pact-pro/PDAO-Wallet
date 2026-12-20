@@ -23,24 +23,40 @@ stop the release before mutation. There is no fallback to an older source build.
 
 ## Recovery
 
+The candidate ZIP is prepared and uploaded before headers change. An
+unacknowledged `CreateDeployment` therefore leaves production unchanged: the
+workflow fails, does not create a competing rollback, and requires inspecting
+domain history before another attempt. There is no safe inferred job ID.
+
 If mutation fails, the script tracks the candidate's created deployment ID even
 when `StartDeployment` loses its response. It stops a still-active job, including
 an uploaded but unstarted job, and waits for `SUCCEED`, `FAILED` or `CANCELLED`.
+`CREATED` is an active state too. A failed stop request is reconciled against the
+known job to handle a concurrent terminal transition or a lost stop response.
 Unknown state or a stop timeout prevents a competing rollback and requires
 operator investigation.
 
 After checking that the retained ZIP is unchanged, recovery restores the previous
 custom headers and uploads the retained ZIP through `CreateDeployment` and
 `StartDeployment`. It waits for success and repeats the full public content and
-Help Center header checks. Recovery does not rebuild or depend on mutable Git
-branches. The original release remains failed even if recovery succeeds.
+Help Center header checks, including root and relative boot assets. The recovery
+job is tracked too: a lost start response is followed by job ID without another
+start request, and an unfinished restore job is stopped on recovery failure.
+Recovery does not rebuild or depend on mutable Git branches. The original release
+remains failed even if recovery succeeds. An unacknowledged recovery creation
+requires manual investigation rather than a guessed cancellation or another job.
 
 Release logs identify `previousDomainJob` and `previousWebSha256`. Manual Amplify
 jobs need not have a Git commit ID, so the script does not invent `previousSha`.
 Use the published release manifest to correlate a ZIP checksum with its source.
 
-The workflow serializes its deployments, allows 90 minutes including recovery,
-and requests a two-hour, branch-scoped AWS session. The IAM template grants
+The workflow serializes deployments and separates web recovery into its own job,
+after the backend succeeds. Whole-phase wall-clock limits are 10 minutes for
+baseline capture, 35 for the candidate, 40 for recovery and 5 for recovery cleanup.
+These limits interrupt SDK retries and HTTP reads as well as job polling. The
+web step allows 95 minutes; its job allows 130 minutes including bounded setup
+steps, and obtains a fresh two-hour, branch-scoped AWS session. Backend execution
+cannot consume this recovery window. The IAM template grants
 domain-only `ListJobs`, `GetJob`, `GetApp` and `StopJob` alongside the existing
 domain deployment and header-update permissions. Obsolete source-app build
 permissions are removed. Apply the reviewed IAM template before the first run

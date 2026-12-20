@@ -6,14 +6,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -34,7 +37,11 @@ HELP_DOCUMENT_PATHS = (
 POLL_SECONDS = 15
 JOB_TIMEOUT_SECONDS = 30 * 60
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
-ACTIVE_JOB_STATES = {"PENDING", "PROVISIONING", "RUNNING", "CANCELLING"}
+ACTIVE_JOB_STATES = {"CREATED", "PENDING", "PROVISIONING", "RUNNING", "CANCELLING"}
+PREFLIGHT_BUDGET_SECONDS = 10 * 60
+CANDIDATE_BUDGET_SECONDS = 35 * 60
+RECOVERY_BUDGET_SECONDS = 40 * 60
+CLEANUP_BUDGET_SECONDS = 5 * 60
 PUBLIC_DISCOVERY_FILES = (
     (".well-known/poppy.json", ".well-known/poppy.json"),
     (".well-known/poppy-0.3.json", ".well-known/poppy-0.3.json"),
@@ -59,6 +66,25 @@ class DeploymentAttempt:
     headers_requested: bool = False
     job_id: str | None = None
     start_requested: bool = False
+    create_requested: bool = False
+
+
+class PhaseDeadlineExceeded(RuntimeError):
+    pass
+
+
+@contextmanager
+def phase_budget(seconds: int):
+    """Bound whole phases, including SDK retries and repeated HTTP reads (Linux CI)."""
+    def expired(*_):
+        raise PhaseDeadlineExceeded("Deployment phase exhausted its wall-clock budget.")
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def list_previous_release() -> dict:
@@ -136,8 +162,10 @@ def wait_for_job(app_id: str, job_id: str) -> dict:
     raise TimeoutError(f"Amplify job {job_id} exceeded the release timeout.")
 
 
-def deploy_verified_zip(archive_path: Path, reason: str, attempt: DeploymentAttempt | None = None) -> str:
+def deploy_verified_zip(archive_path: Path, reason: str, attempt: DeploymentAttempt | None = None, before_start=None) -> str:
     print(f"Starting verified ZIP deployment: {reason[:255]}")
+    if attempt is not None:
+        attempt.create_requested = True
     response = amplify.create_deployment(appId=DOMAIN_APP, branchName=BRANCH)
     upload_url = response.get("zipUploadUrl")
     job_id = response.get("jobId")
@@ -156,6 +184,10 @@ def deploy_verified_zip(archive_path: Path, reason: str, attempt: DeploymentAtte
         if not 200 <= result.status < 300:
             raise RuntimeError(f"Amplify ZIP upload returned HTTP {result.status}.")
 
+    # Prepare the ZIP before changing headers: a lost CreateDeployment response
+    # leaves production untouched and must not launch a competing recovery job.
+    if before_start is not None:
+        before_start()
     if attempt is not None:
         attempt.start_requested = True
     response = amplify.start_deployment(
@@ -188,15 +220,18 @@ def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: st
 class EntryAssets(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.paths: set[str] = set()
+        self.paths: dict[str, str] = {}
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         path = attributes.get("src") if tag == "script" else attributes.get("href")
         if tag == "link" and not {"stylesheet", "modulepreload"}.intersection((attributes.get("rel") or "").split()):
             return
-        if tag in {"script", "link"} and path and path.startswith("/assets/"):
-            self.paths.add(path.lstrip("/"))
+        if tag in {"script", "link"} and path:
+            parsed = urlsplit(urljoin(DOMAIN_HOSTS[0] + "/", path))
+            if parsed.scheme == "https" and parsed.netloc in {urlsplit(host).netloc for host in DOMAIN_HOSTS}:
+                public_path = parsed.path.lstrip("/")
+                self.paths[public_path] = unquote(public_path)
 
 
 def archive_fingerprints(archive_path: Path) -> tuple[str, str, dict[str, str]]:
@@ -218,10 +253,10 @@ def archive_fingerprints(archive_path: Path) -> tuple[str, str, dict[str, str]]:
         }
         entry_assets = EntryAssets()
         entry_assets.feed(index.decode("utf-8"))
-        for path in sorted(entry_assets.paths):
-            if path not in names:
-                raise RuntimeError("Release ZIP is missing an entry asset: " + path)
-            discovery[path] = hashlib.sha256(archive.read(path)).hexdigest()
+        for public_path, member in sorted(entry_assets.paths.items()):
+            if member not in names:
+                raise RuntimeError("Release ZIP is missing an entry asset: " + member)
+            discovery[public_path] = hashlib.sha256(archive.read(member)).hexdigest()
     return hashlib.sha256(config).hexdigest(), hashlib.sha256(index).hexdigest(), discovery
 
 
@@ -345,9 +380,10 @@ def verify_public_help_headers(commit: str) -> None:
 
 def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str, attempt: DeploymentAttempt) -> None:
     expected_config, expected_index, expected_discovery = verify_candidate_archive(archive_path, manifest_path, commit)
-    attempt.headers_requested = True
-    apply_production_custom_headers()
-    job_id = deploy_verified_zip(archive_path, reason, attempt)
+    def apply_headers():
+        attempt.headers_requested = True
+        apply_production_custom_headers()
+    job_id = deploy_verified_zip(archive_path, reason, attempt, before_start=apply_headers)
     wait_for_job(DOMAIN_APP, job_id)
     verify_public_content(expected_config, expected_index, expected_discovery, commit)
     verify_public_help_headers(commit)
@@ -372,8 +408,15 @@ def stop_candidate_deployment(attempt: DeploymentAttempt) -> None:
         if status not in ACTIVE_JOB_STATES:
             raise RuntimeError("Unknown candidate deployment state; rollback requires a terminal job.")
         if not stop_requested and status != "CANCELLING":
-            amplify.stop_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id)
             stop_requested = True
+            try:
+                amplify.stop_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id)
+            except PhaseDeadlineExceeded:
+                raise
+            except Exception:
+                # Completion may race StopJob, or its successful response may
+                # be lost. Reconcile the known job before deciding recovery is unsafe.
+                continue
         time.sleep(POLL_SECONDS)
     raise TimeoutError("Candidate deployment has not stopped; refusing a competing rollback.")
 
@@ -389,14 +432,31 @@ def restore_custom_headers(serialized: str) -> None:
 
 
 def rollback_to_previous_release(previous: RollbackRelease, attempt: DeploymentAttempt) -> None:
-    stop_candidate_deployment(attempt)
-    if hashlib.sha256(previous.archive_path.read_bytes()).hexdigest() != previous.archive_digest:
-        raise RuntimeError("Retained rollback ZIP changed after baseline verification.")
-    restore_custom_headers(previous.custom_headers)
-    job_id = deploy_verified_zip(previous.archive_path, f"Restore domain job {previous.job_id}")
-    wait_for_job(DOMAIN_APP, job_id)
-    verify_public_content(*previous.fingerprints, f"rollback-{job_id}")
-    verify_public_help_headers(f"rollback-{job_id}")
+    recovery = DeploymentAttempt()
+    try:
+        with phase_budget(RECOVERY_BUDGET_SECONDS):
+            stop_candidate_deployment(attempt)
+            if hashlib.sha256(previous.archive_path.read_bytes()).hexdigest() != previous.archive_digest:
+                raise RuntimeError("Retained rollback ZIP changed after baseline verification.")
+            restore_custom_headers(previous.custom_headers)
+            try:
+                job_id = deploy_verified_zip(previous.archive_path, f"Restore domain job {previous.job_id}", recovery)
+            except PhaseDeadlineExceeded:
+                raise
+            except Exception:
+                if not recovery.start_requested or not recovery.job_id:
+                    raise
+                # No second StartDeployment: follow the uploaded job whose
+                # start response was lost, and still require all public checks.
+                job_id = recovery.job_id
+            wait_for_job(DOMAIN_APP, job_id)
+            verify_public_content(*previous.fingerprints, f"rollback-{job_id}")
+            verify_public_help_headers(f"rollback-{job_id}")
+    except Exception:
+        print(f"Recovery deployment job: {recovery.job_id or 'creation unacknowledged'}.", flush=True)
+        with phase_budget(CLEANUP_BUDGET_SECONDS):
+            stop_candidate_deployment(recovery)
+        raise
     print(f"Restored the exact ZIP and custom headers retained from domain job {previous.job_id}.")
 
 
@@ -419,10 +479,12 @@ def main() -> int:
     verify_candidate_archive(archive_path, manifest_path, commit)
     production_custom_headers()
     with tempfile.TemporaryDirectory(prefix="pdao-amplify-rollback-") as directory:
-        previous = capture_previous_release(Path(directory) / "web.zip")
+        with phase_budget(PREFLIGHT_BUDGET_SECONDS):
+            previous = capture_previous_release(Path(directory) / "web.zip")
         attempt = DeploymentAttempt()
         try:
-            deploy_commit(commit, archive_path, manifest_path, f"CI-verified PDAO Wallet release {commit}", attempt)
+            with phase_budget(CANDIDATE_BUDGET_SECONDS):
+                deploy_commit(commit, archive_path, manifest_path, f"CI-verified PDAO Wallet release {commit}", attempt)
         except Exception as error:
             print(
                 f"::error::Release failed ({type(error).__name__}); "
@@ -439,6 +501,11 @@ def main() -> int:
                         flush=True,
                     )
                     raise RuntimeError("Release and automatic recovery failed; manual recovery is required.") from rollback_error
+            else:
+                with phase_budget(CLEANUP_BUDGET_SECONDS):
+                    stop_candidate_deployment(attempt)
+                if attempt.create_requested and not attempt.job_id:
+                    print("::error::Deployment creation was not acknowledged. Production was not changed; inspect domain history before retrying.")
             raise
         print(json.dumps({"releaseSha": commit, "previousDomainJob": previous.job_id,
                           "previousWebSha256": previous.archive_digest, "status": "SUCCEED"}))
