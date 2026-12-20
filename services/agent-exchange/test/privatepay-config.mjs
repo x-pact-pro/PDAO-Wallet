@@ -71,7 +71,7 @@ function magicBlockConfig() {
 function providerPayload() {
   return {
     x402Version: 2,
-    resource: { url: "https://agent.pdaowallet.com/api/privatepay/conformance", description: "PrivatePAY x402 resource", mimeType: "application/json" },
+    resource: { url: "https://agents.pdaowallet.com/api/privatepay/conformance", description: "PrivatePAY x402 resource", mimeType: "application/json" },
     accepted: {
       scheme: "exact-magicblock",
       network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",

@@ -47,7 +47,7 @@ describe('PrivatePAY Autopilot status', () => {
       value: { enabled: true, configured: true, storage_available: true, blockers: [] },
     })
     expect(fetcher).toHaveBeenCalledWith(
-      'https://agent.pdaowallet.com/api/privatepay/autopilot/status',
+      'https://agents.pdaowallet.com/api/privatepay/autopilot/status',
       expect.objectContaining({ method: 'GET', credentials: 'omit', redirect: 'error' }),
     )
     expect(projectBotTradingStatus('Solana Mainnet')).not.toHaveProperty('execution')

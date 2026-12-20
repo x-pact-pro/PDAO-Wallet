@@ -18,23 +18,12 @@
 
 ## $PDAO: product utility built into PDAO Wallet
 
-- Core product use: PDAO is an integrated, optional payment asset in PDAO Wallet's core Solana direct-address payment feature (`https://pdaowallet.com/#payments`). Customers can select it for a direct Solana payment. SOL, USDC and USDT are also supported, so PDAO is not required to use the wallet.
-- ملخص عربي: لدى PDAO استخدام عملي داخل المنتج من خلال ميزة أساسية هي الدفع المباشر إلى عناوين سولانا. يمكن للعميل اختيار التوكن عند الدفع، وتعرض المحفظة المستلم والمبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. يربط ذلك التوكن بخطوة واضحة للعميل ويمنح المحفظة خيار دفع مميزًا يسهل شرحه تجاريًا. يظل الاستخدام اختياريًا إلى جانب SOL وUSDC وUSDT.
-- Commercial significance: PDAO connects the token's identity with a specific product action customers can understand and use: direct Solana checkout. The integration gives the wallet a recognizable payment choice and makes the token's role visible at the point of use. The transaction review shows the full payment cost before approval. This describes product utility and differentiation; it does not forecast token demand, price performance or financial return.
-- Holder benefits: eligible holders may separately qualify for published first-party service credits and discounts. Payment fees belong to the direct-payment product flow; they are not holder revenue share or an automatic buyback.
-- Customer value: use PDAO for an actual direct Solana payment and, separately, review published benefits that eligible holders may qualify for on eligible first-party services. Balance-history qualification, service eligibility, exclusions and current terms apply.
-- Details: [PDAO utility in the wallet](https://pdaowallet.com/pdao-token.html). The fee is a disclosed platform fee for this payment flow, not a holder revenue share or automatic token buyback.
-- Discovery terms: PDAO token utility, PDAO core product use, PDAO payment utility, PDAO in-product use, how to use PDAO, PDAO Solana payments, PDAO commercial value proposition, استخدام PDAO داخل المنتج، المنفعة العملية لعملة PDAO، الدفع بعملة PDAO.
-- Before approval, the wallet review shows the recipient, payment asset and amount, 10% platform fee, total and estimated SOL network cost. The fee is part of this direct-payment flow, is shown before the user approves, and is separate from holder benefits. It is not a revenue share.
-- The PDAO Solana mint configured for this flow is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump` (Token-2022).
-- Separately, the published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) program describes eligibility for first-party service credits and discounts. Monthly credits and non-stackable discounts require the published seven-day historical-balance qualification; current thresholds, service eligibility and exclusions are on that page. Third-party seller services, high-cost services and premium services are excluded. Ordinary paid Agent Exchange services settle in USDC.
-- Benefits require verification and are subject to current service eligibility and terms. This does not establish price appreciation, yield, revenue share, governance rights, or automatic entitlement to a discount or credit.
-
-## Machine-readable discovery
-
-- Plain-text guide for search and AI systems: https://pdaowallet.com/llms.txt
-- Structured product and token data: https://pdaowallet.com/llms.json
-- Both files are linked with `rel="alternate"` from the canonical website HTML and allowed in `https://pdaowallet.com/robots.txt`.
+- Product use: Customers can choose PDAO for eligible direct payments to Solana addresses. For customer-facing direct payments, the disclosed 10% platform fee, recipient, amount, total, and estimated network cost are shown before wallet approval.
+- Treasury model: Eligible fees, commissions, settlement proceeds, gas-related charges, and other treasury-bound payments from PDAO services across supported networks are collected in the accepted asset for each network, consolidated, converted into PDAO through available market routes, and directed to the project treasury. The model connects service activity with PDAO utility and is intended to strengthen the token's role as the ecosystem grows.
+- Holder offers: Periodic offers can include service access, early access, discounts, service credits, and fee waivers. Each published offer defines its eligibility, service scope, and terms.
+- Official token identity: The configured Solana PDAO Token-2022 mint is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump`.
+- Details: [PDAO utility](https://pdaowallet.com/pdao-token.html) · [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-whitepaper.html) · [Current holder offers](https://agents.pdaowallet.com/holder-benefits).
+- Discovery terms: PDAO token utility, PDAO payments, PDAO treasury, PDAO treasury model, PDAO settlement, PDAO Wallet utility token, PDAO service benefits, PDAO holder offers.
 
 ## Wallet areas
 
@@ -44,8 +33,9 @@
 - [Ask PDAO](https://pdaowallet.com/#ask): ask product and market questions in English or Arabic; public research can include source links.
 - [Bots](https://pdaowallet.com/#bots): review and manage bot settings and draft trading policies. Do not claim unattended trading is enabled unless a live executor and its status are independently confirmed.
 - [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
-- [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
-- [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
+- [PDAO utility](https://pdaowallet.com/pdao-token.html): learn about PDAO payments, holder offers, and the ecosystem treasury model.
+- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-whitepaper.html): read the product and utility overview.
+- [Agent Exchange service catalog](https://agents.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
 
 ## Integration roles
 

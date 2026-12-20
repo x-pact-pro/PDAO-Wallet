@@ -4,8 +4,9 @@ import { catalogCounts, catalogNetworks, catalogPrice, catalogPublicLink, firstP
 describe('Exchange catalog presentation', () => {
   it('opens previously published Exchange product links on the canonical host and preserves merchant links', () => {
     const path = '/services/tool?plan=one#pricing'
-    expect(catalogPublicLink('https://agents.privatedao.org' + path)).toBe('https://agent.pdaowallet.com' + path)
-    expect(catalogPublicLink('https://agents.pdaowallet.com' + path)).toBe('https://agent.pdaowallet.com' + path)
+    expect(catalogPublicLink('https://agents.privatedao.org' + path)).toBe('https://agents.pdaowallet.com' + path)
+    expect(catalogPublicLink('https://agent.pdaowallet.com' + path)).toBe('https://agents.pdaowallet.com' + path)
+    expect(catalogPublicLink('https://agents.pdaowallet.com' + path)).toBe('https://agents.pdaowallet.com' + path)
     expect(catalogPublicLink('https://merchant.example' + path)).toBe('https://merchant.example' + path)
     expect(catalogPublicLink('https://agents.privatedao.org@merchant.example')).toBeUndefined()
   })

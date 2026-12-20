@@ -1,5 +1,5 @@
-export const PRIVATEPAY_ORIGIN = 'https://agent.pdaowallet.com'
-export const PREVIOUS_PRIVATEPAY_ORIGIN = 'https://agents.pdaowallet.com'
+export const PRIVATEPAY_ORIGIN = 'https://agents.pdaowallet.com'
+export const PREVIOUS_PRIVATEPAY_ORIGIN = 'https://agent.pdaowallet.com'
 export const LEGACY_PRIVATEPAY_ORIGIN = 'https://agents.privatedao.org'
 export const PRIVATEPAY_ORIGINS = Object.freeze([
   PRIVATEPAY_ORIGIN,
