@@ -10,8 +10,12 @@ successful `PDAO Wallet Amplify Production Release` workflow and its matching
 an older handoff into this current-state section.
 
 The production site is `pdaowallet.com`, served by Amplify domain app
-`d2iwf2bo6lci0r` in `us-east-1`; the workflow mirrors the exact CI-verified ZIP
-from the Git-linked source build app `d1yr54h1b2l04l`. The Wallet API Lambda
+`d2iwf2bo6lci0r` in `us-east-1`; the workflow uploads the exact GitHub CI-verified
+ZIP directly. Before changing production, it retains the latest successful
+domain job's ZIP and current custom headers, and verifies that artifact against
+both live hostnames. Recovery restores those retained bytes and headers without
+rebuilding. The Git-linked app `d1yr54h1b2l04l` is not the rollback source.
+See [Amplify release recovery](AMPLIFY-RELEASE-RECOVERY.md). The Wallet API Lambda
 `pdao-wallet-beta-api` and Virginia Agent Exchange Lambda
 `PrivateDAOAgentExchange-Virginia-Standby` have separate packages, IAM roles,
 API gateways, deployment workflows, and rollback boundaries. Both use the
@@ -72,8 +76,8 @@ the Agent Exchange Lambda are released from the same reviewed Git commit.
 
 `PDAO-Wallet-Experience` is historical integration/design source. Its reviewed
 UI and Android implementation are already integrated here. The production
-domain app receives the same CI-verified artifact as the source app through
-the guarded Amplify mirror workflow; it is not an independent source branch.
+domain app receives the CI-verified artifact through the guarded Amplify release
+workflow; it is not an independent source branch.
 
 Continue subsequent wallet work in this checkout; fetch GitHub and inspect
 local changes first. Completing a task does not start another wallet project,

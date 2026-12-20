@@ -24,6 +24,8 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      source_run_id: ${{ steps.checked_ci.outputs.source_run_id }}
     steps:
       - name: Require Wallet, Agent Exchange, and Android build checks
         id: checked_ci
@@ -104,14 +106,6 @@ jobs:
       - name: Enforce the pinned Node.js toolchain
         run: test "$(node --version)" = "v24.23.0" && test "$(cat .nvmrc)" = "24.23.0"
 
-      - name: Download the exact CI-built web candidate
-        uses: actions/download-artifact@v4
-        with:
-          name: pdao-wallet-release-candidate-${{ github.event.workflow_run.head_sha }}
-          run-id: ${{ steps.checked_ci.outputs.source_run_id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/pdao-wallet-candidate
-
       - name: Assume the branch-scoped AWS deployment role
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -134,7 +128,49 @@ jobs:
             "$RUNNER_TEMP/pdao-wallet-api.zip" \
             "$RUNNER_TEMP/pdao-wallet-beta-backend.rendered.json"
 
+  web:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    # Independent of backend time: setup <=30m, bounded web phases <=90m.
+    timeout-minutes: 130
+    steps:
+      - name: Check out the exact verified main commit
+        uses: actions/checkout@v4
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Configure Python
+        uses: actions/setup-python@v5
+        timeout-minutes: 5
+        with:
+          python-version: "3.12"
+
+      - name: Install AWS SDK and YAML parser
+        timeout-minutes: 5
+        run: python -m pip install --disable-pip-version-check "boto3>=1.35,<2" "PyYAML==6.0.3"
+
+      - name: Download the exact CI-built web candidate
+        uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: pdao-wallet-release-candidate-${{ github.event.workflow_run.head_sha }}
+          run-id: ${{ needs.deploy.outputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pdao-wallet-candidate
+
+      - name: Assume the branch-scoped AWS deployment role
+        uses: aws-actions/configure-aws-credentials@v4
+        timeout-minutes: 5
+        with:
+          role-to-assume: arn:aws:iam::535182441609:role/github-actions/PDAOWalletAmplifyRelease
+          aws-region: us-east-1
+          role-duration-seconds: 7200
+          role-session-name: pdao-wallet-web-${{ github.event.workflow_run.head_sha }}
+
       - name: Deploy and verify the production Amplify domain app
+        timeout-minutes: 95
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
           AWS_DEFAULT_REGION: us-east-1
