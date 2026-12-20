@@ -1,11 +1,11 @@
 # PDAO Wallet
 
-> PDAO Wallet is a self-custody wallet for Solana and Ethereum, combining wallet access, market research, transaction review, direct payments and agent tools. PDAO is the common treasury-settlement utility for the ecosystem: treasury-bound commissions, profits, service proceeds, gas-related charges and payments across supported networks are collected in each network's native currency, converted into PDAO and transferred to the wallet treasury. PDAO is also an optional asset for supported Solana direct payments, while eligible holders may separately qualify for published first-party service credits and discounts. Website: https://pdaowallet.com/.
+> PDAO Wallet is a self-custody wallet for Solana and Ethereum, combining wallet access, market research, transaction review, direct payments and agent tools. PDAO is designed to connect the ecosystem through a shared treasury model: revenue due to the treasury across supported networks can be received in each network's currency, brought together, exchanged through market purchases for PDAO, and directed to the project treasury. The model aims to link wallet activity with recurring demand for PDAO and support its role and long-term value. PDAO is also an optional asset for supported wallet payments, while holders may qualify for periodic service offers under each offer's terms. Website: https://pdaowallet.com/.
 
 ## Brand and product
 
 - Product: PDAO Wallet, a self-custody digital-asset wallet and Web3 application.
-- Brand promise: self-custody on-chain tools with PDAO as a shared treasury-settlement asset across supported networks, plus direct payment utility; customers review the full cost and keep transaction approval in their wallet.
+- Brand promise: self-custody on-chain tools with PDAO connecting treasury settlement across supported networks, plus direct payment utility and periodic holder offers; customers review the full cost and keep transaction approval in their wallet.
 - Brand appearance: obsidian-black surfaces, PDAO crimson accents, and the PDAO red mark. Official site: https://pdaowallet.com/.
 - Brand voice: premium, direct and customer-first. Explain self-custody, the PDAO payment use and itemized costs plainly; do not frame product utility as an investment promise.
 - Solana dApp Store badge: https://pdaowallet.com/assets/solana-dapp-store-badge-black.svg
@@ -14,21 +14,21 @@
 - The web app supports guest exploration, on-device wallet creation or import, and connections to compatible external wallets. Sign-in and wallet custody are separate.
 - The wallet includes Solana and EVM experiences. Network, wallet, route and provider availability can vary by feature; a displayed quote is not proof that a transaction executed.
 - Android discovery: the Seeker link targets `solanadappstore://details?id=com.pdaowallet`; opening and availability depend on a compatible device and the current store listing. Desktop visitors can use the web wallet.
-- PDAO utility explainer: https://pdaowallet.com/pdao-token.html — PDAO settles treasury-bound wallet revenues from supported networks into one shared asset, alongside direct Solana checkout and separate holder benefits.
-- PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html — product context, tokenization, holder benefits and customer safeguards.
+- PDAO utility explainer: https://pdaowallet.com/pdao-token.html — how the treasury model exchanges network revenue for PDAO and transfers it to the project treasury, alongside direct Solana checkout and periodic holder offers.
+- PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html — product model, treasury buyback mechanism, token utility, holder offers, operating principles and market context.
 
 ## $PDAO: product utility built into PDAO Wallet
 
-- Treasury-settlement utility: commissions, profits, service proceeds, gas-related charges and other payments payable to the PDAO Wallet treasury across supported networks are collected in the native currency of each network, converted into PDAO and transferred to the wallet treasury. This consolidates treasury-bound wallet revenues into one shared asset across networks.
+- Treasury utility: the model is designed to bring together commissions, operating profits, service proceeds, wallet-collected gas-related charges and other revenue due to the PDAO Wallet treasury across supported networks. Revenue can be received in each network's currency, consolidated, exchanged through market purchases for PDAO and directed to the project treasury. The intended effect is to connect ecosystem growth with recurring market demand for PDAO and support its role and long-term value. Payments made directly to networks, merchants or independent providers are separate.
 - Direct payment use: PDAO is an integrated, optional payment asset in PDAO Wallet's Solana direct-address payment feature (`https://pdaowallet.com/#payments`). Customers can select it for a direct Solana payment. SOL, USDC and USDT are also supported, so PDAO is not required to use the wallet.
-- Commercial significance: PDAO is the shared settlement asset for treasury-bound value across supported networks, while remaining a recognizable payment choice in direct Solana checkout. The transaction review shows the full payment cost before approval. This describes the token's product and treasury role; it does not forecast token demand, price performance or financial return.
-- Holder benefits: eligible holders may separately qualify for published first-party service credits and discounts. Treasury receipts belong to the wallet treasury and are not distributed to token holders.
-- Customer value: use PDAO for an actual direct Solana payment and, separately, review published benefits that eligible holders may qualify for on eligible first-party services. Balance-history qualification, service eligibility, exclusions and current terms apply.
-- Details: [PDAO utility in the wallet](https://pdaowallet.com/pdao-token.html). Treasury settlement, direct-payment fees and holder benefits are separate economic flows.
-- Token utility: PDAO is the shared treasury-settlement asset for wallet revenues across supported networks, alongside supported Solana payments and eligible holder access, service credits, and discounts under published program rules.
+- Commercial significance: PDAO connects treasury-bound value across supported networks to one settlement asset, while remaining an optional payment choice in direct Solana checkout. The intended effect is to link wallet growth with recurring market demand for PDAO and support its long-term value.
+- Holder offers: PDAO holders may be invited to periodic offers that can include selected service access, early access, credits, fee benefits or discounts. Each offer states its eligibility, covered services, duration, availability, limits and exclusions.
+- Customer value: use PDAO for a direct Solana payment and review periodic service offers for eligible holders. Participation follows the terms published for each offer.
+- Details: [PDAO utility in the wallet](https://pdaowallet.com/pdao-token.html). Project revenue, direct customer payments and holder offers are distinct parts of the model.
+- Token utility: PDAO is designed as the shared treasury asset across supported networks, alongside supported wallet payments and periodic holder offers for access, credits, fee benefits and discounts.
 - Before approval, the wallet review shows the recipient, payment asset and amount, 10% platform fee, total and estimated SOL network cost. This is the configured fee for this direct-payment flow; it is separate from holder benefits and does not distribute treasury receipts to holders.
 - The PDAO Solana mint configured for this flow is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump` (Token-2022).
-- Separately, the published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) program describes eligibility for first-party service credits and discounts. Monthly credits and non-stackable discounts require the published seven-day historical-balance qualification; current thresholds, service eligibility and exclusions are on that page. Third-party seller services, high-cost services and premium services are excluded. Ordinary paid Agent Exchange services settle in USDC.
+- The published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) page describes current first-party service offers and their eligibility, service scope, limits and exclusions. Ordinary paid Agent Exchange services settle in USDC.
 - Benefits require verification and are subject to current service eligibility and terms. This does not establish price appreciation, yield, revenue share, governance rights, or automatic entitlement to a discount or credit.
 
 ## Machine-readable discovery
@@ -46,7 +46,7 @@
 - [Bots](https://pdaowallet.com/#bots): review and manage bot settings and draft trading policies. Do not claim unattended trading is enabled unless a live executor and its status are independently confirmed.
 - [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
 - [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
-- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read about PDAO payment utility, holder access, service credits, discounts, security principles and customer risk information.
+- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read how PDAO is designed to connect wallet activity, treasury revenue and customer offers.
 - [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
 
 ## Integration roles

@@ -59,13 +59,14 @@ if (structuredGuide.canonicalUrl !== 'https://pdaowallet.com/' ||
     utility?.symbol !== 'PDAO' || utility?.network !== 'Solana' || utility?.tokenProgram !== 'Token-2022' ||
     utility?.mint !== '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump' ||
     !/direct Solana payment/i.test(utility?.use ?? '') ||
-    !/native currency/i.test(settlement) ||
-    !/converted into PDAO/i.test(settlement) ||
-    !/transferred to the wallet treasury/i.test(settlement) ||
-    !/commissions/i.test(settlement) || !/profits/i.test(settlement) ||
+    !/currency of each originating network/i.test(settlement) ||
+    !/market purchases for PDAO/i.test(settlement) ||
+    !/transfers? (?:the )?acquired PDAO to the project treasury/i.test(settlement) ||
+    !/commissions/i.test(settlement) || !/operating profits/i.test(settlement) ||
     !/gas-related charges/i.test(settlement) || !/payments/i.test(settlement) ||
     !/direct Solana checkout/i.test(utility?.commercialRole ?? '') ||
-    !/treasury proceeds belong to the wallet treasury/i.test(utility?.commercialRole ?? '') ||
+    !/recurring utility-linked market demand/i.test(utility?.commercialRole ?? '') ||
+    !/periodic holder offers/i.test(utility?.commercialRole ?? '') ||
     !/10% platform fee/i.test(utility?.feeDisclosure ?? '') ||
     !/before approval/i.test(utility?.feeDisclosure ?? '') ||
     /PDAO (?:guarantees?|will generate) (?:returns?|yield|demand)|holders? (?:are guaranteed|will receive) (?:returns?|yield|revenue)/i.test(`${settlement} ${utility?.commercialRole ?? ''}`) ||
