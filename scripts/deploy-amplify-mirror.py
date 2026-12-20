@@ -393,15 +393,24 @@ def ambiguous_aws_response(error: Exception, *, throttling: bool = False) -> boo
     """Retry transport/5xx failures, never reinterpret a definitive 4xx rejection."""
     response = getattr(error, "response", {})
     status = response.get("ResponseMetadata", {}).get("HTTPStatusCode") if isinstance(response, dict) else None
+    code = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+    if throttling and code in {
+        "Throttling", "ThrottlingException", "ThrottledException",
+        "RequestThrottledException", "RequestLimitExceeded", "TooManyRequestsException",
+        "LimitExceededException", "SlowDown",
+    }:
+        return True
     if isinstance(status, int):
         return status >= 500 or (throttling and status == 429)
     if isinstance(error, (TimeoutError, ConnectionError, URLError)):
         return True
-    # botocore transport errors do not inherit Python's socket exceptions.
-    return type(error).__module__ == "botocore.exceptions" and type(error).__name__ in {
-        "EndpointConnectionError", "ConnectionClosedError", "ReadTimeoutError",
-        "ConnectTimeoutError", "HTTPClientError",
-    }
+    # Match SDK base classes, including subclasses such as SSLError,
+    # ProxyConnectionError and ResponseStreamingError. IncompleteReadError
+    # separately inherits BotoCoreError. Avoid treating validation/credential
+    # errors (other BotoCoreError subclasses) as an accepted start request.
+    return any(base.__module__ == "botocore.exceptions" and base.__name__ in {
+        "ConnectionError", "HTTPClientError", "IncompleteReadError",
+    } for base in type(error).__mro__)
 
 
 def domain_job_status(job_id: str) -> str:

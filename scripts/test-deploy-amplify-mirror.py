@@ -506,9 +506,35 @@ class RetainedDomainRollbackTests(unittest.TestCase):
             error.response = {"ResponseMetadata": {"HTTPStatusCode": status}}
             self.assertEqual(DEPLOY.ambiguous_aws_response(error), status >= 500)
             self.assertEqual(DEPLOY.ambiguous_aws_response(error, throttling=True), status >= 500 or status == 429)
-        transport = type("ReadTimeoutError", (Exception,), {"__module__": "botocore.exceptions"})
+        base = type("HTTPClientError", (Exception,), {"__module__": "botocore.exceptions"})
+        transport = type("ReadTimeoutError", (base,), {"__module__": "botocore.exceptions"})
         self.assertTrue(DEPLOY.ambiguous_aws_response(transport()))
         self.assertFalse(DEPLOY.ambiguous_aws_response(RuntimeError("unknown")))
+
+    def test_sdk_transport_subclasses_and_incomplete_reads_remain_ambiguous(self):
+        connection = type("ConnectionError", (Exception,), {"__module__": "botocore.exceptions"})
+        http = type("HTTPClientError", (Exception,), {"__module__": "botocore.exceptions"})
+        for name, base in (("SSLError", connection), ("ProxyConnectionError", connection),
+                           ("ResponseStreamingError", http), ("ConnectionClosedError", http),
+                           ("IncompleteReadError", Exception)):
+            error = type(name, (base,), {"__module__": "botocore.exceptions"})()
+            with self.subTest(name=name):
+                self.assertTrue(DEPLOY.ambiguous_aws_response(error))
+        credentials = type("NoCredentialsError", (Exception,), {"__module__": "botocore.exceptions"})
+        self.assertFalse(DEPLOY.ambiguous_aws_response(credentials()))
+
+    def test_stop_retries_amplify_throttling_even_with_http_400(self):
+        throttled = RuntimeError("throttle")
+        throttled.response = {"Error": {"Code": "ThrottlingException"}, "ResponseMetadata": {"HTTPStatusCode": 400}}
+        self.assertTrue(DEPLOY.ambiguous_aws_response(throttled, throttling=True))
+        self.assertFalse(DEPLOY.ambiguous_aws_response(throttled))
+        states = [{"job": {"summary": {"jobId": "325", "status": status}}}
+                  for status in ("RUNNING", "RUNNING", "RUNNING", "CANCELLED")]
+        with (patch.object(DEPLOY.amplify, "get_job", side_effect=states),
+              patch.object(DEPLOY.amplify, "stop_job", side_effect=[throttled, {}]) as stop_job,
+              patch.object(DEPLOY.time, "sleep")):
+            DEPLOY.stop_candidate_deployment(DEPLOY.DeploymentAttempt(True, "325", True))
+        self.assertEqual(stop_job.call_count, 2)
 
     def test_recovery_timeout_stops_the_known_recovery_job(self):
         stopped = []
