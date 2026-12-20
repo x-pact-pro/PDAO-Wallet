@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy the verified CI web ZIP to Virginia Amplify with a source-build rollback."""
+"""Deploy a verified CI ZIP, retaining the actual domain release for rollback."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
+from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -19,7 +22,6 @@ import yaml
 
 
 REGION = os.environ.get("AWS_DEFAULT_REGION", "us-east-1")
-SOURCE_APP = "d1yr54h1b2l04l"
 DOMAIN_APP = "d2iwf2bo6lci0r"
 BRANCH = "main"
 DOMAIN_HOSTS = ("https://pdaowallet.com", "https://www.pdaowallet.com")
@@ -31,6 +33,8 @@ HELP_DOCUMENT_PATHS = (
 )
 POLL_SECONDS = 15
 JOB_TIMEOUT_SECONDS = 30 * 60
+MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+ACTIVE_JOB_STATES = {"PENDING", "PROVISIONING", "RUNNING", "CANCELLING"}
 PUBLIC_DISCOVERY_FILES = (
     (".well-known/poppy.json", ".well-known/poppy.json"),
     (".well-known/poppy-0.3.json", ".well-known/poppy-0.3.json"),
@@ -40,22 +44,28 @@ PUBLIC_DISCOVERY_FILES = (
 amplify = boto3.client("amplify", region_name=REGION)
 
 
-def source_config_digest(commit: str) -> tuple[str, bytes]:
-    content = subprocess.check_output(
-        ["git", "show", f"{commit}:public/pdao-config.js"],
-        stderr=subprocess.DEVNULL,
-    )
-    digest = hashlib.sha256(content).hexdigest()
-    if b"jupiterApi: true" not in content:
-        raise RuntimeError(f"Commit {commit} does not enable the authenticated Jupiter API route.")
-    return digest, content
+@dataclass(frozen=True)
+class RollbackRelease:
+    job_id: str
+    archive_path: Path
+    archive_digest: str
+    custom_headers: str
+    fingerprints: tuple[str, str, dict[str, str]]
+
+
+@dataclass
+class DeploymentAttempt:
+    # Set before each request: a lost response does not prove no mutation.
+    headers_requested: bool = False
+    job_id: str | None = None
+    start_requested: bool = False
 
 
 def list_previous_release() -> dict:
     token = None
     jobs = []
     while True:
-        request = {"appId": SOURCE_APP, "branchName": BRANCH, "maxResults": 50}
+        request = {"appId": DOMAIN_APP, "branchName": BRANCH, "maxResults": 50}
         if token:
             request["nextToken"] = token
         page = amplify.list_jobs(**request)
@@ -63,50 +73,51 @@ def list_previous_release() -> dict:
         token = page.get("nextToken")
         if not token:
             break
-    for job in jobs:
-        commit = job.get("commitId", "")
-        # Amplify ListJobs summaries omit jobType. Successful jobs pinned to a
-        # full commit are valid reproducible rollback sources; HEAD jobs are not.
-        if (
-            job.get("status") == "SUCCEED"
-            and len(commit) == 40
-            and all(char in "0123456789abcdefABCDEF" for char in commit)
-        ):
-            return job
-    raise RuntimeError("No successful, commit-pinned Amplify release exists for rollback.")
+    if any(job.get("status") in ACTIVE_JOB_STATES for job in jobs):
+        raise RuntimeError("Another domain deployment is active; refusing to race it.")
+    successful = [job for job in jobs if job.get("status") == "SUCCEED"]
+    if not successful or any(not job.get("startTime") or not job.get("jobId") for job in successful):
+        raise RuntimeError("No complete successful domain release exists for rollback.")
+    # Manual domain jobs need not have a commitId. Never substitute source-app history.
+    return max(successful, key=lambda job: job["startTime"])
 
 
-def assert_job_commit(job: dict, expected_commit: str, purpose: str) -> None:
-    summary = job.get("summary", job)
-    actual_commit = summary.get("commitId", "")
-    if not isinstance(actual_commit, str) or actual_commit.lower() != expected_commit.lower():
-        raise RuntimeError(
-            f"Amplify {purpose} resolved commit {actual_commit or 'missing'}, "
-            f"expected {expected_commit}."
-        )
+def current_custom_headers() -> str:
+    app = amplify.get_app(appId=DOMAIN_APP).get("app", {})
+    headers = app.get("customHeaders", "")
+    if app.get("appId") != DOMAIN_APP or not isinstance(headers, str):
+        raise RuntimeError("Cannot retain the domain app's current custom headers.")
+    return headers
 
 
-def retry_source_release(previous: dict, expected_commit: str) -> str:
-    previous_job_id = previous.get("jobId")
-    if not previous_job_id:
-        raise RuntimeError("The previous successful Amplify release has no job ID.")
-    previous_commit = previous.get("commitId", "")
-    if not isinstance(previous_commit, str) or previous_commit.lower() != expected_commit.lower():
-        raise RuntimeError("The rollback source does not match the previous release commit.")
-    response = amplify.start_job(
-        appId=SOURCE_APP,
-        branchName=BRANCH,
-        jobType="RETRY",
-        jobId=previous_job_id,
-        jobReason=f"Rollback to verified Amplify job {previous_job_id}"[:255],
-    )
-    summary = response.get("jobSummary", {})
-    job_id = summary.get("jobId")
-    if not job_id:
-        raise RuntimeError("Amplify did not return a rollback retry job ID.")
-    assert_job_commit(summary, expected_commit, "rollback retry")
-    print(f"Started rollback retry job {job_id} from verified job {previous_job_id}.")
-    return job_id
+def capture_previous_release(archive_path: Path) -> RollbackRelease:
+    previous = list_previous_release()
+    job_id = previous["jobId"]
+    headers = current_custom_headers()
+    job = amplify.get_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=job_id).get("job", {})
+    if job.get("summary", {}).get("jobId") != job_id or job.get("summary", {}).get("status") != "SUCCEED":
+        raise RuntimeError("The rollback domain job is no longer a successful release.")
+    artifact_url = next((step.get("artifactsUrl") for step in job.get("steps", [])
+                         if step.get("stepName") == "DEPLOY" and step.get("status") == "SUCCEED"), None)
+    if not isinstance(artifact_url, str) or not artifact_url.startswith("https://"):
+        raise RuntimeError("The successful domain deployment has no downloadable ZIP artifact.")
+    # Retain the bytes before production changes; do not depend on a signed URL
+    # still working during recovery. Never log that URL.
+    total = 0
+    with urlopen(artifact_url, timeout=180) as response, archive_path.open("xb") as output:
+        while chunk := response.read(1024 * 1024):
+            total += len(chunk)
+            if total > MAX_ARCHIVE_BYTES:
+                raise RuntimeError("The retained domain artifact exceeds the ZIP size limit.")
+            output.write(chunk)
+    fingerprints = archive_fingerprints(archive_path)
+    verify_public_content(*fingerprints, f"baseline-{job_id}")
+    verify_public_help_headers(f"baseline-{job_id}")
+    if list_previous_release()["jobId"] != job_id or current_custom_headers() != headers:
+        raise RuntimeError("The domain release changed while preparing rollback; retry from the new baseline.")
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    print(json.dumps({"previousDomainJob": job_id, "previousWebSha256": digest}))
+    return RollbackRelease(job_id, archive_path, digest, headers, fingerprints)
 
 
 def wait_for_job(app_id: str, job_id: str) -> dict:
@@ -125,35 +136,15 @@ def wait_for_job(app_id: str, job_id: str) -> dict:
     raise TimeoutError(f"Amplify job {job_id} exceeded the release timeout.")
 
 
-def build_artifact_url(job: dict) -> str:
-    for step in job.get("steps", []):
-        if step.get("stepName") == "BUILD" and step.get("artifactsUrl"):
-            return step["artifactsUrl"]
-    raise RuntimeError("Successful source build did not provide its ZIP artifact.")
-
-
-def deploy_rollback_mirror(source_url: str) -> str:
-    response = amplify.start_deployment(
-        appId=DOMAIN_APP,
-        branchName=BRANCH,
-        sourceUrl=source_url,
-        sourceUrlType="ZIP",
-    )
-    summary = response.get("jobSummary", {})
-    job_id = summary.get("jobId")
-    if not job_id:
-        raise RuntimeError("Amplify did not return a mirror deployment job ID.")
-    print(f"Started pdaowallet.com rollback deployment job {job_id}.")
-    return job_id
-
-
-def deploy_verified_zip(archive_path: Path, reason: str) -> str:
+def deploy_verified_zip(archive_path: Path, reason: str, attempt: DeploymentAttempt | None = None) -> str:
     print(f"Starting verified ZIP deployment: {reason[:255]}")
     response = amplify.create_deployment(appId=DOMAIN_APP, branchName=BRANCH)
     upload_url = response.get("zipUploadUrl")
     job_id = response.get("jobId")
     if not isinstance(upload_url, str) or not isinstance(job_id, str):
         raise RuntimeError("Amplify did not return a ZIP upload URL and deployment job ID.")
+    if attempt is not None:
+        attempt.job_id = job_id
 
     request = Request(
         upload_url,
@@ -165,6 +156,8 @@ def deploy_verified_zip(archive_path: Path, reason: str) -> str:
         if not 200 <= result.status < 300:
             raise RuntimeError(f"Amplify ZIP upload returned HTTP {result.status}.")
 
+    if attempt is not None:
+        attempt.start_requested = True
     response = amplify.start_deployment(
         appId=DOMAIN_APP,
         branchName=BRANCH,
@@ -189,8 +182,30 @@ def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: st
     if not expected_archive or expected_archive.get("sha256") != archive_digest:
         raise RuntimeError("Web ZIP digest does not match the CI release manifest.")
 
+    return archive_fingerprints(archive_path)
+
+
+class EntryAssets(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.paths: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        path = attributes.get("src") if tag == "script" else attributes.get("href")
+        if tag == "link" and not {"stylesheet", "modulepreload"}.intersection((attributes.get("rel") or "").split()):
+            return
+        if tag in {"script", "link"} and path and path.startswith("/assets/"):
+            self.paths.add(path.lstrip("/"))
+
+
+def archive_fingerprints(archive_path: Path) -> tuple[str, str, dict[str, str]]:
     with ZipFile(archive_path) as archive:
         names = set(archive.namelist())
+        if len(names) != len(archive.namelist()):
+            raise RuntimeError("Release ZIP contains ambiguous duplicate paths.")
+        if sum(item.file_size for item in archive.infolist()) > MAX_ARCHIVE_BYTES:
+            raise RuntimeError("Expanded release ZIP exceeds the size limit.")
         required = {"pdao-config.js", "index.html", *(item[0] for item in PUBLIC_DISCOVERY_FILES)}
         missing = sorted(required - names)
         if missing:
@@ -201,6 +216,12 @@ def verify_candidate_archive(archive_path: Path, manifest_path: Path, commit: st
             public_path: hashlib.sha256(archive.read(archive_path)).hexdigest()
             for archive_path, public_path in PUBLIC_DISCOVERY_FILES
         }
+        entry_assets = EntryAssets()
+        entry_assets.feed(index.decode("utf-8"))
+        for path in sorted(entry_assets.paths):
+            if path not in names:
+                raise RuntimeError("Release ZIP is missing an entry asset: " + path)
+            discovery[path] = hashlib.sha256(archive.read(path)).hexdigest()
     return hashlib.sha256(config).hexdigest(), hashlib.sha256(index).hexdigest(), discovery
 
 
@@ -225,11 +246,11 @@ def verify_public_content(expected_config: str, expected_index: str, expected_di
                     if actual != expected:
                         last_error = f"{host}/{path} served an unexpected release digest"
                         break
-                    if path in expected_discovery and "application/json" not in content_type.lower():
+                    if path in {item[1] for item in PUBLIC_DISCOVERY_FILES} and "application/json" not in content_type.lower():
                         last_error = f"{host}/{path} served {content_type or 'no Content-Type'} instead of application/json"
                         break
                 else:
-                    print(f"Verified {host} serves the exact CI entry page, public configuration, and Descope metadata.")
+                    print(f"Verified {host} serves the retained entry, boot assets, public configuration, and discovery metadata.")
                     continue
                 break
             except (URLError, TimeoutError) as error:
@@ -322,52 +343,61 @@ def verify_public_help_headers(commit: str) -> None:
     raise RuntimeError(f"Public Help Center header verification failed: {last_error}.")
 
 
-def verify_public_config(expected_digest: str, commit: str) -> None:
-    last_error = "public config has not propagated"
-    for attempt in range(1, 13):
-        for host in DOMAIN_HOSTS:
-            try:
-                request = Request(
-                    f"{host}/pdao-config.js?release={commit}",
-                    headers={"Cache-Control": "no-cache"},
-                )
-                with urlopen(request, timeout=20) as response:
-                    content = response.read()
-                if hashlib.sha256(content).hexdigest() != expected_digest:
-                    last_error = f"{host} served an unexpected public config digest"
-                    break
-                print(f"Verified {host} serves the previous commit's public runtime configuration.")
-            except (URLError, TimeoutError) as error:
-                last_error = f"{host} returned {type(error).__name__}"
-                break
-        else:
-            return
-        time.sleep(min(10, attempt))
-    raise RuntimeError(f"Public runtime configuration verification failed: {last_error}.")
-
-
-def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str) -> None:
+def deploy_commit(commit: str, archive_path: Path, manifest_path: Path, reason: str, attempt: DeploymentAttempt) -> None:
     expected_config, expected_index, expected_discovery = verify_candidate_archive(archive_path, manifest_path, commit)
+    attempt.headers_requested = True
     apply_production_custom_headers()
-    job_id = deploy_verified_zip(archive_path, reason)
+    job_id = deploy_verified_zip(archive_path, reason, attempt)
     wait_for_job(DOMAIN_APP, job_id)
     verify_public_content(expected_config, expected_index, expected_discovery, commit)
     verify_public_help_headers(commit)
 
 
-def rollback_to_previous_release(previous: dict, previous_commit: str) -> None:
-    expected_digest, _ = source_config_digest(previous_commit)
-    retry_job_id = retry_source_release(previous, previous_commit)
-    source_job = wait_for_job(SOURCE_APP, retry_job_id)
-    assert_job_commit(source_job, previous_commit, "rollback retry")
-    mirror_job_id = deploy_rollback_mirror(
-        build_artifact_url(source_job),
-    )
-    wait_for_job(DOMAIN_APP, mirror_job_id)
-    # The previous Amplify source build was produced by the same repository
-    # build pipeline; its deployed config is the rollback fingerprint.
-    verify_public_config(expected_digest, previous_commit)
-    print(f"Restored the production domain app from the successful source job for {previous_commit}.")
+def stop_candidate_deployment(attempt: DeploymentAttempt) -> None:
+    if not attempt.job_id:
+        if not attempt.start_requested:
+            return
+        raise RuntimeError("Cannot establish which candidate deployment must stop before rollback.")
+    deadline = time.monotonic() + 5 * 60
+    stop_requested = False
+    while time.monotonic() < deadline:
+        summary = amplify.get_job(
+            appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id,
+        ).get("job", {}).get("summary", {})
+        if summary.get("jobId") != attempt.job_id:
+            raise RuntimeError("Cannot confirm the candidate deployment's status before rollback.")
+        status = summary.get("status")
+        if status in {"SUCCEED", "FAILED", "CANCELLED"}:
+            return
+        if status not in ACTIVE_JOB_STATES:
+            raise RuntimeError("Unknown candidate deployment state; rollback requires a terminal job.")
+        if not stop_requested and status != "CANCELLING":
+            amplify.stop_job(appId=DOMAIN_APP, branchName=BRANCH, jobId=attempt.job_id)
+            stop_requested = True
+        time.sleep(POLL_SECONDS)
+    raise TimeoutError("Candidate deployment has not stopped; refusing a competing rollback.")
+
+
+def restore_custom_headers(serialized: str) -> None:
+    response = amplify.update_app(appId=DOMAIN_APP, customHeaders=serialized)
+    actual = response.get("app", {}).get("customHeaders")
+    def normalized(value):
+        document = yaml.safe_load(value)
+        return document.get("customHeaders") if isinstance(document, dict) else document
+    if not isinstance(actual, str) or normalized(actual) != normalized(serialized):
+        raise RuntimeError("Amplify did not restore the retained custom headers.")
+
+
+def rollback_to_previous_release(previous: RollbackRelease, attempt: DeploymentAttempt) -> None:
+    stop_candidate_deployment(attempt)
+    if hashlib.sha256(previous.archive_path.read_bytes()).hexdigest() != previous.archive_digest:
+        raise RuntimeError("Retained rollback ZIP changed after baseline verification.")
+    restore_custom_headers(previous.custom_headers)
+    job_id = deploy_verified_zip(previous.archive_path, f"Restore domain job {previous.job_id}")
+    wait_for_job(DOMAIN_APP, job_id)
+    verify_public_content(*previous.fingerprints, f"rollback-{job_id}")
+    verify_public_help_headers(f"rollback-{job_id}")
+    print(f"Restored the exact ZIP and custom headers retained from domain job {previous.job_id}.")
 
 
 def main() -> int:
@@ -385,33 +415,33 @@ def main() -> int:
     if not archive_path.is_file() or not manifest_path.is_file():
         raise RuntimeError("PDAO_WEB_ZIP and PDAO_RELEASE_MANIFEST must point to the retained CI candidate.")
 
-    previous = list_previous_release()
-    previous_commit = previous["commitId"]
-    print(f"Previous successful release is {previous.get('jobId')} at {previous_commit}.")
-    try:
-        deploy_commit(
-            commit,
-            archive_path,
-            manifest_path,
-            f"CI-verified PDAO Wallet release {commit}",
-        )
-    except Exception as error:
-        print(
-            f"::error::Release failed ({type(error).__name__}: {error}); restoring previous "
-            f"commit {previous_commit} to the production domain app.",
-            flush=True,
-        )
+    # Reject bad inputs before touching cloud settings or invoking rollback.
+    verify_candidate_archive(archive_path, manifest_path, commit)
+    production_custom_headers()
+    with tempfile.TemporaryDirectory(prefix="pdao-amplify-rollback-") as directory:
+        previous = capture_previous_release(Path(directory) / "web.zip")
+        attempt = DeploymentAttempt()
         try:
-            rollback_to_previous_release(previous, previous_commit)
-        except Exception as rollback_error:
+            deploy_commit(commit, archive_path, manifest_path, f"CI-verified PDAO Wallet release {commit}", attempt)
+        except Exception as error:
             print(
-                f"::error::Automatic rollback also failed "
-                f"({type(rollback_error).__name__}: {rollback_error}). "
-                "Inspect both Amplify job histories before the next release.",
+                f"::error::Release failed ({type(error).__name__}); "
+                f"recovery baseline is domain job {previous.job_id}.",
                 flush=True,
             )
-        raise error
-    print(json.dumps({"releaseSha": commit, "previousSha": previous_commit, "status": "SUCCEED"}))
+            if attempt.headers_requested:
+                try:
+                    rollback_to_previous_release(previous, attempt)
+                except Exception as rollback_error:
+                    print(
+                        f"::error::Automatic rollback failed ({type(rollback_error).__name__}). "
+                        f"Inspect domain jobs {attempt.job_id} and {previous.job_id} before the next release.",
+                        flush=True,
+                    )
+                    raise RuntimeError("Release and automatic recovery failed; manual recovery is required.") from rollback_error
+            raise
+        print(json.dumps({"releaseSha": commit, "previousDomainJob": previous.job_id,
+                          "previousWebSha256": previous.archive_digest, "status": "SUCCEED"}))
     return 0
 
 

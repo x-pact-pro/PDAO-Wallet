@@ -23,7 +23,8 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Allow the candidate job to stop and a full retained-artifact rollback.
+    timeout-minutes: 90
     steps:
       - name: Require Wallet, Agent Exchange, and Android build checks
         id: checked_ci
@@ -117,6 +118,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::535182441609:role/github-actions/PDAOWalletAmplifyRelease
           aws-region: us-east-1
+          role-duration-seconds: 7200
           role-session-name: pdao-wallet-${{ github.event.workflow_run.head_sha }}
 
       - name: Deploy and verify the content-addressed Wallet Lambda
