@@ -15,6 +15,7 @@
 - The wallet includes Solana and EVM experiences. Network, wallet, route and provider availability can vary by feature; a displayed quote is not proof that a transaction executed.
 - Android discovery: the Seeker link targets `solanadappstore://details?id=com.pdaowallet`; opening and availability depend on a compatible device and the current store listing. Desktop visitors can use the web wallet.
 - PDAO utility explainer: https://pdaowallet.com/pdao-token.html.
+- PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html.
 
 ## $PDAO: product utility built into PDAO Wallet
 
@@ -45,6 +46,7 @@
 - [Bots](https://pdaowallet.com/#bots): review and manage bot settings and draft trading policies. Do not claim unattended trading is enabled unless a live executor and its status are independently confirmed.
 - [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
 - [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
+- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read the product and token utility, holder benefits, settlement roadmap, security principles and risk limits. Current features are distinguished from proposed future routes.
 - [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
 
 ## Integration roles
