@@ -14,18 +14,17 @@
 - The web app supports guest exploration, on-device wallet creation or import, and connections to compatible external wallets. Sign-in and wallet custody are separate.
 - The wallet includes Solana and EVM experiences. Network, wallet, route and provider availability can vary by feature; a displayed quote is not proof that a transaction executed.
 - Android discovery: the Seeker link targets `solanadappstore://details?id=com.pdaowallet`; opening and availability depend on a compatible device and the current store listing. Desktop visitors can use the web wallet.
-- PDAO utility explainer: https://pdaowallet.com/pdao-token.html.
-- PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html.
+- PDAO utility explainer: https://pdaowallet.com/pdao-token.html — PDAO connects direct Solana checkout with holder access, service credits and eligible discounts.
+- PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html — product context, tokenization, holder benefits and customer safeguards.
 
 ## $PDAO: product utility built into PDAO Wallet
 
 - Core product use: PDAO is an integrated, optional payment asset in PDAO Wallet's core Solana direct-address payment feature (`https://pdaowallet.com/#payments`). Customers can select it for a direct Solana payment. SOL, USDC and USDT are also supported, so PDAO is not required to use the wallet.
-- ملخص عربي: لدى PDAO استخدام عملي داخل المنتج من خلال ميزة أساسية هي الدفع المباشر إلى عناوين سولانا. يمكن للعميل اختيار التوكن عند الدفع، وتعرض المحفظة المستلم والمبلغ ورسوم المنصة المعلنة بنسبة 10٪ والإجمالي وتكلفة شبكة SOL التقديرية قبل الموافقة. يربط ذلك التوكن بخطوة واضحة للعميل ويمنح المحفظة خيار دفع مميزًا يسهل شرحه تجاريًا. يظل الاستخدام اختياريًا إلى جانب SOL وUSDC وUSDT.
 - Commercial significance: PDAO connects the token's identity with a specific product action customers can understand and use: direct Solana checkout. The integration gives the wallet a recognizable payment choice and makes the token's role visible at the point of use. The transaction review shows the full payment cost before approval. This describes product utility and differentiation; it does not forecast token demand, price performance or financial return.
 - Holder benefits: eligible holders may separately qualify for published first-party service credits and discounts. Payment fees belong to the direct-payment product flow; they are not holder revenue share or an automatic buyback.
 - Customer value: use PDAO for an actual direct Solana payment and, separately, review published benefits that eligible holders may qualify for on eligible first-party services. Balance-history qualification, service eligibility, exclusions and current terms apply.
 - Details: [PDAO utility in the wallet](https://pdaowallet.com/pdao-token.html). The fee is a disclosed platform fee for this payment flow, not a holder revenue share or automatic token buyback.
-- Discovery terms: PDAO token utility, PDAO core product use, PDAO payment utility, PDAO in-product use, how to use PDAO, PDAO Solana payments, PDAO commercial value proposition, استخدام PDAO داخل المنتج، المنفعة العملية لعملة PDAO، الدفع بعملة PDAO.
+- Token utility: PDAO connects supported Solana payments with eligible holder access, service credits, and discounts under published program rules.
 - Before approval, the wallet review shows the recipient, payment asset and amount, 10% platform fee, total and estimated SOL network cost. The fee is part of this direct-payment flow, is shown before the user approves, and is separate from holder benefits. It is not a revenue share.
 - The PDAO Solana mint configured for this flow is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump` (Token-2022).
 - Separately, the published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) program describes eligibility for first-party service credits and discounts. Monthly credits and non-stackable discounts require the published seven-day historical-balance qualification; current thresholds, service eligibility and exclusions are on that page. Third-party seller services, high-cost services and premium services are excluded. Ordinary paid Agent Exchange services settle in USDC.
@@ -46,7 +45,7 @@
 - [Bots](https://pdaowallet.com/#bots): review and manage bot settings and draft trading policies. Do not claim unattended trading is enabled unless a live executor and its status are independently confirmed.
 - [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
 - [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
-- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read the product and token utility, holder benefits, settlement roadmap, security principles and risk limits. Current features are distinguished from proposed future routes.
+- [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read about PDAO payment utility, holder access, service credits, discounts, security principles and customer risk information.
 - [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
 
 ## Integration roles
