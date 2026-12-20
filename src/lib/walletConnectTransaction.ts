@@ -44,6 +44,7 @@ export type WalletConnectEvmReview = Readonly<{
   maximumDebit: bigint
   erc20Transfer?: Erc20TransferReview
   erc20Approval?: Erc20ApprovalReview
+  tokenKind?: 'erc20' | 'erc721' | 'unknown'
 }>
 
 type Erc20TransferReview = Readonly<{
@@ -227,6 +228,17 @@ async function readErc20Decimals(rpc: NativeRpc, network: EvmNetwork, token: str
   }
 }
 
+async function reportsErc721(rpc: NativeRpc, network: EvmNetwork, token: string): Promise<boolean> {
+  try {
+    // ERC-165 detection must reject contracts whose fallback returns true for
+    // every interface. ERC-721 shares approve/transferFrom selectors with ERC-20.
+    const results = await Promise.all(['01ffc9a7', 'ffffffff', '80ac58cd'].map(id =>
+      rpc.read('evm', 'eth_call', [{ to: token, data: `0x01ffc9a7${id}${'0'.repeat(56)}`, gas: '0x7530' }, 'latest'], value => value, false, false, network)))
+    const yes = `0x${'0'.repeat(63)}1`, no = `0x${'0'.repeat(64)}`
+    return results[0] === yes && results[1] === no && results[2] === yes
+  } catch { return false }
+}
+
 export function walletConnectNetwork(chain: string): EvmNetwork {
   const found = (Object.entries(chainReferences) as [EvmNetwork, string][]).find(([, reference]) => reference === chain)
   if (!found) throw new Error('This wallet cannot respond on the app’s requested network.')
@@ -373,6 +385,7 @@ export function walletConnectTransactionSummary(review: WalletConnectEvmReview) 
     selector,
     ...(approval ? { approval: { ...approval, amount: approval.amountBaseUnits } } : {}),
     ...(erc20Transfer ? { erc20Transfer } : {}),
+    tokenKind: review.tokenKind ?? 'unknown',
     permit2Action,
     accessListEntries: Array.isArray(review.transaction.accessList) ? review.transaction.accessList.length : 0,
   }
@@ -396,9 +409,14 @@ export async function enrichWalletConnectEvmReview(rpc: NativeRpc, review: Walle
   const transfer = decodeErc20Transfer(review.data, review.to)
   const approval = decodeErc20Approval(review.data, review.to)
   if (!transfer && !approval) return review
-  const decimals = await readErc20Decimals(rpc, review.network, review.to)
+  const [nft, tokenDecimals] = await Promise.all([
+    reportsErc721(rpc, review.network, review.to),
+    readErc20Decimals(rpc, review.network, review.to),
+  ])
+  const decimals = nft ? undefined : tokenDecimals
   return freezeReview({
     ...review,
+    tokenKind: nft ? 'erc721' : decimals === undefined ? 'unknown' : 'erc20',
     ...(transfer ? { erc20Transfer: { ...transfer, ...(decimals !== undefined ? { decimals } : {}) } } : {}),
     ...(approval ? { erc20Approval: { ...approval, ...(decimals !== undefined ? { decimals } : {}) } } : {}),
   })

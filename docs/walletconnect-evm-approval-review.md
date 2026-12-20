@@ -17,10 +17,13 @@ This change does not publish a browser-store update or change network support.
   network revalidation and after local signing, before broadcasting. Reject
   expired/deleted requests, expired sessions, removed account/method permissions
   and changed transaction terms.
-- Decode standard ERC-20 `transfer`, `transferFrom` and `approve` calldata.
-  Show token contract, recipient/sender or spender, exact amount and unlimited
-  allowance separately from native value and maximum native fee/debit.
-  Keep raw units visible and preserve optional-metadata failure fallback.
+- Decode standard token `transfer`, `transferFrom` and `approve` calldata.
+  ERC-721 shares the latter two selectors: use ERC-165 detection, including its
+  invalid-interface check and 30,000 gas cap, to show NFT IDs instead of amounts
+  or allowances. Unknown metadata retains a neutral raw-argument description.
+  Show token contract, recipient/sender or spender and exact raw arguments
+  separately from native value and maximum native fee/debit. ERC-20-compatible
+  metadata supplies decimal amounts and unlimited-allowance labels.
 - Format all uint8 ERC-20 decimal values using integer/string arithmetic.
   Native Arc USDC value and gas retain 18-decimal JSON-RPC units; the ERC-20
   interface has its own metadata. A pending local six-decimal native display
@@ -48,6 +51,14 @@ npm run lint
 node scripts/test-dapp-provider.mjs
 ```
 
+Local verification on 2026-12-20 passed 147 tests across six affected suites,
+TypeScript, lint and the provider bridge checks. A subsequent 66-test transaction
+suite covers the ERC-721 collision fix and ambiguous metadata fallback.
+A browser fixture rendered the
+actual review component at 360px and 1440px: no horizontal overflow, with the
+approval controls reachable by scrolling the dialog. This is a component check,
+not an authenticated end-to-end WalletConnect transaction.
+
 Full release CI must run on the exact isolated candidate. The working checkout
 contains unrelated repairs and a paused auth migration, so it is not the release
 input. Record the reviewed commit and production evidence in RELEASE-READINESS.
@@ -61,6 +72,9 @@ input. Record the reviewed commit and production evidence in RELEASE-READINESS.
   `expiryTimestamp`. The pinned lockfile remains unchanged.
 - ERC-20 method and optional uint8 decimals contract:
   https://eips.ethereum.org/EIPS/eip-20
+- ERC-721 and ERC-165 interface detection:
+  https://eips.ethereum.org/EIPS/eip-721
+  https://eips.ethereum.org/EIPS/eip-165
 - ethers transaction construction/serialization:
   https://docs.ethers.org/v6/api/transaction/
 - Circle's official MCP search supplied ERC-20 USDC examples, but did not answer

@@ -40,7 +40,7 @@ function parse(params: Record<string, unknown> = {}, expectedFrom = '0x000000000
 
 function fixtureRpc(balance = '0x3635c9adc5dea00000', overrides: Record<string, unknown> = {}) {
   return createNativeRpc({ solana: [], evm: ['https://fixture.invalid'], evmByNetwork: { ethereum: ['https://fixture.invalid'] } }, async (_input, init) => {
-    const body = JSON.parse(String(init?.body)) as { method: string }
+    const body = JSON.parse(String(init?.body)) as { method: string; params?: unknown[] }
     const result: Record<string, unknown> = {
       eth_chainId: chainId,
       eth_getBlockByNumber: { gasLimit: '0x1c9c380', baseFeePerGas: '0x3b9aca00' },
@@ -51,7 +51,9 @@ function fixtureRpc(balance = '0x3635c9adc5dea00000', overrides: Record<string, 
       eth_maxPriorityFeePerGas: '0x59682f00',
       ...overrides,
     }
-    return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: result[body.method] }), { status: 200 })
+    const value = body.method === 'eth_call' && typeof overrides.eth_call === 'function'
+      ? overrides.eth_call(body.params?.[0]) : result[body.method]
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: value }), { status: 200 })
   })
 }
 
@@ -332,11 +334,53 @@ describe('WalletConnect EVM transaction requests', () => {
 
   it.each([0n, (1n << 256n) - 1n])('renders revoked and unlimited allowances precisely: %s', async amount => {
     const data = `0x095ea7b3${'0'.repeat(24)}${recipient.slice(2)}${amount.toString(16).padStart(64, '0')}`
-    const review = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, { eth_call: `0x${'6'.padStart(64, '0')}` }), prepared)
     const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
     expect(html).toContain(`Spender: <bdi>${recipient}</bdi>`)
-    expect(html).toContain(amount === 0n ? '0 raw token units' : 'Unlimited')
+    expect(html).toContain(amount === 0n ? '0 token units' : 'Unlimited')
     expect(html).toContain(amount.toString())
+  })
+
+  it.each(['approve', 'transferFrom'])('shows ERC-721 %s token IDs without an ERC-20 allowance or amount', async method => {
+    const id = ((1n << 256n) - 1n).toString()
+    const addressWord = `${'0'.repeat(24)}${recipient.slice(2)}`
+    const data = method === 'approve' ? `0x095ea7b3${addressWord}${'f'.repeat(64)}`
+      : `0x23b872dd${addressWord}${addressWord}${'f'.repeat(64)}`
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, {
+      eth_call: (call: { data: string; gas?: string }) => {
+        if (call.data === '0x313ce567') return `0x${'6'.padStart(64, '0')}` // incidental decimals must not override ERC-721
+        expect(call.gas).toBe('0x7530')
+        return `0x${(call.data.slice(10, 18) === 'ffffffff' ? '0' : '1').padStart(64, '0')}`
+      },
+    }), prepared)
+    expect(review.tokenKind).toBe('erc721')
+    const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
+    expect(html).toContain(`ERC-721 call: ${method}`)
+    expect(html).toContain(`Token ID: ${id}`)
+    expect(html).not.toContain('Spending allowance')
+    expect(html).not.toContain('Unlimited')
+    expect(html).not.toContain('Token amount')
+  })
+
+  it('does not infer an NFT interface from a fallback that returns true to every call', async () => {
+    const data = `0x095ea7b3${'0'.repeat(24)}${recipient.slice(2)}${'f'.repeat(64)}`
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, { eth_call: `0x${'1'.padStart(64, '0')}` }), prepared)
+    expect(review.tokenKind).not.toBe('erc721')
+  })
+
+  it('keeps ambiguous approve calls neutral when ERC-165 and decimals are unavailable', async () => {
+    const data = `0x095ea7b3${'0'.repeat(24)}${recipient.slice(2)}${'f'.repeat(64)}`
+    const prepared = await prepareWalletConnectEvmReview(fixtureRpc(), 'ethereum', parse({ data }))
+    const review = await enrichWalletConnectEvmReview(fixtureRpc(undefined, { eth_call: '0x' }), prepared)
+    const html = renderToStaticMarkup(createElement(WalletConnectEvmReviewDetails, { review, networkLabel: 'Ethereum' }))
+    expect(review.tokenKind).toBe('unknown')
+    expect(html).toContain('Raw allowance / token ID:')
+    expect(html).not.toContain('Unlimited')
+    expect(html).not.toContain('ERC-20')
+    expect(html).not.toContain('ERC-721')
   })
 
   it.each([0, 6, 18, 80, 255])('displays exact ERC-20 uint8 decimals %i without float arithmetic', decimals => {
