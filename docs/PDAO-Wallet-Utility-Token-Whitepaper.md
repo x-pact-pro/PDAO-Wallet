@@ -4,13 +4,13 @@
 
 **Self-custody for everyday digital assets. A clear, useful role for PDAO across the services people use.**
 
-> **Product overview:** PDAO powers a direct Solana payment choice and eligibility-based service benefits in the PDAO ecosystem. Supported assets, fees, terms, and availability are shown in the product before approval. This paper does not promise token appreciation, yield, profit, revenue share, or universal fee waivers.
+> **Product overview:** PDAO is the common treasury-settlement utility for PDAO Wallet. Treasury-bound revenues across supported networks—including commissions, profits, service proceeds, gas-related charges and payments—are collected in each network’s native currency, converted into PDAO, and transferred to the wallet treasury. PDAO also supports direct Solana payments and eligibility-based service benefits. This paper does not promise token appreciation, yield, revenue distributions to holders, or universal fee waivers.
 
 ## Executive overview
 
-PDAO Wallet brings self-custody, payments, asset discovery, swaps, cross-network access, and agent-powered services into one customer experience. The PDAO token gives that ecosystem a shared utility layer: customers can use it in supported Solana payment flows, and eligible holders can receive access credits and service discounts under published program rules.
+PDAO Wallet brings self-custody, payments, asset discovery, swaps, cross-network access, and agent-powered services into one customer experience. PDAO gives the ecosystem a shared treasury-settlement layer: treasury-bound revenues from supported networks are received in each network’s native currency, converted into PDAO, and transferred to the wallet treasury. Customers can also use PDAO in supported Solana payment flows, while eligible holders can receive access credits and service discounts under published program rules.
 
-PDAO is the shared utility token for this ecosystem. It connects supported wallet payments with holder access, service credits, and discounts, bringing token ownership into clear, practical product experiences.
+PDAO is the shared utility token for this ecosystem. It connects treasury settlement with supported wallet payments, holder access, service credits, and discounts, bringing the token into practical product and business flows.
 
 ## The product
 
@@ -46,11 +46,13 @@ PrivatePAY is a separate MagicBlock-powered service. Its provider charge and any
 
 ## Tokenization and ecosystem design
 
-PDAO connects an on-chain asset with useful experiences across PDAO Wallet. Its role is defined by the service using it, the applicable network, and the published eligibility rules:
+PDAO is the common settlement asset for value payable to the PDAO Wallet treasury. Across supported networks, treasury-bound revenue—including commissions, profits, service proceeds, gas-related charges, and other payments due to the treasury—is collected in that network’s native currency, converted into PDAO, and transferred to the treasury. This gives PDAO a consistent settlement role across the wallet’s network ecosystem.
 
-- Eligible wallet services can connect PDAO with published payment, access, and holder-benefit programs.
+PDAO also connects an on-chain asset with useful customer experiences. Its role is defined by the service using it, the applicable network, and the published eligibility rules:
+
+- Customers can use PDAO in supported wallet payment flows and eligible holder-benefit programs.
 - Each service describes its network, recipient, terms, and applicable costs before the customer approves an action.
-- Token utility and holder programs are documented as distinct service experiences, with clear qualification rules and receipts.
+- Treasury settlement and holder programs are distinct: treasury proceeds belong to the wallet treasury and are not distributed to token holders. Holder access, credits, and discounts follow their own qualification rules and receipts.
 
 The wallet is built around user control: customers retain their signing keys and approve their own transactions. Token use, service eligibility, and payment terms are presented in the context of the selected product experience.
 
@@ -61,7 +63,8 @@ PDAO Wallet services can involve independent providers and payment systems. The 
 - Wallet transfers and swaps are approved by the user in the connected wallet.
 - Agent Exchange service payments follow their quote and receipt rules.
 - PrivatePAY/x402 is a distinct provider rail; its provider payment and PDAO benefits are not the same transaction.
-- A direct merchant payment, an EVM fee router, a swap platform fee, network gas, and an agent-service fee are different economic flows and must be reported separately.
+- Treasury-bound commissions, profits, service proceeds, gas-related charges, and payments are collected in the applicable network’s native currency, converted into PDAO, and transferred to the wallet treasury.
+- A direct merchant payment, an EVM fee router, a swap platform fee, network gas paid to validators, and an agent-service fee are different economic flows and must be reported separately. Only value payable to the PDAO Wallet treasury is included in its treasury-settlement utility.
 
 This separation keeps fees legible and preserves accurate receipts for each service.
 
@@ -76,7 +79,7 @@ This separation keeps fees legible and preserves accurate receipts for each serv
 
 ## Product context
 
-PDAO utility is communicated through the configured token mint, eligible payment choices, published holder-benefit rules, and the terms shown within each service. Holder-benefit pages show qualification and exclusions before a customer uses a benefit.
+PDAO utility includes treasury settlement of wallet revenues into PDAO, supported payment choices, and published holder-benefit rules. Holder-benefit pages show qualification and exclusions before a customer uses a benefit. Treasury settlement is an allocation to the wallet treasury; it is not a claim that treasury proceeds are paid out to holders.
 
 Direct merchant payments, swaps, bridges, agent services, PrivatePAY, and network costs each follow their own product terms and receipts.
 
