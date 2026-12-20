@@ -103,7 +103,7 @@ describe('encrypted WalletConnect storage', () => {
     await expect(secondStorage.getItem('session')).resolves.toEqual({ owner: second.id })
   })
 
-  it('discards decrypted connection data if the vault locks while decryption is in flight', async () => {
+  it.each(['lock', 'unlock-again'] as const)('handles %s while connection decryption is in flight', async action => {
     const wallet = await unlockedWallet('wallet-lock-during-restore')
     const storageKey = 'pdao.walletkit.test.session'
     const encrypted = await encryptWalletSessionValue(wallet.id, storageKey, { topic: 'must-not-restore-after-lock' })
@@ -113,7 +113,7 @@ describe('encrypted WalletConnect storage', () => {
     const decryptGate = new Promise<void>(resolve => { releaseDecrypt = resolve })
     const started = new Promise<void>(resolve => { decryptStarted = resolve })
     const originalDecrypt = crypto.subtle.decrypt.bind(crypto.subtle)
-    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (algorithm, key, data) => {
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (algorithm, key, data) => {
       const plaintext = await originalDecrypt(algorithm, key, data)
       decryptStarted()
       await decryptGate
@@ -122,10 +122,12 @@ describe('encrypted WalletConnect storage', () => {
 
     const pending = decryptWalletSessionValue(wallet.id, storageKey, encrypted)
     await started
-    lockWalletSession(wallet.id)
+    if (action === 'lock') lockWalletSession(wallet.id)
+    else await unlockWallet(wallet, 'test-only-wallet-passphrase')
     releaseDecrypt()
 
-    await expect(pending).rejects.toThrow(/locked/i)
+    if (action === 'lock') await expect(pending).rejects.toThrow(/locked/i)
+    else await expect(pending).resolves.toEqual({ topic: 'must-not-restore-after-lock' })
   })
 
   it('removes an unreadable session record without blocking healthy connections', async () => {

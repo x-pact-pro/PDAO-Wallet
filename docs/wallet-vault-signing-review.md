@@ -15,7 +15,8 @@ encrypted WalletConnect-storage regression tests.
   all wallets, idle expiry and page exit invalidate an operation's session
   generation. Unlocking again does not authorize completion of an older request.
   The same rule applies to asynchronous secret export and restored connection
-  data.
+  data. Re-authenticating the same wallet without an intervening lock or expiry
+  preserves pending work; a newly derived CryptoKey is not itself a revocation.
 - Solana uses the existing `@noble/ed25519` signing implementation and the
   Solana SDK's message serialization and `addSignature` APIs. The vault owns
   the seed buffer and clears it on success or failure. Import validates the
@@ -28,7 +29,7 @@ encrypted WalletConnect-storage regression tests.
 
 ## Verification
 
-The focused run passed **30/30 tests**:
+The focused run passed **33/33 tests**:
 
 ```sh
 ./node_modules/.bin/vitest run src/lib/walletVault.test.ts src/lib/encryptedWalletConnectStorage.test.ts
@@ -43,7 +44,8 @@ transactions; preserved co-signatures for legacy and v0; mismatched imported
 public-key suffix; locking during initial unlock, signing and connection
 restore; and clearing the owned seed on success, injected signing failure,
 and a lock followed by a fresh unlock, including idle expiry with a delayed
-background timer. Signature interoperability is checked
+background timer. Concurrent same-wallet re-authentication is tested separately
+for Solana signing, EVM signing and connection restoration. Signature interoperability is checked
 using the Solana SDK, noble verification and ethers recovery with generated
 test-only keys. No transaction is broadcast by these tests.
 

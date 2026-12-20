@@ -134,6 +134,33 @@ afterEach(() => {
 })
 
 describe('local wallet import and export helpers', () => {
+  it.each(['solana', 'evm'] as const)('keeps pending %s signing authorized when the same wallet is unlocked again without locking', async chain => {
+    const privateKey = chain === 'solana' ? bs58.encode((await Keypair.generate()).secretKey) : Wallet.createRandom().privateKey
+    const record = await saveWalletPrivateKey(chain, privateKey, vaultPassphrase)
+    await unlockWallet(record, vaultPassphrase)
+    let releaseDecrypt!: () => void
+    let decryptStarted!: () => void
+    const gate = new Promise<void>(resolve => { releaseDecrypt = resolve })
+    const started = new Promise<void>(resolve => { decryptStarted = resolve })
+    const originalDecrypt = crypto.subtle.decrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (algorithm, key, data) => {
+      const plaintext = await originalDecrypt(algorithm, key, data)
+      decryptStarted()
+      await gate
+      return plaintext
+    })
+    const message = Uint8Array.from([1, 2, 3])
+    const pending = chain === 'solana'
+      ? signSolanaMessage(record, undefined, message, record.solanaAddress)
+      : signNativeEvmMessage(record, undefined, message)
+    await started
+    await unlockWallet(record, vaultPassphrase)
+    releaseDecrypt()
+    const signature = await pending
+    if (chain === 'solana') expect(await verifyAsync(signature as Uint8Array, message, bs58.decode(record.solanaAddress))).toBe(true)
+    else expect(verifyMessage(message, signature as string)).toBe(record.evmAddress)
+  })
+
   it.each(['solana', 'evm'] as const)('snapshots %s Buffer messages before asynchronous vault access', async chain => {
     const privateKey = chain === 'solana' ? bs58.encode((await Keypair.generate()).secretKey) : Wallet.createRandom().privateKey
     const record = await saveWalletPrivateKey(chain, privateKey, vaultPassphrase)

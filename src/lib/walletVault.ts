@@ -18,6 +18,8 @@ const decoder = new TextDecoder()
 const WALLET_UNLOCK_IDLE_MS = 5 * 60_000
 const unlockedWalletKeys = new Map<string, { key: CryptoKey; lastUsedAt: number }>()
 const knownWalletSessionIds = new Set<string>()
+// Re-entering a password derives a fresh CryptoKey without revoking the
+// session. Track actual locks/expiry rather than CryptoKey object identity.
 const walletSessionEpochs = new Map<string, number>()
 let walletSessionListenersInstalled = false
 function walletSessionEpoch(id: string) {
@@ -207,7 +209,7 @@ export async function decryptWalletSessionValue<T = unknown>(
     additionalData: copyToArrayBuffer(walletConnectStorageAad(walletId, storageKey)),
   }, key, copyToArrayBuffer(ciphertext)))
   try {
-    if (walletSessionEpoch(walletId) !== epoch || walletSessionKey(walletId, false) !== key) {
+    if (walletSessionEpoch(walletId) !== epoch || !walletSessionKey(walletId, false)) {
       throw new Error('The wallet locked before its saved app connections were restored.')
     }
     let parsed: T
@@ -467,7 +469,7 @@ async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string
   const key = passphrase ? await deriveEncryptionKey(passphrase, base64ToBytes(record.salt)) : walletSessionKey(record.id)
   if (!key) throw new Error('Unlock this wallet once in PDAO Wallet before approving its next transaction.')
   const payload = await decryptWalletPayloadWithKey(record, key)
-  if (beginWalletSessionOperation(record.id) !== expectedEpoch || (!passphrase && walletSessionKey(record.id, false) !== key)) {
+  if (beginWalletSessionOperation(record.id) !== expectedEpoch || (!passphrase && !walletSessionKey(record.id, false))) {
     throw new Error('The wallet was locked before signing. Unlock it and review the request again.')
   }
   if (passphrase) {
@@ -510,7 +512,7 @@ async function walletPayloadForSigning(record: WalletRecord, passphrase: string 
   const key = walletSessionKey(record.id)
   if (!key) throw new Error('Unlock this wallet once in PDAO Wallet before approving its next transaction.')
   const payload = await decryptWalletPayloadWithKey(record, key)
-  if (walletSessionEpoch(record.id) !== expectedEpoch || walletSessionKey(record.id, false) !== key) {
+  if (walletSessionEpoch(record.id) !== expectedEpoch || !walletSessionKey(record.id, false)) {
     throw new Error('The wallet was locked before signing. Unlock it and review the request again.')
   }
   return payload
