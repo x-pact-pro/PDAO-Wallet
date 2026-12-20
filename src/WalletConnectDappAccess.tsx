@@ -580,7 +580,7 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
             return submitWalletConnectSolanaTransaction({
               connection: solanaConnection, storage: window.localStorage, walletScope: selected.id,
               topic: pendingRequest.topic, requestId: pendingRequest.id, chain, account: selected.solanaAddress!,
-              transaction, sendOptions: { ...sendRequest!.sendOptions, minContextSlot }, prepareAndSign,
+              transaction, sendOptions: sendRequest!.sendOptions, reviewedContextSlot: minContextSlot, prepareAndSign,
               beforeBroadcast: async signedTransaction => {
                 assertRequestLive()
                 if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')

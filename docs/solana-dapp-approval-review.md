@@ -23,6 +23,9 @@ deployed program addresses, swap slippage policy, or payment settlement.
 - Direct SetAuthority instructions before and after transfers remain visible.
   Approve instructions identify the delegate and raw allowance. These are
   instruction-level descriptions, not a complete account of arbitrary CPI effects.
+- An account closed earlier in the transaction cannot supply trusted pre-close
+  owner, mint or decimal metadata for a later transfer. The review falls back to
+  raw instruction details, including when the account is subsequently recreated.
 - Immediately before signing, token metadata is refreshed. Changed details return
   to review. Unavailable or malformed metadata clears old recipient labels and
   uses explicit raw instruction details, with the existing acknowledgement flow.
@@ -31,6 +34,8 @@ deployed program addresses, swap slippage policy, or payment settlement.
   expiry, granted account/method and the reviewed request parameters before
   signing, after signing, and before broadcast. Existing duplicate-submission
   recovery retains the original signature.
+- Refreshed RPC context slots constrain submission preflight separately from the
+  app's request digest, so advancing slots do not invalidate journal recovery.
 - The Android browser verifies that signed transaction message bytes match the
   reviewed message before returning or broadcasting it. Both affected callers
   use the metadata context slot for simulation and submission preflight.

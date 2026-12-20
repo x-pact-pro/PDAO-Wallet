@@ -254,6 +254,35 @@ describe('WalletConnect Solana request decoding', () => {
       (await import('./walletConnectSolana')).walletConnectSolanaRequestDigest(request))).toBeUndefined()
   })
 
+  it.each(['accepted', 'unknown'])('recovers an %s submission after the review RPC slot advances', async initialStatus => {
+    const { wallet, unsigned, signed } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    const signature = walletConnectSolanaTransactionSignature(signed, account)
+    let signs = 0, sends = 0, recovering = false
+    const connection = {
+      sendRawTransaction: async (_wire: Uint8Array, options: { minContextSlot: bigint }) => {
+        sends += 1
+        expect(options.minContextSlot).toBe(100n)
+        if (initialStatus === 'unknown') throw new Error('Response lost')
+        return signature
+      },
+      getSignatureStatuses: async () => ({ value: [recovering ? { err: null } : null] }),
+    } as unknown as import('@solana/web3.js').Connection
+    const request = {
+      connection, storage: memoryStorage(), walletScope: 'wallet-slot', topic: 'topic-slot', requestId: 15,
+      chain: 'solana:mainnet', account, transaction: unsigned,
+      sendOptions: parseWalletConnectSolanaSendOptions({ minContextSlot: 50 }), reviewedContextSlot: 100,
+      prepareAndSign: async () => { signs += 1; return signed }, isRetired: () => false,
+    }
+    const first = await submitWalletConnectSolanaTransaction(request)
+    expect(first.status).toBe(initialStatus)
+    recovering = true
+    const replay = await submitWalletConnectSolanaTransaction({ ...request, reviewedContextSlot: 200 })
+    expect(replay).toEqual({ signature, status: 'accepted', reused: true })
+    expect(signs).toBe(1)
+    expect(sends).toBe(initialStatus === 'unknown' ? 2 : 1)
+  })
+
   it('reports an observed on-chain execution failure without resending the signed transaction', async () => {
     const { wallet, unsigned, signed } = await signedLegacyTransfer()
     const account = wallet.publicKey.toBase58()

@@ -311,11 +311,15 @@ export async function resolveSolanaDappTokenTransfers(
     accountInfos.clear()
   }
   const ataCreations = await associatedTokenCreationOwners(review.instructions)
+  const accountClosures = new Map<string, number[]>()
   const priorOwnerChanges = new Map<string, Array<{ owner: string | null; instructionIndex: number }>>()
   review.instructions.forEach((instruction, instructionIndex) => {
     if (![SPL_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].includes(instruction.programId)) return
     const data = instructionBytes(instruction.dataHex)
     const account = instruction.accounts[0]
+    if (data?.[0] === 9 && account) {
+      accountClosures.set(account, [...(accountClosures.get(account) ?? []), instructionIndex])
+    }
     if (!data || data[0] !== 6 || data[1] !== 2 || !account) return
     if ((data[2] === 0 && data.length === 3) || (data[2] === 1 && data.length === 35)) {
       const owner = data[2] === 1 ? new PublicKey(data.slice(3, 35)).toBase58() : null
@@ -344,7 +348,11 @@ export async function resolveSolanaDappTokenTransfers(
     const resolvedMint = destination?.mint ?? inferredDestinationOwner?.mint
     const sourceAndDestinationMatch = Boolean(source && destinationOwner && mintAddress && source.mint === mintAddress && resolvedMint === mintAddress)
     const checkedDecimalsMatch = transfer.checkedDecimals === undefined || transfer.checkedDecimals === mint?.decimals
-    const validMetadata = Boolean(sourceAndDestinationMatch && mint && checkedDecimalsMatch)
+    // A closed account may be reinitialized with a different mint, owner or
+    // decimals. Its pre-transaction RPC data cannot describe that later state.
+    const accountClosedEarlier = [transfer.source, transfer.destination, mintAddress].some(address =>
+      address && accountClosures.get(address)?.some(index => index < transfer.instructionIndex))
+    const validMetadata = Boolean(sourceAndDestinationMatch && mint && checkedDecimalsMatch && !accountClosedEarlier)
 
     if (validMetadata) {
       const amount = formatTokenAmount(transfer.amount, mint!.decimals)
@@ -357,7 +365,9 @@ export async function resolveSolanaDappTokenTransfers(
       target.requiresAttention = Boolean(stateWarning || extensionWarning || ownerChange || laterOwner)
     } else {
       const mintDetail = mintAddress ? ` · mint ${mintAddress}` : ''
-      const reason = transfer.checkedDecimals !== undefined && mint && !checkedDecimalsMatch
+      const reason = accountClosedEarlier
+        ? ' · an earlier instruction closes an account used by this transfer; review its subsequent initialization'
+        : transfer.checkedDecimals !== undefined && mint && !checkedDecimalsMatch
         ? ` · instruction decimals ${transfer.checkedDecimals} do not match mint decimals ${mint.decimals}`
         : ' · mint or destination owner could not be verified'
       target.summary = `Token transfer · ${transfer.amount.toString()} raw units${mintDetail} · destination token account ${transfer.destination}${reason}`

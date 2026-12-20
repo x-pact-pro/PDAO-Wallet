@@ -419,6 +419,8 @@ export async function submitWalletConnectSolanaTransaction(options: {
   account: string
   transaction: string
   sendOptions: WalletConnectSolanaSendOptions
+  /** RPC metadata freshness, separate from the app's stable request identity. */
+  reviewedContextSlot?: number
   prepareAndSign: () => Promise<string>
   beforeBroadcast?: (signedTransaction: string) => Promise<void>
   isRetired: () => boolean
@@ -438,6 +440,9 @@ export async function submitWalletConnectSolanaTransaction(options: {
     if (status !== 'unknown') updateSolanaJournal(options.storage, options.walletScope, options.topic, options.requestId, status)
     return { signature: existing.signature, status, reused: true }
   }
+
+  const minimumContextSlot = Math.max(options.sendOptions.minContextSlot ?? 0, options.reviewedContextSlot ?? 0)
+  if (!Number.isSafeInteger(minimumContextSlot) || minimumContextSlot < 0) throw new Error('The reviewed Solana context slot is invalid.')
 
   const signedTransaction = await options.prepareAndSign()
   const signature = verifyWalletConnectSolanaSignedTransaction(options.transaction, signedTransaction, options.account, true)
@@ -461,7 +466,7 @@ export async function submitWalletConnectSolanaTransaction(options: {
       skipPreflight: false,
       preflightCommitment: options.sendOptions.preflightCommitment,
       maxRetries: BigInt(options.sendOptions.maxRetries),
-      ...(options.sendOptions.minContextSlot !== undefined ? { minContextSlot: BigInt(options.sendOptions.minContextSlot) } : {}),
+      ...(minimumContextSlot ? { minContextSlot: BigInt(minimumContextSlot) } : {}),
     }
     const readStatus = async () => {
       try {

@@ -156,6 +156,29 @@ describe('Solana approval metadata and binding boundaries', () => {
     expect(resolved.instructions[0].requiresAttention).toBe(true)
   })
 
+  it.each(['source', 'destination', 'mint'] as const)('does not reuse pre-close %s metadata for a later transfer', async target => {
+    const f = await transferFixture()
+    const close = new TransactionInstruction({ programId: tokenProgram, data: new Uint8Array([9]),
+      keys: [f[target], f.payer.publicKey, f.recipient].map((pubkey, index) => ({ pubkey, isSigner: index === 2, isWritable: index < 2 })),
+    })
+    const tx = new Transaction({ feePayer: f.payer.publicKey, recentBlockhash: testBlockhash }).add(close)
+    if (target === 'destination') {
+      const data = new Uint8Array(33); data[0] = 18; data.set(f.payer.publicKey.toBytes(), 1)
+      tx.add(new TransactionInstruction({ programId: tokenProgram, data,
+        keys: [f.destination, f.mint].map((pubkey, index) => ({ pubkey, isSigner: false, isWritable: index === 0 })),
+      }))
+    }
+    tx.add(f.instruction)
+    const wire = encode(await tx.serialize({ requireAllSignatures: false, verifySignatures: false }))
+    const review = inspectSolanaDappTransaction(wire, f.payer.publicKey.toBase58())
+    const resolved = await resolveSolanaDappTokenTransfers(review, f.connection)
+    const transfer = resolved.instructions.at(-1)!
+    expect(transfer.summary).toContain('1250000 raw units')
+    expect(transfer.summary).toContain('an earlier instruction closes an account')
+    expect(transfer.summary).not.toContain('recipient wallet')
+    expect(transfer.requiresAttention).toBe(true)
+  })
+
   it.each([false, true])('resolves a new associated account only when creation precedes the transfer (before=%s)', async before => {
     const f = await transferFixture()
     const associatedProgram = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
