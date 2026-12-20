@@ -11,9 +11,9 @@ import { previewWalletConnectMessage, walletConnectMessageBytes } from './lib/wa
 import { buildPdaoWalletKitNamespaces, listPdaoWalletKitOptionalScopes, walletKitRequestDetails } from './lib/walletConnectWalletKit'
 import { displayWalletKitActions, displayWalletKitNetworks } from './lib/walletConnectPermissionCopy'
 import { createAlchemyFirstNativeRpc, SOLANA_MAINNET_GENESIS_HASH } from './lib/nativeSend'
-import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './platform/solanaDappTransaction'
+import { inspectSolanaDappTransaction, refreshSolanaDappTransactionReview, resolveSolanaDappTokenTransfers, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './platform/solanaDappTransaction'
 import {
-  parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction,
+  assertWalletConnectSolanaRequestActive, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction,
   previewWalletConnectSolanaMessage, retireWalletConnectSolanaSession, submitWalletConnectSolanaTransaction,
   verifyWalletConnectSolanaSignedTransaction, walletConnectSolanaLockName, walletConnectSolanaReviewKey,
 } from './lib/walletConnectSolana'
@@ -312,7 +312,8 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
           if (!value || value.key.toBase58() !== address) throw new Error('A transaction address table is unavailable. Ask the app for a fresh transaction.')
           return value
         }))
-        const review = inspectSolanaDappTransaction(transaction, selectedSolanaAddress, lookupTables)
+        const decoded = inspectSolanaDappTransaction(transaction, selectedSolanaAddress, lookupTables)
+        const review = await resolveSolanaDappTokenTransfers(decoded, solanaConnection)
         if (active) {
           setSolanaTransactionReview(review)
           setSolanaReviewBinding(walletConnectSolanaReviewKey({
@@ -538,18 +539,36 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
         if (solanaTransactionReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedSolanaRisk) {
           throw new Error('Review the unfamiliar instruction details before approving this transaction.')
         }
-        isLiveWalletConnectRequest(kit, pendingRequest)
+        const topic = pendingRequest.topic, requestId = pendingRequest.id
+        const assertRequestLive = () => assertWalletConnectSolanaRequestActive(solanaReviewBinding, selected.solanaAddress!, {
+          session: kit.getActiveSessions()[topic],
+          request: kit.getPendingSessionRequests().find(request => request.topic === topic && request.id === requestId),
+        })
+        assertRequestLive()
+        const refreshed = await refreshSolanaDappTransactionReview(solanaTransactionReview, transaction, selected.solanaAddress, solanaConnection)
+        if (refreshed.detailsChanged) {
+          setSolanaTransactionReview(refreshed.review)
+          setAcknowledgedSolanaRisk(false)
+          throw new Error('A Solana token account changed while this request was open. Review the updated recipient details before signing.')
+        }
+        const minContextSlot = Math.max(
+          sendRequest?.sendOptions.minContextSlot ?? 0,
+          refreshed.review.tokenAccountsContextSlot ?? 0,
+        ) || undefined
         if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')
-        await simulateSolanaDappTransaction(transaction, solanaConnection, { minContextSlot: sendRequest?.sendOptions.minContextSlot })
-        isLiveWalletConnectRequest(kit, pendingRequest)
-        const prepareAndSign = () => vault.signPreparedSolanaTransaction(selected, undefined, {
-          transactionBase64: transaction,
-          version: solanaTransactionReview.version === 0 ? 'v0' : 'legacy',
-          requiredSigners: solanaTransactionReview.requiredSigners,
-        }, selected.solanaAddress!)
+        await simulateSolanaDappTransaction(transaction, solanaConnection, { minContextSlot })
+        assertRequestLive()
+        const prepareAndSign = () => {
+          assertRequestLive()
+          return vault.signPreparedSolanaTransaction(selected, undefined, {
+            transactionBase64: transaction,
+            version: solanaTransactionReview.version === 0 ? 'v0' : 'legacy',
+            requiredSigners: solanaTransactionReview.requiredSigners,
+          }, selected.solanaAddress!)
+        }
         if (method === 'solana_signTransaction') {
           const signedTransaction = await prepareAndSign()
-          isLiveWalletConnectRequest(kit, pendingRequest)
+          assertRequestLive()
           const signature = verifyWalletConnectSolanaSignedTransaction(transaction, signedTransaction, selected.solanaAddress)
           result = { signature, transaction: signedTransaction }
           setStatus('The reviewed transaction was signed and returned to the app. It has not been sent.')
@@ -561,14 +580,14 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
             return submitWalletConnectSolanaTransaction({
               connection: solanaConnection, storage: window.localStorage, walletScope: selected.id,
               topic: pendingRequest.topic, requestId: pendingRequest.id, chain, account: selected.solanaAddress!,
-              transaction, sendOptions: sendRequest!.sendOptions, prepareAndSign,
+              transaction, sendOptions: sendRequest!.sendOptions, reviewedContextSlot: minContextSlot, prepareAndSign,
               beforeBroadcast: async signedTransaction => {
-                isLiveWalletConnectRequest(kit, pendingRequest)
+                assertRequestLive()
                 if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('PDAO is not connected to Solana Mainnet.')
                 await simulateSolanaDappTransaction(signedTransaction, solanaConnection, {
-                  sigVerify: true, minContextSlot: sendRequest!.sendOptions.minContextSlot,
+                  sigVerify: true, minContextSlot,
                 })
-                isLiveWalletConnectRequest(kit, pendingRequest)
+                assertRequestLive()
               },
               isRetired: () => isWalletConnectSessionTopicRetired(window.localStorage, pendingRequest.topic, selected.id) || !kit.getActiveSessions()[pendingRequest.topic],
             })

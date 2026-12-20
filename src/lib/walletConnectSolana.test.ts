@@ -2,11 +2,46 @@ import { describe, expect, it } from 'vitest'
 import bs58 from 'bs58'
 import { Keypair, SystemProgram, Transaction, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import {
-  findWalletConnectSolanaJournal, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendOptions,
+  assertWalletConnectSolanaRequestActive, findWalletConnectSolanaJournal, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendOptions,
   parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction, previewWalletConnectSolanaMessage,
   retireWalletConnectSolanaSession, submitWalletConnectSolanaTransaction, verifyWalletConnectSolanaSignedTransaction,
   walletConnectSolanaLockName, walletConnectSolanaReviewKey, walletConnectSolanaTransactionSignature,
 } from './walletConnectSolana'
+
+describe('WalletConnect Solana live approval binding', () => {
+  const account = SystemProgram.programId.toBase58()
+  const chain = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  function fixture() {
+    const request = { topic: 'reviewed-topic', id: 7, params: { chainId: chain,
+      request: { method: 'solana_signTransaction', params: { transaction: 'reviewed-wire', pubkey: account }, expiryTimestamp: 2000 } } }
+    const session = { expiry: 2000, namespaces: { solana: { accounts: [`${chain}:${account}`], methods: ['solana_signTransaction'] } } }
+    const key = walletConnectSolanaReviewKey({ topic: request.topic, requestId: request.id, chain,
+      method: request.params.request.method, account, params: request.params.request.params })
+    return { key, state: { session, request } as Parameters<typeof assertWalletConnectSolanaRequestActive>[2] }
+  }
+
+  it('accepts the current request in generic and chain-qualified namespaces', () => {
+    const { key, state } = fixture()
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).not.toThrow()
+    state.session!.namespaces = { [chain]: state.session!.namespaces.solana }
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).not.toThrow()
+  })
+
+  it.each(['deleted session', 'expired session', 'deleted request', 'expired request', 'removed account', 'removed method', 'changed transaction', 'changed chain', 'changed id', 'changed topic'])('rejects %s at the signing boundary', kind => {
+    const { key, state } = fixture()
+    if (kind === 'deleted session') state.session = undefined
+    if (kind === 'expired session') state.session!.expiry = 999
+    if (kind === 'deleted request') state.request = undefined
+    if (kind === 'expired request') state.request!.params.request.expiryTimestamp = 999
+    if (kind === 'removed account') state.session!.namespaces.solana.accounts = []
+    if (kind === 'removed method') state.session!.namespaces.solana.methods = []
+    if (kind === 'changed transaction') state.request!.params.request.params = { transaction: 'replacement-wire', pubkey: account }
+    if (kind === 'changed chain') state.request!.params.chainId = 'solana:devnet'
+    if (kind === 'changed id') state.request!.id = 8
+    if (kind === 'changed topic') state.request!.topic = 'different-topic'
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).toThrow()
+  })
+})
 
 function memoryStorage() {
   const values = new Map<string, string>()
@@ -217,6 +252,35 @@ describe('WalletConnect Solana request decoding', () => {
     await expect(inFlight).resolves.toMatchObject({ status: 'accepted', reused: false })
     expect(findWalletConnectSolanaJournal(storage, 'wallet-4', 'topic-4', 12,
       (await import('./walletConnectSolana')).walletConnectSolanaRequestDigest(request))).toBeUndefined()
+  })
+
+  it.each(['accepted', 'unknown'])('recovers an %s submission after the review RPC slot advances', async initialStatus => {
+    const { wallet, unsigned, signed } = await signedLegacyTransfer()
+    const account = wallet.publicKey.toBase58()
+    const signature = walletConnectSolanaTransactionSignature(signed, account)
+    let signs = 0, sends = 0, recovering = false
+    const connection = {
+      sendRawTransaction: async (_wire: Uint8Array, options: { minContextSlot: bigint }) => {
+        sends += 1
+        expect(options.minContextSlot).toBe(100n)
+        if (initialStatus === 'unknown') throw new Error('Response lost')
+        return signature
+      },
+      getSignatureStatuses: async () => ({ value: [recovering ? { err: null } : null] }),
+    } as unknown as import('@solana/web3.js').Connection
+    const request = {
+      connection, storage: memoryStorage(), walletScope: 'wallet-slot', topic: 'topic-slot', requestId: 15,
+      chain: 'solana:mainnet', account, transaction: unsigned,
+      sendOptions: parseWalletConnectSolanaSendOptions({ minContextSlot: 50 }), reviewedContextSlot: 100,
+      prepareAndSign: async () => { signs += 1; return signed }, isRetired: () => false,
+    }
+    const first = await submitWalletConnectSolanaTransaction(request)
+    expect(first.status).toBe(initialStatus)
+    recovering = true
+    const replay = await submitWalletConnectSolanaTransaction({ ...request, reviewedContextSlot: 200 })
+    expect(replay).toEqual({ signature, status: 'accepted', reused: true })
+    expect(signs).toBe(1)
+    expect(sends).toBe(initialStatus === 'unknown' ? 2 : 1)
   })
 
   it('reports an observed on-chain execution failure without resending the signed transaction', async () => {

@@ -13,7 +13,8 @@ import {
   isWalletSessionUnlocked, listWallets, signNativeEvmMessage, signNativeEvmTransaction,
   signNativeEvmTypedData, signPreparedSolanaTransaction, signSolanaMessage, type PreparedSolanaTransaction, type WalletRecord,
 } from '../lib/walletVault'
-import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { inspectSolanaDappTransaction, refreshSolanaDappTransactionReview, resolveSolanaDappTokenTransfers, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, solanaDappReviewMatchesTransaction, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { verifyWalletConnectSolanaSignedTransaction } from '../lib/walletConnectSolana'
 import { inspectEvmDappCall } from './evmDappTransaction'
 import { inspectEvmTypedDataRequest } from './evmTypedDataReview'
 import { nativeDappBrowser, nativeDappEvmNetworks, nativeDappNetworkFromChainId, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
@@ -103,6 +104,11 @@ export function NativeDappBrowserWorkspace() {
     ? evmWallets.find(wallet => wallet.evmAddress.toLowerCase() === String(requestData(item)?.from).toLowerCase())
     : evmWallets.find(wallet => wallet.id === walletId)
   const selectedSolanaWallet = solanaWallets.find(wallet => wallet.id === solanaWalletId)
+  const requestedSolanaTransaction = item ? requestData(item)?.transaction : undefined
+  const requestedSolanaAccount = item ? requestData(item)?.account : undefined
+  const solanaReviewMatchesRequest = Boolean(solanaReview && typeof requestedSolanaTransaction === 'string' &&
+    requestedSolanaAccount === selectedSolanaWallet?.solanaAddress && selectedSolanaWallet?.solanaAddress &&
+    solanaDappReviewMatchesTransaction(solanaReview, requestedSolanaTransaction, selectedSolanaWallet.solanaAddress))
   const network = item?.method === 'eth_sendTransaction'
     ? nativeDappNetworkFromChainId(requestData(item)?.chainId) ?? networks.find(entry => entry.chainId === networkId)
     : item?.method === 'wallet_switchEthereumChain'
@@ -169,7 +175,8 @@ export function NativeDappBrowserWorkspace() {
           if (!value || value.key.toBase58() !== address) throw new Error('A transaction address table is unavailable. Ask the website for a fresh transaction.')
           return value
         }))
-        const details = inspectSolanaDappTransaction(payload.transaction as string, payload.account as string, tables)
+        const decoded = inspectSolanaDappTransaction(payload.transaction as string, payload.account as string, tables)
+        const details = await resolveSolanaDappTokenTransfers(decoded, connection)
         isLiveRequest(item.id, pendingIds)
         if (active) setSolanaReview(details)
       } catch (reason) {
@@ -177,7 +184,7 @@ export function NativeDappBrowserWorkspace() {
       } finally { if (active) setSolanaReviewLoading(false) }
     })()
     return () => { active = false }
-  }, [item?.id, solanaReviewAttempt, solanaConnection])
+  }, [item?.id, requestedSolanaTransaction, requestedSolanaAccount, solanaReviewAttempt, solanaConnection])
 
   async function respond(options: Parameters<typeof nativeDappBrowser.respond>[0]) {
     await nativeDappBrowser.respond(options)
@@ -342,22 +349,31 @@ export function NativeDappBrowserWorkspace() {
       return
     }
     if (item.method !== 'pdao_solana_sign_transaction' && item.method !== 'pdao_solana_sign_and_send_transaction') return
-    if (typeof payload?.transaction !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress || !solanaReview) return
+    if (typeof payload?.transaction !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress || !solanaReview || !solanaReviewMatchesRequest) return
     if (payload.chain !== 'solana:mainnet') { setError('PDAO only signs Solana Mainnet requests in this browser.'); return }
     if (solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram) return
     setBusy(true); setError(''); setNotice('Reviewing one final time before signing…')
+    const transaction = payload.transaction
     try {
       isLiveRequest(item.id, pendingIds)
+      const refreshed = await refreshSolanaDappTransactionReview(solanaReview, transaction, selectedSolanaWallet.solanaAddress, solanaConnection)
+      if (refreshed.detailsChanged) {
+        setSolanaReview(refreshed.review)
+        setAcknowledgedUnknownProgram(false)
+        throw new Error('A Solana token account changed while this request was open. Review the updated recipient details before signing.')
+      }
+      if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('This wallet is not connected to Solana Mainnet.')
       const prepared: PreparedSolanaTransaction = {
-        transactionBase64: payload.transaction,
+        transactionBase64: transaction,
         version: solanaReview.version === 0 ? 'v0' : 'legacy',
         requiredSigners: solanaReview.requiredSigners,
       }
       setNotice('Checking this transaction with Solana before asking for a signature…')
-      await simulateSolanaDappTransaction(payload.transaction, solanaConnection)
+      await simulateSolanaDappTransaction(transaction, solanaConnection, { minContextSlot: refreshed.review.tokenAccountsContextSlot })
       isLiveRequest(item.id, pendingIds)
       const signed = await signPreparedSolanaTransaction(selectedSolanaWallet, passphrase || undefined, prepared, selectedSolanaWallet.solanaAddress)
       isLiveRequest(item.id, pendingIds)
+      verifyWalletConnectSolanaSignedTransaction(transaction, signed, selectedSolanaWallet.solanaAddress, item.method === 'pdao_solana_sign_and_send_transaction')
       if (item.method === 'pdao_solana_sign_transaction') {
         await respond({ id: item.id, result: { signedTransaction: signed } })
         setNotice('Signed transaction returned to the website. PDAO did not submit it.')
@@ -368,6 +384,7 @@ export function NativeDappBrowserWorkspace() {
         isLiveRequest(item.id, pendingIds)
         const signature = await connection.sendRawTransaction(base64ToBytes(signed), {
           skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 2n,
+          minContextSlot: refreshed.review.tokenAccountsContextSlot === undefined ? undefined : BigInt(refreshed.review.tokenAccountsContextSlot),
         })
         try {
           await respond({ id: item.id, result: { signature } })
@@ -493,7 +510,7 @@ export function NativeDappBrowserWorkspace() {
       {isSolanaRequest && item.method !== 'pdao_solana_connect' && <>
         <div className="dapp-approval-facts"><div><span>Network</span><b>Solana Mainnet</b></div><div><span>Wallet</span><code>{selectedSolanaWallet ? displayAddress(selectedSolanaWallet.solanaAddress) : 'Choose a Solana wallet'}</code></div><div><span>Action</span><b>{item.method === 'pdao_solana_sign_message' ? 'Sign message' : item.method === 'pdao_solana_sign_and_send_transaction' ? 'Review and send transaction' : 'Sign transaction'}</b></div></div>
         {item.method === 'pdao_solana_sign_message' && typeof requestData(item)?.message === 'string' && <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{readableMessage(String(requestData(item)!.message), 'base64')}</pre><p>Never sign a message containing recovery words or private keys.</p></div>}
-        {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && solanaReview && <div className="dapp-approval-review"><h4>Transaction requested by this site</h4><div><span>Fee payer</span><code>{solanaReview.feePayer}</code></div><ol className="dapp-solana-instructions">{solanaReview.instructions.map((instruction, index) => <li key={`${instruction.programId}:${index}`}><b>{index + 1}. {instruction.summary}</b><span>{instruction.programName}</span><details><summary>Transaction details</summary><p>Program · <code>{instruction.programId}</code></p><p>Accounts · {instruction.accounts.length}</p><ul>{instruction.accounts.map((account, accountIndex) => <li key={`${account}:${accountIndex}`}><code>{account}</code></li>)}</ul><p>Instruction data · <code>{instruction.dataHex || '(empty)'}</code></p></details></li>)}</ol>
+        {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && solanaReview && solanaReviewMatchesRequest && <div className="dapp-approval-review"><h4>Transaction requested by this site</h4><div><span>Fee payer</span><code>{solanaReview.feePayer}</code></div><ol className="dapp-solana-instructions">{solanaReview.instructions.map((instruction, index) => <li key={`${instruction.programId}:${index}`}><b>{index + 1}. {instruction.summary}</b><span>{instruction.programName}</span><details><summary>Transaction details</summary><p>Program · <code>{instruction.programId}</code></p><p>Accounts · {instruction.accounts.length}</p><ul>{instruction.accounts.map((account, accountIndex) => <li key={`${account}:${accountIndex}`}><code>{account}</code></li>)}</ul><p>Instruction data · <code>{instruction.dataHex || '(empty)'}</code></p></details></li>)}</ol>
           {solanaReview.instructions.some(instruction => instruction.requiresAttention) && <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedUnknownProgram} onChange={event => setAcknowledgedUnknownProgram(event.target.checked)} disabled={busy} /><span>I understand PDAO cannot fully explain every part of this transaction and still want to sign it.</span></label>}
           <p>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'PDAO will submit this reviewed transaction after you approve.' : 'The signed transaction is returned to the website. PDAO does not submit it.'}</p></div>}
         {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && !solanaReview && <button className="button-secondary" type="button" onClick={() => { setError(''); setSolanaReviewAttempt(value => value + 1) }} disabled={busy || solanaReviewLoading}>{solanaReviewLoading ? 'Loading transaction details…' : 'Load transaction details'}</button>}
@@ -507,7 +524,7 @@ export function NativeDappBrowserWorkspace() {
         {item.method === 'eth_sendTransaction' && (review ? <button className="button-primary" type="button" onClick={() => void approveEvmTransaction()} disabled={busy || !selectedWallet || !isUnlocked && !passphrase || evmCallInvalid || Boolean(evmCallReview?.requiresAcknowledgement && !acknowledgedEvmCall)}>Approve and send</button> : <button className="button-primary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network || evmCallInvalid}>Review transaction</button>)}
         {item.method === 'personal_sign' && <button className="button-primary" type="button" onClick={() => void approvePersonalSign()} disabled={busy || !selectedWallet || !personalPayload || !isUnlocked && !passphrase}>Sign message</button>}
         {item.method === 'eth_signTypedData_v4' && <button className="button-primary" type="button" onClick={() => void approveTypedData()} disabled={busy || !selectedWallet || !typedDataReview || typedDataInvalid || !acknowledgedEvmCall || !isUnlocked && !passphrase}>Review and sign</button>}
-        {isSolanaRequest && item.method !== 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaSignature()} disabled={busy || !selectedSolanaWallet || !isUnlocked && !passphrase || (item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && (!solanaReview || solanaReviewLoading || solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram)}>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'Approve and send' : 'Sign and return'}</button>}
+        {isSolanaRequest && item.method !== 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaSignature()} disabled={busy || !selectedSolanaWallet || !isUnlocked && !passphrase || (item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && (!solanaReview || !solanaReviewMatchesRequest || solanaReviewLoading || solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram)}>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'Approve and send' : 'Sign and return'}</button>}
       </div>
       {error && <p className="dapp-approval-error" role="alert">{error}</p>}
     </div>}
