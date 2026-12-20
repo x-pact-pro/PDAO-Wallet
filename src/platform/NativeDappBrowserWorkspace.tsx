@@ -317,11 +317,17 @@ export function NativeDappBrowserWorkspace() {
     setBusy(true); setError(''); setNotice('Validating the signature request…')
     try {
       isLiveRequest(item.id, pendingIds)
-      const typed = inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId)
+      const typed = typedDataReview
+      if (!typed || inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
+        throw new Error('The signature request changed. Review the current message before approving.')
+      }
       const signature = await signNativeEvmTypedData(
         selectedWallet, passphrase || undefined, typed.domain, typed.types, typed.message,
       )
       isLiveRequest(item.id, pendingIds)
+      if (inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
+        throw new Error('The signature request changed while signing. Review the current message before approving.')
+      }
       const recovered = verifyTypedData(typed.domain, typed.types, typed.message, signature)
       if (recovered.toLowerCase() !== selectedWallet.evmAddress.toLowerCase()) throw new Error('The signature did not match the selected PDAO account.')
       await respond({ id: item.id, result: signature })

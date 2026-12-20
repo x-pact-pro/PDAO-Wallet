@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { Check, ChevronDown, Link2, LockKeyhole, ShieldCheck, Unplug, X } from 'lucide-react'
-import type { TypedDataField } from 'ethers'
+import { reviewWalletConnectTypedData, signReviewedWalletConnectTypedData } from './lib/walletConnectTypedData'
 import bs58 from 'bs58'
 import { PublicKey } from '@solana/web3.js'
 import type { WalletKitTypes } from '@reown/walletkit'
@@ -59,47 +59,6 @@ function displayRequestChain(value: unknown) {
   } catch { return 'Unsupported network' }
 }
 
-function readTypedData(value: unknown, chain: string) {
-  let parsed: unknown = value
-  if (typeof value === 'string') {
-    if (value.length > 32_768) throw new Error('This typed-data request is too large to review safely.')
-    try { parsed = JSON.parse(value) } catch { throw new Error('This app sent invalid typed data.') }
-  }
-  let serialized: string
-  try { serialized = JSON.stringify(parsed) } catch { throw new Error('This app sent invalid typed data.') }
-  if (serialized.length > 32_768) throw new Error('This typed-data request is too large to review safely.')
-  const typed = recordValue(parsed)
-  const domain = recordValue(typed?.domain)
-  const types = recordValue(typed?.types)
-  const message = recordValue(typed?.message)
-  if (!typed || !domain || !types || !message || typeof typed.primaryType !== 'string') {
-    throw new Error('This app sent incomplete typed data.')
-  }
-  const chainId = chain.split(':')[1]
-  if (domain.chainId !== undefined) {
-    try {
-      if (BigInt(domain.chainId as string | number | bigint) !== BigInt(chainId)) {
-        throw new Error('The typed-data network does not match the connected app network.')
-      }
-    } catch (reason) {
-      if (reason instanceof Error && reason.message.includes('typed-data network')) throw reason
-      throw new Error('This app sent an invalid typed-data network.')
-    }
-  }
-  const cleanTypes: Record<string, TypedDataField[]> = {}
-  for (const [name, fields] of Object.entries(types)) {
-    if (name === 'EIP712Domain') continue
-    if (!Array.isArray(fields) || fields.some(field => {
-      const item = recordValue(field)
-      return !item || typeof item.name !== 'string' || typeof item.type !== 'string'
-    })) throw new Error('This app sent invalid typed-data fields.')
-    cleanTypes[name] = fields as TypedDataField[]
-  }
-  if (!Object.prototype.hasOwnProperty.call(cleanTypes, typed.primaryType)) {
-    throw new Error('This app sent typed data with an unknown primary type.')
-  }
-  return { domain, types: cleanTypes, value: message, preview: JSON.stringify(parsed, null, 2) }
-}
 
 export function WalletConnectDappAccess({ visible, projectId, initialUri, onToast }: {
   visible: boolean
@@ -143,7 +102,10 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
   const pendingParams = pendingRequest?.params?.request?.params
   const typedData = useMemo(() => {
     if (pendingMethod !== 'eth_signTypedData_v4' || !Array.isArray(pendingParams)) return { preview: '', valid: false }
-    try { return { preview: readTypedData(pendingParams[1], requestChain(pendingRequest?.params?.chainId)).preview, valid: true } }
+    try {
+      const review = reviewWalletConnectTypedData(pendingParams[1], requestChain(pendingRequest?.params?.chainId))
+      return { review, preview: review.preview, valid: true }
+    }
     catch { return { preview: 'The typed-data request is invalid and cannot be approved.', valid: false } }
   }, [pendingMethod, pendingParams, pendingRequest?.params?.chainId])
   const personalMessage = useMemo(() => {
@@ -606,8 +568,13 @@ export function WalletConnectDappAccess({ visible, projectId, initialUri, onToas
       } else if (method === 'eth_signTypedData_v4') {
         if (!Array.isArray(params) || !selected.evmAddress) throw new Error('The typed-data request is invalid.')
         if (params.length !== 2 || typeof params[0] !== 'string' || params[0].toLowerCase() !== selected.evmAddress.toLowerCase()) throw new Error('The typed-data request names a different wallet address.')
-        const typed = readTypedData(params[1], chain)
-        result = await vault.signNativeEvmTypedData(selected, undefined, typed.domain, typed.types, typed.value)
+        const reviewed = typedData.review
+        if (!reviewed) throw new Error('Review this signature request before approving.')
+        const topic = pendingRequest.topic, requestId = pendingRequest.id
+        result = await signReviewedWalletConnectTypedData(reviewed, selected.evmAddress, () => ({
+          session: isWalletConnectSessionTopicRetired(window.localStorage, topic, selected.id) ? undefined : kit.getActiveSessions()[topic],
+          request: kit.getPendingSessionRequests().find(request => request.topic === topic && request.id === requestId),
+        }), typed => vault.signNativeEvmTypedData(selected, undefined, typed.domain, typed.types, typed.value))
       } else if (method === 'eth_sendTransaction') {
         if (!selected.evmAddress) throw new Error('Choose an EVM wallet for this transaction.')
         const review = transactionReview

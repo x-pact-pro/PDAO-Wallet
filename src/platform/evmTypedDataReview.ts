@@ -1,5 +1,6 @@
-import { getAddress, TypedDataEncoder } from 'ethers'
+import { getAddress, getBigInt } from 'ethers'
 import type { TypedDataDomain, TypedDataField } from 'ethers'
+import { snapshotEvmTypedData } from '../lib/evmTypedDataSnapshot'
 
 const DOMAIN_TYPES: Readonly<Record<string, string>> = {
   name: 'string', version: 'string', chainId: 'uint256', verifyingContract: 'address', salt: 'bytes32',
@@ -32,7 +33,7 @@ function address(value: unknown, label: string): string {
 function normalizeTypes(value: unknown): Record<string, TypedDataField[]> {
   const input = record(value, 'typed data schema')
   if (Object.keys(input).length > 64) throw new Error('The typed data schema is too large.')
-  const output: Record<string, TypedDataField[]> = {}
+  const output: Record<string, TypedDataField[]> = Object.create(null)
   let fieldCount = 0
   for (const [name, rawFields] of Object.entries(input)) {
     if (!/^[A-Za-z_][A-Za-z\d_]{0,63}$/.test(name) || !Array.isArray(rawFields) || rawFields.length > 64) {
@@ -76,7 +77,8 @@ export function inspectEvmTypedDataRequest(params: unknown[], selectedAccount: s
   }
   let chainId: bigint | undefined
   if (domain.chainId !== undefined) {
-    try { chainId = BigInt(domain.chainId as string | number | bigint) } catch { throw new Error('The signature chain is invalid.') }
+    if (domain.chainId === null) throw new Error('The signature chain is invalid.')
+    try { chainId = getBigInt(domain.chainId) } catch { throw new Error('The signature chain is invalid.') }
     if (chainId !== BigInt(selectedChainId)) throw new Error('Switch to the network named by this signature request before signing.')
     domain.chainId = chainId
   }
@@ -95,18 +97,14 @@ export function inspectEvmTypedDataRequest(params: unknown[], selectedAccount: s
       || suppliedDomainFields.some(field => DOMAIN_TYPES[field.name] !== field.type)) {
       throw new Error('The signature domain schema does not match its domain values.')
     }
-    delete types.EIP712Domain
   }
   if (!types[payload.primaryType]) throw new Error('The typed signature action is missing its schema.')
   const message = record(payload.message, 'signature message')
-  let digest: string
-  try { digest = TypedDataEncoder.hash(domain, types, message) }
-  catch { throw new Error('PDAO could not validate the typed signature request.') }
+  const snapshot = snapshotEvmTypedData(domain, types, message, payload.primaryType)
 
-  return {
-    signer, domain, types, message, primaryType: payload.primaryType,
-    payloadJson: JSON.stringify({ domain: rawDomain, types: payload.types, primaryType: payload.primaryType, message }, null, 2),
+  return Object.freeze({
+    signer, ...snapshot,
     domainName: typeof domain.name === 'string' && domain.name.trim() ? domain.name.trim() : 'Unnamed application',
-    ...(verifyingContract && { verifyingContract }), ...(chainId !== undefined && { chainId }), digest,
-  }
+    ...(verifyingContract && { verifyingContract }), ...(chainId !== undefined && { chainId }),
+  })
 }
