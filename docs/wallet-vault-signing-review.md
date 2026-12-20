@@ -28,7 +28,7 @@ encrypted WalletConnect-storage regression tests.
 
 ## Verification
 
-The focused run passed **29/29 tests**:
+The focused run passed **30/30 tests**:
 
 ```sh
 ./node_modules/.bin/vitest run src/lib/walletVault.test.ts src/lib/encryptedWalletConnectStorage.test.ts
@@ -42,7 +42,8 @@ authorization; nested EIP-712/domain mutation; replacement Solana prepared
 transactions; preserved co-signatures for legacy and v0; mismatched imported
 public-key suffix; locking during initial unlock, signing and connection
 restore; and clearing the owned seed on success, injected signing failure,
-and a lock followed by a fresh unlock. Signature interoperability is checked
+and a lock followed by a fresh unlock, including idle expiry with a delayed
+background timer. Signature interoperability is checked
 using the Solana SDK, noble verification and ethers recovery with generated
 test-only keys. No transaction is broadcast by these tests.
 

@@ -24,6 +24,12 @@ function walletSessionEpoch(id: string) {
   knownWalletSessionIds.add(id)
   return walletSessionEpochs.get(id) ?? 0
 }
+function beginWalletSessionOperation(id: string) {
+  // Background tabs can delay the idle timer. Expire the old session before
+  // an explicit unlock can replace it and accidentally revive pending work.
+  walletSessionKey(id, false)
+  return walletSessionEpoch(id)
+}
 function invalidateWalletSession(id: string) {
   knownWalletSessionIds.add(id)
   walletSessionEpochs.set(id, walletSessionEpoch(id) + 1)
@@ -442,11 +448,11 @@ export async function saveWalletPrivateKey(
 
 async function decryptWalletPayload(record: WalletRecord, passphrase: string): Promise<WalletPayload> {
   record = { ...record }
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const salt = base64ToBytes(record.salt)
   const key = await deriveEncryptionKey(passphrase, salt)
   const payload = await decryptWalletPayloadWithKey(record, key)
-  if (walletSessionEpoch(record.id) !== epoch) throw new Error('The wallet was locked while it was being unlocked.')
+  if (beginWalletSessionOperation(record.id) !== epoch) throw new Error('The wallet was locked while it was being unlocked.')
   installWalletSessionListeners()
   unlockedWalletKeys.set(record.id, { key, lastUsedAt: Date.now() })
   announceWalletSessionState(record.id, true)
@@ -457,11 +463,11 @@ export async function unlockWallet(record: WalletRecord, passphrase: string): Pr
   await decryptWalletPayload(record, passphrase)
 }
 
-async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string, expectedEpoch = walletSessionEpoch(record.id)): Promise<Uint8Array> {
+async function deriveSolanaSigningSeed(record: WalletRecord, passphrase?: string, expectedEpoch = beginWalletSessionOperation(record.id)): Promise<Uint8Array> {
   const key = passphrase ? await deriveEncryptionKey(passphrase, base64ToBytes(record.salt)) : walletSessionKey(record.id)
   if (!key) throw new Error('Unlock this wallet once in PDAO Wallet before approving its next transaction.')
   const payload = await decryptWalletPayloadWithKey(record, key)
-  if (walletSessionEpoch(record.id) !== expectedEpoch || (!passphrase && walletSessionKey(record.id, false) !== key)) {
+  if (beginWalletSessionOperation(record.id) !== expectedEpoch || (!passphrase && walletSessionKey(record.id, false) !== key)) {
     throw new Error('The wallet was locked before signing. Unlock it and review the request again.')
   }
   if (passphrase) {
@@ -529,7 +535,7 @@ export async function exportWalletPrivateKey(
   keystorePassword = '',
 ): Promise<string> {
   record = { ...record }
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const payload = await decryptWalletPayload(record, passphrase)
   assertWalletSessionEpoch(record.id, epoch)
   if (chain === 'solana') {
@@ -557,7 +563,7 @@ export async function exportWalletPrivateKey(
 
 export async function exportWalletRecoveryPhrase(record: WalletRecord, passphrase: string): Promise<{ phrase: string; mnemonicPassphrase: string }> {
   record = { ...record }
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const payload = await decryptWalletPayload(record, passphrase)
   assertWalletSessionEpoch(record.id, epoch)
   if (!('phrase' in payload) || (record.keyKind && record.keyKind !== 'mnemonic')) {
@@ -573,7 +579,7 @@ export async function deriveLocalReadAuthority<T>(
   record = { ...record }
   if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
   signal.throwIfAborted()
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const seed = await deriveSolanaSigningSeed(record, passphrase, epoch)
   try {
     if (bs58.encode(await getPublicKeyAsync(seed)) !== record.solanaAddress) throw new Error('Wallet address mismatch.')
@@ -594,7 +600,7 @@ export async function signSolanaMessage(
   if (!(message instanceof Uint8Array) || message.byteLength > 16_384) throw new Error('The requested message is too large to sign.')
   if (expectedAddress !== record.solanaAddress) throw new Error('Select the connected Solana account to sign this message.')
   const reviewedMessage = Uint8Array.from(message)
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const seed = await deriveSolanaSigningSeed(record, passphrase, epoch)
   try {
     if (bs58.encode(await getPublicKeyAsync(seed)) !== expectedAddress) throw new Error('The unlocked wallet does not match the connected account.')
@@ -618,7 +624,7 @@ async function signPayerReadMessage(record: WalletRecord, passphrase: string | u
   if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
   if (record.solanaAddress !== payer) throw new Error('Select the original payer to read this purchase.')
   signal.throwIfAborted()
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const seed = await deriveSolanaSigningSeed(record, passphrase, epoch)
   try {
     if (bs58.encode(await getPublicKeyAsync(seed)) !== payer) throw new Error('The unlocked wallet does not match the original payer.')
@@ -637,7 +643,7 @@ export async function signPrivatePayBalanceChallenge(record: WalletRecord, passp
   if (!record.solanaAddress) throw new Error('This wallet does not have a Solana private key.')
   signal.throwIfAborted()
   const reviewedMessage = privatePayBalanceMessage(proof, record.solanaAddress)
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const seed = await deriveSolanaSigningSeed(record, passphrase, epoch)
   try {
     if (bs58.encode(await getPublicKeyAsync(seed)) !== proof.wallet) throw new Error('The unlocked wallet does not match the protected balance owner.')
@@ -668,7 +674,7 @@ export async function signPreparedSolanaTransaction(
   }
   prepared = { ...prepared, requiredSigners: [...prepared.requiredSigners] }
 
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const derivedSeed = await deriveSolanaSigningSeed(record, passphrase, epoch)
 
   try {
@@ -741,7 +747,7 @@ async function snapshotEvmTransaction(transaction: TransactionRequest): Promise<
 export async function signNativeEvmTransaction(record: WalletRecord, passphrase: string | undefined, transaction: TransactionRequest): Promise<string> {
   record = { ...record }
   if (!record.evmAddress) throw new Error('This wallet does not have an EVM private key.')
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const reviewed = await snapshotEvmTransaction(transaction)
   const signer = evmSigner(record, await walletPayloadForSigning(record, passphrase, epoch))
   assertWalletSessionEpoch(record.id, epoch)
@@ -762,7 +768,7 @@ export async function signNativeEvmMessage(
   const passphrase = message ? passphraseOrMessage as string | undefined : undefined
   const personalMessage = message ?? passphraseOrMessage as string | Uint8Array
   const reviewedMessage = typeof personalMessage === 'string' ? personalMessage : Uint8Array.from(personalMessage)
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const signer = evmSigner(record, await walletPayloadForSigning(record, passphrase, epoch))
   assertWalletSessionEpoch(record.id, epoch)
   const signature = await signer.signMessage(reviewedMessage)
@@ -780,7 +786,7 @@ export async function signNativeEvmTypedData(
   record = { ...record }
   if (!record.evmAddress) throw new Error('This wallet does not have an EVM private key.')
   const reviewed = structuredClone({ domain, types, value })
-  const epoch = walletSessionEpoch(record.id)
+  const epoch = beginWalletSessionOperation(record.id)
   const signer = evmSigner(record, await walletPayloadForSigning(record, passphrase, epoch))
   assertWalletSessionEpoch(record.id, epoch)
   const signature = await signer.signTypedData(reviewed.domain, reviewed.types, reviewed.value)

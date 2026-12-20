@@ -279,7 +279,7 @@ describe('local wallet import and export helpers', () => {
     expect(isWalletSessionUnlocked(record.id)).toBe(false)
   })
 
-  it.each(['success', 'failure', 'lock-and-unlock'] as const)('clears the owned Solana seed after signing %s', async outcome => {
+  it.each(['success', 'failure', 'lock-and-unlock', 'idle-and-unlock'] as const)('clears the owned Solana seed after signing %s', async outcome => {
     const fixture = await Keypair.generate()
     const record = await saveWalletPrivateKey('solana', bs58.encode(fixture.secretKey), vaultPassphrase)
     await unlockWallet(record, vaultPassphrase)
@@ -290,6 +290,11 @@ describe('local wallet import and export helpers', () => {
       if (outcome === 'failure') throw new Error('simulated signing failure')
       if (outcome === 'lock-and-unlock') {
         lockWalletSession(record.id)
+        await unlockWallet(record, vaultPassphrase)
+      }
+      if (outcome === 'idle-and-unlock') {
+        vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
+        // No timer/event runs before the explicit unlock in a background tab.
         await unlockWallet(record, vaultPassphrase)
       }
       return originalSign(message, seed)
