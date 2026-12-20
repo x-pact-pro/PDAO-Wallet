@@ -76,6 +76,12 @@ describe('WalletConnect Solana request decoding', () => {
       .toThrow('different PDAO account')
   })
 
+  it('keeps hidden formatting out of the readable preview and preserves combining marks', () => {
+    expect(previewWalletConnectSolanaMessage(new TextEncoder().encode('\ufeffAccept')).readable).toBe(false)
+    expect(previewWalletConnectSolanaMessage(new TextEncoder().encode('Accept\u202e123')).readable).toBe(false)
+    expect(previewWalletConnectSolanaMessage(new TextEncoder().encode('مَرْحَبًا'))).toEqual({ text: 'مَرْحَبًا', readable: true })
+  })
+
   it('rejects malformed, non-canonical, and oversized message encodings', async () => {
     const wallet = (await Keypair.generate()).publicKey.toBase58()
     expect(() => parseWalletConnectSolanaMessage({ message: '0OIl', pubkey: wallet }, wallet)).toThrow('invalid Solana message')

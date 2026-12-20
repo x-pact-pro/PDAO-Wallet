@@ -16,4 +16,9 @@ describe('WalletConnect message review', () => {
   it('shows a complete readable UTF-8 message', () => {
     expect(previewWalletConnectMessage('Approve this exact text')).toBe('Approve this exact text')
   })
+
+  it('does not hide a BOM or bidi formatting in an EVM message preview', () => {
+    expect(previewWalletConnectMessage('0xefbbbf416363657074')).toContain('0xefbbbf416363657074')
+    expect(previewWalletConnectMessage('Accept\u202e123')).toContain('Binary message')
+  })
 })
