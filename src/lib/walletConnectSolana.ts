@@ -74,8 +74,8 @@ function isTransactionMessageForAccount(messageBytes: Uint8Array, address: strin
 
 export function previewWalletConnectSolanaMessage(message: Uint8Array): { text: string; readable: boolean } {
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(message)
-    if (/^[\p{L}\p{N}\p{P}\p{Z}\p{S}\r\n\t]*$/u.test(text)) return { text, readable: true }
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(message)
+    if (/^[\p{L}\p{M}\p{N}\p{P}\p{Z}\p{S}\r\n\t]*$/u.test(text)) return { text, readable: true }
   } catch { /* Keep opaque bytes visible in their original encoding. */ }
   return { text: `Binary message · ${message.byteLength} bytes`, readable: false }
 }
