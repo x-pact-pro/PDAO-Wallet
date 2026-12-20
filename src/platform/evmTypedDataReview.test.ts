@@ -34,4 +34,20 @@ describe('inspectEvmTypedDataRequest', () => {
     expect(() => inspectEvmTypedDataRequest([account, JSON.stringify({ ...payload, primaryType: 'Missing' })], account, '0x2105')).toThrow('missing its schema')
     expect(() => inspectEvmTypedDataRequest([account, 'x'.repeat(16_385)], account, '0x2105')).toThrow('too large')
   })
+
+  it('uses the same normalized signed fields in the native approval and signer', () => {
+    const input = { ...payload, message: { ...payload.message, value: '0x20000000000001', nonce: '42', deadline: '99999999' } }
+    const review = inspectEvmTypedDataRequest([account, input], account, '8453')
+    expect(review.message.value).toBe('9007199254740993')
+    expect(review.payloadJson).not.toContain('nonce')
+    expect(review.payloadJson).not.toContain('deadline')
+    expect(Object.isFrozen(review.message)).toBe(true)
+  })
+
+  it('rejects unsafe numeric chain IDs and repeated domain fields', () => {
+    const unsafe = { ...payload, domain: { ...payload.domain, chainId: Number.MAX_SAFE_INTEGER + 1 } }
+    expect(() => inspectEvmTypedDataRequest([account, unsafe], account, String(unsafe.domain.chainId))).toThrow('chain is invalid')
+    const duplicate = { ...payload, domain: { name: 'Fixture' }, types: { ...payload.types, EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'name', type: 'string' }] } }
+    expect(() => inspectEvmTypedDataRequest([account, duplicate], account, '8453')).toThrow('domain schema')
+  })
 })
