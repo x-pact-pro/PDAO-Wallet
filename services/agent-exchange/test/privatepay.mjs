@@ -723,6 +723,45 @@ test("PrivatePAY facilitator adapter forwards only after the explicit conformanc
   assert.deepEqual(seen[0].body, payload);
 });
 
+test("public facilitator settlement preserves signed MagicBlock terms and provider outcomes", async () => {
+  const accepted = {
+    scheme: "exact-magicblock",
+    network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    asset: magicBlockCheckoutConfig().usdcMint,
+    amount: "1000",
+    payTo: TEST_PAYER,
+    maxTimeoutSeconds: 300,
+    extra: { paymentId: TEST_PAYMENT_ID, payer: TEST_PAYER, cluster: "mainnet-private", settlement: "ephemeral-rollup" },
+  };
+  const payload = {
+    x402Version: 2,
+    paymentPayload: { x402Version: 2, accepted, payload: { paymentId: TEST_PAYMENT_ID, transaction: "AQ==" } },
+    paymentRequirements: accepted,
+  };
+  const config = magicBlockCheckoutConfig();
+  for (const statusCode of [200, 202]) {
+    const calls = [];
+    const result = await privatePayFacilitatorRequest(config, "settle", payload, async (url, options) => {
+      calls.push({ url, options });
+      return response(statusCode, statusCode === 200 ? { success: true, transaction: "provider-signature" } : { status: "pending" });
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://payments.example/v1/x402/settle");
+    assert.deepEqual(JSON.parse(calls[0].options.body), payload);
+    assert.equal(calls[0].options.headers.authorization, "Bearer merchant-api-key-fixture");
+    if (statusCode === 200) assert.equal(result.success, true);
+    else assert.deepEqual({ status: result.status, provider_status: result.provider_status }, { status: "pending", provider_status: 202 });
+  }
+  let invalidCalls = 0;
+  const changed = structuredClone(payload);
+  changed.paymentPayload.accepted = { ...changed.paymentPayload.accepted, amount: "999" };
+  await assert.rejects(
+    () => privatePayFacilitatorRequest(config, "settle", changed, async () => { invalidCalls += 1; }),
+    (error) => error.code === "PRIVATEPAY_PAYMENT_MISMATCH",
+  );
+  assert.equal(invalidCalls, 0);
+});
+
 test("PrivatePAY remains unavailable when the provider health or confidential mint check fails", async () => {
   const config = {
     privatePayEnabled: true,

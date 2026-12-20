@@ -24,10 +24,10 @@ Required production repository variables in `x-pact-pro/PDAO-Wallet`:
 
 - `AGENT_EXCHANGE_AWS_REGION=us-east-1`
 - `AGENT_EXCHANGE_FUNCTION_NAME=PrivateDAOAgentExchange-Virginia-Standby`
-- `AGENT_EXCHANGE_PUBLIC_BASE_URL=https://agents.privatedao.org`
+- `AGENT_EXCHANGE_PUBLIC_BASE_URL=https://agents.pdaowallet.com`
 - `AGENT_EXCHANGE_AWS_ROLE_ARN=arn:aws:iam::535182441609:role/PrivateDAOAgentExchange-GitHubOIDCDeploy`
 
-`agent.pdaowallet.com` is also mapped to the same Virginia API
+`agents.pdaowallet.com` is also mapped to the same Virginia API
 (`waljabkv3a`). The workflow verifies the chosen hostname maps to the Virginia
 API and fails closed for Stockholm, unknown Lambda names, or unverified
 hostnames.

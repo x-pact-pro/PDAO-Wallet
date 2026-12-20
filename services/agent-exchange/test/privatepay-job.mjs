@@ -253,8 +253,13 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
         transaction: "AQID",
       },
     });
+    const crossPayerReplay = await request(`/api/jobs/${jobId}/privatepay`, "POST", { payer: "11111111111111111111111111111111" }, { "PAYMENT-SIGNATURE": paymentSignature });
+    assert.equal(crossPayerReplay.statusCode, 409, crossPayerReplay.body);
+    assert.equal(JSON.parse(crossPayerReplay.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
+    assert.deepEqual(calls, [], "payer-mismatched signatures must be rejected before facilitator verify or settlement");
+
     const pending = await request(`/api/jobs/${jobId}/privatepay`, "POST", undefined, { "PAYMENT-SIGNATURE": paymentSignature });
-    assert.equal(pending.statusCode, 202);
+    assert.equal(pending.statusCode, 202, pending.body);
     assert.equal(JSON.parse(pending.body).status, "pending");
     const completed = await request(`/api/jobs/${jobId}/privatepay`, "POST", undefined, { "PAYMENT-SIGNATURE": paymentSignature });
     assert.equal(completed.statusCode, 200, completed.body);

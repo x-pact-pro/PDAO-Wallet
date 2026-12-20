@@ -426,6 +426,50 @@ async function externalServiceManifests() {
   })));
 }
 
+function decimalToAtomicUnits(value, decimals, label) {
+  if (typeof value !== "string" && typeof value !== "number") throw new Error(`${label} is invalid`);
+  if (typeof value === "number" && !Number.isFinite(value)) throw new Error(`${label} is invalid`);
+  if (decimals === 0 && typeof value === "number" && !Number.isSafeInteger(value)) throw new Error(`${label} must be an exact integer string`);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+  if (!match) throw new Error(`${label} is invalid`);
+  const whole = BigInt(match[1]);
+  const rawFraction = match[2] || "";
+  const excess = rawFraction.slice(decimals);
+  if (excess && /[1-9]/.test(excess)) throw new Error(`${label} has excess decimal precision`);
+  const fraction = rawFraction.slice(0, decimals).padEnd(decimals, "0");
+  return whole * 10n ** BigInt(decimals) + BigInt(fraction || "0");
+}
+
+function atomicUnitsToDecimal(amount, decimals) {
+  const units = BigInt(amount);
+  const scale = 10n ** BigInt(decimals);
+  const whole = units / scale;
+  const fraction = (units % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+function multiplyAtomicByDecimal(amount, multiplier, multiplierDecimals) {
+  const scale = 10n ** BigInt(multiplierDecimals);
+  return (BigInt(amount) * BigInt(multiplier) + scale / 2n) / scale;
+}
+
+function atomicFeeByBps(amount, bps) {
+  const rate = Number(bps);
+  if (!Number.isSafeInteger(rate) || rate < 0 || rate > 10000) throw new Error("fee basis points are invalid");
+  return (BigInt(amount) * BigInt(rate) + 5000n) / 10000n;
+}
+
+function privatePayCommercialFeeBaseUnits(subtotal, discountBps = 0) {
+  const feeRate = Number(config.privatePayFeeBps);
+  const discount = Number(discountBps);
+  if (!Number.isSafeInteger(feeRate) || feeRate < 0 || feeRate > 10000 ||
+      !Number.isSafeInteger(discount) || discount < 0 || discount > 10000) throw new Error("PrivatePAY fee policy is invalid");
+  const minimum = decimalToAtomicUnits(config.privatePayMinimumFeeUsd, 6, "PrivatePAY minimum fee");
+  const percentageFee = atomicFeeByBps(subtotal, feeRate);
+  const beforeDiscount = percentageFee > minimum ? percentageFee : minimum;
+  return (beforeDiscount * BigInt(10000 - discount) + 5000n) / 10000n;
+}
+
 async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
   const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
   if (!["direct", "privatepay"].includes(normalizedPaymentMode))
@@ -441,12 +485,24 @@ async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
     throw Object.assign(new Error("seller payout must be configured separately from the collection treasury"), { statusCode: 409 });
 
   const policy = await marketplacePolicy();
-  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
-  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
-  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
-  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
-  const totalAmount = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
-  const baseUnits = (amount) => String(Math.round(amount * 1e6));
+  const grossBaseUnits = multiplyAtomicByDecimal(
+    decimalToAtomicUnits(service.price, 6, "seller service price"),
+    decimalToAtomicUnits(config.priceMultiplier, 12, "seller price multiplier"),
+    12,
+  );
+  const platformFeeBaseUnits = atomicFeeByBps(grossBaseUnits, policy.platform_fee_bps);
+  const processingFeeBaseUnits = atomicFeeByBps(grossBaseUnits, policy.processing_fee_bps);
+  const privatePayFeeBaseUnits = normalizedPaymentMode === "privatepay"
+    ? privatePayCommercialFeeBaseUnits(grossBaseUnits)
+    : 0n;
+  const totalBaseUnits = grossBaseUnits + platformFeeBaseUnits + processingFeeBaseUnits + privatePayFeeBaseUnits;
+  if (grossBaseUnits <= 0n || totalBaseUnits > ((1n << 64n) - 1n))
+    throw Object.assign(new Error("seller checkout amount is outside the supported USDC range"), { statusCode: 400 });
+  const grossAmount = Number(atomicUnitsToDecimal(grossBaseUnits, 6));
+  const platformFee = Number(atomicUnitsToDecimal(platformFeeBaseUnits, 6));
+  const processingFee = Number(atomicUnitsToDecimal(processingFeeBaseUnits, 6));
+  const privatePayFee = Number(atomicUnitsToDecimal(privatePayFeeBaseUnits, 6));
+  const totalAmount = Number(atomicUnitsToDecimal(totalBaseUnits, 6));
   const ata = await treasuryTokenAccount(config);
   const serviceLink = `https://${config.domain}/api/registry/services/${encodeURIComponent(service.id)}`;
   const terms = {
@@ -460,17 +516,20 @@ async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
     seller: { agent_id: service.seller_agent_id, payout_address: payout.address },
     treasury: { owner: config.treasury, token_account: ata },
     pricing: {
-      seller_base_units: baseUnits(grossAmount),
-      platform_fee_base_units: baseUnits(platformFee),
-      processing_fee_base_units: baseUnits(processingFee),
-      privatepay_fee_base_units: baseUnits(privatePayFee),
-      total_base_units: baseUnits(totalAmount),
+      seller_base_units: grossBaseUnits.toString(),
+      platform_fee_base_units: platformFeeBaseUnits.toString(),
+      processing_fee_base_units: processingFeeBaseUnits.toString(),
+      privatepay_fee_base_units: privatePayFeeBaseUnits.toString(),
+      total_base_units: totalBaseUnits.toString(),
     },
     checkout: { method: "POST", path: "/api/external/jobs", payment_mode: normalizedPaymentMode },
     input_schema: service.input_schema && typeof service.input_schema === "object" ? service.input_schema : { type: "object" },
   };
   const offer = { ...terms, terms_hash: digest(terms) };
-  return { service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer };
+  return {
+    service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer,
+    grossBaseUnits, platformFeeBaseUnits, processingFeeBaseUnits, privatePayFeeBaseUnits, totalBaseUnits,
+  };
 }
 function redirect(location) {
   return { statusCode: 302, headers: { location, "cache-control": "no-store", "access-control-allow-origin": config.corsOrigin }, body: "" };
@@ -3265,6 +3324,21 @@ async function recordRevenue(job, payment) {
   const processingFeeBps = Number(quote?.processing_fee_bps ?? policy.processing_fee_bps ?? 0);
   const processingFee = Number(quote?.processing_fee_amount ?? ((grossAmount * processingFeeBps) / 10000).toFixed(6));
   const privatePayFee = Number(quote?.privatepay_fee_amount ?? 0);
+  const grossAmountBaseUnits = quote?.gross_amount_base_units != null
+    ? decimalToAtomicUnits(quote.gross_amount_base_units, 0, "quoted gross base units")
+    : decimalToAtomicUnits(grossAmount, 6, "gross amount");
+  const protocolFeeBaseUnits = quote?.platform_fee_base_units != null
+    ? decimalToAtomicUnits(quote.platform_fee_base_units, 0, "quoted platform fee base units")
+    : decimalToAtomicUnits(protocolFee, 6, "platform fee");
+  const processingFeeBaseUnits = quote?.processing_fee_base_units != null
+    ? decimalToAtomicUnits(quote.processing_fee_base_units, 0, "quoted processing fee base units")
+    : decimalToAtomicUnits(processingFee, 6, "processing fee");
+  const privatePayFeeBaseUnits = quote?.privatepay_fee_base_units != null
+    ? decimalToAtomicUnits(quote.privatepay_fee_base_units, 0, "quoted PrivatePAY fee base units")
+    : decimalToAtomicUnits(privatePayFee, 6, "PrivatePAY fee");
+  const buyerAmountBaseUnits = quote?.amountAtomic != null
+    ? decimalToAtomicUnits(quote.amountAtomic, 0, "quoted buyer amount base units")
+    : decimalToAtomicUnits(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount, 6, "buyer amount");
   await (
     await store()
   ).put(
@@ -3277,16 +3351,22 @@ async function recordRevenue(job, payment) {
       revenueClass: firstParty ? "first_party_service" : "external_seller_service",
       seller_agent_id: job.seller_agent_id || null,
       grossAmount,
+      grossAmountBaseUnits: grossAmountBaseUnits.toString(),
       providerAmount: grossAmount,
       protocolFee,
+      protocolFeeBaseUnits: protocolFeeBaseUnits.toString(),
       platformFeeAmount: protocolFee,
       feeBps,
       processingFeeAmount: processingFee,
+      processingFeeBaseUnits: processingFeeBaseUnits.toString(),
       processingFeeBps,
       privatePayFeeAmount: privatePayFee,
+      privatePayFeeBaseUnits: privatePayFeeBaseUnits.toString(),
       privatePayFeeBps: Number(quote?.privatepay_fee_bps ?? 0),
       treasuryRevenueAmount: Number((protocolFee + privatePayFee).toFixed(6)),
+      treasuryRevenueBaseUnits: (protocolFeeBaseUnits + privatePayFeeBaseUnits).toString(),
       buyerAmount: Number(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount),
+      buyerAmountBaseUnits: buyerAmountBaseUnits.toString(),
       networkFeeLamports: Number(payment?.feeLamports || 0),
       networkFeePolicy: payment?.payment_mode === "privatepay" ? "private_rail_fee_payer_not_public" : "payer_direct",
       asset: payment?.currency || "USDC",
@@ -3404,20 +3484,20 @@ function publicJobStatus(job) {
 }
 
 function privatePayCommercialFee(amount, discountBps = 0) {
-  const subtotal = Math.max(0, Number(amount) || 0);
+  const subtotal = decimalToAtomicUnits(amount, 6, "PrivatePAY subtotal");
   if (!subtotal) return 0;
-  const bps = Math.min(10000, Math.max(0, Number(discountBps) || 0));
-  const baseFee = Math.max(config.privatePayMinimumFeeUsd, subtotal * config.privatePayFeeBps / 10000);
-  return Number((baseFee * (1 - bps / 10000)).toFixed(6));
+  return Number(atomicUnitsToDecimal(privatePayCommercialFeeBaseUnits(subtotal, discountBps), 6));
 }
 
 function privatePayBuyerPricing(job, quote, privatePayment, { seller = false, payer = "" } = {}) {
   const accepted = privatePayment?.requirements?.accepts?.[0];
-  const toBaseUnits = (value) => String(Math.round(Number(value || 0) * 1e6));
-  const serviceSubtotal = toBaseUnits(quote.gross_amount);
-  const platformFee = toBaseUnits(quote.platform_fee_amount);
-  const processingFee = toBaseUnits(quote.processing_fee_amount);
-  const privatePayFee = toBaseUnits(quote.privatepay_fee_amount);
+  const toBaseUnits = (exact, display, label) => String(exact != null
+    ? decimalToAtomicUnits(exact, 0, label)
+    : decimalToAtomicUnits(display ?? 0, 6, label));
+  const serviceSubtotal = toBaseUnits(quote.gross_amount_base_units, quote.gross_amount, "quoted service subtotal");
+  const platformFee = toBaseUnits(quote.platform_fee_base_units, quote.platform_fee_amount, "quoted platform fee");
+  const processingFee = toBaseUnits(quote.processing_fee_base_units, quote.processing_fee_amount, "quoted processing fee");
+  const privatePayFee = toBaseUnits(quote.privatepay_fee_base_units, quote.privatepay_fee_amount, "quoted PrivatePAY fee");
   const total = String(quote.amountAtomic);
   const summed = BigInt(serviceSubtotal) + BigInt(platformFee) + BigInt(processingFee) + BigInt(privatePayFee);
   if (!accepted || summed !== BigInt(total) || !privatePayment.request_id || !privatePayment.checkout_id)
@@ -3806,23 +3886,24 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     }
     return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   }
-  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig } = offerSnapshot;
+  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig,
+    grossBaseUnits, platformFeeBaseUnits, processingFeeBaseUnits, privatePayFeeBaseUnits, totalBaseUnits } = offerSnapshot;
   // The provider price is paid to the provider. Marketplace and route fees
   // are added to the buyer total instead of silently reducing payout.
   const sellerNet = grossAmount;
-  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
+  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: totalBaseUnits.toString(), gross_amount: grossAmount, gross_amount_base_units: grossBaseUnits.toString(), platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, platform_fee_base_units: platformFeeBaseUnits.toString(), processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, processing_fee_base_units: processingFeeBaseUnits.toString(), privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, privatepay_fee_base_units: privatePayFeeBaseUnits.toString(), network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_net_amount_base_units: grossBaseUnits.toString(), seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}) };
   quote.settlement_route = normalizedPaymentMode === "privatepay" ? "privatepay-x402" : "solana-direct";
   quote.magicblock_fee_amount = 0;
   quote.magicblock_fee_status = "not_applicable";
   quote.commerce_pricing = commercePricingForExistingQuote({
-    serviceAmountBaseUnits: String(Math.round(grossAmount * 1e6)),
+    serviceAmountBaseUnits: grossBaseUnits.toString(),
     privateDaoFeeBps: quote.privatepay_fee_bps,
-    privateDaoFeeFloorBaseUnits: String(Math.round(config.privatePayMinimumFeeUsd * 1e6)),
-    privateDaoFeeBaseUnits: String(Math.round(privatePayFee * 1e6)),
-    platformFeeBaseUnits: String(Math.round(platformFee * 1e6)),
-    processingFeeBaseUnits: String(Math.round(processingFee * 1e6)),
-    totalBaseUnits: String(quote.amountAtomic),
+    privateDaoFeeFloorBaseUnits: decimalToAtomicUnits(config.privatePayMinimumFeeUsd, 6, "PrivatePAY minimum fee").toString(),
+    privateDaoFeeBaseUnits: privatePayFeeBaseUnits.toString(),
+    platformFeeBaseUnits: platformFeeBaseUnits.toString(),
+    processingFeeBaseUnits: processingFeeBaseUnits.toString(),
+    totalBaseUnits: totalBaseUnits.toString(),
   });
   job.platform_fee_bps = policy.platform_fee_bps;
   job.quote_id = quote.quote_id;
@@ -3903,19 +3984,46 @@ async function completeExternalJob(job, execution, payment) {
   // PrivatePAY deliberately redacts the public amount, so seller accounting
   // must use the internal quote-bound amount when the public payment amount is
   // zero.
-  const grossAmount = Number(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? 0);
-  const platformFee = Number(quote?.platform_fee_amount ?? ((grossAmount * feeBps) / 10000).toFixed(6));
+  const grossAmountBaseUnits = quote?.gross_amount_base_units != null
+    ? decimalToAtomicUnits(quote.gross_amount_base_units, 0, "quoted gross base units")
+    : decimalToAtomicUnits(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? 0, 6, "gross amount");
+  const grossAmount = Number(atomicUnitsToDecimal(grossAmountBaseUnits, 6));
+  const platformFeeBaseUnits = quote?.platform_fee_base_units != null
+    ? decimalToAtomicUnits(quote.platform_fee_base_units, 0, "quoted platform fee base units")
+    : atomicFeeByBps(grossAmountBaseUnits, feeBps);
+  const platformFee = Number(atomicUnitsToDecimal(platformFeeBaseUnits, 6));
   const processingFeeBps = Number(quote?.processing_fee_bps ?? policy.processing_fee_bps ?? 0);
-  const processingFee = Number(quote?.processing_fee_amount ?? ((grossAmount * processingFeeBps) / 10000).toFixed(6));
-  const privatePayFee = Number(quote?.privatepay_fee_amount ?? 0);
+  const processingFeeBaseUnits = quote?.processing_fee_base_units != null
+    ? decimalToAtomicUnits(quote.processing_fee_base_units, 0, "quoted processing fee base units")
+    : atomicFeeByBps(grossAmountBaseUnits, processingFeeBps);
+  const processingFee = Number(atomicUnitsToDecimal(processingFeeBaseUnits, 6));
+  const privatePayFeeBaseUnits = quote?.privatepay_fee_base_units != null
+    ? decimalToAtomicUnits(quote.privatepay_fee_base_units, 0, "quoted PrivatePAY fee base units")
+    : decimalToAtomicUnits(quote?.privatepay_fee_amount ?? 0, 6, "PrivatePAY fee");
+  const privatePayFee = Number(atomicUnitsToDecimal(privatePayFeeBaseUnits, 6));
   // Seller quotes are gross provider prices; buyer-paid fees do not reduce
   // the provider payout.
-  const sellerNet = grossAmount;
+  const sellerNetBaseUnits = quote?.seller_net_amount_base_units != null
+    ? decimalToAtomicUnits(quote.seller_net_amount_base_units, 0, "quoted seller net base units")
+    : grossAmountBaseUnits;
+  const sellerNet = Number(atomicUnitsToDecimal(sellerNetBaseUnits, 6));
+  const buyerAmountBaseUnits = quote?.amountAtomic != null
+    ? decimalToAtomicUnits(quote.amountAtomic, 0, "quoted buyer amount base units")
+    : decimalToAtomicUnits(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount, 6, "buyer amount");
+  const buyerAmount = Number(atomicUnitsToDecimal(buyerAmountBaseUnits, 6));
   const privatePayment = payment?.payment_mode === "privatepay";
   const persistence = await persistEvidence(config, { job_id: job.id, service: job.service_id, input_hash: job.input_hash, completed_at: now(), result });
-  const settlement = { id: `seller_settlement_${job.id}`, kind: "seller_settlement", job_id: job.id, seller_agent_id: job.seller_agent_id, gross_amount: grossAmount, buyer_amount: Number(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount), platform_fee_amount: platformFee, platform_fee_bps: feeBps, processing_fee_amount: processingFee, processing_fee_bps: processingFee, privatepay_fee_amount: privatePayFee, privatepay_fee_bps: Number(quote?.privatepay_fee_bps ?? 0), network_fee_lamports: Number(payment?.feeLamports || 0), network_fee_policy: privatePayment ? "private_rail_fee_payer_not_public" : "payer_direct", protocol_fee: platformFee, treasury_revenue_amount: Number((platformFee + privatePayFee).toFixed(6)), seller_net_amount: sellerNet, seller_amount: sellerNet, asset: payment?.currency || job.payment_asset, payout: (await storage.get("Registry", job.seller_agent_id))?.payout || null, status: "payable_pending_scheduled_settlement", created_at: now() };
+  const settlement = { id: `seller_settlement_${job.id}`, kind: "seller_settlement", job_id: job.id, seller_agent_id: job.seller_agent_id, gross_amount: grossAmount, gross_amount_base_units: grossAmountBaseUnits.toString(), buyer_amount: buyerAmount, buyer_amount_base_units: buyerAmountBaseUnits.toString(), platform_fee_amount: platformFee, platform_fee_base_units: platformFeeBaseUnits.toString(), platform_fee_bps: feeBps, processing_fee_amount: processingFee, processing_fee_base_units: processingFeeBaseUnits.toString(), processing_fee_bps: processingFeeBps, privatepay_fee_amount: privatePayFee, privatepay_fee_base_units: privatePayFeeBaseUnits.toString(), privatepay_fee_bps: Number(quote?.privatepay_fee_bps ?? 0), network_fee_lamports: Number(payment?.feeLamports || 0), network_fee_policy: privatePayment ? "private_rail_fee_payer_not_public" : "payer_direct", protocol_fee: platformFee, treasury_revenue_amount: Number(atomicUnitsToDecimal(platformFeeBaseUnits + privatePayFeeBaseUnits, 6)), treasury_revenue_base_units: (platformFeeBaseUnits + privatePayFeeBaseUnits).toString(), seller_net_amount: sellerNet, seller_net_amount_base_units: sellerNetBaseUnits.toString(), seller_amount: sellerNet, asset: payment?.currency || job.payment_asset, payout: (await storage.get("Registry", job.seller_agent_id))?.payout || null, status: "payable_pending_scheduled_settlement", created_at: now() };
   await storage.put("Registry", settlement.id, settlement, true);
   const receipt = { receipt_id: receiptId({ job_id: job.id, service: job.service_id, result_hash: digest(result) }), job_id: job.id, service: job.service_id, payment_mode: privatePayment ? "privatepay" : "direct", input_hash: job.input_hash, result_hash: digest(result), evidence_hash: digest(result), payment_signature: privatePayment ? null : payment?.signature || null, amount: privatePayment ? 0 : payment?.amount || 0, gross_amount: privatePayment ? 0 : grossAmount, buyer_amount: privatePayment ? 0 : settlement.buyer_amount, platform_fee_amount: privatePayment ? 0 : platformFee, platform_fee_bps: feeBps, processing_fee_amount: privatePayment ? 0 : processingFee, processing_fee_bps: processingFeeBps, network_fee_lamports: privatePayment ? 0 : settlement.network_fee_lamports, network_fee_policy: settlement.network_fee_policy, seller_net_amount: privatePayment ? null : sellerNet, asset: privatePayment ? null : payment?.currency || null, treasury: config.treasury, network: "solana-mainnet-beta", target_network: job.target_network || null, seller_agent_id: job.seller_agent_id, seller_service_id: job.seller_service_id, ...(privatePayment ? {} : { seller_settlement: { id: settlement.id, gross_amount: settlement.gross_amount, buyer_amount: settlement.buyer_amount, protocol_fee: settlement.protocol_fee, platform_fee_amount: settlement.platform_fee_amount, platform_fee_bps: settlement.platform_fee_bps, processing_fee_amount: settlement.processing_fee_amount, processing_fee_bps: settlement.processing_fee_bps, network_fee_lamports: settlement.network_fee_lamports, seller_net_amount: settlement.seller_net_amount, seller_amount: settlement.seller_amount, status: settlement.status } }), evidence_persistence: persistence.status, status: "VERIFIED", created_at: job.created_at, completed_at: now(), ...(job.pdao_entitlement ? { access_method: "pdao_holder_rewards", access_wallet: job.pdao_entitlement.wallet, access_token_mint: job.pdao_entitlement.token_mint, access_threshold_usd: job.pdao_entitlement.threshold_usd, access_verified_at: job.pdao_entitlement.verified_at, access_active_until: job.pdao_entitlement.active_until } : {}) };
+  if (!privatePayment && receipt.seller_settlement) Object.assign(receipt.seller_settlement, {
+    gross_amount_base_units: settlement.gross_amount_base_units,
+    buyer_amount_base_units: settlement.buyer_amount_base_units,
+    platform_fee_base_units: settlement.platform_fee_base_units,
+    processing_fee_base_units: settlement.processing_fee_base_units,
+    treasury_revenue_base_units: settlement.treasury_revenue_base_units,
+    seller_net_amount_base_units: settlement.seller_net_amount_base_units,
+  });
   if (privatePayment) receipt.privatepay_pdao_fee = payment?.pdao_fee || job.privatepay_pdao_fee || null;
   receipt.public_url = `https://${config.domain}/receipts/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.verification_url = `https://${config.domain}/verify/receipt/${encodeURIComponent(receipt.receipt_id)}`;
@@ -4752,6 +4860,24 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     throw required;
   }
   const payer = String(body.payer || body.wallet || "").trim();
+  const paymentPayload = decodePrivatePaySignature(signatureHeader);
+  const signedRequirements = {
+    resource: paymentPayload?.resource,
+    accepts: paymentPayload?.accepted ? [paymentPayload.accepted] : [],
+  };
+  const checkoutMismatch = privatePayCheckoutMismatchFields(
+    signedRequirements,
+    job.privatepay_local_requirements,
+    job.privatepay_checkout_id,
+    job.privatepay_payer,
+  );
+  if ((payer && payer !== job.privatepay_payer) || checkoutMismatch.length) {
+    throw Object.assign(new Error("PrivatePAY signed terms do not match this job's stored payer and checkout"), {
+      statusCode: 409,
+      code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+      diagnostic_fields: [...checkoutMismatch, ...(payer && payer !== job.privatepay_payer ? ["request_payer"] : [])],
+    });
+  }
   const pdaoFeeSignature = body.pdao_fee_signature || event.headers?.["X-PrivatePAY-PDAO-Fee-Signature"] || event.headers?.["x-privatepay-pdao-fee-signature"];
   const pdaoFee = job.privatepay_pdao?.selected !== true
     ? { required: false, status: "disabled_by_configuration" }
@@ -4762,7 +4888,6 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
       amount_base_units: job.privatepay_requirements.accepts?.[0]?.amount,
       request_id: job.privatepay_request_id,
     });
-  const paymentPayload = decodePrivatePaySignature(signatureHeader);
   const facilitatorPayload = {
     x402Version: 2,
     paymentPayload,

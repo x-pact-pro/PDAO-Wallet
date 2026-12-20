@@ -13,7 +13,7 @@ async function request(path, method, body = undefined) {
     routeKey: method + " " + path,
     rawPath: path,
     rawQueryString: "",
-    headers: { "content-type": "application/json", host: "agent.pdaowallet.com" },
+    headers: { "content-type": "application/json", host: "agents.pdaowallet.com" },
     requestContext: {
       stage: "$default",
       requestId: "privatepay-mcp-unit",
