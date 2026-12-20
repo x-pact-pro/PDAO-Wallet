@@ -1,87 +1,50 @@
 # PDAO Wallet & PDAO Utility Token
 
-## Product Whitepaper · Version 0.2 · 20 December 2026
-
-**Self-custody for everyday digital assets. A clear, useful role for PDAO across the services people use.**
-
-> **Product overview:** PDAO powers a direct Solana payment choice and eligibility-based service benefits in the PDAO ecosystem. Supported assets, fees, terms, and availability are shown in the product before approval. This paper does not promise token appreciation, yield, profit, revenue share, or universal fee waivers.
+**One connected wallet economy, with PDAO at its center.**
 
 ## Executive overview
 
-PDAO Wallet brings self-custody, payments, asset discovery, swaps, cross-network access, and agent-powered services into one customer experience. The PDAO token gives that ecosystem a shared utility layer: customers can use it in supported Solana payment flows, and eligible holders can receive access credits and service discounts under published program rules.
+PDAO Wallet brings payments, asset discovery, trading, and digital-asset services together across supported networks. PDAO is designed to connect this activity through a shared treasury model: revenue due to the project treasury is received in the currency used where it arises, exchanged for PDAO, and transferred to the treasury. Customers can also choose PDAO for supported wallet payments. Periodic holder offers may add access, early access, service credits, or discounts under their published terms.
 
-PDAO is the shared utility token for this ecosystem. It connects supported wallet payments with holder access, service credits, and discounts, bringing token ownership into clear, practical product experiences.
+PDAO is the ecosystem’s utility token. It connects the project’s revenue model with supported wallet payments and periodic holder offers, giving the token a practical role in product and business activity.
 
 ## The product
 
-PDAO Wallet is designed around user-controlled keys and explicit transaction approval. The wallet helps users manage supported networks and assets, make transfers, review token information, and access connected Web3 services. Swaps, bridges, agent services, and private-payment experiences may use different infrastructure providers; the provider and settlement path are presented according to the selected service.
+PDAO Wallet brings payments, asset management, trading, and digital-asset services into one wallet experience. Customers remain in control of their wallets and approve their own payments.
 
-The wallet does not take custody of customer assets merely because a customer uses a product feature. Payments and swaps follow the wallet’s transaction review and the selected service’s terms.
+Customers can review payment details and applicable costs before approval.
 
 ## PDAO utility in the product
 
 ### 1. Direct payment choice
 
-PDAO is available as an optional asset in the wallet’s direct Solana payment flow. A customer can select the configured PDAO mint, choose a recipient, review the amount and disclosed platform fee, and approve the transfer from their wallet. SOL, USDC, and USDT remain available in that flow. The configured PDAO mint is:
+PDAO is available as an optional asset in the wallet’s direct Solana payment flow. Customers can select PDAO, choose a recipient, review the amount and disclosed platform fee, and approve the transfer from their wallet. SOL, USDC, and USDT remain available in that flow.
 
-`9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump`
-
-This gives PDAO a visible, practical use inside the wallet instead of relying on a statement of utility alone. The customer controls the asset, amount, recipient, and signature.
+This gives PDAO a visible, practical use inside the wallet. Customers choose the payment asset, amount, and recipient.
 
 ### 2. Holder access, credits, and discounts
 
-PDAO holders can qualify for Agent Exchange benefits when the service’s published eligibility checks are active. The current configured program uses a seven-day balance-history qualification and three tiers:
+PDAO holders may be invited to periodic service offers that can include access or early access to selected features, service credits, fee benefits, or discounts. Each offer sets out its eligibility, covered services, duration, availability, limits, and exclusions. Benefits are governed by the terms of the relevant offer and are separate from treasury proceeds.
 
-| Tier | Qualifying balance value | Monthly service credit | Eligible first-party service discount | PrivatePAY fee discount | Seller-listing discount |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Access | $25 | $1 | 5% | 5% | 25% |
-| Plus | $100 | $5 | 10% | 10% | 50% |
-| Pro | $250 | $15 | 15% | 15% | 100% |
+## How treasury revenue connects to PDAO
 
-Credits and discounts are subject to the live program’s service limits, usage caps, expiry, and exclusions. They do not stack. The current policy excludes high-cost, premium, and third-party seller services from first-party service credits and discounts. A fixed 2026 promotional access window has ended; future free-access or early-access offers require a separately published active offer.
+The model is designed to work in a simple sequence:
 
-### 3. Optional PDAO fee benefits for PrivatePAY
+1. Revenue due to the project treasury—including commissions, operating profits, service payments, transaction-cost charges collected by PDAO Wallet, and other treasury-bound payments—is received in the currency used where it arises.
+2. Treasury revenue from supported networks is gathered together.
+3. The network currencies are used to purchase PDAO in the market.
+4. The acquired PDAO is sent to the project treasury.
 
-PrivatePAY is a separate MagicBlock-powered service. Its provider charge and any PDAO holder benefit are distinct line items and receipts. When the optional PDAO benefit is selected, the product requires a separate wallet-approved PDAO fee transaction and verifies its finalized receipt. The configured PDAO fee split is 50% burn and 50% treasury, subject to the active service configuration. Ordinary Agent Exchange services do not require PDAO.
+The commercial aim is to make PDAO the shared asset used for project revenue across supported networks. As wallet services grow, the model is designed to connect that activity with recurring market purchases of PDAO and support the token’s role and long-term value in the product. This applies to revenue payable to the project treasury; amounts paid directly to networks, merchants, or independent service providers are separate.
 
-## Tokenization and ecosystem design
+## Customer principles
 
-PDAO connects an on-chain asset with useful experiences across PDAO Wallet. Its role is defined by the service using it, the applicable network, and the published eligibility rules:
+- **Customer control:** Customers remain in control of their wallet and approve their own payments.
+- **Clear payments:** Customers see the recipient, amount, and applicable costs before approval.
+- **Consistent service terms:** Each service explains its conditions before use.
 
-- Eligible wallet services can connect PDAO with published payment, access, and holder-benefit programs.
-- Each service describes its network, recipient, terms, and applicable costs before the customer approves an action.
-- Token utility and holder programs are documented as distinct service experiences, with clear qualification rules and receipts.
+## Market and offer terms
 
-The wallet is built around user control: customers retain their signing keys and approve their own transactions. Token use, service eligibility, and payment terms are presented in the context of the selected product experience.
+PDAO’s market value is shaped by market activity, liquidity, supply, and demand. The treasury model is designed to connect wallet use with recurring market purchases of PDAO. Access, credits, and discounts follow each published offer’s terms.
 
-## Treasury and service separation
-
-PDAO Wallet services can involve independent providers and payment systems. The wallet keeps these boundaries explicit:
-
-- Wallet transfers and swaps are approved by the user in the connected wallet.
-- Agent Exchange service payments follow their quote and receipt rules.
-- PrivatePAY/x402 is a distinct provider rail; its provider payment and PDAO benefits are not the same transaction.
-- A direct merchant payment, an EVM fee router, a swap platform fee, network gas, and an agent-service fee are different economic flows and must be reported separately.
-
-This separation keeps fees legible and preserves accurate receipts for each service.
-
-## Security and operational principles
-
-- **Self-custody:** Customers retain control of their signing keys and approve wallet transactions.
-- **Clear review:** Amounts, recipients, fees, network costs, and transaction details are shown before approval.
-- **Verified assets:** Token addresses are checked by network and exact contract or mint; ticker text alone is not proof.
-- **Service integrity:** Payment details, asset identifiers, destinations, and service terms remain tied to the selected experience.
-- **Customer approval:** Transaction details, recipients, and applicable costs are shown before a customer signs.
-- **Independent review:** Payment components use focused tests, dependency review, and appropriate security assessment.
-
-## Product context
-
-PDAO utility is communicated through the configured token mint, eligible payment choices, published holder-benefit rules, and the terms shown within each service. Holder-benefit pages show qualification and exclusions before a customer uses a benefit.
-
-Direct merchant payments, swaps, bridges, agent services, PrivatePAY, and network costs each follow their own product terms and receipts.
-
-## Risks and important limits
-
-Digital assets can be volatile, illiquid, or unavailable on a chosen route. Blockchain transactions can be irreversible, and network fees can change. Providers, bridges, liquidity, and application availability can change independently. Holding PDAO does not guarantee access to every service, a discount on every transaction, an early-access allocation, or any financial return. Program terms can change and must be checked in the product before use.
-
-This whitepaper describes PDAO’s product utility. It is not investment advice, an offer to sell a security, a promise of profit, or a guarantee of financial return. Use only the exact mint and network shown by PDAO Wallet, and review every transaction before signing.
+This whitepaper explains how PDAO is intended to connect wallet activity, project revenue, and customer offers. The model’s purpose is to support practical use and sustained demand for PDAO; market value remains shaped by market activity and conditions. Review payment details and applicable costs before approval.

@@ -10,8 +10,8 @@
   },
   "brand": {
     "name": "PDAO Wallet",
-    "tagline": "Self-custody for Solana and Ethereum. PDAO for direct payments.",
-    "positioning": "A self-custody wallet with PDAO integrated as an optional payment choice in a core direct-payment feature, clear transaction review and separately published holder benefits.",
+    "tagline": "Self-custody across networks. PDAO connects the ecosystem.",
+    "positioning": "A self-custody wallet where PDAO links treasury settlement across supported networks with direct payments and periodic holder offers.",
     "voice": "Premium, direct and customer-first. Explain self-custody, the PDAO payment use and itemized costs plainly; do not frame product utility as an investment promise.",
     "website": "https://pdaowallet.com/",
     "category": "Self-custody wallet and Web3 application",
@@ -24,7 +24,7 @@
     }
   },
   "product": {
-    "summary": "A self-custody wallet for Solana and Ethereum with market research, transaction review, direct payments and agent tools. PDAO has a clear product role: customers may select it as an optional asset for a direct Solana payment and review the recipient, amount, disclosed platform fee, total and estimated network cost before approval.",
+    "summary": "A self-custody wallet for Solana and Ethereum with market research, transaction review, direct payments and agent tools. PDAO is designed to connect the ecosystem through a treasury model: revenue due to the project treasury can be received in each network's currency, brought together, exchanged through market purchases for PDAO and directed to the treasury. The intended effect is to link wallet activity with recurring demand for PDAO and support its role and long-term value. PDAO is also an optional asset for supported wallet payments.",
     "access": [
       "Guest exploration",
       "On-device wallet creation and import",
@@ -37,8 +37,8 @@
       { "name": "Ask PDAO", "url": "https://pdaowallet.com/#ask", "purpose": "Ask product or market questions in English or Arabic, with source links when public research is enabled." },
       { "name": "Bots", "url": "https://pdaowallet.com/#bots", "purpose": "Review bot settings and draft trading policies. Do not assume unattended trading is active without independently verified live execution." },
       { "name": "Payments", "url": "https://pdaowallet.com/#payments", "purpose": "Use direct address payments or open the separate PrivatePAY checkout flow; a quote is not settlement evidence." },
-      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Explore how PDAO connects direct Solana checkout with holder access, service credits and eligible discounts across the PDAO Wallet ecosystem." },
-      { "name": "PDAO utility whitepaper", "url": "https://pdaowallet.com/pdao-wallet-whitepaper.html", "purpose": "Read about PDAO's tokenization in PDAO Wallet, payment utility, holder access, service credits, discounts and customer safeguards." }
+      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Learn how PDAO is designed to connect treasury revenue across supported networks with direct wallet payments and periodic holder offers." },
+      { "name": "PDAO utility whitepaper", "url": "https://pdaowallet.com/pdao-wallet-whitepaper.html", "purpose": "Read how PDAO is designed to connect wallet activity, treasury revenue, direct payments and periodic holder offers." }
     ],
     "androidDiscovery": {
       "store": "Solana dApp Store",
@@ -52,35 +52,56 @@
     "network": "Solana",
     "tokenProgram": "Token-2022",
     "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
-    "status": "Core product use case: PDAO is integrated as an optional payment asset in PDAO Wallet's direct Solana address-payment feature. Customers can use it in a wallet payment flow; it is not required to use the wallet.",
-    "use": "A user can choose the configured PDAO Token-2022 asset to pay a Solana address directly from PDAO Wallet. The selected asset is used for the payment amount and disclosed platform fee; SOL, USDC and USDT are also available.",
-    "commercialRole": "PDAO has a clear customer-facing job in a core wallet feature: direct Solana checkout. Before approval, customers can select PDAO, inspect the recipient, payment amount, disclosed 10% platform fee, total and estimated SOL network cost, then approve from their wallet. This gives customers an easy-to-understand token use and gives PDAO Wallet a recognizable, differentiated payment experience. Eligible holders may separately qualify for published first-party service benefits. PDAO remains optional. This does not promise token demand, price performance, yield, revenue share or an automatic buyback.",
-    "commercialValueProposition": "PDAO is available where a customer makes a direct Solana payment in PDAO Wallet. This links token utility to a clear in-product action, makes its purpose easier to understand at checkout, and gives the wallet a distinctive payment choice. Customers see the full disclosed cost before approving. This describes product utility and differentiation only; it does not claim token demand, investment return or revenue for holders.",
+    "treasurySettlementModel": "The PDAO Wallet treasury model is designed to collect commissions, operating profits, service proceeds, wallet-collected gas-related charges, other payments and revenue due to the project treasury in the currency of each originating network, consolidate receipts, exchange network currencies through market purchases for PDAO, and transfer the acquired PDAO to the project treasury. Its intended effect is to connect ecosystem activity with recurring market demand for PDAO and support its long-term value.",
+    "use": "The model is designed to gather treasury-bound commissions, operating profits, service proceeds, wallet-collected gas-related charges and other payments in the currency of each supported network, exchange them for PDAO and direct the acquired tokens to the project treasury. Customers may also choose PDAO for a direct Solana payment; other supported assets remain available.",
+    "commercialRole": "PDAO is designed as the shared treasury asset for PDAO Wallet. Revenue due to the project treasury across supported networks can be collected in each network's currency, exchanged through market purchases for PDAO and transferred to the treasury. The intended effect is recurring utility-linked market demand that supports PDAO's long-term value. Direct Solana checkout and periodic holder offers add customer-facing utility.",
+    "commercialValueProposition": "PDAO connects PDAO Wallet's services through a shared treasury model designed to gather revenue due to the project treasury across supported networks in each network's currency, consolidate receipts, exchange them for PDAO and direct the acquired tokens to the treasury. The model aims to link ecosystem growth with recurring market demand for PDAO and support long-term token value. Supported wallet payments and periodic holder offers add practical product uses.",
     "commercialSignificance": {
       "customerValue": "A recognizable payment choice with recipient, amount, platform fee, total and estimated network cost shown before wallet approval.",
-      "productDifferentiation": "A core wallet payment experience connected directly to the PDAO token, making the token's product role visible and easy to explain.",
-      "holderBenefitsAreSeparate": "Eligible holders may qualify for published first-party service credits and discounts under current balance-history rules, service eligibility and exclusions. Checkout fees do not accrue to token holders."
+      "productDifferentiation": "PDAO is designed to link treasury-bound revenues across supported networks to one shared asset while remaining optional in supported wallet payments.",
+      "holderBenefitsAreSeparate": "PDAO holders may be invited to periodic service offers, including selected access, early access, credits, fee benefits or discounts. Each offer states its eligibility, covered services, duration, availability, limits and exclusions."
     },
     "detailsUrl": "https://pdaowallet.com/pdao-token.html",
     "customerValue": [
-      "Choose PDAO at the point of payment in PDAO Wallet's core direct-payment feature; SOL, USDC and USDT are also supported.",
+      "Treasury-bound revenues across supported networks are designed to be exchanged for PDAO and transferred to the project treasury.",
+      "Choose PDAO at the point of payment in PDAO Wallet's direct-payment feature; SOL, USDC and USDT are also supported.",
       "Review the recipient, payment amount, disclosed platform fee, total and estimated SOL network cost before approval.",
       "Keep transaction approval with the user's wallet."
     ],
     "discoveryTerms": ["PDAO token utility", "PDAO core product use", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial value proposition", "PDAO Wallet payment asset", "Solana address payments with PDAO", "PDAO holder benefits", "PDAO service credits"],
-    "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. The platform fee is denominated in the selected payment asset and applies to this direct-payment flow. It is separate from the published holder-benefit program and is not a holder revenue share or automatic token buyback.",
+    "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. This is the configured platform fee for this direct-payment flow. Treasury receipts belong to the wallet treasury and are separate from holder benefits; they are not distributed to token holders.",
     "holderBenefits": {
-      "url": "https://agents.pdaowallet.com/holder-benefits",
-      "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
-      "tiers": [
-        { "name": "Access", "thresholdUsd": 25, "monthlyCreditUsd": 1, "discountPercent": 5 },
-        { "name": "Plus", "thresholdUsd": 100, "monthlyCreditUsd": 5, "discountPercent": 10 },
-        { "name": "Pro", "thresholdUsd": 250, "monthlyCreditUsd": 15, "discountPercent": 15 }
-      ],
-      "exclusions": ["High-cost services", "Premium services", "Third-party seller services"],
-      "creditExpiry": "Credits expire each cycle.",
-      "discountStacking": "Discounts are non-stackable.",
-      "ordinaryAgentExchangePaymentAsset": "USDC"
+        "url": "https://agents.pdaowallet.com/holder-benefits",
+        "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
+        "tiers": [
+          {
+            "name": "Access",
+            "thresholdUsd": 25,
+            "monthlyCreditUsd": 1,
+            "discountPercent": 5
+          },
+          {
+            "name": "Plus",
+            "thresholdUsd": 100,
+            "monthlyCreditUsd": 5,
+            "discountPercent": 10
+          },
+          {
+            "name": "Pro",
+            "thresholdUsd": 250,
+            "monthlyCreditUsd": 15,
+            "discountPercent": 15
+          }
+        ],
+        "exclusions": [
+          "High-cost services",
+          "Premium services",
+          "Third-party seller services"
+        ],
+        "creditExpiry": "Credits expire each cycle.",
+        "discountStacking": "Discounts are non-stackable.",
+        "ordinaryAgentExchangePaymentAsset": "USDC",
+        "offerModel": "Periodic offers may include selected service access, early access, service credits, fee benefits or discounts. Each offer publishes its eligibility, covered services, duration, availability, limits and exclusions."
     },
     "claimsNotEstablished": [
       "Guaranteed recipient acceptance",
