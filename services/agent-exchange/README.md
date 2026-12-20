@@ -50,7 +50,7 @@ quote-first job and x402 surfaces covered by the integration tests in `test/`.
 
 The public MCP endpoint is a remote Streamable HTTP MCP server:
 
-`https://agent.pdaowallet.com/mcp`
+`https://agents.pdaowallet.com/mcp`
 
 It supports the standard `initialize`, `ping`, notification, `tools/list`, and
 `tools/call` lifecycle. Tool annotations identify read-only tools separately
@@ -108,7 +108,7 @@ OpenClaw configuration example:
   mcp: {
     servers: {
       privatedao: {
-        url: "https://agent.pdaowallet.com/mcp",
+        url: "https://agents.pdaowallet.com/mcp",
         transport: "streamable-http",
         toolFilter: {
           include: ["pdao_services", "verify_basic", "job_status", "get_receipt", "search_agents", "agent_match", "network_stats"]

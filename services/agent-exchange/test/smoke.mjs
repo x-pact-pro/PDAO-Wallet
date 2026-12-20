@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { handler, resetForTests } from "../src/handler.mjs";
+import { getConfig } from "../src/config.mjs";
 import { withSolanaRpcFixture } from "./solana-rpc-fixture.mjs";
 
 process.env.NODE_ENV = "test";
 resetForTests();
+assert.equal(getConfig({}).domain, "agents.pdaowallet.com");
 
 async function request(path, method = "GET", body) {
   return handler({
@@ -41,8 +43,22 @@ for (const path of ["/.well-known/agent-card.json", "/.well-known/mcp.json", "/o
 }
 
 const mcpDiscovery = JSON.parse((await request("/.well-known/mcp.json")).body);
-assert.equal(mcpDiscovery.url, "https://agent.pdaowallet.com/mcp");
+assert.equal(mcpDiscovery.url, "https://agents.pdaowallet.com/mcp");
 assert.equal(mcpDiscovery.transport, "streamable-http");
+const mcpPage = await request("/mcp");
+assert.match(mcpPage.body, /https:\/\/agents\.pdaowallet\.com\/mcp/);
+assert.doesNotMatch(mcpPage.body, /https:\/\/agent\.pdaowallet\.com\/mcp/);
+const privatePayPage = await request("/services/privatepay-x402");
+assert.match(privatePayPage.body, /https:\/\/agents\.pdaowallet\.com\/api\/privatepay\/x402/);
+assert.match(privatePayPage.body, /https:\/\/agents\.pdaowallet\.com\/services\/privatepay-x402/);
+assert.doesNotMatch(privatePayPage.body, /https:\/\/agent\.pdaowallet\.com\//);
+const homePage = await request("/");
+assert.doesNotMatch(homePage.body, /Limited-time PDAO Holder Promotion|Promotion window ended|Ends <time datetime="2026-11/);
+const holderPage = await request("/holder-benefits");
+assert.doesNotMatch(holderPage.body, /30-Day PDAO Holder Promotion|19 Nov 2026|2026-11-20T00:00:00\.000Z/);
+assert.match(holderPage.body, /Separate Holder Rewards/);
+const marketplacePage = await request("/marketplace");
+assert.doesNotMatch(marketplacePage.body, /PDAO eligible|through 19 Nov 2026/);
 
 const free = await request("/api/jobs", "POST", {
   service_id: "verify.basic",

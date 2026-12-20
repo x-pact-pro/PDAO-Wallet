@@ -14,7 +14,7 @@ import {
 import { sprSigningBytes } from './spr-bot-wire.mjs'
 import { readLatestLocalTradeExecution } from './delegatedTradeExecutor'
 
-const route = 'https://agent.pdaowallet.com/api/bot-trades'
+const route = 'https://agents.pdaowallet.com/api/bot-trades'
 const key = (n: number) => new Uint8Array(32).fill(n)
 const ownerKey = key(23), agentKey = key(24), sourceKey = key(25)
 const address = (privateKey: Uint8Array) => bs58.encode(ed25519.getPublicKey(privateKey))

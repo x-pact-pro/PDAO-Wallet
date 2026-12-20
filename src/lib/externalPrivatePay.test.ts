@@ -10,7 +10,7 @@ import { readExchangeCreate, readExchangePurchases } from './exchangePurchase'
 import { PRIVATEPAY_NETWORK, PRIVATEPAY_USDC, PRIVATEPAY_VALIDATOR } from './privatepay'
 import { loadPrivatePayJobs } from './exchangeJobPrivatePay'
 
-const magic = 'https://payments.magicblock.app', exchange = 'https://agent.pdaowallet.com'
+const magic = 'https://payments.magicblock.app', exchange = 'https://agents.pdaowallet.com'
 const signal = new AbortController().signal
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const response = (value: unknown, status = 200) => Response.json(value, { status })

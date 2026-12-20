@@ -16,7 +16,7 @@ from nacl.signing import VerifyKey
 from playwright.sync_api import expect, sync_playwright
 
 
-exchange = 'https://agent.pdaowallet.com'
+exchange = 'https://agents.pdaowallet.com'
 legacy_exchange = 'https://agents.privatedao.org'
 service_link = '#payments?rail=privatepay&service=privatepay.x402'
 resource = legacy_exchange + '/services/privatepay-x402'

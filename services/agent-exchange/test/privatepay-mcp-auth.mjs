@@ -80,7 +80,7 @@ test("dedicated PrivatePAY MCP forbids general tools and refuses unsigned privat
 test("dedicated PrivatePAY MCP publishes machine-readable onboarding instructions", async () => {
   const metadata = await request("/mcp/privatepay", "GET");
   assert.equal(metadata.status, 200);
-  assert.equal(metadata.body.endpoint, "https://agent.pdaowallet.com/mcp/privatepay");
+  assert.equal(metadata.body.endpoint, "https://agents.pdaowallet.com/mcp/privatepay");
   assert.match(metadata.body.authentication, /wallet-signed/);
   assert.match(metadata.body.payment_authorization, /separate signed wallet transaction/);
 });

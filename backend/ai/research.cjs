@@ -4,7 +4,7 @@ const PROJECT = [
   { title: 'PrivateDAO', url: 'https://privatedao.org', tags: /ecosystem|wallet|marketing|privatepay|محفظ|تسويق/i },
   { title: 'About PrivateDAO', url: 'https://privatedao.org/about', tags: /founder|fahd|kotb|about|team|مؤسس|فهد|قطب/i },
   { title: 'The Coordination Thesis', url: 'https://privatedao.org/thesis', tags: /thesis|coordination|kernel|proof|أطروح|تنسيق|كيرنل/i },
-  { title: 'PDAO Agent Exchange', url: 'https://agent.pdaowallet.com', tags: /agent|exchange|kernel|وكيل|وكلاء|كيرنل/i },
+  { title: 'PDAO Agent Exchange', url: 'https://agents.pdaowallet.com', tags: /agent|exchange|kernel|وكيل|وكلاء|كيرنل/i },
 ];
 const WALLET = 'https://pdaowallet.com';
 const HELIUS_PRIVACY = 'https://www.helius.dev/docs/privacy';
@@ -64,7 +64,7 @@ async function projectSource(source, topic, fetchImpl) {
     const byline = text(html, MAX_BYTES).match(/Founder and owner\s+.{2,70}?\s+Founder and Owner of the PrivateDAO project\./i);
     if (byline) blocks.unshift(byline[0]);
   }
-  if (source.url === 'https://agent.pdaowallet.com' && /kernel|كيرنل/i.test(topic)) {
+  if (source.url === 'https://agents.pdaowallet.com' && /kernel|كيرنل/i.test(topic)) {
     const kernel = text(html, MAX_BYTES).match(/Execution foundation\s+PrivateDAO Kernel\s+Policy-controlled routing\s+PrivateDAO runtime boundary/i);
     if (kernel) blocks.unshift(kernel[0]);
   }
