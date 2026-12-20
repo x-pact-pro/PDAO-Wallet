@@ -296,6 +296,29 @@ export function walletConnectSolanaReviewKey(input: {
   return bytesToHex(sha256(new TextEncoder().encode(serialized)))
 }
 
+/** Validate the current WalletKit stores against the approval shown to the user. */
+export function assertWalletConnectSolanaRequestActive(expectedReviewKey: string, account: string, state: {
+  session?: { expiry: number; namespaces: Record<string, { accounts: string[]; methods: string[] }> }
+  request?: { topic: string; id: string | number; params: { chainId: string; request: { method: string; params: unknown; expiryTimestamp?: number } } }
+}, nowSeconds = Date.now() / 1000): void {
+  const { session, request } = state
+  if (!session || !Number.isFinite(session.expiry) || session.expiry <= nowSeconds || !request) {
+    throw new Error('This app request or connection has ended. Request it again before approving.')
+  }
+  const { chainId: chain, request: call } = request.params
+  if (call.expiryTimestamp !== undefined && (!Number.isFinite(call.expiryTimestamp) || call.expiryTimestamp <= nowSeconds)) {
+    throw new Error('This Solana app request has expired.')
+  }
+  const namespace = session.namespaces[chain] ?? session.namespaces.solana
+  if (!chain.startsWith('solana:') || !namespace?.accounts.includes(`${chain}:${account}`) || !namespace.methods.includes(call.method)) {
+    throw new Error('This app is no longer approved for this Solana account and method.')
+  }
+  const current = walletConnectSolanaReviewKey({ topic: request.topic, requestId: request.id, chain, method: call.method, account, params: call.params })
+  if (current !== expectedReviewKey) {
+    throw new Error('The Solana app request changed. Review its current details before approving.')
+  }
+}
+
 /** A per-wallet cross-tab lock name that does not expose the local wallet identifier. */
 export function walletConnectSolanaLockName(walletScope: string): string {
   if (typeof walletScope !== 'string' || walletScope.length < 1 || walletScope.length > 256) {

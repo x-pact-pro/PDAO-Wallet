@@ -2,11 +2,46 @@ import { describe, expect, it } from 'vitest'
 import bs58 from 'bs58'
 import { Keypair, SystemProgram, Transaction, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import {
-  findWalletConnectSolanaJournal, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendOptions,
+  assertWalletConnectSolanaRequestActive, findWalletConnectSolanaJournal, parseWalletConnectSolanaMessage, parseWalletConnectSolanaSendOptions,
   parseWalletConnectSolanaSendRequest, parseWalletConnectSolanaTransaction, previewWalletConnectSolanaMessage,
   retireWalletConnectSolanaSession, submitWalletConnectSolanaTransaction, verifyWalletConnectSolanaSignedTransaction,
   walletConnectSolanaLockName, walletConnectSolanaReviewKey, walletConnectSolanaTransactionSignature,
 } from './walletConnectSolana'
+
+describe('WalletConnect Solana live approval binding', () => {
+  const account = SystemProgram.programId.toBase58()
+  const chain = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  function fixture() {
+    const request = { topic: 'reviewed-topic', id: 7, params: { chainId: chain,
+      request: { method: 'solana_signTransaction', params: { transaction: 'reviewed-wire', pubkey: account }, expiryTimestamp: 2000 } } }
+    const session = { expiry: 2000, namespaces: { solana: { accounts: [`${chain}:${account}`], methods: ['solana_signTransaction'] } } }
+    const key = walletConnectSolanaReviewKey({ topic: request.topic, requestId: request.id, chain,
+      method: request.params.request.method, account, params: request.params.request.params })
+    return { key, state: { session, request } as Parameters<typeof assertWalletConnectSolanaRequestActive>[2] }
+  }
+
+  it('accepts the current request in generic and chain-qualified namespaces', () => {
+    const { key, state } = fixture()
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).not.toThrow()
+    state.session!.namespaces = { [chain]: state.session!.namespaces.solana }
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).not.toThrow()
+  })
+
+  it.each(['deleted session', 'expired session', 'deleted request', 'expired request', 'removed account', 'removed method', 'changed transaction', 'changed chain', 'changed id', 'changed topic'])('rejects %s at the signing boundary', kind => {
+    const { key, state } = fixture()
+    if (kind === 'deleted session') state.session = undefined
+    if (kind === 'expired session') state.session!.expiry = 999
+    if (kind === 'deleted request') state.request = undefined
+    if (kind === 'expired request') state.request!.params.request.expiryTimestamp = 999
+    if (kind === 'removed account') state.session!.namespaces.solana.accounts = []
+    if (kind === 'removed method') state.session!.namespaces.solana.methods = []
+    if (kind === 'changed transaction') state.request!.params.request.params = { transaction: 'replacement-wire', pubkey: account }
+    if (kind === 'changed chain') state.request!.params.chainId = 'solana:devnet'
+    if (kind === 'changed id') state.request!.id = 8
+    if (kind === 'changed topic') state.request!.topic = 'different-topic'
+    expect(() => assertWalletConnectSolanaRequestActive(key, account, state, 1000)).toThrow()
+  })
+})
 
 function memoryStorage() {
   const values = new Map<string, string>()
