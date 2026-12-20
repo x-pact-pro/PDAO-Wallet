@@ -42,6 +42,26 @@ export type WalletConnectEvmReview = Readonly<{
   transaction: TransactionRequest
   estimatedFee: bigint
   maximumDebit: bigint
+  erc20Transfer?: Erc20TransferReview
+  erc20Approval?: Erc20ApprovalReview
+  tokenKind?: 'erc20' | 'erc721' | 'unknown'
+}>
+
+type Erc20TransferReview = Readonly<{
+  method: 'transfer' | 'transferFrom'
+  sender?: string
+  recipient: string
+  token: string
+  amountBaseUnits: string
+  decimals?: number
+}>
+
+type Erc20ApprovalReview = Readonly<{
+  token: string
+  spender: string
+  amountBaseUnits: string
+  decimals?: number
+  unlimited: boolean
 }>
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -108,6 +128,119 @@ function parseAccessList(value: unknown): NonNullable<TransactionRequest['access
 
 function quantityHex(value: bigint) { return `0x${value.toString(16)}` }
 
+// These are owned, normalized data objects; freezing must not freeze caller state.
+function freezeReview(review: WalletConnectEvmReview): WalletConnectEvmReview {
+  const list = review.transaction.accessList
+  if (Array.isArray(list)) {
+    for (const entry of list) {
+      if (!Array.isArray(entry)) Object.freeze(entry.storageKeys)
+      Object.freeze(entry)
+    }
+    Object.freeze(list)
+  }
+  Object.freeze(review.transaction)
+  Object.freeze(review.fee)
+  if (review.erc20Transfer) Object.freeze(review.erc20Transfer)
+  if (review.erc20Approval) Object.freeze(review.erc20Approval)
+  return Object.freeze(review)
+}
+
+/** Match the approval to the current app request, account, and session network. */
+export function walletConnectEvmReviewMatchesRequest(
+  review: WalletConnectEvmReview,
+  network: EvmNetwork,
+  request: WalletConnectEvmRequest,
+): boolean {
+  return review.network === network && review.requestDigest === requestDigest(network, request)
+}
+
+/** Re-read WalletKit's live stores at the signing and broadcast boundaries. */
+export function assertWalletConnectEvmRequestActive(review: WalletConnectEvmReview, state: {
+  session?: { expiry: number; namespaces: Record<string, { chains?: string[]; accounts: string[]; methods: string[] }> }
+  request?: { params: { chainId: string; request: { method: string; params: unknown; expiryTimestamp?: number } } }
+}, nowSeconds = Date.now() / 1000): void {
+  const { session, request } = state
+  if (!session || !Number.isFinite(session.expiry) || session.expiry <= nowSeconds || !request) {
+    throw new Error('This app request or connection has ended. Request it again before approving.')
+  }
+  const expiry = request.params.request.expiryTimestamp
+  if (expiry !== undefined && (!Number.isFinite(expiry) || expiry <= nowSeconds)) {
+    throw new Error('This app transaction request has expired.')
+  }
+  const chain = request.params.chainId
+  const namespace = session.namespaces[chain] ?? session.namespaces.eip155
+  if (!namespace?.methods.includes('eth_sendTransaction') ||
+      !namespace.accounts.some(account => account.toLowerCase() === `${chain}:${review.from}`.toLowerCase())) {
+    throw new Error('This app is no longer approved for this account and transaction method.')
+  }
+  const current = parseWalletConnectEvmRequest(request.params.request, review.from, chain)
+  if (!walletConnectEvmReviewMatchesRequest(review, walletConnectNetwork(chain), current)) {
+    throw new Error('The app request changed. Review the current transaction before approving.')
+  }
+}
+
+function decodeErc20Transfer(data: string, token: string): Erc20TransferReview | undefined {
+  const selector = data.slice(0, 10).toLowerCase()
+  const expectedLength = selector === '0xa9059cbb' ? 138 : selector === '0x23b872dd' ? 202 : 0
+  if (!expectedLength || data.length !== expectedLength) return
+  const addressWord = (start: number) => {
+    const word = data.slice(start, start + 64)
+    if (word.length !== 64 || !/^0{24}[0-9a-f]{40}$/i.test(word)) throw new Error('Invalid ERC-20 address word.')
+    return getAddress(`0x${word.slice(24)}`)
+  }
+  try {
+    if (selector === '0xa9059cbb') {
+      const recipient = addressWord(10)
+      return { method: 'transfer', recipient, token, amountBaseUnits: BigInt(`0x${data.slice(74, 138)}`).toString() }
+    }
+    const sender = addressWord(10)
+    const recipient = addressWord(74)
+    return { method: 'transferFrom', sender, recipient, token, amountBaseUnits: BigInt(`0x${data.slice(138, 202)}`).toString() }
+  } catch {
+    return
+  }
+}
+
+function decodeErc20Approval(data: string, token: string): Erc20ApprovalReview | undefined {
+  if (data.slice(0, 10).toLowerCase() !== '0x095ea7b3' || data.length !== 138) return
+  const word = data.slice(10, 74)
+  if (!/^0{24}[0-9a-f]{40}$/i.test(word)) return
+  try {
+    const spender = getAddress(`0x${word.slice(24)}`)
+    const amount = BigInt(`0x${data.slice(74, 138)}`)
+    return { token, spender, amountBaseUnits: amount.toString(), unlimited: amount === maxUint256 }
+  } catch {
+    return
+  }
+}
+
+async function readErc20Decimals(rpc: NativeRpc, network: EvmNetwork, token: string): Promise<number | undefined> {
+  try {
+    const result = await rpc.read('evm', 'eth_call', [{ to: token, data: '0x313ce567' }, 'latest'], value => value, false, false, network)
+    if (typeof result !== 'string' || !/^0x[0-9a-f]{64}$/i.test(result)) return
+    const decimals = BigInt(result)
+    // ERC-20 decimals is uint8. Unsupported metadata keeps the raw amount visible.
+    return decimals <= 255n ? Number(decimals) : undefined
+  } catch {
+    // decimals() is optional in ERC-20; retain the exact base-unit amount and
+    // make the missing display metadata explicit in the approval screen.
+    return
+  }
+}
+
+async function reportsErc721(rpc: NativeRpc, network: EvmNetwork, token: string): Promise<boolean | undefined> {
+  try {
+    // ERC-165 detection must reject contracts whose fallback returns true for
+    // every interface. ERC-721 shares approve/transferFrom selectors with ERC-20.
+    const results = await Promise.all(['01ffc9a7', 'ffffffff', '80ac58cd'].map(id =>
+      rpc.read('evm', 'eth_call', [{ to: token, data: `0x01ffc9a7${id}${'0'.repeat(56)}`, gas: '0x7530' }, 'latest'], value => value, false, false, network)))
+    const yes = `0x${'0'.repeat(63)}1`, no = `0x${'0'.repeat(64)}`
+    if (results.some(value => value !== yes && value !== no) || results[1] !== no) return undefined
+    if (results[0] === yes) return results[2] === yes
+    return results[2] === no ? false : undefined
+  } catch { return undefined }
+}
+
 export function walletConnectNetwork(chain: string): EvmNetwork {
   const found = (Object.entries(chainReferences) as [EvmNetwork, string][]).find(([, reference]) => reference === chain)
   if (!found) throw new Error('This wallet cannot respond on the app’s requested network.')
@@ -165,6 +298,8 @@ export async function prepareWalletConnectEvmReview(
   network: EvmNetwork,
   request: WalletConnectEvmRequest,
 ): Promise<WalletConnectEvmReview> {
+  // Detach nested access-list data as well as scalar fields before the first RPC.
+  request = { ...request, ...(request.accessList ? { accessList: parseAccessList(request.accessList) } : {}) }
   const chainId = chainIds[network]
   const base = {
     from: request.from,
@@ -210,8 +345,8 @@ export async function prepareWalletConnectEvmReview(
   const maximumDebit = request.value + estimatedFee
   if (maximumDebit > maxUint256) throw new Error('The app requested a value and network fee above the transaction limit.')
   if (balance < maximumDebit) throw new Error('The wallet balance does not cover the transaction value and maximum network fee.')
-  return { network, requestDigest: requestDigest(network, request), chainId, from: request.from, ...(request.to && { to: request.to }), value: request.value,
-    data: request.data, nonce: nonceValue, gasLimit, fee, transaction, estimatedFee, maximumDebit }
+  return freezeReview({ network, requestDigest: requestDigest(network, request), chainId, from: request.from, ...(request.to && { to: request.to }), value: request.value,
+    data: request.data, nonce: nonceValue, gasLimit, fee, transaction, estimatedFee, maximumDebit })
 }
 
 export function verifyWalletConnectEvmSignature(review: WalletConnectEvmReview, wire: string): string {
@@ -235,17 +370,59 @@ export function verifyWalletConnectEvmSignature(review: WalletConnectEvmReview, 
 
 export function walletConnectTransactionSummary(review: WalletConnectEvmReview) {
   const nativeSymbol = review.network === 'arc' ? 'USDC' : 'ETH'
+  // Arc's native USDC JSON-RPC value and gas units use 18 decimals too.
+  const nativeDecimals = 18
+  const selector = review.data.length >= 10 ? review.data.slice(0, 10).toLowerCase() : '0x'
+  const approval = review.erc20Approval ?? (review.to ? decodeErc20Approval(review.data, review.to) : undefined)
+  const permit2Action = review.to?.toLowerCase() === '0x000000000022d473030f116ddee9f6b43ac78ba3' && review.data !== '0x'
+  const erc20Transfer = review.erc20Transfer ?? (review.to ? decodeErc20Transfer(review.data, review.to) : undefined)
   return {
     nativeSymbol,
-    nativeValue: formatUnits(review.value, 18),
-    maximumNetworkFee: formatUnits(review.estimatedFee, 18),
-    maximumDebit: formatUnits(review.maximumDebit, 18),
+    nativeValue: formatUnits(review.value, nativeDecimals),
+    maximumNetworkFee: formatUnits(review.estimatedFee, nativeDecimals),
+    maximumDebit: formatUnits(review.maximumDebit, nativeDecimals),
     gasLimit: review.gasLimit.toString(),
     maxFeePerGasGwei: formatUnits(maxEvmFeePerGas(review.fee), 9),
     dataBytes: (review.data.length - 2) / 2,
-    selector: review.data.length >= 10 ? review.data.slice(0, 10) : '0x',
+    selector,
+    ...(approval ? { approval: { ...approval, amount: approval.amountBaseUnits } } : {}),
+    ...(erc20Transfer ? { erc20Transfer } : {}),
+    tokenKind: review.tokenKind ?? 'unknown',
+    permit2Action,
     accessListEntries: Array.isArray(review.transaction.accessList) ? review.transaction.accessList.length : 0,
   }
+}
+
+/** Format the complete ERC-20 uint8 decimals range without floating-point math. */
+export function walletConnectTokenAmount(amountBaseUnits: string, decimals?: number): string {
+  if (decimals === undefined || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+    return `${amountBaseUnits} raw token units (decimals unavailable)`
+  }
+  const digits = BigInt(amountBaseUnits).toString().padStart(decimals + 1, '0')
+  if (decimals === 0) return `${digits} token units`
+  const whole = digits.slice(0, -decimals)
+  const fraction = digits.slice(-decimals).replace(/0+$/, '')
+  return `${whole}${fraction ? `.${fraction}` : ''} token units`
+}
+
+/** Attach token decimals to the exact ERC-20 transfer encoded in the reviewed calldata. */
+export async function enrichWalletConnectEvmReview(rpc: NativeRpc, review: WalletConnectEvmReview): Promise<WalletConnectEvmReview> {
+  if (!review.to) return review
+  const transfer = decodeErc20Transfer(review.data, review.to)
+  const approval = decodeErc20Approval(review.data, review.to)
+  if (!transfer && !approval) return review
+  const ambiguousSelector = Boolean(approval || transfer?.method === 'transferFrom')
+  const [nft, tokenDecimals] = await Promise.all([
+    ambiguousSelector ? reportsErc721(rpc, review.network, review.to) : false,
+    readErc20Decimals(rpc, review.network, review.to),
+  ])
+  const decimals = nft ? undefined : tokenDecimals
+  return freezeReview({
+    ...review,
+    tokenKind: nft === true ? 'erc721' : !ambiguousSelector || (nft === false && decimals !== undefined) ? 'erc20' : 'unknown',
+    ...(transfer ? { erc20Transfer: { ...transfer, ...(decimals !== undefined ? { decimals } : {}) } } : {}),
+    ...(approval ? { erc20Approval: { ...approval, ...(decimals !== undefined ? { decimals } : {}) } } : {}),
+  })
 }
 
 /** Recheck mutable chain state immediately before local signing so a stale nonce cannot replace another transaction. */
@@ -516,7 +693,9 @@ export async function submitWalletConnectEvmTransaction(options: {
   requestId: string | number
   storage: WalletConnectTxJournalStorage
   passphrase?: string
+  assertRequestLive: () => void
 }): Promise<{ transactionHash: string; status: 'accepted' | 'unknown'; reused: boolean }> {
+  options.assertRequestLive()
   const walletScope = options.wallet.id
   if (isWalletConnectSessionTopicRetired(options.storage, options.topic, walletScope)) {
     throw new Error('This app connection has ended. Reconnect the app before approving another request.')
@@ -528,7 +707,9 @@ export async function submitWalletConnectEvmTransaction(options: {
     reused: true,
   }
   await assertWalletConnectReviewCurrent(options.rpc, options.review)
+  options.assertRequestLive()
   const wire = await signNativeEvmTransaction(options.wallet, options.passphrase, options.review.transaction)
+  options.assertRequestLive()
   if (isWalletConnectSessionTopicRetired(options.storage, options.topic, walletScope)) {
     throw new Error('This app connection has ended. Reconnect the app before approving another request.')
   }
