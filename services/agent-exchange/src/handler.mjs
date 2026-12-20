@@ -3857,6 +3857,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     payment_network: "solana-mainnet-beta",
     payment_asset: service.asset,
     target_network: normalizeNetworkId(service.network),
+    ...(normalizedPaymentMode === "privatepay" ? { privatepay_payer: payingWallet } : {}),
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}),
     ...(requestedKey && normalizedPaymentMode === "direct" ? {
       direct_idempotency_version: 1,
@@ -3867,7 +3868,6 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
       privatepay_idempotency_version: 1,
       privatepay_idempotency_scope: idempotencyScope,
       privatepay_idempotency_fingerprint: idempotencyFingerprint,
-      privatepay_payer: payingWallet,
       privatepay_create_started_at: now(),
       privatepay_status: "preparing",
     } : {}),
@@ -4551,13 +4551,13 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     status: service.price && !holderAccess ? "awaiting_payment" : "running",
     payment_mode: normalizedPaymentMode,
     queue_class: holderBenefit?.priority_class || "standard",
+    ...(normalizedPaymentMode === "privatepay" ? { privatepay_payer: payingWallet } : {}),
     queue_priority: holderBenefit?.priority_weight || 0,
     created_at: now(),
     expires_at: new Date(Date.now() + 1800000).toISOString(),
     ...(key ? {
       privatepay_idempotency_version: 1,
       privatepay_idempotency_fingerprint: idempotencyFingerprint,
-      privatepay_payer: payingWallet,
       privatepay_create_started_at: now(),
       privatepay_status: "preparing",
     } : {}),
@@ -4617,14 +4617,14 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
           payer: payingWallet,
           amount_base_units: String(quote.amountAtomic),
           pdao_benefits: input.pdao_benefits === true || input.pdaoBenefits === true,
-          onCheckout: key ? async ({ localRequirements, checkout }) => {
+          onCheckout: async ({ localRequirements, checkout }) => {
             job.privatepay_request_id = localRequirements.request_id;
             job.privatepay_local_requirements = localRequirements.requirements;
             job.privatepay_pdao = localRequirements.pdao;
             if (checkout?.payment_id) job.privatepay_checkout_id = checkout.payment_id;
             job.privatepay_status = !checkout ? "creating_checkout" : checkout.status === "pending" ? "pending" : "creating_challenge";
             await storage.put("Jobs", job.id, job);
-          } : undefined,
+          },
         });
       } catch (error) {
         const providerStatus = Number(error?.provider_status);
@@ -4865,17 +4865,22 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     resource: paymentPayload?.resource,
     accepts: paymentPayload?.accepted ? [paymentPayload.accepted] : [],
   };
+  // Older unkeyed jobs stored the validated provider challenge instead of the
+  // additional local snapshot. Recover from server-held terms, never caller input.
+  const storedRequirements = job.privatepay_local_requirements || job.privatepay_requirements;
+  const storedPayer = job.privatepay_payer || job.privatepay_buyer_pricing?.payer
+    || job.privatepay_requirements?.accepts?.[0]?.extra?.payer;
   const checkoutMismatch = privatePayCheckoutMismatchFields(
     signedRequirements,
-    job.privatepay_local_requirements,
+    storedRequirements,
     job.privatepay_checkout_id,
-    job.privatepay_payer,
+    storedPayer,
   );
-  if ((payer && payer !== job.privatepay_payer) || checkoutMismatch.length) {
+  if (!storedPayer || !storedRequirements || (payer && payer !== storedPayer) || checkoutMismatch.length) {
     throw Object.assign(new Error("PrivatePAY signed terms do not match this job's stored payer and checkout"), {
       statusCode: 409,
       code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
-      diagnostic_fields: [...checkoutMismatch, ...(payer && payer !== job.privatepay_payer ? ["request_payer"] : [])],
+      diagnostic_fields: [...checkoutMismatch, ...(payer && payer !== storedPayer ? ["request_payer"] : [])],
     });
   }
   const pdaoFeeSignature = body.pdao_fee_signature || event.headers?.["X-PrivatePAY-PDAO-Fee-Signature"] || event.headers?.["x-privatepay-pdao-fee-signature"];

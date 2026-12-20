@@ -135,7 +135,8 @@ test("PrivatePAY preflight directs an undelegated payer to Shield before provide
   }
 });
 
-test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts public payment data", async () => {
+for (const checkoutMode of ["keyed", "unkeyed", "legacy-unkeyed"]) {
+test(`PrivatePAY ${checkoutMode} job verifies, settles, executes once, and redacts public payment data`, async (t) => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   let checkoutCreates = 0;
@@ -194,7 +195,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
       input: { network: "solana-mainnet-beta", mint: "So11111111111111111111111111111111111111112" },
       payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
     };
-    const createHeaders = { "Idempotency-Key": idempotencyKey };
+    const createHeaders = checkoutMode === "keyed" ? { "Idempotency-Key": idempotencyKey } : {};
     const created = await request("/api/jobs", "POST", createBody, createHeaders);
     assert.equal(created.statusCode, 402);
     assert.match(created.headers["PAYMENT-REQUIRED"], /^[A-Za-z0-9+/=_-]+$/);
@@ -219,23 +220,38 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
         + BigInt(challenge.quote.buyer_pricing.privatepay_fee_base_units),
       BigInt(challenge.quote.buyer_pricing.total_base_units),
     );
-    const replayCreate = await request("/api/jobs", "POST", createBody, createHeaders);
-    assert.equal(replayCreate.statusCode, 402);
-    const replayBody = JSON.parse(replayCreate.body);
-    assert.equal(replayBody.job_id, challenge.job_id);
-    assert.equal(replayBody.request_id, challenge.request_id);
-    assert.equal(replayBody.payment_id, challenge.payment_id);
-    assert.equal(replayBody.quote.quote_id, challenge.quote.quote_id);
-    assert.equal(replayBody.quote.buyer_pricing.pricing_digest, challenge.quote.buyer_pricing.pricing_digest);
-    assert.equal(checkoutCreates, 1);
-    const conflict = await request("/api/jobs", "POST", { ...createBody, input: { network: "solana-mainnet-beta", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } }, createHeaders);
-    assert.equal(conflict.statusCode, 409);
-    assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
-    assert.equal(checkoutCreates, 1);
+    if (checkoutMode === "keyed") {
+      const replayCreate = await request("/api/jobs", "POST", createBody, createHeaders);
+      assert.equal(replayCreate.statusCode, 402);
+      const replayBody = JSON.parse(replayCreate.body);
+      assert.equal(replayBody.job_id, challenge.job_id);
+      assert.equal(replayBody.request_id, challenge.request_id);
+      assert.equal(replayBody.payment_id, challenge.payment_id);
+      assert.equal(replayBody.quote.quote_id, challenge.quote.quote_id);
+      assert.equal(replayBody.quote.buyer_pricing.pricing_digest, challenge.quote.buyer_pricing.pricing_digest);
+      assert.equal(checkoutCreates, 1);
+      const conflict = await request("/api/jobs", "POST", { ...createBody, input: { network: "solana-mainnet-beta", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } }, createHeaders);
+      assert.equal(conflict.statusCode, 409);
+      assert.equal(JSON.parse(conflict.body).code, "JOB_CREATE_CONFLICT");
+      assert.equal(checkoutCreates, 1);
+    }
     assert.equal(checkoutRequest.payer, "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6");
     assert.equal(Object.hasOwn(challenge.payment_required.accepts[0].extra, "pdao_fee_base_units"), false);
     assert.equal(Object.hasOwn(challenge, "payment_intent"), false);
     const jobId = challenge.payment_required.resource.url.split("/api/jobs/")[1].split("/")[0];
+
+    if (checkoutMode === "legacy-unkeyed") {
+      const originalGet = MemoryStore.prototype.get;
+      t.mock.method(MemoryStore.prototype, "get", async function (collection, key) {
+        const value = await originalGet.call(this, collection, key);
+        if (collection === "Jobs" && key === jobId && value) {
+          delete value.privatepay_payer;
+          delete value.privatepay_local_requirements;
+          delete value.privatepay_buyer_pricing;
+        }
+        return value;
+      });
+    }
 
     const intent = await request(`/api/jobs/${jobId}/payment-intent`);
     assert.equal(intent.statusCode, 200);
@@ -253,6 +269,16 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
         transaction: "AQID",
       },
     });
+    const alteredSignature = encodePaymentSignatureHeader({
+      x402Version: 2,
+      resource: challenge.payment_required.resource,
+      accepted: { ...challenge.payment_required.accepts[0], amount: "1" },
+      payload: { paymentId: challenge.payment_id, transaction: "AQID" },
+    });
+    const alteredPayment = await request(`/api/jobs/${jobId}/privatepay`, "POST", undefined, { "PAYMENT-SIGNATURE": alteredSignature });
+    assert.equal(alteredPayment.statusCode, 409, alteredPayment.body);
+    assert.deepEqual(calls, [], "changed signed terms must not reach the facilitator in any checkout mode");
+
     const crossPayerReplay = await request(`/api/jobs/${jobId}/privatepay`, "POST", { payer: "11111111111111111111111111111111" }, { "PAYMENT-SIGNATURE": paymentSignature });
     assert.equal(crossPayerReplay.statusCode, 409, crossPayerReplay.body);
     assert.equal(JSON.parse(crossPayerReplay.body).code, "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH");
@@ -324,6 +350,7 @@ test("PrivatePAY job lifecycle verifies, settles, executes once, and redacts pub
     globalThis.fetch = originalFetch;
   }
 });
+}
 
 test("PrivatePAY jobs persist a pending checkout and fetch its challenge on retry", async () => {
   const originalFetch = globalThis.fetch;
