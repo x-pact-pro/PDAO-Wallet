@@ -1026,6 +1026,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <button className="pdao-entry-payment-cta" type="button" onClick={onExplorePayments}>Open direct Solana payment <ArrowRight size={14} aria-hidden="true" /></button>
           <p className="pdao-entry-holder-note">PDAO has a practical transactional role in the product, while remaining optional alongside SOL, USDC and USDT. Eligible holders may separately qualify for first-party service credits and discounts under the published balance-history rules and exclusions.</p>
           <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-token.html`}>How PDAO works in the wallet <ArrowUpRight size={13} aria-hidden="true" /></a>
+          <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-wallet-whitepaper.html`}>Read the PDAO utility whitepaper <ArrowUpRight size={13} aria-hidden="true" /></a>
           <a className="pdao-entry-utility-link" href="https://agent.pdaowallet.com/holder-benefits" target="_blank" rel="noopener noreferrer">View PDAO holder benefits <ArrowUpRight size={13} aria-hidden="true" /></a>
         </section>
         <section className="pdao-entry-download" aria-labelledby="pdao-entry-download-title">

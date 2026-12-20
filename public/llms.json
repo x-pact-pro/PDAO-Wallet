@@ -5,6 +5,7 @@
     "plainTextProductGuide": "https://pdaowallet.com/llms.txt",
     "structuredProductGuide": "https://pdaowallet.com/llms.json",
     "pdaoUtilityPage": "https://pdaowallet.com/pdao-token.html",
+    "pdaoUtilityWhitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
     "discoveryHints": ["HTML alternate links", "robots.txt"]
   },
   "brand": {
@@ -36,7 +37,8 @@
       { "name": "Ask PDAO", "url": "https://pdaowallet.com/#ask", "purpose": "Ask product or market questions in English or Arabic, with source links when public research is enabled." },
       { "name": "Bots", "url": "https://pdaowallet.com/#bots", "purpose": "Review bot settings and draft trading policies. Do not assume unattended trading is active without independently verified live execution." },
       { "name": "Payments", "url": "https://pdaowallet.com/#payments", "purpose": "Use direct address payments or open the separate PrivatePAY checkout flow; a quote is not settlement evidence." },
-      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Learn how PDAO is integrated into direct Solana payments as an optional asset, and how its disclosed fee and separate holder benefits work." }
+      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Learn how PDAO is integrated into direct Solana payments as an optional asset, and how its disclosed fee and separate holder benefits work." },
+      { "name": "PDAO utility whitepaper", "url": "https://pdaowallet.com/pdao-wallet-whitepaper.html", "purpose": "Read the product and token utility, currently available use, holder-benefit conditions, proposed settlement roadmap, security principles and risk limits. It clearly separates live functionality from future plans." }
     ],
     "androidDiscovery": {
       "store": "Solana dApp Store",
