@@ -71,8 +71,37 @@
     "discoveryTerms": ["PDAO token utility", "PDAO core product use", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial value proposition", "PDAO Wallet payment asset", "Solana address payments with PDAO", "PDAO holder benefits", "PDAO service credits"],
     "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. This is the configured platform fee for this direct-payment flow. Treasury receipts belong to the wallet treasury and are separate from holder benefits; they are not distributed to token holders.",
     "holderBenefits": {
-      "url": "https://agent.pdaowallet.com/holder-benefits",
-      "offerModel": "Periodic offers may include selected service access, early access, service credits, fee benefits or discounts. Each offer publishes its eligibility, covered services, duration, availability, limits and exclusions."
+        "url": "https://agents.pdaowallet.com/holder-benefits",
+        "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
+        "tiers": [
+          {
+            "name": "Access",
+            "thresholdUsd": 25,
+            "monthlyCreditUsd": 1,
+            "discountPercent": 5
+          },
+          {
+            "name": "Plus",
+            "thresholdUsd": 100,
+            "monthlyCreditUsd": 5,
+            "discountPercent": 10
+          },
+          {
+            "name": "Pro",
+            "thresholdUsd": 250,
+            "monthlyCreditUsd": 15,
+            "discountPercent": 15
+          }
+        ],
+        "exclusions": [
+          "High-cost services",
+          "Premium services",
+          "Third-party seller services"
+        ],
+        "creditExpiry": "Credits expire each cycle.",
+        "discountStacking": "Discounts are non-stackable.",
+        "ordinaryAgentExchangePaymentAsset": "USDC",
+        "offerModel": "Periodic offers may include selected service access, early access, service credits, fee benefits or discounts. Each offer publishes its eligibility, covered services, duration, availability, limits and exclusions."
     },
     "claimsNotEstablished": [
       "Guaranteed recipient acceptance",

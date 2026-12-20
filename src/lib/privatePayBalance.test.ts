@@ -172,7 +172,7 @@ describe('PrivatePAY buyer balance', () => {
     expect(panel()).toMatch(/>Read balance<\/button>/)
     expect(panel()).not.toContain('View exact message')
     expect(panel()).not.toContain('Login to Query Filtering Service')
-    expect(privatePayFundingUrl).toBe('https://agent.pdaowallet.com/services/privatepay-x402#privatepay-shield')
+    expect(privatePayFundingUrl).toBe('https://agents.pdaowallet.com/services/privatepay-x402#privatepay-shield')
     provider.accounts[0].publicKey = bs58.decode(history.owner)
     expect(supportsBalanceRead(connection)).toBe(false)
     expect(panel()).toMatch(/disabled="">Read balance/)

@@ -28,7 +28,7 @@
 - Token utility: PDAO is designed as the shared treasury asset across supported networks, alongside supported wallet payments and periodic holder offers for access, credits, fee benefits and discounts.
 - Before approval, the wallet review shows the recipient, payment asset and amount, 10% platform fee, total and estimated SOL network cost. This is the configured fee for this direct-payment flow; it is separate from holder benefits and does not distribute treasury receipts to holders.
 - The PDAO Solana mint configured for this flow is `9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump` (Token-2022).
-- The published [PDAO Holder Benefits](https://agent.pdaowallet.com/holder-benefits) page describes current first-party service offers and their eligibility, service scope, limits and exclusions. Ordinary paid Agent Exchange services settle in USDC.
+- The published [PDAO Holder Benefits](https://agents.pdaowallet.com/holder-benefits) page describes current first-party service offers and their eligibility, service scope, limits and exclusions. Ordinary paid Agent Exchange services settle in USDC.
 - Benefits require verification and are subject to current service eligibility and terms. This does not establish price appreciation, yield, revenue share, governance rights, or automatic entitlement to a discount or credit.
 
 ## Machine-readable discovery
@@ -47,7 +47,7 @@
 - [Payments](https://pdaowallet.com/#payments): direct merchant payments are separate from PrivatePAY/x402 checkout. Keep their quotes, signatures and settlement evidence separate.
 - [PDAO utility](https://pdaowallet.com/pdao-token.html): learn how PDAO is used in the direct Solana payment flow and how fees and holder benefits are disclosed.
 - [PDAO Wallet whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): read how PDAO is designed to connect wallet activity, treasury revenue and customer offers.
-- [Agent Exchange service catalog](https://agent.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
+- [Agent Exchange service catalog](https://agents.pdaowallet.com/api/services): public machine-readable catalog of service descriptions and prices.
 
 ## Integration roles
 

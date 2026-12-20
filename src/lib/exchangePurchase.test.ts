@@ -11,7 +11,7 @@ import {
 const jobId = 'job_5dd0ee13-6f55-4ca7-a9d8-ddc3fd8ffc7b'
 const receiptId = 'rvr_d52f7a7e53d4811efd83a77e83f38c26'
 const service = 'risk.score'
-const exchange = 'https://agent.pdaowallet.com/api'
+const exchange = 'https://agents.pdaowallet.com/api'
 const rpcUrl = 'https://solana-rpc.publicnode.com'
 const network = 'solana-mainnet-beta'
 const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'

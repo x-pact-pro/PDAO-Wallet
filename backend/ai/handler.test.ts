@@ -356,7 +356,7 @@ describe('narrow static ecosystem context', () => {
     expect(system).toContain('https://privatedao.org/products')
     expect(system).toContain('https://privatedao.org/contact')
     expect(system).toContain('support@privatedao.org, X @privateDAOOS and Telegram @PrivateDAOO')
-    expect(system).toContain('https://agent.pdaowallet.com/a2a')
+    expect(system).toContain('https://agents.pdaowallet.com/a2a')
     expect(system).toContain('not a live web search')
     expect(system).toContain('distinguish design goals from verified live features')
     expect(researchCalls).toEqual([])

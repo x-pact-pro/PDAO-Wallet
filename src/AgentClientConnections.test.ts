@@ -14,8 +14,8 @@ describe('AI client connections', () => {
     expect(html).toContain('Copy connection address')
     expect(html).toContain('Check connection')
     expect(html).toContain('Advanced setup')
-    expect(html.indexOf('https://agent.pdaowallet.com/mcp')).toBeGreaterThan(html.indexOf('Advanced setup'))
-    for (const path of ['chatgpt', 'claude', 'grok']) expect(html).toContain(`href="https://agent.pdaowallet.com/connect/${path}"`)
+    expect(html.indexOf('https://agents.pdaowallet.com/mcp')).toBeGreaterThan(html.indexOf('Advanced setup'))
+    for (const path of ['chatgpt', 'claude', 'grok']) expect(html).toContain(`href="https://agents.pdaowallet.com/connect/${path}"`)
     expect(html).toContain('allowed_tools')
     expect(html).not.toContain('no scoped OAuth grant')
     expect(html).not.toContain('Public MCP endpoint')
@@ -30,7 +30,7 @@ describe('AI client connections', () => {
     const signal = new AbortController().signal
     await checkPublicAgentTools(signal, request)
     const packets = request.mock.calls.map(([url, init]) => {
-      expect(url).toBe('https://agent.pdaowallet.com/mcp')
+      expect(url).toBe('https://agents.pdaowallet.com/mcp')
       expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error', signal })
       expect(new Headers(init?.headers).has('authorization')).toBe(false)
       return JSON.parse(String(init?.body))

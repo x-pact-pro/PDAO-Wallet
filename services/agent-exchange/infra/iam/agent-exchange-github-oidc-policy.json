@@ -55,6 +55,7 @@
           "arn:aws:apigateway:us-east-1::/apis/waljabkv3a/integrations/*",
           "arn:aws:apigateway:us-east-1::/apis/waljabkv3a/routes",
           "arn:aws:apigateway:us-east-1::/apis/waljabkv3a/routes/*",
+          "arn:aws:apigateway:us-east-1::/domainnames/agents.pdaowallet.com/apimappings",
           "arn:aws:apigateway:us-east-1::/domainnames/agent.pdaowallet.com/apimappings",
           "arn:aws:apigateway:us-east-1::/domainnames/agents.privatedao.org/apimappings"
         ]

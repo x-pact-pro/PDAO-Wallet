@@ -51,7 +51,7 @@ export function getConfig(env = process.env) {
   );
   return {
     region: env.AWS_REGION || "us-east-1",
-    domain: env.AGENT_DOMAIN || "agent.pdaowallet.com",
+    domain: env.AGENT_DOMAIN || "agents.pdaowallet.com",
     // Browser-hosted MCP clients need CORS. These endpoints do not accept
     // browser credentials, so wildcard is safe by default and deployments
     // can narrow it with AGENT_EXCHANGE_CORS_ORIGIN.
