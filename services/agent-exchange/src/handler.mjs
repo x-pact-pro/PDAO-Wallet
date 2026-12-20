@@ -4834,10 +4834,27 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
   if (!job.privatepay_requirements || !job.privatepay_payment_required_header) {
     if (!job.privatepay_checkout_id)
       throw Object.assign(new Error("private payment requirements are unavailable"), { statusCode: 503, code: "PRIVATEPAY_REQUIREMENTS_MISSING" });
+    // A deferred challenge is not yet trusted. Legacy pending jobs may lack
+    // the original payer/terms; a fresh provider response cannot replace them.
+    if (!job.privatepay_local_requirements || !job.privatepay_payer) {
+      throw Object.assign(new Error("The original checkout is missing its saved payment terms. Recover this job before submitting payment."), {
+        statusCode: 409,
+        code: "PRIVATEPAY_CHECKOUT_RECOVERY_REQUIRED",
+        job_id: job.id,
+      });
+    }
     const challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: job.privatepay_checkout_id });
     if (challenge.status === "pending")
       return { job_id: jobId, status: "pending", payment_id: job.privatepay_checkout_id, request_id: job.privatepay_request_id, quote: { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) }, retryAfterSeconds: challenge.retry_after_seconds || 2 };
     const providerRequirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
+    const mismatch = privatePayCheckoutMismatchFields(providerRequirements, job.privatepay_local_requirements, job.privatepay_checkout_id, job.privatepay_payer);
+    if (mismatch.length) {
+      throw Object.assign(new Error("MagicBlock returned a different challenge for the original checkout"), {
+        statusCode: 503,
+        code: "PRIVATEPAY_PROVIDER_QUOTE_MISMATCH",
+        diagnostic_fields: mismatch,
+      });
+    }
     job = {
       ...job,
       privatepay_status: "payment_required",

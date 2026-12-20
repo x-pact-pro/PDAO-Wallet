@@ -29,25 +29,28 @@ settings are changed by this repair.
 | Payout intent | Recovery verifies the saved signature, fee payer, token source, mint, destination, exact amount, decimals and settlement memo before contacting RPC. A valid signature on the wrong payout also fails. |
 | Finality | Processed or confirmed observations remain pending, including observed errors. Finalized success is reconciled with transaction evidence; finalized failure is recorded. Expiry without a proven result requires review. |
 | Signing buffers | Established TweetNaCl and Solana SDK interfaces handle signing. The signer owns its mutable secret buffer, which is cleared in `finally` immediately after signing, before post-sign RPC calls. Invalid key material and mismatched treasury ownership are rejected. |
-| PrivatePAY jobs | Submitted payer and signed checkout terms must match the stored job before facilitator verification, settlement or service execution. Payer and local terms are saved whether or not the caller supplies an idempotency key. Older jobs recover their binding from the server-held, validated provider challenge. |
+| PrivatePAY jobs | Submitted payer and signed checkout terms must match the stored job before facilitator verification, settlement or service execution. Payer and local terms are saved whether or not the caller supplies an idempotency key. Previously validated legacy challenges remain usable. Deferred challenges are checked against the original local terms before storage; legacy pending jobs without those terms require recovery of the original record. |
 | Public facilitator API | Supported `verify` and `settle` operations remain available. Matching signed terms are forwarded unchanged; provider HTTP 202 stays pending. Public responses retain metadata redaction. Settlement does not itself authorize fulfillment of a different Exchange job. |
 
 The signing-buffer checks cover buffers owned by this implementation. JavaScript
 strings, garbage collection and internal allocations made by dependencies do not
-offer a whole-process memory-erasure guarantee. No private keys are included in
+offer a whole-process memory-erasure guarantee. No production private keys are included in
 the tests or release evidence; signing fixtures use synthetic keys.
 
 ## Validation
 
 Using Node.js 24.23.0:
 
-- Full Exchange suite: 292 tests, 291 passed, one existing optional test skipped,
+- Full Exchange suite: 299 tests, 298 passed, one existing optional test skipped,
   zero failures; patched elliptic implementation regression passed.
 - All 17 settlement tests passed, including valid signatures for both seed and
   full-key inputs, base58 leading-zero handling, and ambiguous RPC failure.
 - PrivatePAY lifecycle coverage includes keyed, unkeyed and legacy unkeyed
   jobs: valid payments execute once, while changed amounts or request payers
   are rejected before facilitator calls.
+- Deferred-challenge tests reject changed amounts, payers, recipients, payment
+  IDs and resources before exposing a signable intent. Missing legacy binding
+  data retains the original checkout for recovery without starting a payment.
 - Provider conformance gate, syntax checks and local smoke passed.
 - CI must repeat the complete suite on the immutable integration commit before
   production deployment. The existing deployment workflow captures the current
