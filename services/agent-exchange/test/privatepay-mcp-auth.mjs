@@ -40,6 +40,10 @@ test("dedicated PrivatePAY MCP discovers only scoped tools with real schemas", a
     assert.equal(tool.inputSchema.type, "object");
     assert.equal(tool.outputSchema.type, "object");
   }
+  const checkout = tools.find((item) => item.name === "privatepay_checkout");
+  assert.equal(checkout.annotations.idempotentHint, false);
+  assert.match(checkout.inputSchema.properties.external_reference.description, /not a retry-safe idempotency key/);
+  assert.match(checkout.inputSchema.description, /Do not retry a create after an uncertain response/);
   assert.deepEqual(tools.find((tool) => tool.name === "privatepay_private_balance").inputSchema.required,
     ["wallet", "challenge", "signature"]);
   assert.equal(tools.find((tool) => tool.name === "privatepay_settle").annotations.readOnlyHint, false);
