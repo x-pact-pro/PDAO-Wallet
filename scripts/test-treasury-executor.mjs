@@ -90,6 +90,16 @@ test("the production Core inspector rejects the synthetic plain transfer", async
   const f = await fixture(); delete f.dependencies.inspect;
   await assert.rejects(f.executor().execute(id, 100)); assert.ok(!f.state.phase.includes("key"));
 });
+test("a rent refund is disclosed and any changed refund stops before signing", async () => {
+  const f = await fixture(), inspect = f.dependencies.inspect; let count = 0;
+  f.dependencies.inspect = async args => {
+    assert.equal(args.allowEmptyPumpVolumeClose, true);
+    return { ...await inspect(args), reclaimedAccountRent: ++count === 1 ? 682375n : 682374n };
+  };
+  f.dependencies.confirm = async shown => { assert.equal(shown.reclaimedAccountRentLamports, "682375"); return true; };
+  await assert.rejects(f.executor().execute(id, 100), /simulation changed/);
+  assert.ok(!f.state.phase.includes("key")); assert.ok(!f.state.phase.includes("submit"));
+});
 test("unresolved backend acknowledgement never broadcasts; resume recovers locally saved bytes", async () => {
   const f = await fixture(), api = f.dependencies.api;
   f.dependencies.api = async (...args) => { if (args[1] === "signed") throw Error("offline"); return api(...args); };
@@ -123,6 +133,15 @@ test("provider timeout keeps the same transaction and expiry does not generate a
 test("a finalized original receipt completes resume without resubmission", async () => {
   const f = await fixture(); await f.executor().execute(id, 100); f.state.finalize = true; f.state.phase = [];
   assert.equal((await f.executor().resume(id)).batch.state, "finalized"); assert.ok(!f.state.phase.includes("submit"));
+});
+test("backend-only recovery restores the local durable copy before rebroadcast without accessing a key", async () => {
+  const f = await fixture(); await f.executor().execute(id, 100);
+  const original = f.state.local.signedTransactionBase64;
+  f.state.local = null; f.state.phase = [];
+  await f.executor().resume(id);
+  assert.equal(f.state.local.signedTransactionBase64, original);
+  assert.ok(f.state.phase.indexOf("save") < f.state.phase.indexOf("submit"));
+  assert.ok(!f.state.phase.includes("key")); assert.ok(!f.state.phase.includes("order"));
 });
 test("one durable owner journal cannot overwrite a signed record", async t => {
   const directory = await mkdtemp(join(tmpdir(), "pdao-treasury-test-")); t.after(() => rm(directory, { recursive: true, force: true }));

@@ -57,8 +57,8 @@ It binds Jupiter's encoded ExactIn amount and output floor to the reservation,
 canonical USDC/WSOL input account, and canonical treasury PDAO Token-2022 account.
 The PDAO credit and USDC debit use exact token-balance strings. SOL input comes
 from the encoded route; native deltas include fees, rent and refunds. Native
-SOL and owned WSOL are bounded together so an unwrap refund cannot conceal an
-extra debit. Other treasury token accounts must not lose tokens.
+SOL, owned WSOL and canonical Pump AMM volume-account refunds are bounded
+together so a refund cannot conceal an extra debit. Other treasury token accounts must not lose tokens.
 
 RPC unavailability, incomplete metadata, inconsistent owner/mint/program,
 insufficient output or mismatched bytes leave the batch signed and unresolved.
@@ -96,21 +96,23 @@ signature claims, lost acknowledgements, finalized success/failure, atomic
 amounts, SOL/WSOL refunds, extra USDC debit, receipt timing, invalid metadata,
 RPC/storage redaction and administrative access. DynamoDB Local tests exercise
 actual conditional expressions, nested values and competing signature claims.
-All wallet keys and receipts in those tests are disposable fixtures. They are
-not funded Mainnet execution evidence.
+Signing keys and finalized receipts in those tests are disposable fixtures.
+A separately captured public unsigned route is identified below; none of these
+tests is funded Mainnet execution evidence.
 
 Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
-passed 558 tests with one pre-existing skip. The owner-process suite passed 12
-tests. DynamoDB Local passed nine scenarios plus the parent test (10 reported
+passed 560 tests with one pre-existing skip. The owner-process suite passed 14
+tests; the recorded Pump route suite passed 22, including exhaustive nonzero
+account-state-byte rejection (36 combined reported tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
 tests). Existing Core Jupiter inspection/receipt checks, provider conformance
-and root lint passed. Focused funding/status/handler results are included in the
+root lint and TypeScript checks passed. Focused funding/status/handler results are included in the
 service totals and must not be added again. The official DynamoDB archive
 matched its published SHA-256
 `7a94eb65f81aee270738751a4e5e3e6a7ad02a5d25194f55b83e08ec2ba6342b`.
 
 Before enabling treasury conversion, reconcile the historical ledger and current
-spendable funds, validate the owner command against a real unsigned PDAO route,
-and complete a specifically approved funded conversion with its finalized PDAO
+spendable funds, verify the integrated owner command against the reconciled
+backend, and complete a specifically approved funded conversion with its finalized PDAO
 receipt. Cross-network LI.FI proceeds and private withdrawals still require
 their own source and fee-wallet evidence. Unattended or cross-device treasury
 execution additionally needs an atomic accounting/cutover protocol; a scan and
@@ -143,8 +145,9 @@ this is not a hardware-wallet isolation claim.
 Signed bytes are fsynced to an owner-only local journal using an atomic
 no-overwrite link. The backend must acknowledge those same bytes and the
 exclusive signature before Jupiter receives them. Lost acknowledgements recover
-by reading the same batch. Resume never reads a private key or requests a fresh
-order. It checks the original finalized receipt before rebroadcasting the exact
+by reading the same batch. A backend-only recovery restores a durable local
+copy before acknowledgement or broadcast. Resume never reads a private key or
+requests a fresh order. It checks the original finalized receipt before rebroadcasting the exact
 saved bytes; an expired transaction with no receipt stays unresolved.
 
 The new funding review independently verifies settled seller payouts using
@@ -171,5 +174,48 @@ transfer. Separate existing Core tests inspect recorded Jupiter routes and
 simulations. These fixtures establish neither a funded USDC-to-PDAO execution
 nor Solana Mainnet settlement. The service journal and funding verifier have
 their own boundary and negative tests. Run `node --test
-scripts/test-treasury-executor.mjs` from the root and the standard service suite
+scripts/test-treasury-executor.mjs scripts/test-jupiter-pump-volume.mjs` from the root and the standard service suite
 from `services/agent-exchange`; CI includes the owner-process tests.
+
+## Empty Pump AMM account retirement — owner command only
+
+The official Jupiter order for the treasury's SOL/PDAO route closes its existing
+Pump AMM user-volume accumulator. Core previously rejected that shape even when
+this account contained no rewards or historical state. The owner command opts
+into a narrowly checked retirement; the default Wallet inspector policy stays
+unchanged. The refund is shown as `reclaimedAccountRentLamports` before consent
+and must match the second inspection before the local key is requested.
+
+The account must be the canonical Pump AMM PDA for the payer, owned by the exact
+program, non-executable, exactly 137 bytes, with the expected discriminator and
+user. Every byte of reward/cashback/history/reserved state must be zero. Its
+read balance must equal the simulation's starting balance and its final balance
+must be zero. The close CPI must contain the exact payer, PDA, event authority
+and program, followed by the matching close event with zero reward/volume
+counters. Unknown layouts or nonempty accounts remain unsupported. Native
+accounting subtracts the verified refund before comparing the exact reviewed
+input, preventing a one-lamport extra debit from hiding behind refunded rent.
+The backend separately includes canonical volume-account debits in its native
+spending ceiling, for both SOL and USDC conversions.
+
+Solana Developer MCP did not supply the Pump account-closing contract; no
+publisher Pump MCP was available. Primary fallback: Pump's published
+[IDL](https://github.com/pump-fun/pump-public-docs/blob/e244b35ba70864c029411e81ed1bbd4dee4d2926/idl/pump_amm.json)
+and [cashback documentation](https://github.com/pump-fun/pump-public-docs/blob/e244b35ba70864c029411e81ed1bbd4dee4d2926/docs/PUMP_CASHBACK_README.md).
+This is a restricted account/trace validation, not a new Pump contract audit.
+The reads and simulation remain point-in-time evidence; they do not lock state
+until execution or prove every provider behavior.
+
+After the fix, a fresh official Jupiter MCP order passed Core inspection and
+public Mainnet simulation at slot **484088495**, observed
+**2026-12-21T05:43:06.332Z**, request
+`01a2971f-fed1-720b-bbb5-62536f57a466`. Input was 100,000 lamports of SOL,
+minimum output 186,325,373 PDAO base units, network-fee ceiling 5,091 lamports,
+account-rent ceiling 2,945,800 lamports, and observed refund 682,375 lamports.
+Message SHA-256:
+`fd40dcff1ab88c42586e3dbe71b68881c0197be93ee596ebcce6c4bdbbf4c31f`.
+**No key was accessed, transaction signed or transaction submitted.** This clears
+the unsigned Core route-shape check only; historical-funds reconciliation and
+a funded finalized conversion receipt remain outstanding. The captured fixture
+uses an earlier real unsigned order with the same closure, for deterministic
+positive and negative regression tests.

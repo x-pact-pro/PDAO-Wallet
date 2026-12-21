@@ -177,7 +177,7 @@ function swapOffer({ inputMint = config.usdcMint, encodedInput = 1000000n, quote
   data.writeBigUInt64LE(encodedInput, 8); data.writeBigUInt64LE(quotedOutput, 16); data.writeUInt16LE(slippage, 24);
   data.writeUInt32LE(1, 30);
   const keys = [owner.publicKey, ata(inputMint, spl), ata(config.pdaoMint, token2022),
-    new PublicKey(inputMint), new PublicKey(config.pdaoMint), ...(extra ? [other.publicKey] : [])].map((pubkey, index) => ({ pubkey,
+    new PublicKey(inputMint), new PublicKey(config.pdaoMint), ...(extra ? [extra === true ? other.publicKey : extra] : [])].map((pubkey, index) => ({ pubkey,
       isSigner: index === 0, isWritable: index < 3 || index === 5 }));
   const tx = new VersionedTransaction(new TransactionMessage({ payerKey: owner.publicKey,
     recentBlockhash: other.publicKey.toBase58(), instructions: [new TransactionInstruction({ programId: jupiter, keys, data })],
@@ -256,6 +256,19 @@ test("WSOL and native SOL net together: an actual unwrap refund passes, a missin
   const f = await signedSwap({ extra: true }); addExtraBalance(f, solMint, 9, "1000");
   await assert.rejects(f.finalize(f.response), { code: "TREASURY_RECEIPT_INVALID" });
   f.response.meta.postBalances[0] += 1000;
+  assert.equal((await f.finalize(f.response)).batch.state, "finalized");
+});
+
+for (const inputMint of [solMint, config.usdcMint]) test(`Pump volume rent cannot hide an extra native debit for ${inputMint}`, async () => {
+  const [volume] = PublicKey.findProgramAddressSync([Buffer.from("user_volume_accumulator"), owner.publicKey.toBytes()],
+    new PublicKey("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"));
+  const f = await signedSwap({ inputMint, extra: volume });
+  const tx = VersionedTransaction.deserialize(Buffer.from(f.response.transaction[0], "base64"));
+  const index = tx.message.staticAccountKeys.findIndex(key => key.equals(volume));
+  f.response.meta.preBalances[index] = 682375; f.response.meta.postBalances[index] = 0;
+  f.response.meta.postBalances[0] += 682374;
+  await assert.rejects(f.finalize(f.response), { code: "TREASURY_RECEIPT_INVALID" });
+  f.response.meta.postBalances[0]++;
   assert.equal((await f.finalize(f.response)).batch.state, "finalized");
 });
 

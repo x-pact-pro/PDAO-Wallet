@@ -46,11 +46,12 @@ export function createTreasuryExecutor({ api, connection, order, submit, save, l
     const response = await order({ inputMint: batch.inputMint, outputMint, amount: batch.inputAmountBaseUnits,
       taker: treasury, slippageBps, excludeRouters: "jupiterz,dflow,okx", maxSupportedTransactionVersion: "0" });
     const intent = readJupiterIntent(response, selection, started);
-    const inspected = await inspect({ connection, intent, transaction: decodeJupiterTransaction(intent.transactionBase64) });
+    const inspected = await inspect({ connection, intent, transaction: decodeJupiterTransaction(intent.transactionBase64), allowEmptyPumpVolumeClose: true });
     const record = { requestId: intent.requestId, transactionBase64: intent.transactionBase64,
       lastValidBlockHeight: intent.lastValidBlockHeight, expiresAt: intent.expiresAt,
       minimumOutputBaseUnits: intent.minimumOutput.toString(), maximumFeeLamports: inspected.maxNetworkFee.toString(),
-      maximumRentLamports: inspected.maxAccountRent.toString(), messageHash: inspected.messageHash };
+      maximumRentLamports: inspected.maxAccountRent.toString(), messageHash: inspected.messageHash,
+      reclaimedAccountRentLamports: (inspected.reclaimedAccountRent ?? 0n).toString() };
     const observation = await funding(id, record);
     return { batch, intent, record, observation };
   }
@@ -98,6 +99,7 @@ export function createTreasuryExecutor({ api, connection, order, submit, save, l
     const approved = await confirm(Object.freeze({ batchId: id, treasury, inputMint: intent.inputMint, outputMint,
       inputAmountBaseUnits: intent.inputAmount.toString(), minimumOutputBaseUnits: record.minimumOutputBaseUnits,
       maximumFeeLamports: record.maximumFeeLamports, maximumRentLamports: record.maximumRentLamports,
+      reclaimedAccountRentLamports: record.reclaimedAccountRentLamports,
       expiresAt: record.expiresAt, messageHash: record.messageHash, funding: structuredClone(reviewed.observation) }));
     if (approved !== true) return { cancelled: true, batchId: id };
     if (now() >= record.expiresAt) fail("The unsigned review expired. Review a fresh order before signing.");
@@ -106,9 +108,10 @@ export function createTreasuryExecutor({ api, connection, order, submit, save, l
       prepared.executionRecord.messageHash !== record.messageHash) fail("The backend did not persist this exact review.");
     await funding(id, record);
     const transaction = decodeJupiterTransaction(record.transactionBase64);
-    const checked = await inspect({ connection, intent, transaction });
+    const checked = await inspect({ connection, intent, transaction, allowEmptyPumpVolumeClose: true });
     if (checked.messageHash !== record.messageHash || checked.maxNetworkFee.toString() !== record.maximumFeeLamports ||
-      checked.maxAccountRent.toString() !== record.maximumRentLamports || now() >= record.expiresAt)
+      checked.maxAccountRent.toString() !== record.maximumRentLamports ||
+      (checked.reclaimedAccountRent ?? 0n).toString() !== record.reclaimedAccountRentLamports || now() >= record.expiresAt)
       fail("The reviewed transaction or simulation changed. Review it again before signing.");
     const signedTransactionBase64 = await sign(record.transactionBase64, treasury);
     const signature = await verifySignedJupiterOrder(signedTransactionBase64, intent, record.messageHash);
@@ -127,6 +130,8 @@ export function createTreasuryExecutor({ api, connection, order, submit, save, l
     if (record.signature !== await verifySignedJupiterOrder(record.signedTransactionBase64, { payer: treasury }, record.messageHash) ||
       await jupiterMessageHash(decodeJupiterTransaction(record.transactionBase64)) !== record.messageHash)
       fail("The saved transaction does not match the original signature and reviewed message.");
+    if (!local) await save(id, { ...record, batchId: id, treasury, inputMint: batch.inputMint,
+      outputMint, inputAmountBaseUnits: batch.inputAmountBaseUnits });
     await acknowledge(id, record);
     return broadcast(id, record);
   }

@@ -1,4 +1,6 @@
 import { PublicKey } from '@solana/web3.js'
+import type { AccountInfo } from '@solana/web3.js'
+import bs58 from 'bs58'
 
 export const PUMP_AMM = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'
 export const PUMP_AMM_DEX_LABEL = 'Pump.fun Amm'
@@ -17,6 +19,31 @@ export const CLOSE_PUMP_VOLUME = 'ihFZiQrP7CM'
 export function matchesPumpVolumeClose(accounts: string[], payer: string, volume: string | null) {
   return volume !== null && accounts.length === 4 && accounts[0] === payer && accounts[1] === volume &&
     accounts[2] === 'GS4CU59F31iL7aR2Q8zVS8DRrcRnXX1yjQ66TqNVQnaR' && accounts[3] === PUMP_AMM
+}
+
+// Only an entirely unused accumulator may be retired without reviewing rewards.
+// Pump's IDL: UserVolumeAccumulator = discriminator, user, reward/cashback state.
+// Reject unknown size or nonzero reserved bytes as well as pending/claimed state.
+export function emptyPumpVolumeRefund(account: AccountInfo<Uint8Array> | null, payer: string, before: bigint, after: bigint) {
+  const discriminator = [86, 255, 112, 14, 102, 53, 154, 250]
+  if (!account || account.executable || account.owner.toBase58() !== PUMP_AMM ||
+      account.data.length !== PUMP_VOLUME_SIZE || discriminator.some((byte, i) => account.data[i] !== byte) ||
+      new PublicKey(account.data.subarray(8, 40)).toBase58() !== payer || account.data.subarray(40).some(Boolean) ||
+      typeof before !== 'bigint' || before <= 0n || before > 0xffffffffffffffffn || account.lamports !== before || after !== 0n)
+    throw new UnsupportedJupiterRouteShape('This route cannot safely retire the existing Pump AMM volume account.')
+  return before
+}
+
+// Anchor emit_cpi prefix + CloseUserVolumeAccumulatorEvent discriminator.
+// The event binds the close-time user and zero unclaimed/claimed/volume/update
+// counters from this simulation, independently of the earlier account read.
+export function emptyPumpVolumeCloseEvent(data: string, payer: string) {
+  try {
+    const bytes = bs58.decode(data)
+    const prefix = [228, 69, 165, 46, 81, 203, 154, 29, 146, 159, 189, 172, 146, 88, 56, 244]
+    return bytes.length === 88 && prefix.every((byte, i) => bytes[i] === byte) &&
+      new PublicKey(bytes.subarray(16, 48)).toBase58() === payer && !bytes.subarray(56).some(Boolean)
+  } catch { return false }
 }
 
 export async function pumpVolumeAccount(payer: PublicKey) {

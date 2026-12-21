@@ -216,7 +216,15 @@ export function verifyTreasuryConversionReceipt(batch, response) {
     if (row.programId !== SPL || row.uiTokenAmount?.decimals !== 9) invalid();
     return sum + units(row.uiTokenAmount.amount);
   }, 0n));
-  if (nativeDebit + wrappedBalances[0] - wrappedBalances[1] > maxNativeDebit) invalid();
+  // A canonical Pump AMM volume-account refund is also an existing treasury
+  // asset. Include its debit so it cannot conceal spending beyond the review.
+  const volumeAddress = PublicKey.findProgramAddressSync([
+    Buffer.from("user_volume_accumulator"), new PublicKey(batch.treasury).toBytes(),
+  ], new PublicKey("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"))[0].toBase58();
+  const volumeIndex = keys.indexOf(volumeAddress);
+  const volumeDebit = volumeIndex < 0 ? 0n : chainUnits(meta.preBalances[volumeIndex]) - chainUnits(meta.postBalances[volumeIndex]);
+  const volumeRefund = volumeDebit > 0n ? volumeDebit : 0n;
+  if (nativeDebit + wrappedBalances[0] - wrappedBalances[1] + volumeRefund > maxNativeDebit) invalid();
   const delta = (mint, program) => {
     const address = associated(batch.treasury, mint, program);
     const index = keys.indexOf(address);

@@ -1,10 +1,10 @@
 import { PACKET_DATA_SIZE, PublicKey, TransactionMessage } from '@solana/web3.js'
-import type { Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
+import type { AccountInfo, Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
 import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, readJupiterSwapMint, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
 import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount, PDAO_SOLANA_TREASURY } from './jupiterPlatformFee.ts'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
-import { CLOSE_PUMP_VOLUME, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
+import { CLOSE_PUMP_VOLUME, emptyPumpVolumeCloseEvent, emptyPumpVolumeRefund, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
@@ -19,6 +19,7 @@ export type InspectedSwap = Readonly<{
   writableAccounts: string[]
   maxNetworkFee: bigint
   maxAccountRent: bigint
+  reclaimedAccountRent?: bigint
 }>
 
 type RouteAccounts = Readonly<{
@@ -26,6 +27,7 @@ type RouteAccounts = Readonly<{
   endpoints: Map<string, { address: string; token: ReturnType<typeof jupiterSwapToken> }>
   fee: Awaited<ReturnType<typeof pdaoJupiterFeeAccount>> | null
   transit: Map<string, TransitAccount>; volume: string | null
+  volumeSnapshot: AccountInfo<Uint8Array> | null
 }>
 type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
 
@@ -154,9 +156,9 @@ function inspectSimulation(
 
   const route = innerInstructions.find(group => group.index === routeIndex)
   if (!route || !route.instructions.length) throw new Error('Solana RPC omitted the Jupiter route instruction trace.')
-  let spent = 0n, grossReceived = 0n, outputFee = 0n, intermediateRent = 0n, paidVolumeRent = 0n
+  let spent = 0n, grossReceived = 0n, outputFee = 0n, intermediateRent = 0n, paidVolumeRent = 0n, refundedVolumeRent = 0n
   let parentProgram = '', volumeClosed = false
-  for (const inner of route.instructions) {
+  for (const [innerIndex, inner] of route.instructions.entries()) {
     const program = inner.programId.toBase58()
     if (inner.stackHeight === 2) parentProgram = program
     if (program === PUMP_AMM && 'data' in inner && inner.data === CLOSE_PUMP_VOLUME) {
@@ -164,9 +166,14 @@ function inspectSimulation(
         throw new Error('Pump AMM tried to close an unreviewed volume account.')
       if (!paidVolumeRent) {
         const index = volume ? keys.indexOf(volume) : -1
-        if (preBalances[index] > 0n && postBalances[index] === 0n)
+        if (!accounts.volumeSnapshot)
           throw new UnsupportedJupiterRouteShape('This route closes an existing Pump AMM volume account.')
-        throw new Error('Pump AMM tried to close an unreviewed volume account.')
+        refundedVolumeRent = emptyPumpVolumeRefund(accounts.volumeSnapshot, payer, preBalances[index], postBalances[index])
+        const event = route.instructions[innerIndex + 1]
+        if (!event || event.programId.toBase58() !== PUMP_AMM || event.stackHeight !== 3 || !('data' in event) ||
+            event.accounts.length !== 1 || event.accounts[0].toBase58() !== inner.accounts[2].toBase58() ||
+            !emptyPumpVolumeCloseEvent(event.data, payer))
+          throw new Error('Pump AMM did not prove an empty volume account at closure.')
       }
       volumeClosed = true
     }
@@ -256,19 +263,22 @@ function inspectSimulation(
     feeRent = rent
   }
   const totalRent = endpointRent + intermediateRent + feeRent + (volumeClosed ? 0n : paidVolumeRent)
-  const solDelta = lamportDelta(payer) + lamportDelta(wsol) + totalRent + fee
+  // A refund must not offset an unauthorized extra wallet debit.
+  const solDelta = lamportDelta(payer) + lamportDelta(wsol) + totalRent + fee - refundedVolumeRent
   const expectedSolDelta = intent.inputMint === SOL_MINT ? -spent : intent.outputMint === SOL_MINT ? received : 0n
   if (totalRent > maxAccountRent ||
       (intent.inputMint === SOL_MINT && wrapped !== spent) ||
       (intent.inputMint !== SOL_MINT && intent.outputMint !== SOL_MINT && wrapped !== 0n) ||
       solDelta !== expectedSolDelta)
     throw new Error('Simulated wallet SOL, token amount or account rent differs from the reviewed swap.')
+  return refundedVolumeRent
 }
 
-export async function inspectJupiterSwap({ connection, transaction, intent }: {
+export async function inspectJupiterSwap({ connection, transaction, intent, allowEmptyPumpVolumeClose = false }: {
   connection: SwapRpc
   transaction: VersionedTransaction
   intent: JupiterIntent & { excludePumpAmm?: true }
+  allowEmptyPumpVolumeClose?: boolean
 }): Promise<InspectedSwap> {
   const message = transaction.message
   const payer = message.staticAccountKeys[0]
@@ -332,7 +342,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     route?.keys.some(k => k.pubkey.toBase58() === PUMP_AMM)
     ? await pumpVolumeAccount(payer) : null
   const volume = derivedVolume && writableRouteKey(derivedVolume) ? derivedVolume : null
-  const accounts = { payer: intent.payer, wsol, endpoints, fee, transit, volume,
+  const volumeSnapshot = allowEmptyPumpVolumeClose && volume ? await connection.getAccountInfo(new PublicKey(volume), 'confirmed') : null
+  const accounts = { payer: intent.payer, wsol, endpoints, fee, transit, volume, volumeSnapshot,
     source: intent.inputMint === SOL_MINT ? wsol : endpoints.get(intent.inputMint)!.address,
     destination: intent.outputMint === SOL_MINT ? wsol : endpoints.get(intent.outputMint)!.address }
   const programs = new Set<string>(), created = new Set<string>(), compute = new Map<number, bigint>()
@@ -425,7 +436,8 @@ export async function inspectJupiterSwap({ connection, transaction, intent }: {
     if (expected.length !== simulated.length || expected.some((key, i) => !key.equals(simulated[i])))
       throw new Error('Simulated address lookup table accounts differ from the inspected accounts.')
   }
-  inspectSimulation(simulation.value, addresses, accounts, intent, routeIndex, wrapped, maxNetworkFee, maxAccountRent,
+  const reclaimedAccountRent = inspectSimulation(simulation.value, addresses, accounts, intent, routeIndex, wrapped, maxNetworkFee, maxAccountRent,
     created, classicRent, extendedRent, volumeRent)
-  return { messageHash: await jupiterMessageHash(transaction), programs: [...programs], writableAccounts, maxNetworkFee, maxAccountRent }
+  return { messageHash: await jupiterMessageHash(transaction), programs: [...programs], writableAccounts, maxNetworkFee, maxAccountRent,
+    ...(reclaimedAccountRent ? { reclaimedAccountRent } : {}) }
 }
