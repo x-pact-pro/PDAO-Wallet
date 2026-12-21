@@ -172,12 +172,20 @@ class Device:
         assert len(fields) == field_count, 'Unexpected form field count'
         assert fields[index].get('password') == 'true', 'Expected masked secret input'
         self.tap(fields[index])
+        self.wait('masked input focused', lambda t: len(self.fields(t)) == field_count and
+                  self.fields(t)[index].get('focused') == 'true')
         if clear:
             self.adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
             self.adb('shell', 'input', 'keyevent', *(['KEYCODE_DEL'] * 64))
-        self.adb('shell', 'input', 'text', value.replace(' ', '%s'))
+        # Burst key events can outrun the controlled WebView input. Type at a
+        # human pace and assert the masked length without logging its value.
+        for character in value:
+            self.adb('shell', 'input', 'text', '%s' if character == ' ' else character)
+            time.sleep(.04)
         self.adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(.5)
+        fields = self.fields(self.tree())
+        assert len(fields) == field_count and len(fields[index].get('text', '')) == len(value), 'Masked input length does not match the test input'
 
     def launch(self):
         self.adb('shell', 'am', 'force-stop', PACKAGE)
@@ -202,6 +210,8 @@ class Device:
         self.wait('wallet tools', lambda t: 'Set up a wallet' in self.text(t))
 
     def addresses(self):
+        self.stage = 'saved public addresses'
+        print('Checking saved Solana and EVM addresses', flush=True)
         found = set()
         for _ in range(12):
             tree = self.tree()
@@ -284,6 +294,8 @@ def main():
         device.click('Import wallet')
         device.wait('restore form', lambda t: len(device.fields(t)) == 3)
         device.fill(0, PHRASE, 3)
+        device.wait('public recovery fixture accepted', lambda t: any(
+            '12 words' in x and 'BIP39 phrase verified' in x for x in device.text(t)))
         device.fill(2, device.passphrase, 3)
         device.click('Restore & encrypt')
         device.wait('restore completed', lambda t: not device.fields(t), timeout=90)
