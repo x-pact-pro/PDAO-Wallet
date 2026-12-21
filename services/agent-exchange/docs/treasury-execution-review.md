@@ -101,11 +101,11 @@ A separately captured public unsigned route is identified below; none of these
 tests is funded Mainnet execution evidence.
 
 Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
-passed 560 tests with one pre-existing skip. The owner-process suite passed 14
+passed 595 tests with one pre-existing skip, including no-charge reconciliation checks. The owner-process suite passed 14
 tests; the recorded Pump route suite passed 25, including exhaustive nonzero
 account-state-byte rejection. The five added offline integration tests passed
 with those suites on the exact candidate source tree (44 combined reported
-tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
+tests). DynamoDB Local passed eleven scenarios plus the parent test (12 reported
 tests). Existing Core Jupiter inspection/receipt checks, provider conformance
 root lint and TypeScript checks passed. Focused funding/status/handler results are included in the
 service totals and must not be added again. The official DynamoDB archive
@@ -167,8 +167,10 @@ state directory. This candidate does not solve cross-device treasury operation,
 unrecorded liabilities or a payment whose accounting has not yet been written.
 It must not be enabled as an unattended revenue sweeper. A reconciled treasury
 cutover and end-to-end owner acceptance remain release gates; the local command
-does not override them. Current production funds and the 118 legacy rows have
-not been changed by this work.
+does not override them. No transaction was signed or broadcast by this work.
+The existing production reconciliation API separately migrated 24 historical
+paid rows on 2026-12-21, preserving their originals; 94 remained unchanged.
+The zero-charge candidate described below has not changed those remaining rows.
 
 Offline orchestration tests use a synthetic transfer with an injected inspection
 boundary to exercise crash/retry ordering; the real Core inspector rejects that
@@ -254,3 +256,29 @@ part of the earlier simulation bank. The final guard passed recorded replay.
 A subsequent fresh quote request (`01a29724-bc50-709b-af91-27eaed6b3da6`) returned
 HTTP 400 `Failed to get quotes`; it was not signed, submitted or automatically
 retried. A fresh provider order is still required at execution time.
+
+## Historical services with no charge
+
+The existing administrator reconciliation endpoint now also recognizes a completed
+first-party service whose original job and verified receipt establish no charge.
+It requires the original zero-valued ledger amounts, absent quote and seller,
+explicit null payment signature, matching service/input/result evidence, the
+configured treasury and Mainnet network, and no paid or private receipt marker.
+Nonzero atomic amounts and any attached payment/quote record prevent this path.
+No chain transaction, payment slot or collected revenue is invented.
+
+The Revenue replacement, unchanged completed Job and Receipt conditions, original
+row journal and absence of an existing revenue allocation are one DynamoDB
+transaction. Previously absent monetary and quote fields are conditioned too.
+The payment/quote scans are consistent observations, not collection-wide locks;
+the normal payment endpoint returns the existing receipt for an already completed
+job before claiming a payment. This path does not permit a completed service to
+acquire a new paid quote. A zero-value source cannot fund a conversion.
+
+Tests cover paid/private/mismatched receipts, integer-unit liabilities, missing
+evidence, unavailable scans, concurrent reconciliation, changed fee/quote fields,
+lost acknowledgements, HTTP admin authorization and real DynamoDB conditions.
+A restricted local clone of the 91 observed no-charge legacy jobs and receipts
+passed all 91 previews, 91 local reconciliations and 91 idempotent replays. This
+used captured original evidence; no production record was modified by that test.
+The three other legacy records still need their own original payment evidence.

@@ -6,6 +6,7 @@ import { createStore } from "../../src/storage.mjs";
 import { reserveTreasuryConversion, MAX_CONVERSION_SOURCES } from "../../src/treasury-conversion.mjs";
 import { reconcileLegacyTreasuryRevenue } from "../../src/treasury-reconciliation.mjs";
 import { config, clock, verified, source } from "../fixtures/treasury-source.mjs";
+import { noChargeFixture } from "../fixtures/treasury-no-charge.mjs";
 
 // This test deliberately cannot target AWS or use real credentials.
 const endpoint = process.env.PDAO_DYNAMODB_LOCAL_ENDPOINT || "http://127.0.0.1:18079";
@@ -128,6 +129,37 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
 
   const reconcile = sourceId => reconcileLegacyTreasuryRevenue({ storage, config, body: { sourceId },
     verifyPayment: async () => ({ ok: true, slot: 1234, feeLamports: 5000 }), now: () => clock });
+  await t.test("zero-charge evidence commits nested receipt and job snapshots without creating payment claims", async () => {
+    const f = await noChargeFixture(storage), before = (await storage.list("Registry")).length;
+    const preview = await f.run({ commit: false });
+    assert.equal(preview.record.treasuryRevenueBaseUnits, "0");
+    assert.equal((await storage.list("Registry")).length, before);
+    const result = await f.run();
+    assert.equal(result.record.buyerAmountBaseUnits, "0");
+    assert.equal((await storage.list("Registry")).length, before + 1);
+    const journal = await storage.get("Registry", result.reconciliationId);
+    assert.equal(journal.paymentSlot, null);
+    assert.equal(journal.evidence.kind, "no_charge_completed_service");
+    assert.deepEqual(journal.original, f.original);
+    assert.equal((await f.run()).replay, true);
+  });
+  await t.test("a newly added zero-charge fee or quote cancels the entire real database transaction", async () => {
+    const write = storage.reconcileTreasuryRevenue.bind(storage);
+    for (const mode of ["quote", "fee"]) {
+      const f = await noChargeFixture(storage, `late_${mode}`);
+      const preview = await f.run({ commit: false });
+      storage.reconcileTreasuryRevenue = async request => {
+        if (mode === "quote") await storage.update("Jobs", f.job.id, row => ({ ...row, quote_id: "late_quote" }));
+        else await storage.update("Receipts", f.receipt.receipt_id, row => ({ ...row, processing_fee_base_units: "1" }));
+        return write(request);
+      };
+      try {
+        await assert.rejects(f.run(), { code: "TREASURY_RECONCILIATION_CONFLICT" });
+        assert.equal(await storage.get("Registry", preview.reconciliationId), null);
+        assert.equal((await storage.get("Revenue", f.original.id)).accountingVersion, undefined);
+      } finally { storage.reconcileTreasuryRevenue = write; }
+    }
+  });
   await t.test("legacy reconciliation atomically preserves its original row in a journal and recovers lost acknowledgement", async () => {
     const f = await source(storage, 41, { gross: "9007199254740993" });
     const legacy = { id: f.record.id, jobId: f.job.id, paymentSignature: f.signature, timestamp: f.record.timestamp };

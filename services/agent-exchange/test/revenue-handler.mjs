@@ -120,13 +120,40 @@ test("paid first-party execution writes exact revenue once and exposes totals on
   }
 });
 
-test("a free execution adds no synthetic collected revenue", async () => {
+test("a free execution and legacy reconciliation add no synthetic collected revenue", async () => {
+  const oldAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
+  process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = "revenue-test-admin";
   const storage = new MemoryStore();
   resetForTests({storage});
-  const result = await request("/api/jobs","POST",{service_id:"verify.basic",input:{record:{fixture:true}}});
-  assert.equal(result.statusCode,200,result.body);
-  const rows = await storage.list("Revenue");
-  assert.equal(rows.length,1);
-  assert.equal(rows[0].treasuryRevenueBaseUnits,"0");
-  assert.equal(rows[0].buyerAmountBaseUnits,"0");
+  try {
+    const result = await request("/api/jobs","POST",{service_id:"verify.basic",input:{record:{fixture:true}}});
+    assert.equal(result.statusCode,200,result.body);
+    const rows = await storage.list("Revenue");
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].treasuryRevenueBaseUnits,"0");
+    assert.equal(rows[0].buyerAmountBaseUnits,"0");
+    const current = rows[0], legacy = { id: current.id, jobId: current.jobId, service: current.service,
+      grossAmount: 0, providerAmount: 0, protocolFee: 0, asset: "USDC", paymentSignature: null, timestamp: current.timestamp };
+    await storage.put("Revenue", legacy.id, legacy);
+    const body = { sourceId: legacy.id }, admin = { "x-pdao-admin-smoke": "revenue-test-admin" };
+    for (const path of ["/api/treasury/revenue/preview", "/api/treasury/revenue/reconcile"])
+      assert.equal((await request(path, "POST", body)).statusCode, 404);
+    assert.deepEqual(await storage.get("Revenue", legacy.id), legacy);
+    const preview = await request("/api/treasury/revenue/preview", "POST", body, admin);
+    assert.equal(preview.statusCode, 200, preview.body);
+    assert.deepEqual(await storage.get("Revenue", legacy.id), legacy);
+    const committed = await request("/api/treasury/revenue/reconcile", "POST", body, admin);
+    assert.equal(committed.statusCode, 201, committed.body);
+    assert.equal(JSON.parse(committed.body).record.treasuryRevenueBaseUnits, "0");
+    assert.equal((await request("/api/treasury/revenue/reconcile", "POST", body, admin)).statusCode, 200);
+    const refused = await request("/api/treasury/conversions", "POST", {
+      idempotencyKey: "zero_service_not_spendable_01", sourceIds: [legacy.id],
+    }, admin);
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.equal(JSON.parse(refused.body).code, "TREASURY_SOURCE_INVALID");
+  } finally {
+    if (oldAdmin === undefined) delete process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
+    else process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = oldAdmin;
+    resetForTests();
+  }
 });
