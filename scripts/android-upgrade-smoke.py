@@ -158,7 +158,10 @@ class Device:
         raise RuntimeError('UI target missing: ' + wanted)
 
     def fields(self, tree):
-        return sorted([n for n in self.nodes(tree) if n.get('class') == 'android.widget.EditText'],
+        # The Wallets page also has an ordinary dApp URL field. Only the
+        # masked inputs belong to the restore/unlock dialog under test.
+        return sorted([n for n in self.nodes(tree) if n.get('class') == 'android.widget.EditText'
+                       and n.get('password') == 'true'],
                       key=lambda n: rectangle(n)[1])
 
     def fill(self, index, value, field_count, clear=False):
