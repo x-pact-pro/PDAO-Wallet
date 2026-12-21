@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from selenium import webdriver
+from selenium.common.exceptions import NoSuchWindowException
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
@@ -101,11 +102,19 @@ class AndroidAcceptance(desktop.DappAcceptance):
         (self.output / 'android-menu-expanded.png').write_bytes(expanded)
         self.wait(lambda: self.tap_native({'PDAO Wallet', 'Open PDAO Wallet'},
             minimum_matches=2, prefer_last=True), timeout=30)
-        opened = self.wait(lambda: list(set(self.driver.window_handles) - before))
-        assert len(opened) == 1, 'Expected one wallet opened by the native extension action'
-        self.driver.switch_to.window(opened[0])
-        self.wait(lambda: self.driver.current_url.startswith('moz-extension://'))
-        return opened[0]
+        def ready_wallet():
+            # Android exposes the new tab before its browsing context finishes
+            # switching to the extension process. Re-read handles each attempt.
+            try:
+                opened = list(set(self.driver.window_handles) - before)
+                if not opened:
+                    return False
+                assert len(opened) == 1, 'Expected one wallet opened by the native extension action'
+                self.driver.switch_to.window(opened[0])
+                return opened[0] if self.driver.current_url.startswith('moz-extension://') else False
+            except NoSuchWindowException:
+                return False
+        return self.wait(ready_wallet)
 
     def add_provider(self):
         self.button('Add PDAO to active dApp')
