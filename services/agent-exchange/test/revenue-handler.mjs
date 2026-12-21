@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { handler, resetForTests } from "../src/handler.mjs";
+import { MemoryStore } from "../src/storage.mjs";
+
+const request = (path, method = "GET", body, headers = {}) => handler({
+  requestContext: { http: { method, path } }, headers,
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+test("paid first-party execution writes exact revenue once and exposes totals only to the existing admin", async () => {
+  const oldAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
+  process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = "revenue-test-admin";
+  const storage = new MemoryStore();
+  resetForTests({storage});
+  const originalFetch = globalThis.fetch;
+  let intent;
+  let paymentReads = 0;
+  globalThis.fetch = async (_url, options = {}) => {
+    const payload = JSON.parse(options.body || "{}");
+    let result;
+    if (payload.method === "getAccountInfo") result = {value: intent ? {data:{parsed:{info:{mint:intent.mint,owner:intent.treasuryOwner}}}} : null};
+    else if (payload.method === "getTransaction") {
+      paymentReads++;
+      result = { slot: 42, blockTime: Math.floor(Date.now()/1000), meta: {err:null,fee:5000},
+        transaction: {message:{instructions:[
+          {program:"spl-memo",parsed:intent.paymentReference},
+          {program:"spl-token",parsed:{type:"transferChecked",info:{mint:intent.mint,
+            destination:intent.treasuryTokenAccount,tokenAmount:{amount:intent.amountBaseUnits}}}},
+        ]}} };
+    } else throw new Error(`Unexpected fixture RPC: ${payload.method}`);
+    return new Response(JSON.stringify({jsonrpc:"2.0",id:payload.id,result}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  try {
+    const created = await request("/api/jobs","POST",{service_id:"agent.match",input:{capabilities:["chains"],network:"solana-mainnet-beta"}});
+    assert.equal(created.statusCode,402,created.body);
+    intent = JSON.parse(created.body).payment_intent;
+    const signature = "2".repeat(88);
+    const paid = await request(`/api/jobs/${intent.jobId}/payment`,"POST",{signature});
+    assert.equal(paid.statusCode,200,paid.body);
+    assert.equal(JSON.parse(paid.body).status,"completed");
+    const rows = await storage.list("Revenue");
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].treasuryRevenueBaseUnits,intent.amountBaseUnits);
+    assert.equal(rows[0].sellerNetBaseUnits,"0");
+    assert.equal(rows[0].accountingStatus,"balanced");
+    const replay = await request(`/api/jobs/${intent.jobId}/payment`,"POST",{signature});
+    assert.equal(replay.statusCode,200,replay.body);
+    assert.equal((await storage.list("Revenue")).length,1);
+    assert.equal(paymentReads,1);
+    assert.equal((await request("/api/revenue")).statusCode,404);
+    const summary = await request("/api/revenue","GET",undefined,{"x-pdao-admin-smoke":"revenue-test-admin"});
+    assert.equal(summary.statusCode,200,summary.body);
+    assert.equal(JSON.parse(summary.body).accounting.balances[0].treasuryRevenueBaseUnits,intent.amountBaseUnits);
+    assert.equal(JSON.parse(summary.body).accounting.legacyRecords,0);
+    assert.equal(JSON.parse(summary.body).accounting.reconciliationRecords,0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (oldAdmin === undefined) delete process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
+    else process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = oldAdmin;
+    resetForTests();
+  }
+});
+
+test("a free execution adds no synthetic collected revenue", async () => {
+  const storage = new MemoryStore();
+  resetForTests({storage});
+  const result = await request("/api/jobs","POST",{service_id:"verify.basic",input:{record:{fixture:true}}});
+  assert.equal(result.statusCode,200,result.body);
+  const rows = await storage.list("Revenue");
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].treasuryRevenueBaseUnits,"0");
+  assert.equal(rows[0].buyerAmountBaseUnits,"0");
+});
