@@ -25,6 +25,12 @@ EXPECTED = {
 CERT = '6b54fe00d26e79b41384d650f98e52c2abbaeb65f2212ec9a801f998ad41366a'
 
 
+class CommandFailed(RuntimeError):
+    def __init__(self, operation, returncode):
+        self.returncode = returncode
+        super().__init__(f'{operation} failed with exit {returncode}')
+
+
 def command(args, timeout=30):
     # Never include argv/output in errors: adb input arguments contain the
     # disposable vault passphrase, which must stay out of CI logs as well.
@@ -36,7 +42,7 @@ def command(args, timeout=30):
     except subprocess.TimeoutExpired:
         raise RuntimeError(operation + ' timed out') from None
     if r.returncode:
-        raise RuntimeError(f'{operation} failed with exit {r.returncode}')
+        raise CommandFailed(operation, r.returncode)
     return r.stdout.strip()
 
 
@@ -82,12 +88,25 @@ class Device:
         path = '/data/local/tmp/pdao-upgrade-ui.xml'
         deadline = time.monotonic() + timeout
         previous = None
+        interrupted_reads = 0
         while time.monotonic() < deadline:
             self.require_original_process()
             self.probe = 'wallet-not-focused'
             if self.focused():
                 self.adb('shell', 'rm', '-f', path)
-                result = self.adb('shell', 'uiautomator', 'dump', path)
+                try:
+                    result = self.adb('shell', 'uiautomator', 'dump', path)
+                except CommandFailed as error:
+                    # A startup dump exited 137 on the CI emulator. Retry only
+                    # this read, at most twice, within the existing deadline.
+                    # The next iteration must still find the original app PID.
+                    if error.returncode != 137 or interrupted_reads >= 2:
+                        raise
+                    interrupted_reads += 1
+                    self.probe = 'uiautomator-read-interrupted'
+                    print('Accessibility: ' + self.probe, flush=True)
+                    time.sleep(2)
+                    continue
                 if 'null root node' in result.lower():
                     self.probe = 'null-accessibility-root'
                 elif 'could not get idle state' in result.lower():
