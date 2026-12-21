@@ -179,7 +179,9 @@ def main():
         test.stage('launch_disposable_firefox')
         test.driver = webdriver.Firefox(options=options, service=Service(
             executable_path=os.environ['PDAO_GECKODRIVER'],
-            service_args=['--log', 'error'],
+            # Mozilla requires this opt-in for browser UI automation, including
+            # about:debugging. This process is an offline, disposable CI profile.
+            service_args=['--log', 'error', '--allow-system-access'],
             log_output=str(output.parent / 'firefox-driver-startup.log')))
         test.driver.set_window_size(1400, 1100)
         test.driver.set_page_load_timeout(60)
