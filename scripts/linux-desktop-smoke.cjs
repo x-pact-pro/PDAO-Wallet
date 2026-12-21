@@ -44,6 +44,12 @@ async function main() {
       chromiumSandbox: true,
       timeout: 90000,
     })
+    // Cancel native update prompts from the outset, including the scheduled
+    // check. Otherwise an older candidate can leave a dialog open before the
+    // explicit menu test, suppressing its next update-available prompt.
+    await application.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async (...args) => ({ response: args.at(-1).cancelId ?? 0 })
+    })
     const page = await application.firstWindow({ timeout: 90000 })
     await page.setViewportSize({ width: 1200, height: 900 })
     await page.waitForURL('https://pdaowallet.com/', { timeout: 90000 })
@@ -120,6 +126,8 @@ async function main() {
       report.checks.noAutomaticDownload = true
     }
     const manualPrompt = await application.evaluate(async ({ dialog, Menu }) => {
+      // Let an earlier automatically cancelled prompt finish its cleanup.
+      await new Promise(resolve => setImmediate(resolve))
       const original = dialog.showMessageBox
       let timer
       try {
