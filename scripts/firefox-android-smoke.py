@@ -209,7 +209,7 @@ def main():
         test.driver.switch_to.window(wallet)
         wallet_url = test.driver.current_url.split('#', 1)[0]
         test.installed_version(manifest['version'])
-        test.button('Import wallet')
+        test.button('Restore with recovery phrase')
         test.fixture_started = True
         fields = test.fields(3)
         fields[0].send_keys(desktop.helper.PHRASE)
