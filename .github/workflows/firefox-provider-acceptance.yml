@@ -34,12 +34,12 @@ jobs:
           root=Path(os.environ['RUNNER_TEMP'])/'pdao-firefox'
           root.mkdir(parents=True, exist_ok=True)
           prefix='repos/x-pact-pro/PDAO-Wallet/actions'
-          run_id=50802779794
-          expected_head='541c2415492c79288123242a4cdbfdb4736c8ff2'
+          run_id=50805810188
+          expected_head='206e3240781353326fff3c50746892e282ad1b07'
           artifact=None
           for attempt in range(32):
               run=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}']))
-              assert run['head_sha']==expected_head and run['event']=='push'
+              assert run['head_sha']==expected_head and run['event']=='pull_request'
               artifacts=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}/artifacts']))['artifacts']
               matches=[a for a in artifacts if a['name'].startswith('pdao-wallet-release-candidate-')]
               if matches:
