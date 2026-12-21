@@ -57,6 +57,62 @@ class AndroidAcceptance(desktop.DappAcceptance):
         xml = adb('shell', 'cat', '/sdcard/pdao-firefox-ui.xml')
         return list(ET.fromstring(xml).iter('node'))
 
+    def activate(self, handle):
+        # Selecting a WebDriver browsing context does not select its Fenix
+        # native tab. Use the real tab tray before interacting with content.
+        self.driver.switch_to.window(handle)
+        url, title = self.driver.current_url, self.driver.title
+
+        def foreground(nodes):
+            for node in nodes:
+                if node.get('resource-id') == 'ADDRESSBAR_URL_BOX':
+                    displayed = node.get('content-desc', '').strip()
+                    displayed = displayed.removesuffix('. Search or enter address')
+                    if displayed.removesuffix('/') in {url.removesuffix('/'), url.removeprefix('http://').removesuffix('/')}:
+                        return True
+            return False
+
+        if foreground(self.native_nodes()):
+            return
+        # Wallet and review tabs deliberately share their product title.
+        # Try each matching card once and verify the actual address bar.
+        for index in range(len(self.driver.window_handles)):
+            def open_tray():
+                nodes = self.native_nodes()
+                counters = [n for n in nodes if n.get('resource-id') == 'TabCounterTestTags.tabCounter']
+                return bool(counters) and self.tap_native({counters[0].get('content-desc')})
+            self.wait(open_tray, timeout=20)
+
+            def cards():
+                nodes = self.native_nodes()
+                return [n for n in nodes if n.get('resource-id') == 'tabstray.tabItem'
+                    and any(title in (c.get('text', ''), c.get('content-desc', '')) for c in n.iter('node'))]
+            matches = self.wait(cards, timeout=20)
+            assert index < len(matches), 'No native tab matched the requested WebDriver context'
+            card = matches[index]
+            targets = [n for n in card.iter('node') if title in (n.get('text', ''), n.get('content-desc', ''))]
+            target = targets[-1] if targets else card
+            bounds = list(map(int, re.findall(r'\d+', target.get('bounds', ''))))
+            assert len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]
+            adb('shell', 'input', 'tap', str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
+            self.wait(lambda: any(n.get('resource-id') == 'ADDRESSBAR_URL_BOX' for n in self.native_nodes()), timeout=20)
+            if foreground(self.native_nodes()):
+                self.driver.switch_to.window(handle)
+                self.report['nativeTabSelections'] = self.report.get('nativeTabSelections', 0) + 1
+                return
+        raise AssertionError('Native Firefox tab did not match the selected WebDriver context')
+
+    def review(self, dapp, script):
+        self.activate(dapp)
+        review = super().review(dapp, script)
+        self.activate(review)
+        return review
+
+    def finish(self, dapp, button):
+        result = super().finish(dapp, button)
+        self.activate(dapp)
+        return result
+
     def tap_native(self, names, minimum_matches=1, prefer_last=False):
         nodes = [node for node in self.native_nodes()
             if (node.get('text') in names or node.get('content-desc') in names)
@@ -194,7 +250,7 @@ def main():
         test.wait(lambda: 'Set up a wallet' in test.text())
         test.stage('grant_optional_permission')
         test.add_provider()
-        test.driver.switch_to.window(dapp)
+        test.activate(dapp)
         test.wait(lambda: test.driver.execute_script('return !!(pdaoTest.evm && pdaoTest.solana)'))
         test.report['checks']['selectedDappDiscoveredEvmAndSolana'] = True
         test.request("pdaoTest.evm.request({method:'eth_accounts'})")
@@ -206,7 +262,7 @@ def main():
         assert result['ok'] is False and result['code'] == 4001
         test.report['checks']['nativeConnectionRejectionReturnedToDapp'] = True
         test.stage('import_public_fixture_through_product_ui')
-        test.driver.switch_to.window(wallet)
+        test.activate(wallet)
         wallet_url = test.driver.current_url.split('#', 1)[0]
         test.installed_version(manifest['version'])
         test.button('Restore with recovery phrase')
@@ -277,7 +333,7 @@ def main():
         test.wait(lambda: 'Offline public-fixture dApp' in test.text())
         assert test.driver.execute_script('return !pdaoTest.evm && !pdaoTest.solana')
         test.report['checks']['navigationRequiresNewUserInjection'] = True
-        test.driver.switch_to.window(wallet)
+        test.activate(wallet)
         assert test.storage() == storage
         test.wallets(wallet_url)
         test.addresses()

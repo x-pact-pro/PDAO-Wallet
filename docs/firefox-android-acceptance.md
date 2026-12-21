@@ -12,6 +12,9 @@ and message approval use the actual wallet interface. The only imported wallet
 is the public BIP39 test vector; it must never be funded. No application storage
 or permission grants are injected. Storage inspection returns metadata,
 ciphertext digests and plaintext-absence booleans, never wallet secrets.
+The harness selects tabs through Fenix's native tab tray and verifies the
+address bar before content interaction. WebDriver context selection alone
+does not establish which tab the Android browser is displaying.
 
 The extended acceptance checks import and reload, wrong-passphrase rejection,
 EVM/Solana connection consent, exact displayed Solana message signing, ordinary
@@ -28,6 +31,7 @@ retrieval and transaction signing/broadcast remain separate acceptance gates.
 Official references consulted:
 
 - Mozilla geckodriver Android: `https://firefox-source-docs.mozilla.org/testing/geckodriver/Android.html`
+- Mozilla Fenix `TabDrawerRobot.kt` and `TabsTrayTestTag.kt` in the publisher's `mozilla-firefox/firefox` source repository.
 - MDN official MCP `search` and `get-doc`, `/en-US/docs/Web/API/SubtleCrypto/verify`.
 - Solana Developer MCP `list_sections` and message-signing documentation search.
 
