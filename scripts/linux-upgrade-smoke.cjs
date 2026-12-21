@@ -70,6 +70,12 @@ async function main() {
     consent: 'Automation answers the two existing native approval dialogs; updater and signature verification are unchanged.',
     notCovered: ['owner hardware', 'Auth0 login', 'funded transactions', 'wallet recovery phrase correctness', 'human interaction with native dialogs'],
   }
+  function checkpoint(phase) {
+    report.phase = phase
+    require('node:fs').writeFileSync(path.join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
+    console.log(`Linux upgrade acceptance: ${phase}`)
+  }
+  checkpoint('validate_original_package')
   process.on('uncaughtExceptionMonitor', error => {
     report.status = 'failed'
     report.error = { name: error.name, message: String(error.message).slice(0, 1200) }
@@ -85,6 +91,7 @@ async function main() {
     await verifySignedArtifact({ filePath: original, publicKey: appImagePublicKey(), signatureRecord: await readJson(`${original}.sig.json`) })
     await fs.copyFile(original, previous)
     await fs.chmod(previous, 0o755)
+    checkpoint('launch_original_package')
     application = await electron.launch({ executablePath: previous, env, chromiumSandbox: true, timeout: 90000 })
     // Hold each real approval boundary until the external harness verifies its
     // preconditions. The downloaded package, verifier, installer and restart
@@ -144,6 +151,7 @@ async function main() {
     await page.screenshot({ path: path.join(directory, 'before.png') })
     report.checks.originalSignedPackageLaunched = true
     report.checks.isolatedProfile = true
+    checkpoint('await_download_approval')
     // The published 0.1.3 menu calls an undefined checkManually function. Record
     // that observed defect, then test its independent scheduled update path.
     // Do not patch the old package or replace its updater to hide the failure.
@@ -159,6 +167,7 @@ async function main() {
     assert.equal((await readJson(path.join(directory, 'events.json'))).downloaded, null)
     report.checks.noDownloadBeforeApproval = true
     await fs.writeFile(path.join(directory, 'approve-download'), 'approved by acceptance automation\n', { flag: 'wx', mode: 0o600 })
+    checkpoint('await_verified_install_approval')
     const downloaded = await until(async () => {
       const state = await readJson(path.join(directory, 'events.json'))
       return state?.dialogs.some(item => item.phase === 'install') && state.downloaded
@@ -170,13 +179,23 @@ async function main() {
     report.checks.exactPublishedPackageDownloaded = true
     report.checks.signatureAcceptedByInstalledClient = true
     report.checks.noInstallBeforeApproval = true
-    const closed = application.waitForEvent('close', { timeout: 90000 })
+    checkpoint('await_original_process_exit')
+    const originalProcess = application.process()
     await fs.writeFile(path.join(directory, 'approve-install'), 'approved by acceptance automation\n', { flag: 'wx', mode: 0o600 })
-    await closed
+    // The AppImage FUSE helper can inherit the inspector's pipe handles after
+    // Electron has exited. Observe the real child exit, then close only this
+    // harness's pipes so Playwright's separate "close" event cannot hang.
+    await until(async () => originalProcess.exitCode !== null || originalProcess.signalCode !== null, 90000, 'original process exit')
+    originalProcess.stdin?.destroy()
+    originalProcess.stdout?.destroy()
+    originalProcess.stderr?.destroy()
+    report.originalProcessExit = { code: originalProcess.exitCode, signal: originalProcess.signalCode }
     application = null
+    checkpoint('await_automatic_restart')
     restarted = await until(() => runningInstalledApp(installed), 90000, 'real automatic restart')
     assert.equal(await sha256(current), NEXT.sha256)
     await assert.rejects(fs.stat(previous), { code: 'ENOENT' })
+    checkpoint('await_restarted_window')
     const window = await until(async () => {
       try { return (await execute('xdotool', ['search', '--all', '--onlyvisible', '--pid', String(restarted.pid), '--name', 'PDAO'])).stdout.trim().split('\n')[0] }
       catch { return null }
@@ -185,11 +204,13 @@ async function main() {
     report.checks.realInstallerReplacedOldPackage = true
     report.checks.automaticRestartOfNewVersion = true
     report.automaticRestart = { version: restarted.version, windowObserved: true, commandArgumentsModified: false }
+    checkpoint('stop_uninspected_restart')
     process.kill(restarted.pid, 'SIGTERM')
     await until(async () => { try { await fs.stat(`/proc/${restarted.pid}`); return false } catch (error) { if (error.code === 'ENOENT') return true; throw error } }, 30000, 'restart process shutdown')
     restarted = null
     // Reopen the exact installed bytes with inspection solely to read the
     // persisted browser storage and isolation settings after the real restart.
+    checkpoint('inspect_installed_package_and_storage')
     monitor = await electron.launch({ executablePath: current, env, chromiumSandbox: true, timeout: 90000 })
     const afterPage = await monitor.firstWindow({ timeout: 90000 })
     await afterPage.waitForURL('https://pdaowallet.com/', { timeout: 90000 })
@@ -229,10 +250,21 @@ async function main() {
     process.exitCode = 1
   } finally {
     report.events = await readJson(path.join(directory, 'events.json'))
+    checkpoint('cleanup')
     // Only the isolated process discovered above may be terminated.
     if (restarted) { try { process.kill(restarted.pid, 'SIGTERM') } catch {} }
-    await application?.close().catch(() => {})
-    await monitor?.close().catch(() => {})
+    for (const instance of [application, monitor].filter(Boolean)) {
+      let timer
+      try {
+        await Promise.race([
+          instance.close(),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Acceptance driver cleanup timed out')), 10000) }),
+        ])
+      } catch {
+        report.forcedDriverCleanup = true
+        instance.process().kill('SIGKILL')
+      } finally { clearTimeout(timer) }
+    }
     await fs.writeFile(path.join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
     console.log(JSON.stringify(report))
   }
