@@ -2,7 +2,9 @@
 
 Uses Mozilla's temporary-addon WebDriver path, native Android UI for the
 extension action/permission prompt, and the public loopback dApp fixture.
-No wallet keys, login, blockchain network or funded transaction is involved.
+Only a public, unfunded BIP39 fixture is imported through the product UI. Local
+message signing is checked using the browser's standard verification API.
+No owner wallet, login, blockchain network or funded transaction is involved.
 """
 import hashlib
 import importlib.util
@@ -35,10 +37,20 @@ class AndroidAcceptance(desktop.DappAcceptance):
     def __init__(self, output):
         super().__init__(output)
         self.report.update(channel='Firefox Android temporary developer installation',
-            testWallet='none; no wallet imported or created',
+            testWallet='public BIP39 fixture; offline; never funded',
             notCovered=['AMO signing/publication', 'store update', 'physical handset',
-                'wallet import/upgrade', 'message or transaction signing', 'real Auth0 login',
-                'funded transactions', 'RPC-token retrieval'])
+                'wallet upgrade', 'transaction signing/broadcast', 'real Auth0 login',
+                'funded transactions', 'RPC-token retrieval',
+                'signed add-on browser-restart persistence'])
+        self.fixture_started = False
+
+    def redact(self, value):
+        return value.replace(desktop.helper.PHRASE, '[public fixture]').replace(self.password, '[test password]')
+
+    def assert_pending(self, dapp, review):
+        self.driver.switch_to.window(dapp)
+        assert self.driver.execute_script('return pdaoTest.result') is None, 'Request completed before user approval'
+        self.driver.switch_to.window(review)
 
     def native_nodes(self):
         adb('shell', 'uiautomator', 'dump', '/sdcard/pdao-firefox-ui.xml')
@@ -193,7 +205,86 @@ def main():
         result = test.finish(dapp, 'Reject')
         assert result['ok'] is False and result['code'] == 4001
         test.report['checks']['nativeConnectionRejectionReturnedToDapp'] = True
+        test.stage('import_public_fixture_through_product_ui')
         test.driver.switch_to.window(wallet)
+        wallet_url = test.driver.current_url.split('#', 1)[0]
+        test.installed_version(manifest['version'])
+        test.button('Import wallet')
+        test.fixture_started = True
+        fields = test.fields(3)
+        fields[0].send_keys(desktop.helper.PHRASE)
+        test.wait(lambda: 'BIP39 phrase verified' in test.text())
+        fields[2].send_keys(test.password)
+        test.submit()
+        test.wait(lambda: not test.driver.find_elements('css selector', 'dialog[open]'))
+        test.addresses()
+        storage = test.storage()
+        test.report['checks']['publicFixtureImportedThroughUi'] = True
+        test.report['checks']['encryptedRecordWithoutFixturePlaintext'] = True
+        test.stage('reload_and_unlock_fixture_vault')
+        test.wallets(wallet_url)
+        test.addresses()
+        test.unlock(wrong=True)
+        assert test.storage() == storage
+        test.report['checks']['reloadPreservedEncryptedRecordAndAddresses'] = True
+
+        test.stage('approve_evm_connection')
+        review = test.review(dapp, "pdaoTest.evm.request({method:'eth_requestAccounts'})")
+        assert site in test.text()
+        test.assert_pending(dapp, review)
+        accepted = test.finish(dapp, 'Connect this tab')
+        assert accepted['ok'] and [x.lower() for x in accepted['result']] == [desktop.helper.ADDRESSES[1].lower()]
+        test.report['checks']['evmApprovalReturnedSelectedPublicAddress'] = True
+
+        test.stage('approve_solana_connection')
+        review = test.review(dapp, 'pdaoTest.solana.features["standard:connect"].connect().then(x => x.accounts.map(a => a.address))')
+        assert site in test.text()
+        test.assert_pending(dapp, review)
+        assert test.finish(dapp, 'Connect this tab') == {'ok': True, 'result': [desktop.helper.ADDRESSES[0]]}
+        test.report['checks']['solanaApprovalReturnedSelectedPublicAddress'] = True
+
+        message = 'PDAO Firefox Android: review these exact public bytes.'
+        sign = ('pdaoTest.solana.features["solana:signMessage"].signMessage({account:pdaoTest.solana.accounts[0],'
+                'message:new TextEncoder().encode(' + json.dumps(message) + ')})'
+                '.then(async ([x]) => {'
+                'const key=await crypto.subtle.importKey("raw",pdaoTest.solana.accounts[0].publicKey,"Ed25519",false,["verify"]);'
+                'return {message:new TextDecoder().decode(x.signedMessage),'
+                'valid:await crypto.subtle.verify("Ed25519",key,x.signature,x.signedMessage),'
+                'changedMessageValid:await crypto.subtle.verify("Ed25519",key,x.signature,new TextEncoder().encode("Different public bytes"))};})')
+        test.stage('reject_reviewed_solana_message')
+        review = test.review(dapp, sign)
+        assert message in test.text() and site in test.text()
+        test.assert_pending(dapp, review)
+        rejected = test.finish(dapp, 'Reject')
+        assert rejected['ok'] is False and rejected['code'] == 4001
+        test.report['checks']['solanaMessageRejectionReturnedToDapp'] = True
+
+        test.stage('sign_reviewed_public_message')
+        review = test.review(dapp, sign)
+        assert message in test.text() and site in test.text()
+        test.assert_pending(dapp, review)
+        fields = test.driver.find_elements('css selector', 'input[type="password"]')
+        assert len(fields) <= 1
+        if fields: fields[0].send_keys(test.password)
+        assert test.finish(dapp, 'Sign message') == {'ok': True, 'result': {
+            'message': message, 'valid': True, 'changedMessageValid': False}}
+        test.report['checks']['visibleApprovalRequiredBeforeMessageSignature'] = True
+        test.report['checks']['reviewedMessageSignatureVerifiedByStandardApi'] = True
+        test.report['checks']['signatureDoesNotVerifyDifferentMessage'] = True
+
+        test.stage('navigation_clears_dapp_provider')
+        test.driver.get(site + '/next-document')
+        test.wait(lambda: 'Offline public-fixture dApp' in test.text())
+        assert test.driver.execute_script('return !pdaoTest.evm && !pdaoTest.solana')
+        test.report['checks']['navigationRequiresNewUserInjection'] = True
+        test.driver.switch_to.window(wallet)
+        assert test.storage() == storage
+        test.wallets(wallet_url)
+        test.addresses()
+        test.unlock()
+        assert test.storage() == storage
+        test.report['checks']['vaultPreservedAndUnlockedAfterMessageSigningAndReload'] = True
+        test.report['storage'] = storage
         test.driver.save_screenshot(str(output / 'wallet-after.png'))
         test.report['status'] = 'passed'
         test.stage('finished_passed')
@@ -201,22 +292,26 @@ def main():
         test.report.update(status='failed', errorType=type(error).__name__, failedPhase=test.report.get('phase'))
         test.report['harnessFrames'] = [{'function': frame.name, 'line': frame.lineno}
             for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).name == Path(__file__).name]
-        # There is no wallet or owner account in this browser; retain only UI
-        # labels, not arbitrary browser logs, capability dumps or environment.
+        # No owner account is used. Retain redacted labels, never entered
+        # fixture/passphrase values or arbitrary browser logs/profile data.
         try:
-            test.report['nativeLabels'] = [node.get('text') or node.get('content-desc')
-                for node in test.native_nodes() if node.get('text') or node.get('content-desc')][:80]
+            test.report['visibleText'] = test.redact(test.text())[-4000:]
+            test.report['nativeLabels'] = [test.redact(node.get('text') or node.get('content-desc'))
+                for node in test.native_nodes() if node.get('password') != 'true'
+                and (node.get('text') or node.get('content-desc'))][:80]
         except Exception: pass
         try:
-            test.report['nativeControls'] = [{key: node.get(key) for key in
+            test.report['nativeControls'] = [{key: test.redact(node.get(key, '')) for key in
                 ['text', 'content-desc', 'resource-id', 'enabled', 'clickable', 'bounds']}
-                for node in test.native_nodes() if node.get('text') or node.get('content-desc')][:80]
-            screenshot = subprocess.check_output(['adb', '-s', 'emulator-5554', 'exec-out', 'screencap', '-p'], timeout=20)
-            (output / 'android-failure.png').write_bytes(screenshot)
-            logs = adb('logcat', '-d', '-v', 'brief')
-            selected = [line for line in logs.splitlines() if re.search(
-                r'ExtensionError|open-wallet\.js|tabs\.create|openerTabId|GeckoViewWebExtension|GeckoViewExtension', line)]
-            test.report['extensionDiagnostics'] = [re.sub(r'https?://\S+', '<url>', line[:1000]) for line in selected[-40:]]
+                for node in test.native_nodes() if node.get('password') != 'true'
+                and (node.get('text') or node.get('content-desc'))][:80]
+            if not test.fixture_started:
+                screenshot = subprocess.check_output(['adb', '-s', 'emulator-5554', 'exec-out', 'screencap', '-p'], timeout=20)
+                (output / 'android-failure.png').write_bytes(screenshot)
+                logs = adb('logcat', '-d', '-v', 'brief')
+                selected = [line for line in logs.splitlines() if re.search(
+                    r'ExtensionError|open-wallet\.js|tabs\.create|openerTabId|GeckoViewWebExtension|GeckoViewExtension', line)]
+                test.report['extensionDiagnostics'] = [test.redact(re.sub(r'https?://\S+', '<url>', line[:1000])) for line in selected[-40:]]
         except Exception: pass
         test.stage('finished_failed')
         raise SystemExit(1) from None

@@ -138,7 +138,7 @@ jobs:
           adb shell wm dismiss-keyguard
           adb install -r "$RUNNER_TEMP/pdao-firefox-android/firefox.apk"
           adb shell am set-debug-app --persistent org.mozilla.firefox
-          timeout --signal=TERM --kill-after=10s 12m             "$RUNNER_TEMP/pdao-firefox-android/tools/bin/python" scripts/firefox-android-smoke.py               "$RUNNER_TEMP/pdao-firefox-android/candidate" "$RUNNER_TEMP/pdao-firefox-android/evidence"
+          timeout --signal=TERM --kill-after=10s 18m             "$RUNNER_TEMP/pdao-firefox-android/tools/bin/python" scripts/firefox-android-smoke.py               "$RUNNER_TEMP/pdao-firefox-android/candidate" "$RUNNER_TEMP/pdao-firefox-android/evidence"
           SH
           sudo ip netns exec pdao-firefox-android runuser -u "$(id -un)" --             env "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME"             "RUNNER_TEMP=$RUNNER_TEMP" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-firefox-android/user"             "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-firefox-android/user/avd" "ANDROID_SERIAL=emulator-5554"             "PDAO_GECKODRIVER=$RUNNER_TEMP/pdao-firefox-android/geckodriver"             "GITHUB_SHA=$GITHUB_SHA" "PDAO_CANDIDATE_COMMIT=$PDAO_CANDIDATE_COMMIT" NO_PROXY=localhost,127.0.0.1,::1             bash -euo pipefail "$RUNNER_TEMP/pdao-firefox-android/run.sh"
       - name: Retain browser acceptance evidence
