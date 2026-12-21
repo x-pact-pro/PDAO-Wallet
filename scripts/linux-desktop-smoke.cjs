@@ -67,8 +67,9 @@ async function main() {
     report.checks.noRendererNodeAccess = true
     await page.screenshot({ path: path.join(directory, 'welcome.png') })
     await page.getByRole('button', { name: 'Continue without signing in', exact: true }).click()
-    await page.getByRole('button', { name: 'Wallets', exact: true }).waitFor({ state: 'visible', timeout: 60000 })
-    await page.getByRole('button', { name: 'Wallets', exact: true }).click()
+    const wallets = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Wallets', exact: true })
+    await wallets.waitFor({ state: 'visible', timeout: 60000 })
+    await wallets.click()
     await page.getByRole('button', { name: 'Restore with recovery phrase', exact: true }).waitFor({ state: 'visible', timeout: 60000 })
     report.checks.guestWalletWorkspace = true
     await page.screenshot({ path: path.join(directory, 'wallets.png') })
