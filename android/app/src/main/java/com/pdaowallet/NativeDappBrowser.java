@@ -49,6 +49,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** A separate, origin-scoped WebView for dApps. It never receives wallet secrets. */
 @CapacitorPlugin(name = "NativeDappBrowser")
@@ -86,14 +87,18 @@ public final class NativeDappBrowser extends Plugin {
     private boolean messageListenerInstalled;
 
     private static final class PendingRequest {
+        final String clientId;
         final String origin;
         final String method;
+        final JavaScriptReplyProxy replyProxy;
         final long createdAt;
         final Runnable timeout;
 
-        PendingRequest(String origin, String method, Runnable timeout) {
+        PendingRequest(String clientId, String origin, String method, JavaScriptReplyProxy replyProxy, Runnable timeout) {
+            this.clientId = clientId;
             this.origin = origin;
             this.method = method;
+            this.replyProxy = replyProxy;
             this.createdAt = System.currentTimeMillis();
             this.timeout = timeout;
         }
@@ -144,7 +149,7 @@ public final class NativeDappBrowser extends Plugin {
             }
             MAIN.removeCallbacks(request.timeout);
             JSObject reply = new JSObject();
-            reply.put("id", id);
+            reply.put("id", request.clientId);
             if (call.getData().has("error")) reply.put("error", call.getObject("error", new JSObject()));
             else reply.put("result", call.getData().opt("result"));
             if (chainId != null) {
@@ -152,7 +157,7 @@ public final class NativeDappBrowser extends Plugin {
                 configureOrigin(activeOrigin);
                 reply.put("chainId", chainId);
             }
-            deliverReply(reply);
+            deliverReply(request.replyProxy, reply);
             updateBrowserVisibility();
             call.resolve();
         });
@@ -272,6 +277,9 @@ public final class NativeDappBrowser extends Plugin {
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                // A new document ends the old document's approval lifetime even
+                // when its origin is unchanged (including reload/back/forward).
+                clearPending("The page changed before your request was approved.", true);
                 String nextOrigin = safeOrigin(url);
                 if (nextOrigin == null) {
                     view.stopLoading();
@@ -279,7 +287,6 @@ public final class NativeDappBrowser extends Plugin {
                     return;
                 }
                 if (!nextOrigin.equals(activeOrigin)) {
-                    clearPending("The site changed while a request was waiting. Please try again.", true);
                     configureOrigin(nextOrigin);
                     activeUrl = url;
                     view.post(() -> view.loadUrl(url));
@@ -345,7 +352,7 @@ public final class NativeDappBrowser extends Plugin {
                     @NonNull Uri sourceOrigin, boolean isMainFrame, @NonNull JavaScriptReplyProxy replyProxy) {
                 if (!DappBrowserBridgePolicy.acceptsMainFrameMessage(
                     origin, activeOrigin, safeOrigin(sourceOrigin.toString()), isMainFrame)) return;
-                acceptRequest(message.getData(), origin);
+                acceptRequest(message.getData(), origin, replyProxy);
             }
         });
         messageListenerInstalled = true;
@@ -354,32 +361,38 @@ public final class NativeDappBrowser extends Plugin {
         scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, initialNetwork + providerScript, origins);
     }
 
-    private void acceptRequest(String raw, String origin) {
+    private void acceptRequest(String raw, String origin, JavaScriptReplyProxy replyProxy) {
         if (raw == null || raw.length() > MAX_MESSAGE_CHARS || !origin.equals(activeOrigin)) return;
         try {
             JSONObject value = new JSONObject(raw);
             if (!"request".equals(value.optString("type")) || !value.has("id") || !value.has("method")) return;
-            String id = value.optString("id", "");
+            String clientId = value.optString("id", "");
             String method = value.optString("method", "");
-            if (!id.matches("[a-f0-9-]{36}") || method.length() < 1 || method.length() > 80) return;
-            if (pending.containsKey(id)) {
-                sendError(id, -32600, "This website request identifier is already in use.");
-                return;
+            if (!clientId.matches("[a-f0-9-]{36}") || method.length() < 1 || method.length() > 80) return;
+            for (PendingRequest request : pending.values()) {
+                if (request.clientId.equals(clientId)) {
+                    sendError(replyProxy, clientId, -32600, "This website request identifier is already in use.");
+                    return;
+                }
             }
             if (pending.size() >= MAX_PENDING) {
-                sendError(id, -32005, "Too many website requests are waiting for review.");
+                sendError(replyProxy, clientId, -32005, "Too many website requests are waiting for review.");
                 return;
             }
             Object params = value.opt("params");
             if (!(params instanceof org.json.JSONArray) || params.toString().length() > MAX_MESSAGE_CHARS) return;
             if (!WALLET_METHODS.contains(method) && !EVM_READ_METHODS.contains(method)) {
-                sendError(id, 4200, "This wallet does not support that website request.");
+                sendError(replyProxy, clientId, 4200, "This wallet does not support that website request.");
                 return;
             }
+            // Page-chosen IDs are only transport correlation IDs. A new native
+            // ID prevents a late approval from completing a later request that
+            // reused a page ID after navigation or cancellation.
+            String id = UUID.randomUUID().toString();
             Runnable timeout = () -> {
                 PendingRequest expired = pending.remove(id);
                 if (expired == null) return;
-                sendError(id, 4001, "This website request expired. Please try again.");
+                sendError(expired.replyProxy, expired.clientId, 4001, "This website request expired. Please try again.");
                 JSObject cancelled = new JSObject();
                 cancelled.put("id", id);
                 cancelled.put("origin", expired.origin);
@@ -387,7 +400,7 @@ public final class NativeDappBrowser extends Plugin {
                 notifyListeners("requestCancelled", cancelled);
                 updateBrowserVisibility();
             };
-            pending.put(id, new PendingRequest(origin, method, timeout));
+            pending.put(id, new PendingRequest(clientId, origin, method, replyProxy, timeout));
             MAIN.postDelayed(timeout, REQUEST_TIMEOUT_MS);
             JSObject event = new JSObject();
             event.put("id", id);
@@ -469,20 +482,20 @@ public final class NativeDappBrowser extends Plugin {
         if (restoreBrowser) updateBrowserVisibility();
     }
 
-    private void sendError(String id, int code, String message) {
+    private void sendError(JavaScriptReplyProxy replyProxy, String id, int code, String message) {
         JSObject error = new JSObject();
         error.put("code", code);
         error.put("message", message);
         JSObject reply = new JSObject();
         reply.put("id", id);
         reply.put("error", error);
-        deliverReply(reply);
+        deliverReply(replyProxy, reply);
     }
 
-    private void deliverReply(JSObject reply) {
-        if (webView == null) return;
-        String payload = reply.toString();
-        webView.evaluateJavascript("window.__pdaoWalletReceive && window.__pdaoWalletReceive(" + payload + ")", null);
+    private void deliverReply(JavaScriptReplyProxy replyProxy, JSObject reply) {
+        // Android binds this channel to the sending frame's injected object.
+        // Never evaluate an approval response in whichever document is current.
+        replyProxy.postMessage(reply.toString());
     }
 
     private void addTool(LinearLayout toolbar, String glyph, String description, Runnable action) {
