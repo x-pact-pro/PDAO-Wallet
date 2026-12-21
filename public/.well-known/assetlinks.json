@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.pdaowallet",
+      "sha256_cert_fingerprints": [
+        "BD:2A:B3:2B:D8:BD:00:41:4D:8D:31:CC:B1:41:E7:22:C8:C5:88:64:57:A6:C4:8E:FB:ED:9E:54:20:07:07:BB",
+        "6B:54:FE:00:D2:6E:79:B4:13:84:D6:50:F9:8E:52:C2:AB:BA:EB:65:F2:21:2E:C9:A8:01:F9:98:AD:41:36:6A"
+      ]
+    }
+  }
+]
