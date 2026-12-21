@@ -92,6 +92,19 @@ test("paid first-party execution writes exact revenue once and exposes totals on
     assert.equal((await request(`/api/treasury/conversions/${batch.id}`)).statusCode, 404);
     const recovered = await request(`/api/treasury/conversions/${batch.id}`, "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"});
     assert.deepEqual(JSON.parse(recovered.body).batch, batch);
+    for (const action of ["prepare", "signed", "finalize"]) {
+      const path = `/api/treasury/conversions/${batch.id}/${action}`;
+      for (const headers of [{}, { authorization: "Bearer fixture-human-token" },
+        { "x-pdao-admin-smoke": "different-fixture-admin" }]) {
+        const denied = await request(path, "POST", {}, headers);
+        assert.equal(denied.statusCode, 404);
+        assert.deepEqual(JSON.parse(denied.body), { error: "not_found" });
+      }
+      const invalid = await request(path, "POST", {}, { "x-pdao-admin-smoke": "revenue-test-admin" });
+      assert.equal(invalid.statusCode, action === "finalize" ? 409 : 400, invalid.body);
+      assert.deepEqual(await storage.get("Registry", batch.id), batch);
+    }
+    assert.equal(paymentReads, 4, "invalid and unauthorized executions perform no payment RPC");
     assert.equal((await request("/api/treasury/conversions/treasury_conversion_" + "0".repeat(64), "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"})).statusCode, 404);
   } finally {
     globalThis.fetch = originalFetch;

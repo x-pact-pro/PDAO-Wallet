@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { matchesTreasurySnapshot, treasuryReservationTransaction } from "./treasury-conversion.mjs";
 import { treasuryReconciliationTransaction } from "./treasury-reconciliation.mjs";
+import { treasuryExecutionTransaction } from "./treasury-execution.mjs";
 
 export class MemoryStore {
   constructor() { this.maps = new Map(); this.rateLimits = new Map(); }
@@ -34,6 +35,14 @@ export class MemoryStore {
       throw Object.assign(new Error("conditional revenue reconciliation failed"), { name: "ConditionalCheckFailedException" });
     this.map("Revenue").set(record.id, structuredClone(record));
     registry.set(journal.id, structuredClone(journal));
+  }
+  async transitionTreasuryConversion({ batch, next, claims, checks = [] }) {
+    const registry = this.map("Registry");
+    if (!matchesTreasurySnapshot(registry.get(batch.id), batch) || claims.some(item => registry.has(item.id)) ||
+        checks.some(check => !matchesTreasurySnapshot(this.map(check.collection).get(check.id), check.expected)))
+      throw Object.assign(new Error("conditional treasury execution failed"), { name: "ConditionalCheckFailedException" });
+    registry.set(next.id, structuredClone(next));
+    for (const claim of claims) registry.set(claim.id, structuredClone(claim));
   }
   async list(collection) { return [...this.map(collection).values()].map((v) => structuredClone(v)); }
   async claim(collection, key, claim) {
@@ -223,6 +232,9 @@ export async function createStore(config) {
       },
       async reconcileTreasuryRevenue(reconciliation) {
         await client.send(new TransactWriteCommand(treasuryReconciliationTransaction(reconciliation, table)));
+      },
+      async transitionTreasuryConversion(execution) {
+        await client.send(new TransactWriteCommand(treasuryExecutionTransaction(execution, table)));
       },
       async list(collection) {
         const items = [];

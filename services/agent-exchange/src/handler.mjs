@@ -45,6 +45,7 @@ import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } 
 import { reserveTreasuryConversion } from "./treasury-conversion.mjs";
 import { reconcileLegacyTreasuryRevenue } from "./treasury-reconciliation.mjs";
 import { readTreasuryStatus } from "./treasury-status.mjs";
+import { finalizeTreasuryExecution, prepareTreasuryExecution, recordSignedTreasuryExecution } from "./treasury-execution.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -7021,6 +7022,14 @@ async function handle(e) {
     return json(result, result.replay || result.preview ? 200 : 201);
   }
   const treasuryConversion = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})$/);
+  const treasuryExecution = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})\/(prepare|signed|finalize)$/);
+  if (method === "POST" && treasuryExecution) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const operation = { prepare: prepareTreasuryExecution, signed: recordSignedTreasuryExecution,
+      finalize: finalizeTreasuryExecution }[treasuryExecution[2]];
+    const result = await operation({ storage: await store(), config, verifyPayment, id: treasuryExecution[1], body });
+    return json(result, result.replay ? 200 : 201);
+  }
   if (method === "GET" && treasuryConversion) {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
     const batch = await (await store()).get("Registry", treasuryConversion[1]);
