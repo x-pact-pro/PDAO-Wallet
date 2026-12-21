@@ -34,7 +34,7 @@ async function readJson(file) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error }
 }
 
-async function runningInstalledApp(installedDirectory) {
+async function runningInstalledApp(installedDirectory, observe) {
   for (const pid of await fs.readdir('/proc')) {
     if (!/^\d+$/.test(pid)) continue
     try {
@@ -42,11 +42,18 @@ async function runningInstalledApp(installedDirectory) {
       if (argv.some(arg => arg.startsWith('--type='))) continue
       const environment = (await fs.readFile(`/proc/${pid}/environ`, 'utf8')).split('\0')
       const appImage = environment.find(item => item.startsWith('APPIMAGE='))?.slice(9)
-      if (appImage !== path.join(installedDirectory, filename(NEXT.version))) continue
+      const profileRoot = environment.find(item => item.startsWith('XDG_CONFIG_HOME='))?.slice(16)
+      if (profileRoot !== path.join(path.dirname(installedDirectory), 'config')) continue
       const executable = await fs.readlink(`/proc/${pid}/exe`)
       const asar = path.join(path.dirname(executable), 'resources/app.asar')
-      const metadata = JSON.parse(extractFile(asar, 'package.json').toString())
-      if (metadata.version === NEXT.version) return { pid: Number(pid), appImage, version: metadata.version }
+      let version = null
+      try { version = JSON.parse(extractFile(asar, 'package.json').toString()).version } catch {}
+      // Observe only this disposable profile. Never retain the full environment
+      // or command line: CI may supply credentials unrelated to this test.
+      observe({ pid: Number(pid), executable: path.basename(executable), appImage: appImage || null, version })
+      if (appImage === path.join(installedDirectory, filename(NEXT.version)) && version === NEXT.version) {
+        return { pid: Number(pid), appImage, version }
+      }
     } catch { /* Processes can disappear while /proc is being inspected. */ }
   }
   return null
@@ -186,15 +193,23 @@ async function main() {
     // Electron has exited. Observe the real child exit, then close only this
     // harness's pipes so Playwright's separate "close" event cannot hang.
     await until(async () => originalProcess.exitCode !== null || originalProcess.signalCode !== null, 90000, 'original process exit')
-    originalProcess.stdin?.destroy()
-    originalProcess.stdout?.destroy()
-    originalProcess.stderr?.destroy()
+    // Playwright creates five pipes, including fd 3 and fd 4. All inherited
+    // harness pipes must be released after the original process has exited.
+    for (const pipe of originalProcess.stdio) pipe?.destroy()
     report.originalProcessExit = { code: originalProcess.exitCode, signal: originalProcess.signalCode }
     assert.equal(originalProcess.exitCode, 0)
     assert.equal(originalProcess.signalCode, null)
     application = null
     checkpoint('await_automatic_restart')
-    restarted = await until(() => runningInstalledApp(installed), 90000, 'real automatic restart')
+    report.restartObservations = []
+    const observed = new Set()
+    restarted = await until(() => runningInstalledApp(installed, process => {
+      const key = JSON.stringify(process)
+      if (observed.has(key)) return
+      observed.add(key)
+      report.restartObservations.push(process)
+      checkpoint('await_automatic_restart')
+    }), 90000, 'real automatic restart')
     assert.equal(await sha256(current), NEXT.sha256)
     await assert.rejects(fs.stat(previous), { code: 'ENOENT' })
     checkpoint('await_restarted_window')
@@ -282,7 +297,10 @@ async function main() {
       } catch {
         report.forcedDriverCleanup = true
         instance.process().kill('SIGKILL')
-      } finally { clearTimeout(timer) }
+      } finally {
+        clearTimeout(timer)
+        for (const pipe of instance.process().stdio) pipe?.destroy()
+      }
     }
     await fs.writeFile(path.join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
     console.log(JSON.stringify(report))

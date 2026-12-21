@@ -48,7 +48,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/pdao-linux-upgrade-tools/node_modules
           DEBUG: pw:browser
         run: |
-          dbus-run-session -- xvfb-run --auto-servernum node scripts/linux-upgrade-smoke.cjs \
+          timeout --signal=TERM --kill-after=10s 8m dbus-run-session -- xvfb-run --auto-servernum node scripts/linux-upgrade-smoke.cjs \
             "$RUNNER_TEMP/pdao-linux-upgrade-input/PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage" \
             "$RUNNER_TEMP/pdao-linux-upgrade-acceptance"
       - name: Retain only the acceptance report and screenshots
