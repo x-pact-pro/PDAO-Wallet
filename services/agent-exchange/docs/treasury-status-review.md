@@ -21,8 +21,12 @@ also have an exact string representation. Unsafe parsed numbers are rejected.
 
 Recent history requests `finalized` commitment and a minimum context slot matching
 the balance observation. Successful signatures are labeled `finalized`; failed
-transactions remain `failed`. This account snapshot does not assert that history
-and balances are from the same block, reconcile liabilities, or authorize a swap.
+transactions remain `failed`. A history RPC failure, lagging node or malformed
+history response preserves the independently verified balances, with
+`historyStatus: "unavailable"` and `recentSignatures: null`. A successful empty
+history is instead `historyStatus: "available"` with an empty array. Neither case
+asserts that history and balances are from the same block, reconciles liabilities,
+or authorizes a swap.
 
 ## Verification
 
@@ -43,3 +47,10 @@ On 2026-12-21, a separate read-only Alchemy Mainnet observation at finalized slo
 account. An owner-token-account scan at slot 484063104 returned no USDC accounts.
 These observations are time-specific balances, not proof of available project
 revenue or an executed conversion. No identity-provider setting changed.
+
+The first live endpoint check exposed a separate provider limitation: the
+configured Alchemy account read succeeded at finalized slot 484070633 while the
+history call returned `-32016` (minimum context slot not reached). A regression
+test covers this production response. History availability is now independent
+of balance availability; no commitment level or minimum-slot requirement is
+lowered to obtain a successful history result.

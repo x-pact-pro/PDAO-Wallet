@@ -43,17 +43,24 @@ export async function readTreasuryStatus(config) {
     const accounts = await readRpc(config, "getMultipleAccounts", [[config.treasury, ata],
       { commitment: "finalized", encoding: "jsonParsed" }]);
     const balances = readBalances(accounts.result, config);
-    const activity = await readRpc(config, "getSignaturesForAddress", [ata,
-      { limit: 10, commitment: "finalized", minContextSlot: balances.balanceContext.slot }]);
-    if (!Array.isArray(activity.result) || activity.result.length > 10 || activity.result.some(item =>
-      !item || !/^[1-9A-HJ-NP-Za-km-z]{64,128}$/.test(item.signature) || !safeInteger(item.slot) ||
-      !Object.hasOwn(item, "err") || item.err !== null && typeof item.err !== "object" && typeof item.err !== "string" ||
-      item.blockTime != null && !safeInteger(item.blockTime))) throw unavailable();
+    let recentSignatures = null;
+    try {
+      const activity = await readRpc(config, "getSignaturesForAddress", [ata,
+        { limit: 10, commitment: "finalized", minContextSlot: balances.balanceContext.slot }]);
+      if (!Array.isArray(activity.result) || activity.result.length > 10 || activity.result.some(item =>
+        !item || !/^[1-9A-HJ-NP-Za-km-z]{64,128}$/.test(item.signature) || !safeInteger(item.slot) ||
+        !Object.hasOwn(item, "err") || item.err !== null && typeof item.err !== "object" && typeof item.err !== "string" ||
+        item.blockTime != null && !safeInteger(item.blockTime))) throw unavailable();
+      recentSignatures = activity.result.map(item => ({ signature: item.signature, slot: item.slot,
+        status: item.err === null ? "finalized" : "failed", blockTime: item.blockTime ?? null }));
+    } catch {
+      // History nodes can lag the balance bank (-32016). Keep the independently
+      // verified balances, without inventing an empty or stale history result.
+    }
     return {
       network: "solana:mainnet-beta", owner: config.treasury, usdcMint: config.usdcMint, usdcAta: ata,
       ...balances,
-      recentSignatures: activity.result.map(item => ({ signature: item.signature, slot: item.slot,
-        status: item.err === null ? "finalized" : "failed", blockTime: item.blockTime ?? null })),
+      recentSignatures, historyStatus: recentSignatures === null ? "unavailable" : "available",
       notifications: { telegram: config.telegramNotifications ? "configured" : "disabled",
         discord: config.discordNotifications ? "configured" : "disabled", custody: "receive-only" },
       observedAt: new Date().toISOString(),

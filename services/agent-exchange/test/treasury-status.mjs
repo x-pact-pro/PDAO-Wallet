@@ -15,7 +15,7 @@ const snapshot = () => ({ context: { slot: 4242 }, value: [
   } } },
 ] });
 
-async function run({ accounts = snapshot(), unavailable = false, authorized = true, activity = [] } = {}) {
+async function run({ accounts = snapshot(), unavailable = false, authorized = true, activity = [], historyLag = false } = {}) {
   const priorAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
   const priorFetch = globalThis.fetch;
   process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = admin;
@@ -31,7 +31,11 @@ async function run({ accounts = snapshot(), unavailable = false, authorized = tr
       result = accounts;
     } else if (body.method === "getBalance") result = { context: { slot: 4242 }, value: 10550467 };
     else if (body.method === "getTokenAccountBalance") throw new Error("fixture provider unavailable");
-    else if (body.method === "getSignaturesForAddress") result = activity;
+    else if (body.method === "getSignaturesForAddress") {
+      if (historyLag) return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id,
+        error: { code: -32016, message: "Minimum context slot has not been reached" } }), { status: 200 });
+      result = activity;
+    }
     else throw new Error("Unexpected read-only treasury RPC");
     return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 });
   };
@@ -64,6 +68,8 @@ test("treasury balances use one finalized account snapshot and exact USDC units"
   assert.equal(body.usdcBalanceBaseUnits, "2730000");
   assert.equal(body.usdc.uiAmountString, "2.73");
   assert.equal(body.usdcStatus, "ready");
+  assert.equal(body.historyStatus, "available");
+  assert.deepEqual(body.recentSignatures, []);
   assert.deepEqual(body.balanceContext, { slot: 4242, commitment: "finalized" });
   assert.deepEqual(calls.map(({ method }) => method), ["getMultipleAccounts", "getSignaturesForAddress"]);
   assert.deepEqual(calls[0].params, [[config.treasury, ata], { commitment: "finalized", encoding: "jsonParsed" }]);
@@ -158,6 +164,20 @@ test("finalized history includes successful and both forms of failed transaction
 });
 
 test("missing history is unavailable rather than an invented empty transaction list", async () => {
-  const { response } = await run({ activity: null });
-  assert.equal(response.statusCode, 503);
+  const { response, body } = await run({ activity: null });
+  assert.equal(response.statusCode, 200);
+  assert.equal(body.historyStatus, "unavailable");
+  assert.equal(body.recentSignatures, null);
+  assert.equal(body.usdcBalanceBaseUnits, "2730000");
+});
+
+test("a lagging history node preserves the independently finalized balance observation", async () => {
+  const { response, body } = await run({ historyLag: true });
+  assert.equal(response.statusCode, 200);
+  assert.equal(body.historyStatus, "unavailable");
+  assert.equal(body.recentSignatures, null);
+  assert.equal(body.solLamportsBaseUnits, "10550467");
+  assert.equal(body.usdcBalanceBaseUnits, "2730000");
+  assert.deepEqual(body.balanceContext, { slot: 4242, commitment: "finalized" });
+  assert.doesNotMatch(response.body, /Minimum context|-32016/);
 });
