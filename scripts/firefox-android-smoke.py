@@ -62,10 +62,16 @@ class AndroidAcceptance(desktop.DappAcceptance):
         while time.monotonic() < deadline:
             labels = {node.get('text') or node.get('content-desc')
                 for node in self.native_nodes()}
+            view = sorted(label for label in labels if label)
+            history = self.report.setdefault('browserOnboardingScreens', [])
+            if not history or history[-1] != view:
+                history.append(view[:40])
             if labels & {'Menu', 'Open menu', 'More options'}:
                 self.report['browserOnboarding'] = 'completed through native first-run UI'
                 return
-            if 'Welcome to Firefox' in labels:
+            if 'Set Firefox as your default browser app?' in labels:
+                self.tap_native({'CANCEL', 'Cancel'})
+            elif 'Welcome to Firefox' in labels:
                 self.tap_native({'Continue'})
             elif labels & {'Not now', 'Skip', 'Skip this step', 'Start browsing'}:
                 self.tap_native({'Not now', 'Skip', 'Skip this step', 'Start browsing'})
