@@ -38,6 +38,11 @@ Before either publication step, the workflow checks the existing live channel:
 an older beta cannot replace a newer beta, and the same version cannot acquire
 different metadata. The publication concurrency group keeps that read and upload
 serialized with other Linux publications.
+A successful, fully paginated GitHub release snapshot establishes whether the
+channel exists. Lookup or download errors stop publication. If a failed channel
+replacement removed its asset, the highest published Linux beta remains the
+version watermark; the same or a newer verified release can restore the missing
+asset. Publication orchestration and these failure cases have isolated tests.
 
 The 0.1.3 client still uses the old Atom provider. It can discover the new Linux
 release while that tag remains in the visible feed; otherwise users must install
