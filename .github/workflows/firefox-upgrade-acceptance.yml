@@ -1,0 +1,84 @@
+name: Firefox installed candidate acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/firefox-installed-acceptance-2026-12-21]
+    paths:
+      - .github/workflows/firefox-upgrade-acceptance.yml
+      - scripts/firefox-upgrade-smoke.py
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  installed-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download existing previous candidate
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50696821141
+          name: firefox-amo-review-1.0.887-2fbc21750a45759000511231b7d7ad792b57642b
+          path: ${{ runner.temp }}/pdao-firefox/old
+      - name: Download existing current candidate
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50763146279
+          name: firefox-amo-review-1.0.913-143c5b537762f92cf48ec86b7568e19941018778
+          path: ${{ runner.temp }}/pdao-firefox/new
+      - name: Prepare publisher-pinned browser and driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pdao-firefox/tools"
+          "$RUNNER_TEMP/pdao-firefox/tools/bin/pip" install --disable-pip-version-check selenium==4.53.0
+          python3 - <<'PY'
+          import hashlib, os, tarfile, urllib.request
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])/'pdao-firefox'
+          downloads = [
+            ('firefox.tar.xz', 'https://archive.mozilla.org/pub/firefox/releases/162.0.1/linux-x86_64/en-US/firefox-162.0.1.tar.xz',
+             '0bba1f8c3c0187f1a1fff7de07ff4eb25a6524eb8ed2de8d638a2eed1e310d1a'),
+            ('geckodriver.tar.gz', 'https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz',
+             'e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e'),
+          ]
+          for name, url, digest in downloads:
+              file = root/name
+              urllib.request.urlretrieve(url, file)
+              assert hashlib.sha256(file.read_bytes()).hexdigest() == digest, name+' publisher digest mismatch'
+              with tarfile.open(file) as archive: archive.extractall(root, filter='data')
+              file.unlink()
+          PY
+      - name: Exercise unchanged XPIs in an offline Firefox profile
+        run: |
+          set -euo pipefail
+          sudo ip netns add pdao-firefox
+          trap 'sudo ip netns delete pdao-firefox' EXIT
+          sudo ip -n pdao-firefox link set lo up
+          mkdir -p "$RUNNER_TEMP/pdao-firefox/evidence"
+          sudo ip netns exec pdao-firefox runuser --preserve-environment -u "$(id -un)" -- \
+            env "PDAO_FIREFOX_BINARY=$RUNNER_TEMP/pdao-firefox/firefox/firefox" \
+                "PDAO_GECKODRIVER=$RUNNER_TEMP/pdao-firefox/geckodriver" \
+                NO_PROXY=localhost,127.0.0.1,::1 \
+            timeout --signal=TERM --kill-after=10s 10m \
+            "$RUNNER_TEMP/pdao-firefox/tools/bin/python" scripts/firefox-upgrade-smoke.py \
+              "$RUNNER_TEMP/pdao-firefox/old/PDAO-Wallet-Firefox-1.0.887.xpi" \
+              "$RUNNER_TEMP/pdao-firefox/new/PDAO-Wallet-Firefox-1.0.913.xpi" \
+              "$RUNNER_TEMP/pdao-firefox/evidence"
+      - name: Retain sanitized acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-firefox-installed-${{ github.sha }}
+          path: ${{ runner.temp }}/pdao-firefox/evidence/
+          if-no-files-found: error
+          retention-days: 14
