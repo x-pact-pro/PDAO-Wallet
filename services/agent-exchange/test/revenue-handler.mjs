@@ -54,6 +54,25 @@ test("paid first-party execution writes exact revenue once and exposes totals on
     assert.equal(JSON.parse(summary.body).accounting.balances[0].treasuryRevenueBaseUnits,intent.amountBaseUnits);
     assert.equal(JSON.parse(summary.body).accounting.legacyRecords,0);
     assert.equal(JSON.parse(summary.body).accounting.reconciliationRecords,0);
+    const conversionBody = { idempotencyKey: "handler_revenue_batch_0001", sourceIds: [rows[0].id] };
+    assert.equal((await request("/api/treasury/conversions", "POST", conversionBody)).statusCode, 404);
+    assert.equal(paymentReads, 1);
+    const reserved = await request("/api/treasury/conversions", "POST", conversionBody, {"x-pdao-admin-smoke":"revenue-test-admin"});
+    assert.equal(reserved.statusCode, 201, reserved.body);
+    const batch = JSON.parse(reserved.body).batch;
+    assert.equal(batch.inputAmountBaseUnits, intent.amountBaseUnits);
+    assert.equal(batch.destination, intent.treasuryOwner);
+    assert.equal(batch.outputMint, "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump");
+    assert.equal(batch.signingAuthorized, false);
+    assert.equal(paymentReads, 2);
+    const reservationReplay = await request("/api/treasury/conversions", "POST", conversionBody, {"x-pdao-admin-smoke":"revenue-test-admin"});
+    assert.equal(reservationReplay.statusCode, 200, reservationReplay.body);
+    assert.equal(JSON.parse(reservationReplay.body).replay, true);
+    assert.equal(paymentReads, 2);
+    assert.equal((await request(`/api/treasury/conversions/${batch.id}`)).statusCode, 404);
+    const recovered = await request(`/api/treasury/conversions/${batch.id}`, "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"});
+    assert.deepEqual(JSON.parse(recovered.body).batch, batch);
+    assert.equal((await request("/api/treasury/conversions/treasury_conversion_" + "0".repeat(64), "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"})).statusCode, 404);
   } finally {
     globalThis.fetch = originalFetch;
     if (oldAdmin === undefined) delete process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;

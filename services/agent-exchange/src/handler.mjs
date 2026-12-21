@@ -42,6 +42,7 @@ import { publicMarketplacePackaging, SAAS_MODULES, ENTERPRISE_SUITE } from "./sa
 import { calculatePdaoSellerListingBenefit, issuePdaoChallenge, publicPdaoBenefitPolicy, pdaoPromotionStatus, consumePdaoBenefit, runPdaoHolderBalanceSnapshots, verifyPdaoHolderAccess, PDAO_SELLER_SERVICE_ID, PDAO_TOKEN_MINT, PDAO_DEVELOPER_ALLOCATION, PDAO_DEVELOPER_LOCK_UNTIL, PDAO_DEVELOPER_LOCK_CONTRACT } from "./pdao-entitlement.mjs";
 import { runScheduledSellerSettlements } from "./settlement.mjs";
 import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } from "./revenue.mjs";
+import { reserveTreasuryConversion } from "./treasury-conversion.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -7036,6 +7037,17 @@ async function handle(e) {
   if (method === "GET" && path === "/api/treasury/status") {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
     return json(await treasuryStatus());
+  }
+  if (method === "POST" && path === "/api/treasury/conversions") {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const result = await reserveTreasuryConversion({ storage: await store(), config, verifyPayment, body });
+    return json(result, result.replay ? 200 : 201);
+  }
+  const treasuryConversion = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})$/);
+  if (method === "GET" && treasuryConversion) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const batch = await (await store()).get("Registry", treasuryConversion[1]);
+    return batch?.kind === "treasury_conversion_batch" ? json({ batch }) : json({ error: "not_found" }, 404);
   }
   const payPage = path.match(/^\/pay\/([^/]+)$/);
   if (method === "GET" && payPage) return { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }, body: injectLanguageWidget(paymentPage(decodeURIComponent(payPage[1]))) };
