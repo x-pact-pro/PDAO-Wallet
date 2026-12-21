@@ -1,5 +1,11 @@
-browser.action.onClicked.addListener(() => {
-  return browser.tabs.create({ url: browser.runtime.getURL('index.html') })
+browser.action.onClicked.addListener(async tab => {
+  const { os } = await browser.runtime.getPlatformInfo()
+  return browser.tabs.create({
+    url: browser.runtime.getURL('index.html'),
+    // Firefox Android does not support openerTabId. Keep its existing wallet
+    // opening behavior; the desktop dApp bridge uses the supported opener.
+    ...(os !== 'android' && Number.isInteger(tab?.id) ? { openerTabId: tab.id, windowId: tab.windowId } : {}),
+  })
 })
 
 const CALLBACKS = new Set(['/auth/callback', '/coinbase-import'])
@@ -60,7 +66,10 @@ browser.runtime.onMessage.addListener((message, sender) => {
     expectedCallbacks.set(key, { expected, expiresAt: Date.now() + AUTH_TIMEOUT_MS })
     return Promise.resolve({ registered: true })
   }
-  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK' || !trustedCallback(message.callbackUrl, sender)) {
+  // Leave provider/approval messages to their listener. Returning a Promise
+  // for an unrelated message consumes that listener's response in Firefox.
+  if (message?.type !== 'PDAO_FIREFOX_AUTH_CALLBACK') return undefined
+  if (!trustedCallback(message.callbackUrl, sender)) {
     return Promise.resolve({ handled: false })
   }
   const callback = new URL(message.callbackUrl)

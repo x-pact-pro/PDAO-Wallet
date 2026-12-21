@@ -3,7 +3,8 @@
   "name": "PDAO Wallet",
   "version": "1.0.1",
   "description": "Your self-custody wallet, markets and intelligence workspace.",
-  "permissions": ["identity"],
+  "permissions": ["identity", "activeTab"],
+  "optional_permissions": ["scripting"],
   "host_permissions": [
     "https://auth.pdaowallet.com/*",
     "https://pdaowallet.com/*",
@@ -44,7 +45,8 @@
     }
   },
   "background": {
-    "scripts": ["open-wallet.js"]
+    "scripts": ["open-wallet.js", "dapp-background.mjs"],
+    "type": "module"
   },
   "content_scripts": [
     {

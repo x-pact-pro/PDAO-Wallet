@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { importWatchAddress, saveExchangeImport, type ImportedExchangeRecord } from '../lib/exchangeAccountImport'
 import { readBrowserWallets, type BrowserWalletOption } from './chromeWalletDiscovery'
 import { DAPP_PROVIDER_OPTIONAL_ORIGINS } from '../../platforms/chrome/dapp-protocol.mjs'
+import { extensionDappTarget } from './extensionDappTarget'
 
 type Session = { tabId: number; url: string; documentId?: string }
 
@@ -41,13 +42,8 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
       // `activeTab` is granted temporarily when the user opens the extension
       // from the toolbar, so no persistent permission for the site is needed.
       const granted = await chrome.permissions.request({ permissions: ['scripting'] })
-      if (!granted) throw new Error('Chrome needs your approval to inspect wallet providers on the active site.')
-      // Extension tabs can identify themselves directly. A Side Panel document
-      // is not a tab, so fall back to the active website tab in that window.
-      const current = await chrome.tabs.getCurrent()
-      const home = current?.id !== undefined
-        ? current
-        : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+      if (!granted) throw new Error('Your browser needs approval to inspect wallet providers on the active site.')
+      const home = await extensionDappTarget(chrome.tabs, window.location.protocol)
       if (generation.current !== attempt) return
       if (home?.id === undefined) throw new Error('Open the site where you want to find a wallet, then retry.')
       let homeUrl: URL
@@ -125,8 +121,7 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
     try {
       const granted = await chrome.permissions.request({ permissions: ['scripting'], origins: [...DAPP_PROVIDER_OPTIONAL_ORIGINS] })
       if (!granted) throw new Error('Allow PDAO Wallet to add its provider and read supported EVM networks, then try again.')
-      const current = await chrome.tabs.getCurrent()
-      const tab = current?.id !== undefined ? current : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+      const tab = await extensionDappTarget(chrome.tabs, window.location.protocol)
       if (tab?.id === undefined) throw new Error('Open the dApp you want to connect, then try again.')
       let pageUrl: URL
       try { pageUrl = new URL(tab.url ?? '') } catch { throw new Error('Open a dApp in the active tab first.') }
@@ -167,6 +162,6 @@ function AccountPicker({ accountScope, onToast }: { accountScope: string; onToas
       {accounts.map(a => a.kind === 'watch-address' && <label key={a.id}><input type="radio" name="chrome-watch-address" checked={a.id === selected} onChange={() => setSelected(a.id)} /><bdi dir="ltr">{a.address}</bdi></label>)}
       <button type="button" className="button-primary" onClick={save}>Save watched address</button></fieldset>}
     {(busy || !!providers.length || !!accounts.length) && <button type="button" className="button-secondary" onClick={reset}>Cancel import</button>}
-    <p aria-live="polite">{busy ? 'Waiting for Chrome or your wallet…' : notice}</p>
+    <p aria-live="polite">{busy ? 'Waiting for your browser or wallet…' : notice}</p>
   </div>
 }
