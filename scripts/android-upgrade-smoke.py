@@ -60,6 +60,7 @@ class Device:
         self.last = None
         self.pid = None
         self.probe = None
+        self.focus = []
 
     def adb(self, *args, timeout=30):
         return command(['adb', '-s', self.serial, *args], timeout)
@@ -70,6 +71,7 @@ class Device:
     def focused(self):
         display = self.adb('shell', 'dumpsys', 'window', 'displays')
         matches = re.findall(r'^\s*mCurrentFocus=(.+?)\s*$', display, re.M)
+        self.focus = matches
         return len(matches) == 1 and bool(re.fullmatch(
             r'Window\{[\da-f]+ u\d+ ' + re.escape(PACKAGE) + r'/(?:com\.pdaowallet)?\.MainActivity\}', matches[0]))
 
@@ -173,6 +175,8 @@ class Device:
 
     def launch(self):
         self.adb('shell', 'am', 'force-stop', PACKAGE)
+        self.adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+        self.adb('shell', 'wm', 'dismiss-keyguard')
         result = self.adb('shell', 'am', 'start', '-W', '-n', PACKAGE+'/com.pdaowallet.MainActivity')
         assert 'Status: ok' in result
         self.pid = self.adb('shell', 'pidof', PACKAGE)
@@ -234,12 +238,12 @@ class Device:
         return result
 
     def diagnostic(self):
-        if self.last is None: return {'stage': self.stage, 'accessibility': self.probe}
+        if self.last is None: return {'stage': self.stage, 'accessibility': self.probe, 'focus': self.focus}
         labels = [label(n) for n in self.nodes(self.last) if n.get('password') != 'true'
                   and n.get('class') != 'android.widget.EditText']
         labels = [x.replace(PHRASE, '[test phrase]').replace(self.passphrase, '[test password]')[:160]
                   for x in labels if x]
-        return {'stage': self.stage, 'accessibility': self.probe, 'visibleLabels': labels[-35:]}
+        return {'stage': self.stage, 'accessibility': self.probe, 'focus': self.focus, 'visibleLabels': labels[-35:]}
 
 
 def main():

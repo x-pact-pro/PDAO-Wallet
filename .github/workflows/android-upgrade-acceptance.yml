@@ -81,6 +81,10 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          # Keep the test display awake during slow release APK installation
+          # and idle accessibility reads; this does not alter application data.
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell svc power stayon true
           sleep 15
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
