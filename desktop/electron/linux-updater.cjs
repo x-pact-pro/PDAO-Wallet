@@ -35,7 +35,7 @@ function configureLinuxUpdater({
   const appImage = isAppImageRuntime({ platform, isPackaged: app.isPackaged, appImagePath })
   if (appImage && publicKey.includes('REPLACE_WITH_')) throw new Error('The signed Linux AppImage update key is not configured.')
   const releaseMenuItem = appImage
-    ? { label: 'Check for Updates…', click: () => { void checkManually() } }
+    ? { label: 'Check for Updates…', click: () => { void checkForUpdates({ manual: true }) } }
     : { label: 'Get the latest Linux release…', click: () => { void shell.openExternal(RELEASES_URL) } }
   const appMenu = Menu.buildFromTemplate([{
     label: 'PDAO Wallet',

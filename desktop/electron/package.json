@@ -2,7 +2,7 @@
   "name": "pdao-wallet-linux",
   "productName": "PDAO Wallet",
   "desktopName": "pdao-wallet",
-  "version": "0.1.4-beta.1",
+  "version": "0.1.5-beta.1",
   "private": true,
   "description": "PDAO Wallet Linux Desktop Beta \u2014 secure window for the production web wallet",
   "homepage": "https://pdaowallet.com",

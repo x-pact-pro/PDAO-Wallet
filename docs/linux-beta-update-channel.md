@@ -49,6 +49,16 @@ release while that tag remains in the visible feed; otherwise users must install
 the newer signed AppImage manually once. Changing server metadata alone cannot
 rewrite an older installed updater.
 
+## Manual update menu regression
+
+The unchanged published 0.1.3 package exposed an undefined `checkManually`
+callback when the real application menu was exercised. The same callback was
+present in 0.1.4. Version 0.1.5 connects that menu to the existing manual-check
+handler. Regression tests invoke the installed menu for both an up-to-date
+response and a network failure. Packaged acceptance also invokes the menu and
+requires a visible-result dialog. Signature verification, download consent,
+installation consent, and authentication settings are unchanged.
+
 ## Verification boundaries
 
 Unit tests exercise the installed official GenericProvider, absolute package URL

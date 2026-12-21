@@ -119,6 +119,29 @@ async function main() {
       assert(update.files.some(file => file.startsWith(`https://github.com/x-pact-pro/PDAO-Wallet/releases/download/v${update.version}/`) && file.endsWith('.AppImage')))
       report.checks.noAutomaticDownload = true
     }
+    const manualPrompt = await application.evaluate(async ({ dialog, Menu }) => {
+      const original = dialog.showMessageBox
+      let timer
+      try {
+        return await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('Manual update menu did not report an outcome')), 30000)
+          dialog.showMessageBox = async (...args) => {
+            const options = args.at(-1)
+            resolve({ message: options.message, buttons: options.buttons })
+            return { response: options.cancelId ?? 0 }
+          }
+          Menu.getApplicationMenu().items[0].submenu.items[0].click()
+        })
+      } finally {
+        clearTimeout(timer)
+        dialog.showMessageBox = original
+      }
+    })
+    assert(manualPrompt.message === 'You are using the latest version.' ||
+      manualPrompt.message === 'Update check could not be completed.' ||
+      /^PDAO Wallet .+ is available\.$/.test(manualPrompt.message))
+    report.manualPrompt = manualPrompt
+    report.checks.manualUpdateMenuReportsOutcome = true
     // Channel creation/recovery must remain possible when the remote feed is
     // absent. Publication separately requires an exact live metadata readback.
     report.status = 'passed'
