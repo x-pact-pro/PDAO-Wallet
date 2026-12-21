@@ -77,6 +77,7 @@ jobs:
           fi
       - name: Exercise the packaged AppImage with Chromium sandbox enabled
         env:
+          DEBUG: pw:browser
           NODE_PATH: ${{ runner.temp }}/pdao-linux-qa-tools/node_modules
         run: |
           mkdir -p "$RUNNER_TEMP/pdao-linux-acceptance"

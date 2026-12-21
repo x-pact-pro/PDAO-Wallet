@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const { readFile, mkdir, writeFile } = require('node:fs/promises')
+const { writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { _electron: electron } = require('playwright')
 
@@ -17,6 +18,13 @@ async function main() {
   const report = { status: 'running', version: expected, sha256, checks: {},
     environment: 'GitHub-hosted Ubuntu 24.04 with Xvfb',
     notCovered: ['owner desktop', 'Auth0 sign-in', 'funded transactions', 'installation of a newer update'] }
+  // Preserve evidence even if the automation driver rejects a launch-side
+  // promise before returning control to the normal catch/finally block.
+  process.on('uncaughtExceptionMonitor', error => {
+    report.status = 'failed'
+    report.error = { name: error.name, message: String(error.message).slice(0, 1200) }
+    writeFileSync(path.join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
+  })
   let application
   try {
     application = await electron.launch({
