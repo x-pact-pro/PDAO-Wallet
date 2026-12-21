@@ -100,8 +100,9 @@ class Acceptance:
 
     def wallets(self, url):
         self.driver.get(url)
-        self.wait(lambda: 'Import wallet' in self.text() or 'Your wallets' in self.text()
-                  or 'Continue without signing in' in self.text())
+        self.wait(lambda: any(e.is_displayed() for e in self.driver.find_elements(
+            By.XPATH, "//button[normalize-space(.)='Wallets']"))
+            or 'Continue without signing in' in self.text())
         if 'Continue without signing in' in self.text():
             self.button('Continue without signing in')
         self.button('Wallets')
