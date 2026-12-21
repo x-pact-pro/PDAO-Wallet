@@ -109,6 +109,7 @@ test("PrivatePAY preflight directs an undelegated payer to Shield before provide
       const params = new URL(target).searchParams;
       assert.equal(params.get("mint"), process.env.PRIVATEPAY_CONFIDENTIAL_MINT);
       assert.equal(params.get("cluster"), "mainnet-private");
+      assert.equal(params.get("address"), "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6");
       return Response.json({ delegation: { status: "undelegated" } });
     }
     if (target.endsWith("/v1/payments")) {
@@ -153,7 +154,7 @@ test("direct PrivatePAY checkout rejects an undelegated payer before creating a 
   try {
     resetForTests();
     const response = await request("/api/privatepay/x402/checkout", "POST", {
-      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      payer: " BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6 ",
       resource: "https://agents.example/api/privatepay-test",
       amount_base_units: "1000",
       external_reference: "privatepay-direct-preflight-test",

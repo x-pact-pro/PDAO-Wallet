@@ -6893,8 +6893,7 @@ async function handle(e) {
       return json(await createPrivatePayPaymentLinkCheckout(config, { ...body, idempotency_key: requestHeader(e, "idempotency-key") }));
     if (phase === "challenge")
       return json(await requestPrivatePayCheckoutChallenge(config, body));
-    if (privatePayBalancePreflightEnabled()) await checkPrivatePayPayerDelegation(config, body.payer);
-    return json(await createPrivatePayCheckout(config, body));
+    return json(await createPrivatePayCheckout(config, body, fetch, { preflightPayerDelegation: privatePayBalancePreflightEnabled() }));
   }
   if (method === "POST" && path === "/api/privatepay/x402/prepare") {
     const phase = String(body.phase || "transfer").trim().toLowerCase();
@@ -7791,10 +7790,7 @@ async function mcp(request, privatePayOnly = false) {
       else if (name === "privatepay_checkout") {
         const phase = String(a.phase || "create").trim().toLowerCase();
         if (phase === "challenge") result = await requestPrivatePayCheckoutChallenge(config, a);
-        else {
-          if (privatePayBalancePreflightEnabled()) await checkPrivatePayPayerDelegation(config, a.payer);
-          result = await createPrivatePayCheckout(config, a);
-        }
+        else result = await createPrivatePayCheckout(config, a, fetch, { preflightPayerDelegation: privatePayBalancePreflightEnabled() });
       }
       else if (name === "privatepay_prepare") {
         const phase = String(a.phase || "transfer").trim().toLowerCase();
