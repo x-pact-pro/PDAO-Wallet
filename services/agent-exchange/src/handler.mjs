@@ -41,6 +41,7 @@ import { PRODUCTS, productById, publicProduct } from "./products.mjs";
 import { publicMarketplacePackaging, SAAS_MODULES, ENTERPRISE_SUITE } from "./saas-modules.mjs";
 import { calculatePdaoSellerListingBenefit, issuePdaoChallenge, publicPdaoBenefitPolicy, pdaoPromotionStatus, consumePdaoBenefit, runPdaoHolderBalanceSnapshots, verifyPdaoHolderAccess, PDAO_SELLER_SERVICE_ID, PDAO_TOKEN_MINT, PDAO_DEVELOPER_ALLOCATION, PDAO_DEVELOPER_LOCK_UNTIL, PDAO_DEVELOPER_LOCK_CONTRACT } from "./pdao-entitlement.mjs";
 import { runScheduledSellerSettlements } from "./settlement.mjs";
+import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } from "./revenue.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -3262,7 +3263,7 @@ async function revenueSummary() {
     { jobs: 0, grossAmount: 0, protocolFee: 0, byAsset: {} },
   );
   const assets = Object.keys(summary.byAsset);
-  return { ...summary, asset: assets.length === 1 ? assets[0] : "MULTI" };
+  return { ...summary, asset: assets.length === 1 ? assets[0] : "MULTI", accounting: summarizeRevenueAccounting(entries) };
 }
 async function telemetrySummary() {
   const events = await (await store()).list("Telemetry");
@@ -3313,68 +3314,13 @@ async function treasuryStatus() {
   };
 }
 async function recordRevenue(job, payment) {
-  const quote = job.quote_id ? await (await store()).get("Quotes", job.quote_id) : null;
-  const grossAmount = Number(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? 0);
-  const policy = await marketplacePolicy();
-  const firstParty = !job?.seller_agent_id;
-  const feeBps = firstParty ? 0 : Number(job.platform_fee_bps ?? policy.platform_fee_bps);
-  const protocolFee = Number(
-    quote?.platform_fee_amount ?? ((grossAmount * feeBps) / 10000).toFixed(6),
-  );
-  const processingFeeBps = Number(quote?.processing_fee_bps ?? policy.processing_fee_bps ?? 0);
-  const processingFee = Number(quote?.processing_fee_amount ?? ((grossAmount * processingFeeBps) / 10000).toFixed(6));
-  const privatePayFee = Number(quote?.privatepay_fee_amount ?? 0);
-  const grossAmountBaseUnits = quote?.gross_amount_base_units != null
-    ? decimalToAtomicUnits(quote.gross_amount_base_units, 0, "quoted gross base units")
-    : decimalToAtomicUnits(grossAmount, 6, "gross amount");
-  const protocolFeeBaseUnits = quote?.platform_fee_base_units != null
-    ? decimalToAtomicUnits(quote.platform_fee_base_units, 0, "quoted platform fee base units")
-    : decimalToAtomicUnits(protocolFee, 6, "platform fee");
-  const processingFeeBaseUnits = quote?.processing_fee_base_units != null
-    ? decimalToAtomicUnits(quote.processing_fee_base_units, 0, "quoted processing fee base units")
-    : decimalToAtomicUnits(processingFee, 6, "processing fee");
-  const privatePayFeeBaseUnits = quote?.privatepay_fee_base_units != null
-    ? decimalToAtomicUnits(quote.privatepay_fee_base_units, 0, "quoted PrivatePAY fee base units")
-    : decimalToAtomicUnits(privatePayFee, 6, "PrivatePAY fee");
-  const buyerAmountBaseUnits = quote?.amountAtomic != null
-    ? decimalToAtomicUnits(quote.amountAtomic, 0, "quoted buyer amount base units")
-    : decimalToAtomicUnits(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount, 6, "buyer amount");
-  await (
-    await store()
-  ).put(
-    "Revenue",
-    `rev_${job.id}`,
-    {
-      id: `rev_${job.id}`,
-      jobId: job.id,
-      service: job.service_id,
-      revenueClass: firstParty ? "first_party_service" : "external_seller_service",
-      seller_agent_id: job.seller_agent_id || null,
-      grossAmount,
-      grossAmountBaseUnits: grossAmountBaseUnits.toString(),
-      providerAmount: grossAmount,
-      protocolFee,
-      protocolFeeBaseUnits: protocolFeeBaseUnits.toString(),
-      platformFeeAmount: protocolFee,
-      feeBps,
-      processingFeeAmount: processingFee,
-      processingFeeBaseUnits: processingFeeBaseUnits.toString(),
-      processingFeeBps,
-      privatePayFeeAmount: privatePayFee,
-      privatePayFeeBaseUnits: privatePayFeeBaseUnits.toString(),
-      privatePayFeeBps: Number(quote?.privatepay_fee_bps ?? 0),
-      treasuryRevenueAmount: Number((protocolFee + privatePayFee).toFixed(6)),
-      treasuryRevenueBaseUnits: (protocolFeeBaseUnits + privatePayFeeBaseUnits).toString(),
-      buyerAmount: Number(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount),
-      buyerAmountBaseUnits: buyerAmountBaseUnits.toString(),
-      networkFeeLamports: Number(payment?.feeLamports || 0),
-      networkFeePolicy: payment?.payment_mode === "privatepay" ? "private_rail_fee_payer_not_public" : "payer_direct",
-      asset: payment?.currency || "USDC",
-      paymentSignature: payment?.signature || null,
-      timestamp: now(),
-    },
-    true,
-  );
+  const storage = await store();
+  const quote = job.quote_id ? await storage.get("Quotes", job.quote_id) : null;
+  const record = buildRevenueRecord({
+    job, payment, quote, policy: await marketplacePolicy(),
+    treasury: config.treasury, usdcMint: config.usdcMint, timestamp: now(),
+  });
+  await persistRevenueRecord(storage, record);
 }
 const upstreamFailurePattern = /(?:DynamoDB storage unavailable|DynamoDB|provided key element|ValidationException|Solana RPC|Jupiter quote HTTP|market data HTTP|IBM watsonx HTTP|Intel inference HTTP|GitHub (?:API returned|repository API) HTTP|RPC is not configured|fetch failed)/i;
 function publicErrorMessage(error) {
