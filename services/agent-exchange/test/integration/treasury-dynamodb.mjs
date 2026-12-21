@@ -6,6 +6,7 @@ import { createStore } from "../../src/storage.mjs";
 import { reserveTreasuryConversion, MAX_CONVERSION_SOURCES } from "../../src/treasury-conversion.mjs";
 import { reconcileLegacyTreasuryRevenue } from "../../src/treasury-reconciliation.mjs";
 import { config, clock, verified, source } from "../fixtures/treasury-source.mjs";
+import { noChargeFixture } from "../fixtures/treasury-no-charge.mjs";
 
 // This test deliberately cannot target AWS or use real credentials.
 const endpoint = process.env.PDAO_DYNAMODB_LOCAL_ENDPOINT || "http://127.0.0.1:18079";
@@ -41,7 +42,7 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
     const f = await source(storage, 1, { gross: "9007199254740993" });
     const result = await reserve([f.record.id], "local_batch_00001");
     assert.equal(result.batch.inputAmountBaseUnits, "9007199254740993");
-    assert.equal((await storage.list("Registry")).length, 3);
+    assert.equal((await storage.list("Registry", { consistentRead: true })).length, 3);
     assert.equal((await storage.get("Revenue", f.record.id)).treasuryRevenueBaseUnits, "9007199254740993");
     assert.deepEqual((await reserve([f.record.id], "local_batch_00001")).batch, result.batch);
   });
@@ -96,8 +97,69 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
     assert.equal((await storage.list("Registry")).length, before + 29);
   });
 
+  await t.test("execution CAS accepts nested exact amounts and changes no rows when the snapshot differs", async () => {
+    const f = await source(storage, 38);
+    const { batch } = await reserve([f.record.id], "local_execution_01");
+    const next = { ...batch, state: "prepared", executionRecord: {
+      transactionBase64: "public-fixture-wire", maximumFeeLamports: "9007199254740993",
+    } };
+    await storage.transitionTreasuryConversion({ batch, next, claims: [] });
+    assert.deepEqual(await storage.get("Registry", batch.id), next);
+    const before = (await storage.list("Registry")).length;
+    await assert.rejects(storage.transitionTreasuryConversion({ batch,
+      next: { ...next, state: "signed" }, claims: [{ id: "uncommitted-signature-claim" }] }),
+    error => error.name === "TransactionCanceledException");
+    assert.deepEqual(await storage.get("Registry", batch.id), next);
+    assert.equal((await storage.list("Registry")).length, before);
+  });
+
+  await t.test("one signature claim and the signed batch commit together across competing batches", async () => {
+    const a = await source(storage, 39), b = await source(storage, 40);
+    const batches = await Promise.all([reserve([a.record.id], "local_signature_01"), reserve([b.record.id], "local_signature_02")]);
+    const requests = batches.map(({ batch }) => ({ batch, next: { ...batch, state: "signed" },
+      claims: [{ id: "one-public-fixture-signature", kind: "treasury_conversion_signature_claim", batchId: batch.id }] }));
+    const results = await Promise.allSettled(requests.map(r => storage.transitionTreasuryConversion(r)));
+    assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+    const winner = results.findIndex(r => r.status === "fulfilled"), loser = 1 - winner;
+    assert.equal((await storage.get("Registry", requests[winner].batch.id)).state, "signed");
+    assert.equal((await storage.get("Registry", requests[loser].batch.id)).state, "reserved");
+    assert.equal((await storage.get("Registry", "one-public-fixture-signature")).batchId, requests[winner].batch.id);
+    await assert.rejects(storage.transitionTreasuryConversion(requests[loser]), error => error.name === "TransactionCanceledException");
+  });
+
   const reconcile = sourceId => reconcileLegacyTreasuryRevenue({ storage, config, body: { sourceId },
     verifyPayment: async () => ({ ok: true, slot: 1234, feeLamports: 5000 }), now: () => clock });
+  await t.test("zero-charge evidence commits nested receipt and job snapshots without creating payment claims", async () => {
+    const f = await noChargeFixture(storage), before = (await storage.list("Registry")).length;
+    const preview = await f.run({ commit: false });
+    assert.equal(preview.record.treasuryRevenueBaseUnits, "0");
+    assert.equal((await storage.list("Registry")).length, before);
+    const result = await f.run();
+    assert.equal(result.record.buyerAmountBaseUnits, "0");
+    assert.equal((await storage.list("Registry")).length, before + 1);
+    const journal = await storage.get("Registry", result.reconciliationId);
+    assert.equal(journal.paymentSlot, null);
+    assert.equal(journal.evidence.kind, "no_charge_completed_service");
+    assert.deepEqual(journal.original, f.original);
+    assert.equal((await f.run()).replay, true);
+  });
+  await t.test("a newly added zero-charge fee or quote cancels the entire real database transaction", async () => {
+    const write = storage.reconcileTreasuryRevenue.bind(storage);
+    for (const mode of ["quote", "fee"]) {
+      const f = await noChargeFixture(storage, `late_${mode}`);
+      const preview = await f.run({ commit: false });
+      storage.reconcileTreasuryRevenue = async request => {
+        if (mode === "quote") await storage.update("Jobs", f.job.id, row => ({ ...row, quote_id: "late_quote" }));
+        else await storage.update("Receipts", f.receipt.receipt_id, row => ({ ...row, processing_fee_base_units: "1" }));
+        return write(request);
+      };
+      try {
+        await assert.rejects(f.run(), { code: "TREASURY_RECONCILIATION_CONFLICT" });
+        assert.equal(await storage.get("Registry", preview.reconciliationId), null);
+        assert.equal((await storage.get("Revenue", f.original.id)).accountingVersion, undefined);
+      } finally { storage.reconcileTreasuryRevenue = write; }
+    }
+  });
   await t.test("legacy reconciliation atomically preserves its original row in a journal and recovers lost acknowledgement", async () => {
     const f = await source(storage, 41, { gross: "9007199254740993" });
     const legacy = { id: f.record.id, jobId: f.job.id, paymentSignature: f.signature, timestamp: f.record.timestamp };
