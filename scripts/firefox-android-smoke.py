@@ -1,0 +1,165 @@
+"""Exercise the exact Firefox candidate on an isolated Android emulator.
+
+Uses Mozilla's temporary-addon WebDriver path, native Android UI for the
+extension action/permission prompt, and the public loopback dApp fixture.
+No wallet keys, login, blockchain network or funded transaction is involved.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+import zipfile
+
+from selenium import webdriver
+from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.firefox.service import Service
+
+spec = importlib.util.spec_from_file_location('firefox_dapp', Path(__file__).with_name('firefox-dapp-smoke.py'))
+desktop = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(desktop)
+
+
+def adb(*args):
+    return subprocess.check_output(['adb', '-s', 'emulator-5554', *args], text=True, timeout=30)
+
+
+class AndroidAcceptance(desktop.DappAcceptance):
+    def __init__(self, output):
+        super().__init__(output)
+        self.report.update(channel='Firefox Android temporary developer installation',
+            testWallet='none; no wallet imported or created',
+            notCovered=['AMO signing/publication', 'store update', 'physical handset',
+                'wallet import/upgrade', 'message or transaction signing', 'real Auth0 login',
+                'funded transactions', 'RPC-token retrieval'])
+
+    def native_nodes(self):
+        adb('shell', 'uiautomator', 'dump', '/sdcard/pdao-firefox-ui.xml')
+        xml = adb('shell', 'cat', '/sdcard/pdao-firefox-ui.xml')
+        return list(ET.fromstring(xml).iter('node'))
+
+    def tap_native(self, names):
+        for node in self.native_nodes():
+            labels = [node.get('text', ''), node.get('content-desc', '')]
+            if any(label in names for label in labels) and node.get('enabled') == 'true':
+                bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+                if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                    adb('shell', 'input', 'tap', str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
+                    return True
+        return False
+
+    def toolbar(self):
+        before = set(self.driver.window_handles)
+        self.wait(lambda: self.tap_native({'Menu', 'Open menu', 'More options'}), timeout=30)
+        self.wait(lambda: self.tap_native({'Extensions', 'Add-ons'}), timeout=30)
+        self.wait(lambda: self.tap_native({'PDAO Wallet', 'Open PDAO Wallet'}), timeout=30)
+        opened = self.wait(lambda: list(set(self.driver.window_handles) - before))
+        assert len(opened) == 1, 'Expected one wallet opened by the native extension action'
+        self.driver.switch_to.window(opened[0])
+        self.wait(lambda: self.driver.current_url.startswith('moz-extension://'))
+        return opened[0]
+
+    def add_provider(self):
+        self.button('Add PDAO to active dApp')
+        def approved():
+            if 'PDAO Wallet is available to ' in self.text():
+                self.report.setdefault('permissionPrompt', 'Firefox granted permission without a prompt')
+                return True
+            if self.tap_native({'Allow', 'Add'}):
+                self.report['permissionPrompt'] = 'accepted through the native browser UI'
+            return False
+        self.wait(approved)
+        self.report['checks']['permissionRequestCompletedThroughProductUi'] = True
+
+
+def main():
+    candidate, output = map(Path, sys.argv[1:])
+    assert os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+    assert output.resolve().is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve())
+    output.mkdir(parents=True, exist_ok=True)
+    test = AndroidAcceptance(output)
+    try:
+        for family in [[], ['-6']]:
+            assert not subprocess.check_output(['ip', *family, 'route', 'show', 'default'], text=True).strip()
+        assert adb('shell', 'getprop', 'ro.kernel.qemu').strip() == '1'
+        inventory = json.loads((candidate / 'release-manifest.json').read_text())
+        assert inventory['commit'] == desktop.SOURCE
+        xpi = candidate / 'firefox-mv3.xpi'
+        digest = hashlib.sha256(xpi.read_bytes()).hexdigest()
+        assert next(a for a in inventory['artifacts'] if a['file'] == xpi.name)['sha256'] == digest
+        with zipfile.ZipFile(xpi) as package:
+            manifest = json.loads(package.read('manifest.json'))
+        assert manifest['browser_specific_settings']['gecko']['id'] == desktop.helper.ADDON_ID
+        test.report['candidate'] = {'version': manifest['version'], 'sha256': digest, 'commit': desktop.SOURCE}
+        test.report['androidApi'] = adb('shell', 'getprop', 'ro.build.version.sdk').strip()
+        test.report['browserApk'] = json.loads((candidate.parent / 'firefox-apk.json').read_text())
+        site = test.serve()
+        port = site.rsplit(':', 1)[1]
+        adb('reverse', 'tcp:' + port, 'tcp:' + port)
+        options = Options()
+        options.enable_mobile(android_package='org.mozilla.firefox', device_serial='emulator-5554')
+        options.mobile_options['androidIntentArguments'] = ['-a', 'android.intent.action.VIEW', '-d', site]
+        options.log.level = 'error'
+        service = Service(os.environ['PDAO_GECKODRIVER'], service_args=['--log', 'error', '--allow-system-access'], log_output=subprocess.DEVNULL)
+        test.stage('start_firefox_android')
+        test.driver = webdriver.Firefox(service=service, options=options)
+        test.report['firefoxVersion'] = test.driver.capabilities['browserVersion']
+        assert test.report['firefoxVersion'] == '162.0.1'
+        test.driver.set_page_load_timeout(45)
+        test.stage('install_unchanged_xpi')
+        assert test.driver.install_addon(str(xpi), temporary=True) == desktop.helper.ADDON_ID
+        test.report['checks']['unchangedCandidateInstalled'] = True
+        test.driver.get(site)
+        test.wait(lambda: 'Offline public-fixture dApp' in test.text())
+        dapp = test.driver.current_window_handle
+        test.stage('native_extension_action')
+        wallet = test.toolbar()
+        test.report['checks']['nativeActionOpenedWallet'] = True
+        test.wait(lambda: 'Continue without signing in' in test.text() or 'Your wallets' in test.text()
+                  or any(e.is_displayed() for e in test.driver.find_elements('xpath', "//button[normalize-space(.)='Wallets']")))
+        if 'Continue without signing in' in test.text(): test.button('Continue without signing in')
+        test.button('Wallets')
+        test.wait(lambda: 'Set up a wallet' in test.text())
+        test.stage('grant_optional_permission')
+        test.add_provider()
+        test.driver.switch_to.window(dapp)
+        test.wait(lambda: test.driver.execute_script('return !!(pdaoTest.evm && pdaoTest.solana)'))
+        test.report['checks']['selectedDappDiscoveredEvmAndSolana'] = True
+        test.request("pdaoTest.evm.request({method:'eth_accounts'})")
+        assert test.result() == {'ok': True, 'result': []}
+        test.report['checks']['noAccountWithoutApproval'] = True
+        test.stage('reject_connection')
+        test.review(dapp, "pdaoTest.evm.request({method:'eth_requestAccounts'})")
+        result = test.finish(dapp, 'Reject')
+        assert result['ok'] is False and result['code'] == 4001
+        test.report['checks']['nativeConnectionRejectionReturnedToDapp'] = True
+        test.driver.switch_to.window(wallet)
+        test.driver.save_screenshot(str(output / 'wallet-after.png'))
+        test.report['status'] = 'passed'
+        test.stage('finished_passed')
+    except BaseException as error:
+        test.report.update(status='failed', errorType=type(error).__name__, failedPhase=test.report.get('phase'))
+        test.report['harnessFrames'] = [{'function': frame.name, 'line': frame.lineno}
+            for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).name == Path(__file__).name]
+        # There is no wallet or owner account in this browser; retain only UI
+        # labels, not arbitrary browser logs, capability dumps or environment.
+        try:
+            test.report['nativeLabels'] = [node.get('text') or node.get('content-desc')
+                for node in test.native_nodes() if node.get('text') or node.get('content-desc')][:80]
+        except Exception: pass
+        test.stage('finished_failed')
+        raise SystemExit(1) from None
+    finally:
+        if test.driver:
+            try: test.driver.quit()
+            except Exception: pass
+        for server in test.servers: server.shutdown()
+
+
+if __name__ == '__main__': main()

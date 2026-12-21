@@ -1,0 +1,154 @@
+name: Firefox Android installed dApp acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/firefox-android-acceptance-2026-12-21]
+    paths:
+      - .github/workflows/firefox-android-acceptance.yml
+      - scripts/firefox-android-smoke.py
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download and verify the exact PR candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, os, re, subprocess, time, zipfile
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'pdao-firefox-android'
+          root.mkdir(parents=True, exist_ok=True)
+          prefix='repos/x-pact-pro/PDAO-Wallet/actions'
+          run_id=50805810188
+          expected_head='206e3240781353326fff3c50746892e282ad1b07'
+          artifact=None
+          for attempt in range(32):
+              run=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}']))
+              assert run['head_sha']==expected_head and run['event']=='pull_request'
+              artifacts=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}/artifacts']))['artifacts']
+              matches=[a for a in artifacts if a['name'].startswith('pdao-wallet-release-candidate-')]
+              if matches:
+                  assert len(matches)==1 and not matches[0]['expired']
+                  artifact=matches[0]
+                  break
+              assert run['status']!='completed', 'CI ended without the release candidate'
+              time.sleep(15)
+          assert artifact, 'The existing CI has not produced its candidate yet'
+          sha=artifact['name'].removeprefix('pdao-wallet-release-candidate-')
+          assert re.fullmatch(r'[0-9a-f]{40}',sha)
+          archive=root/'candidate.zip'
+          with archive.open('wb') as out:
+              subprocess.run(['gh','api',f"{prefix}/artifacts/{artifact['id']}/zip"],stdout=out,check=True)
+          assert 'sha256:'+hashlib.sha256(archive.read_bytes()).hexdigest()==artifact['digest']
+          candidate=root/'candidate'
+          candidate.mkdir()
+          with zipfile.ZipFile(archive) as z:
+              for name in ['firefox-mv3.xpi','release-manifest.json']:
+                  (candidate/name).write_bytes(z.read(name))
+          archive.unlink()
+          provenance={'runId':run_id,'headSha':expected_head,'candidateCommit':sha,
+                      'artifactId':artifact['id'],'archiveDigest':artifact['digest']}
+          (root/'candidate-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('PDAO_CANDIDATE_COMMIT='+sha+'\n')
+          print(json.dumps(provenance))
+          PYCODE
+      - name: Download Mozilla browser and driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pdao-firefox-android/tools"
+          "$RUNNER_TEMP/pdao-firefox-android/tools/bin/pip" install --disable-pip-version-check selenium==4.53.0
+          python3 - <<'PYCODE'
+          import hashlib, json, os, tarfile, urllib.request
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'pdao-firefox-android'
+          url='https://archive.mozilla.org/pub/fenix/releases/162.0.1/android/fenix-162.0.1-android-x86_64/fenix-162.0.1.multi.android-x86_64.apk'
+          apk=root/'firefox.apk'
+          urllib.request.urlretrieve(url,apk)
+          assert 20_000_000 < apk.stat().st_size < 300_000_000
+          with apk.open('rb') as stream: digest=hashlib.file_digest(stream,'sha256').hexdigest()
+          (root/'firefox-apk.json').write_text(json.dumps({'publisherUrl':url,'sha256':digest,'bytes':apk.stat().st_size,'version':'162.0.1'},indent=2)+'\n')
+          archive=root/'geckodriver.tar.gz'
+          urllib.request.urlretrieve('https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz',archive)
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()=='e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e'
+          with tarfile.open(archive) as bundle:bundle.extractall(root,filter='data')
+          archive.unlink()
+          PYCODE
+      - name: Prepare official Android emulator
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo rm -rf -- /usr/share/dotnet
+          fi
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          image='system-images;android-35;default;x86_64'
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$sdkmanager" --sdk-root "$ANDROID_HOME"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-firefox-android/user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name pdao-firefox-android --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-firefox-android.avd"
+          sed -i -E '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$ANDROID_AVD_HOME/pdao-firefox-android.avd/config.ini"
+          printf '\ndisk.dataPartition.size=2G\n' >> "$ANDROID_AVD_HOME/pdao-firefox-android.avd/config.ini"
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Exercise the unchanged XPI in isolated Firefox Android
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/pdao-firefox-android/firefox.apk"
+          mkdir -p "$RUNNER_TEMP/pdao-firefox-android/evidence"
+          sudo ip netns add pdao-firefox-android
+          trap 'sudo ip netns delete pdao-firefox-android' EXIT
+          sudo ip -n pdao-firefox-android link set lo up
+          sudo ip -n pdao-firefox-android link add pdao-local type dummy
+          sudo ip -n pdao-firefox-android -6 addr add fd42:7064:616f::1/128 dev pdao-local
+          sudo ip -n pdao-firefox-android link set pdao-local up
+          cat > "$RUNNER_TEMP/pdao-firefox-android/run.sh" <<'SH'
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd pdao-firefox-android -port 5554 -no-window -no-snapshot             -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096             > "$RUNNER_TEMP/pdao-firefox-android/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb shell am clear-debug-app >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true; adb kill-server' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            kill -0 "$emulator_pid"
+            (( SECONDS < deadline )) || { echo 'Emulator boot timed out'; exit 1; }
+            sleep 2
+          done
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell svc power stayon true
+          sleep 15
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install -r "$RUNNER_TEMP/pdao-firefox-android/firefox.apk"
+          adb shell am set-debug-app --persistent org.mozilla.firefox
+          timeout --signal=TERM --kill-after=10s 12m             "$RUNNER_TEMP/pdao-firefox-android/tools/bin/python" scripts/firefox-android-smoke.py               "$RUNNER_TEMP/pdao-firefox-android/candidate" "$RUNNER_TEMP/pdao-firefox-android/evidence"
+          SH
+          sudo ip netns exec pdao-firefox-android runuser -u "$(id -un)" --             env "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME"             "RUNNER_TEMP=$RUNNER_TEMP" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"             "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-firefox-android/user"             "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-firefox-android/user/avd" "ANDROID_SERIAL=emulator-5554"             "PDAO_GECKODRIVER=$RUNNER_TEMP/pdao-firefox-android/geckodriver"             "GITHUB_SHA=$GITHUB_SHA" "PDAO_CANDIDATE_COMMIT=$PDAO_CANDIDATE_COMMIT" NO_PROXY=localhost,127.0.0.1,::1             bash -euo pipefail "$RUNNER_TEMP/pdao-firefox-android/run.sh"
+      - name: Retain browser acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-firefox-android-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/pdao-firefox-android/evidence/
+            ${{ runner.temp }}/pdao-firefox-android/candidate-provenance.json
+            ${{ runner.temp }}/pdao-firefox-android/firefox-apk.json
+          if-no-files-found: error
+          retention-days: 14
