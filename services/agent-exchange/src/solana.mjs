@@ -1,3 +1,5 @@
+import { historicalTreasuryCredit } from "./solana-token-evidence.mjs";
+
 const rpcCall = async (url, method, params = []) => {
   const response = await fetch(url, {
     method: "POST",
@@ -213,7 +215,12 @@ export async function verifyPayment(config, payment, quote) {
       };
     }
     const info = account.result?.value?.data?.parsed?.info;
-    if (!info || info.mint !== config.usdcMint || info.owner !== treasuryOwner)
+    // A later account closure does not invalidate a finalized historical receipt.
+    // Only an explicitly absent account may use the original transaction's
+    // owner/mint/program-bound net credit; malformed or mismatched live accounts
+    // and provider errors retain their existing rejection/retry behavior.
+    const historical = account.result?.value === null && historicalTreasuryCredit(tx, quote, expected);
+    if ((!info || info.mint !== config.usdcMint || info.owner !== treasuryOwner) && !historical)
       return { ok: false, reason: "treasury USDC token account is not initialized or does not match" };
   }
   const distribution = Array.isArray(quote.distribution) ? quote.distribution : null;

@@ -38,14 +38,41 @@ Seller principal, processing reserves and gas are isolated from project income.
 The transaction's slot and exact network fee must come from finalized evidence.
 This does not prove current spendable balance or resolve outstanding liabilities.
 
+If the current treasury token-account read explicitly returns `value: null`,
+verification can use the original finalized transaction's token balances.
+The account index must identify the canonical treasury ATA exactly once. Both
+balances must bind the treasury owner, USDC mint, classic Token Program, six
+decimals and exact u64 amount strings. Net credit must cover the quoted treasury
+share. A missing opening token balance is accepted only when the account had
+zero lamports before that transaction. Existing mismatched/malformed accounts
+and RPC outages retain their rejection/retry behavior. Memo, payer, quote time,
+instruction amount and execution-success checks still apply.
+
+Read-only validation on 2026-12-21 replayed actual finalized transaction responses
+retrieved through the official Alchemy MCP for the PDAO Wallet application.
+Of 118 existing revenue rows, 24 passed original-receipt preview, 92 lacked the
+required historical bindings and two lacked retrievable transaction evidence.
+The treasury ATA is currently absent; all 24 passing receipts include historical
+pre/post token balances. This validation changed zero production records and
+signed/broadcast zero transactions. It establishes historical receipt evidence,
+not available funds or completed PDAO conversion.
+
 Tests cover preview isolation, exact large amounts, SOL precision, seller
 liabilities, concurrent retries, missing/mismatched bindings, private proceeds,
 source changes after verification, prior allocation, lost acknowledgement and
 non-atomic storage failures. Handler tests use finalized-payment fixtures, not
 funded transactions. DynamoDB Local integration exercises the actual production
 transaction adapter, conditional replacement and journal recovery.
+Historical-account regression cases additionally cover insufficient net credit
+above JavaScript's safe integer range, incorrect owner/mint/program/decimals,
+missing/duplicate balances, wrong account index, failed execution, malformed
+distribution and preservation of the original instruction checks.
 
 Provider contracts consulted: official Solana MCP for finalized transaction
 evidence and AWS Knowledge MCP's TransactWriteItems documentation for atomicity,
 conditional Put and the prohibition against multiple actions on one item.
 Neither these tests nor this implementation review are a Certora certificate.
+The Solana MCP search exposed the transaction token-balance schema; its broad
+`solana-docs` retrieval did not include this RPC section. The fallback uses the
+documented JSON-parsed transaction structure and the exact metadata fields
+observed in the official Alchemy finalized responses.
