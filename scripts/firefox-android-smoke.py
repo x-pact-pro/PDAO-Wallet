@@ -44,8 +44,15 @@ class AndroidAcceptance(desktop.DappAcceptance):
         xml = adb('shell', 'cat', '/sdcard/pdao-firefox-ui.xml')
         return list(ET.fromstring(xml).iter('node'))
 
-    def tap_native(self, names):
-        for node in self.native_nodes():
+    def tap_native(self, names, minimum_matches=1, prefer_last=False):
+        nodes = [node for node in self.native_nodes()
+            if (node.get('text') in names or node.get('content-desc') in names)
+            and node.get('enabled') == 'true']
+        if len(nodes) < minimum_matches:
+            return False
+        if prefer_last:
+            nodes.reverse()
+        for node in nodes:
             labels = [node.get('text', ''), node.get('content-desc', '')]
             if any(label in names for label in labels) and node.get('enabled') == 'true':
                 bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
@@ -84,7 +91,16 @@ class AndroidAcceptance(desktop.DappAcceptance):
         before = set(self.driver.window_handles)
         self.wait(lambda: self.tap_native({'Menu', 'Open menu', 'More options'}), timeout=30)
         self.wait(lambda: self.tap_native({'Extensions', 'Add-ons'}), timeout=30)
-        self.wait(lambda: self.tap_native({'PDAO Wallet', 'Open PDAO Wallet'}), timeout=30)
+        # Firefox 162 also shows the action title as the Extensions row's
+        # subtitle. Wait for the expanded menu's second match and tap that
+        # action; tapping the first match merely collapses the menu again.
+        self.wait(lambda: len([node for node in self.native_nodes()
+            if node.get('text') in {'PDAO Wallet', 'Open PDAO Wallet'}
+            or node.get('content-desc') in {'PDAO Wallet', 'Open PDAO Wallet'}]) >= 2, timeout=30)
+        expanded = subprocess.check_output(['adb', '-s', 'emulator-5554', 'exec-out', 'screencap', '-p'], timeout=20)
+        (self.output / 'android-menu-expanded.png').write_bytes(expanded)
+        self.wait(lambda: self.tap_native({'PDAO Wallet', 'Open PDAO Wallet'},
+            minimum_matches=2, prefer_last=True), timeout=30)
         opened = self.wait(lambda: list(set(self.driver.window_handles) - before))
         assert len(opened) == 1, 'Expected one wallet opened by the native extension action'
         self.driver.switch_to.window(opened[0])
