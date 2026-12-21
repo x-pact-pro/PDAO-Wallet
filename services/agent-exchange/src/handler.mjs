@@ -43,6 +43,7 @@ import { calculatePdaoSellerListingBenefit, issuePdaoChallenge, publicPdaoBenefi
 import { runScheduledSellerSettlements } from "./settlement.mjs";
 import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } from "./revenue.mjs";
 import { reserveTreasuryConversion } from "./treasury-conversion.mjs";
+import { reconcileLegacyTreasuryRevenue } from "./treasury-reconciliation.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -7042,6 +7043,12 @@ async function handle(e) {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
     const result = await reserveTreasuryConversion({ storage: await store(), config, verifyPayment, body });
     return json(result, result.replay ? 200 : 201);
+  }
+  if (method === "POST" && ["/api/treasury/revenue/reconcile", "/api/treasury/revenue/preview"].includes(path)) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const result = await reconcileLegacyTreasuryRevenue({ storage: await store(), config, verifyPayment, body,
+      commit: path.endsWith("/reconcile") });
+    return json(result, result.replay || result.preview ? 200 : 201);
   }
   const treasuryConversion = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})$/);
   if (method === "GET" && treasuryConversion) {
