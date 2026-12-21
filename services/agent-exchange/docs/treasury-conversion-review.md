@@ -51,7 +51,10 @@ an ambiguous response is never grounds to release them. If acknowledgement is
 lost after commit, the service reads the same batch ID with a consistent read.
 Retry the same key and body after a 503. Do not generate another key in response
 to a timeout. A changed request under an existing key returns 409. A conflicting
-source returns 409 without partial claims. Future execution must retain these
+source returns 409 without partial claims. Transaction contention, throttling,
+or a cancellation with no conditional-failure evidence returns 503 so the caller
+can retry the same key. The exception name alone does not prove a source conflict.
+Future execution must retain these
 same source and batch identities through signing, submission and reconciliation.
 
 ## Accounting and execution boundary

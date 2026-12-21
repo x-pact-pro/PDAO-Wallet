@@ -133,7 +133,10 @@ export async function reserveTreasuryConversion({ storage, config, verifyPayment
     // never allocate a replacement reservation or release its source claims.
     const existing = await storage.get("Registry", terms.id);
     if (existing) return replay(existing, terms);
-    if (["ConditionalCheckFailedException", "TransactionCanceledException"].includes(error.name))
+    const conditionFailed = error.name === "ConditionalCheckFailedException" ||
+      error.name === "TransactionCanceledException" && Array.isArray(error.CancellationReasons) &&
+      error.CancellationReasons.some(reason => reason?.Code === "ConditionalCheckFailed");
+    if (conditionFailed)
       fail("TREASURY_RESERVATION_CONFLICT", "A source changed or belongs to another conversion batch.");
     fail("TREASURY_STORAGE_UNAVAILABLE", "Reservation outcome is unavailable. Retry the same batch key.", 503);
   }

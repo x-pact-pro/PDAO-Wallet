@@ -48,11 +48,14 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
   await t.test("overlapping executors cannot claim the same income and cancellation leaves no partial rows", async () => {
     const a = await source(storage, 2), b = await source(storage, 3, { external: true });
     const before = (await storage.list("Registry")).length;
-    const results = await Promise.allSettled([
-      reserve([a.record.id], "local_executor_01"), reserve([a.record.id, b.record.id], "local_executor_02"),
-    ]);
+    const requests = [[[a.record.id], "local_executor_01"], [[a.record.id, b.record.id], "local_executor_02"]];
+    const results = await Promise.allSettled(requests.map(args => reserve(...args)));
     assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
-    assert.equal(results.find(r => r.status === "rejected").reason.code, "TREASURY_RESERVATION_CONFLICT");
+    const rejected = results.findIndex(r => r.status === "rejected");
+    assert.ok(["TREASURY_RESERVATION_CONFLICT", "TREASURY_STORAGE_UNAVAILABLE"].includes(results[rejected].reason.code));
+    // DynamoDB may initially report transaction contention. Once the winner
+    // committed, the same losing request must observe the durable source claim.
+    await assert.rejects(reserve(...requests[rejected]), { code: "TREASURY_RESERVATION_CONFLICT" });
     const batch = results.find(r => r.status === "fulfilled").value.batch;
     assert.equal((await storage.list("Registry")).length, before + 1 + batch.sources.length * 2);
   });

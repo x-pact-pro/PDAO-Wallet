@@ -128,6 +128,30 @@ test("lost commit acknowledgement recovers the original batch; failed storage do
   }
 });
 
+for (const reason of ["TransactionConflict", "ProvisionedThroughputExceeded", "ThrottlingError", undefined])
+  test(`DynamoDB cancellation ${reason ?? "without reasons"} permits retry with the same key`, async () => {
+    const storage = new MemoryStore(), f = await source(storage);
+    const original = storage.reserveTreasuryConversion.bind(storage);
+    storage.reserveTreasuryConversion = async () => {
+      throw Object.assign(new Error("transaction cancelled"), { name: "TransactionCanceledException",
+        ...(reason ? { CancellationReasons: [{ Code: "None" }, { Code: reason }] } : {}) });
+    };
+    await assert.rejects(reserve(storage, body([f.record.id])), { code: "TREASURY_STORAGE_UNAVAILABLE", statusCode: 503 });
+    assert.equal((await storage.list("Registry")).length, 0);
+    storage.reserveTreasuryConversion = original;
+    assert.equal((await reserve(storage, body([f.record.id]))).replay, false);
+  });
+
+test("a DynamoDB conditional cancellation reports an actual source conflict", async () => {
+  const storage = new MemoryStore(), f = await source(storage);
+  storage.reserveTreasuryConversion = async () => {
+    throw Object.assign(new Error("transaction cancelled"), { name: "TransactionCanceledException",
+      CancellationReasons: [{ Code: "None" }, { Code: "ConditionalCheckFailed" }] });
+  };
+  await assert.rejects(reserve(storage, body([f.record.id])), { code: "TREASURY_RESERVATION_CONFLICT", statusCode: 409 });
+  assert.equal((await storage.list("Registry")).length, 0);
+});
+
 test("mixed assets, summed u64 overflow and duplicate payment backing are rejected", async () => {
   const mixed = new MemoryStore();
   const a = await source(mixed, 1), b = await source(mixed, 2, { asset: "SOL" });
