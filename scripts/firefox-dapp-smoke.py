@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import zipfile
@@ -208,6 +209,11 @@ def main():
         assert test.driver.execute_script('return !pdaoTest.evm && !pdaoTest.solana')
         test.stage('open_from_real_firefox_toolbar')
         wallet_tab = test.toolbar()
+        test.report['checks']['realToolbarOpenedWalletTab'] = True
+        test.stage('enter_wallet_workspace')
+        test.wait(lambda: 'Continue without signing in' in test.text()
+                  or any(e.is_displayed() for e in test.driver.find_elements(
+                      By.XPATH, "//button[normalize-space(.)='Wallets']")))
         if 'Continue without signing in' in test.text():
             test.button('Continue without signing in')
         test.button('Wallets')
@@ -272,7 +278,10 @@ def main():
         test.driver.save_screenshot(str(output / 'wallet-after.png'))
         test.report['status'] = 'passed'
     except Exception as error:
-        test.report.update(status='failed', errorType=type(error).__name__)
+        test.report.update(status='failed', errorType=type(error).__name__, failedPhase=test.report['phase'],
+                           failureLocation=[{'file': Path(frame.filename).name, 'line': frame.lineno,
+                                             'function': frame.name} for frame in traceback.extract_tb(error.__traceback__)
+                                            if Path(frame.filename).name in ('firefox-dapp-smoke.py', 'firefox-upgrade-smoke.py')])
         if test.driver:
             try:
                 test.driver.set_context('content')
