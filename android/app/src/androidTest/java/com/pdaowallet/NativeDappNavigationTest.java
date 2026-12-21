@@ -78,7 +78,11 @@ public class NativeDappNavigationTest {
         assertNotNull("Expected a native bridge event", event); return event;
     }
     private void reply(String id, Object result) {
+        reply(id, result, null);
+    }
+    private void reply(String id, Object result, String chainId) {
         JSObject payload = data("id", id); payload.put("result", result);
+        if (chainId != null) payload.put("chainId", chainId);
         CaptureCall call = new CaptureCall("respond", payload);
         ui(() -> plugin.respond(call));
         assertNull("Current request unexpectedly rejected", call.errorCode);
@@ -148,10 +152,13 @@ public class NativeDappNavigationTest {
     @Test public void providerConnectionAndRejectionUseRealReplyChannel() throws Exception {
         js("window.outcome='waiting'; ethereum.request({method:'eth_requestAccounts'}).then(v=>outcome=v[0]); true");
         JSObject event = take(requests);
-        reply(event.getString("id"), new JSONArray().put("0x1111111111111111111111111111111111111111"));
+        // The React approval route includes chainId, which reconfigures the
+        // native injection for later documents before delivering this reply.
+        reply(event.getString("id"), new JSONArray().put("0x1111111111111111111111111111111111111111"), "0x2105");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while ("\"waiting\"".equals(js("outcome")) && System.nanoTime() < deadline) Thread.sleep(100);
         assertEquals("\"0x1111111111111111111111111111111111111111\"", js("outcome"));
+        assertEquals("\"0x2105\"", js("ethereum.chainId"));
         js("window.rejection=0; solana.connect().catch(e=>rejection=e.code); true");
         JSObject solana = take(requests);
         assertEquals("pdao_solana_connect", solana.getString("method"));
