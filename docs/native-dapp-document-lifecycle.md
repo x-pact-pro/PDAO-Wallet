@@ -13,6 +13,10 @@ approval a native-generated correlation ID, and retains the originating
 through that proxy. A reused website ID cannot consume a stale native approval.
 The provider receives those responses on its injected bridge's `onmessage`.
 Replies are no longer evaluated in the current top-level document.
+Network changes refresh the document-start provider configuration while keeping
+the live message listener and its reply proxies intact. The transport test
+exercises both a network-bearing approval response and `setNetwork` while
+another request is pending, then checks the network after a new document loads.
 
 No human/agent authentication provider, signer, key storage, transaction
 simulation, dependency, deployment registry or other platform changes here.

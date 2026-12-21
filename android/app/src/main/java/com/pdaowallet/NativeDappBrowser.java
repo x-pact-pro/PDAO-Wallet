@@ -335,10 +335,11 @@ public final class NativeDappBrowser extends Plugin {
 
     private void configureOrigin(String origin) {
         if (webView == null || origin == null) return;
-        if (scriptHandler != null) {
-            try { scriptHandler.remove(); }
-            catch (RuntimeException ignored) { }
-            scriptHandler = null;
+        // A chain change only updates the next document's initialization script.
+        // Replacing a live same-origin listener invalidates its reply proxies.
+        if (messageListenerInstalled && origin.equals(activeOrigin)) {
+            configureProviderScript(origin);
+            return;
         }
         if (messageListenerInstalled) {
             try { WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME); }
@@ -356,9 +357,18 @@ public final class NativeDappBrowser extends Plugin {
             }
         });
         messageListenerInstalled = true;
+        configureProviderScript(origin);
+    }
+
+    private void configureProviderScript(String origin) {
+        if (scriptHandler != null) {
+            try { scriptHandler.remove(); }
+            catch (RuntimeException ignored) { }
+            scriptHandler = null;
+        }
         String initialNetwork = "Object.defineProperty(window, '__pdaoInitialEvmChainId', {value: " +
             JSONObject.quote(selectedEvmChainId) + ", configurable: false});\n";
-        scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, initialNetwork + providerScript, origins);
+        scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, initialNetwork + providerScript, Set.of(origin));
     }
 
     private void acceptRequest(String raw, String origin, JavaScriptReplyProxy replyProxy) {

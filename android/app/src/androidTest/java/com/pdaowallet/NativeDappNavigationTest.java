@@ -162,6 +162,10 @@ public class NativeDappNavigationTest {
         js("window.rejection=0; solana.connect().catch(e=>rejection=e.code); true");
         JSObject solana = take(requests);
         assertEquals("pdao_solana_connect", solana.getString("method"));
+        CaptureCall network = new CaptureCall("setNetwork", data("chainId", "0xa4b1"));
+        ui(() -> plugin.setNetwork(network));
+        assertNull(network.errorCode); assertTrue(network.resolved);
+        assertEquals("\"0xa4b1\"", js("ethereum.chainId"));
         JSObject payload = data("id", solana.getString("id"));
         JSObject error = data("code", 4001); error.put("message", "Rejected by fixture reviewer"); payload.put("error", error);
         CaptureCall call = new CaptureCall("respond", payload);
@@ -169,6 +173,8 @@ public class NativeDappNavigationTest {
         deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while ("0".equals(js("rejection")) && System.nanoTime() < deadline) Thread.sleep(100);
         assertEquals("4001", js("rejection"));
+        js("location.href='/next-network'; true"); ready(ORIGIN + "/next-network");
+        assertEquals("\"0xa4b1\"", js("ethereum.chainId"));
     }
 
     @Test public void sameOriginNavigationCancelsTheOldApproval() throws Exception {
