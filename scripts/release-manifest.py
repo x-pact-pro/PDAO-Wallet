@@ -65,8 +65,9 @@ def check_firefox():
         raise ValueError("Firefox package must contain the reviewed MV3 manifest")
     if manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "pdaowallet-firefox-v2@pdaowallet.com":
         raise ValueError("Firefox package must keep the established PDAO Wallet add-on ID")
-    if manifest.get("background", {}).get("scripts") != ["open-wallet.js"]:
-        raise ValueError("Firefox package must use its local background script")
+    if (manifest.get("background", {}).get("scripts") != ["open-wallet.js", "dapp-background.mjs"]
+            or manifest.get("background", {}).get("type") != "module"):
+        raise ValueError("Firefox package must load its local auth and dApp background modules")
     if "service_worker" in manifest.get("background", {}):
         raise ValueError("Firefox MV3 package cannot depend on a background service worker")
     if "key" in manifest:
@@ -85,6 +86,16 @@ def check_firefox():
         raise ValueError("Firefox package contains a different public runtime config")
     check_privacy_wasm_assets(root)
     local_files = ["index.html", "pdao-config.js", *manifest["background"]["scripts"]]
+    provider_files = {
+        "dapp-background.mjs": "open-wallet.js",
+        "dapp-protocol.mjs": "dapp-protocol.mjs",
+        "dapp-provider-content.js": "dapp-provider-content.js",
+        "dapp-provider-main.js": "dapp-provider-main.js",
+    }
+    for packaged, shared in provider_files.items():
+        if (root / packaged).read_bytes() != (Path("platforms/chrome") / shared).read_bytes():
+            raise ValueError(f"Firefox provider differs from the reviewed shared implementation: {packaged}")
+    local_files.extend(provider_files)
     local_files.extend(manifest.get("icons", {}).values())
     local_files.extend(manifest.get("sandbox", {}).get("pages", []))
     for content_script in manifest.get("content_scripts", []):
