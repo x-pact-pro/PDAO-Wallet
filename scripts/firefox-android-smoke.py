@@ -47,6 +47,28 @@ class AndroidAcceptance(desktop.DappAcceptance):
     def redact(self, value):
         return value.replace(desktop.helper.PHRASE, '[public fixture]').replace(self.password, '[test password]')
 
+    def click_visible(self, target):
+        # WebDriver's default edge alignment can put a mobile button behind
+        # Firefox's toolbar or the wallet's fixed header. Scroll normally,
+        # then use the ordinary hit-tested WebDriver click.
+        self.driver.execute_script(
+            "arguments[0].scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});", target)
+        target.click()
+
+    def button(self, name):
+        def find():
+            matches = [e for e in self.driver.find_elements('xpath',
+                f"//button[normalize-space(.)={json.dumps(name)}]")
+                if e.is_displayed() and e.is_enabled()]
+            return matches[0] if len(matches) == 1 else False
+        self.click_visible(self.wait(find))
+
+    def submit(self):
+        target = self.wait(lambda: self.driver.find_element('css selector',
+            'dialog[open] button[type="submit"]'))
+        self.wait(target.is_enabled)
+        self.click_visible(target)
+
     def assert_pending(self, dapp, review):
         self.driver.switch_to.window(dapp)
         assert self.driver.execute_script('return pdaoTest.result') is None, 'Request completed before user approval'

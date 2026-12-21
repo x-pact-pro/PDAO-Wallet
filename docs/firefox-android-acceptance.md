@@ -15,6 +15,9 @@ ciphertext digests and plaintext-absence booleans, never wallet secrets.
 The harness selects tabs through Fenix's native tab tray and verifies the
 address bar before content interaction. WebDriver context selection alone
 does not establish which tab the Android browser is displaying.
+Before an ordinary WebDriver click, buttons are scrolled into the center of
+the viewport so Firefox's toolbar and the wallet's fixed header do not cover
+the click point. Hit testing remains enabled; no JavaScript click is used.
 
 The extended acceptance checks import and reload, wrong-passphrase rejection,
 EVM/Solana connection consent, exact displayed Solana message signing, ordinary
@@ -33,6 +36,7 @@ Official references consulted:
 - Mozilla geckodriver Android: `https://firefox-source-docs.mozilla.org/testing/geckodriver/Android.html`
 - Mozilla Fenix `TabDrawerRobot.kt` and `TabsTrayTestTag.kt` in the publisher's `mozilla-firefox/firefox` source repository.
 - MDN official MCP `search` and `get-doc`, `/en-US/docs/Web/API/SubtleCrypto/verify`.
+- MDN official MCP `get_doc`, `/en-US/docs/Web/API/Element/scrollIntoView`.
 - Solana Developer MCP `list_sections` and message-signing documentation search.
 
 The workflow is on the existing branch
