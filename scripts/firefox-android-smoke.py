@@ -50,6 +50,7 @@ class AndroidAcceptance(desktop.DappAcceptance):
             if any(label in names for label in labels) and node.get('enabled') == 'true':
                 bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
                 if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                    self.report.setdefault('nativeTaps', []).append({'label': next(label for label in labels if label in names), 'bounds': bounds, 'clickable': node.get('clickable')})
                     adb('shell', 'input', 'tap', str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
                     return True
         return False
@@ -180,6 +181,17 @@ def main():
         try:
             test.report['nativeLabels'] = [node.get('text') or node.get('content-desc')
                 for node in test.native_nodes() if node.get('text') or node.get('content-desc')][:80]
+        except Exception: pass
+        try:
+            test.report['nativeControls'] = [{key: node.get(key) for key in
+                ['text', 'content-desc', 'resource-id', 'enabled', 'clickable', 'bounds']}
+                for node in test.native_nodes() if node.get('text') or node.get('content-desc')][:80]
+            screenshot = subprocess.check_output(['adb', '-s', 'emulator-5554', 'exec-out', 'screencap', '-p'], timeout=20)
+            (output / 'android-failure.png').write_bytes(screenshot)
+            logs = adb('logcat', '-d', '-v', 'brief')
+            selected = [line for line in logs.splitlines() if re.search(
+                r'ExtensionError|open-wallet\.js|tabs\.create|openerTabId|GeckoViewWebExtension|GeckoViewExtension', line)]
+            test.report['extensionDiagnostics'] = [re.sub(r'https?://\S+', '<url>', line[:1000]) for line in selected[-40:]]
         except Exception: pass
         test.stage('finished_failed')
         raise SystemExit(1) from None
