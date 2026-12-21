@@ -85,13 +85,13 @@ class AndroidAcceptance(desktop.DappAcceptance):
 
             def cards():
                 nodes = self.native_nodes()
-                return [n for n in nodes if n.get('resource-id') == 'tabstray.tabItem'
-                    and any(title in (c.get('text', ''), c.get('content-desc', '')) for c in n.iter('node'))]
+                # Release Fenix exposes the visible title, but omits the
+                # Compose card test tag from Android's accessibility tree.
+                return [n for n in nodes if n.get('text') == title
+                    and n.get('enabled') == 'true']
             matches = self.wait(cards, timeout=20)
             assert index < len(matches), 'No native tab matched the requested WebDriver context'
-            card = matches[index]
-            targets = [n for n in card.iter('node') if title in (n.get('text', ''), n.get('content-desc', ''))]
-            target = targets[-1] if targets else card
+            target = matches[index]
             bounds = list(map(int, re.findall(r'\d+', target.get('bounds', ''))))
             assert len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]
             adb('shell', 'input', 'tap', str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
