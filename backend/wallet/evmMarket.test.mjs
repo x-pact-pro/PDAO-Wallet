@@ -451,6 +451,23 @@ describe('Wallet EVM market and LI.FI backend', () => {
     { name: 'missing verified recipient split', value: {
       amount: '2500000000000000', percentage: '0.0025', feeSplit: undefined,
     } },
+    { name: 'LI.FI recipient amount differs from the declared share', value: { feeSplit: {
+      lifiFee: '2500000000000000',
+      integratorFee: '2500000000000000',
+      recipients: [
+        { name: 'lifi', type: 'FIXED', fee: '2499999999999999' },
+        { name: 'pdao-wallet', type: 'FIXED', fee: '2500000000000000' },
+      ],
+    } } },
+    { name: 'unexpected additional fee recipient', value: { feeSplit: {
+      lifiFee: '2500000000000000',
+      integratorFee: '2500000000000000',
+      recipients: [
+        { name: 'lifi', type: 'FIXED', fee: '2500000000000000' },
+        { name: 'pdao-wallet', type: 'FIXED', fee: '2500000000000000' },
+        { name: 'unknown-partner', type: 'FIXED', fee: '1' },
+      ],
+    } } },
   ])('rejects a LI.FI quote with $name', async ({ value }) => {
     const p = packaged(quoteUpstream(quoteResponse(value)))
     const result = await p.call(event('POST', '/v1/trade/lifi/quote', {
@@ -489,6 +506,23 @@ describe('Wallet EVM market and LI.FI backend', () => {
       fromAddress, toAddress, fromAmount: row.action.fromAmount, slippage: 0.01,
     }))
   }
+
+  it('accepts the verified PDAO/LIFI split alongside a separate route-provider fee', async () => {
+    const row = quoteResponse()
+    row.estimate.feeCosts.push({
+      name: 'LayerSwap fee',
+      amount: '393000000000000',
+      token: { chainId: 1, address: sourceToken },
+      percentage: '0.0004',
+      included: true,
+    })
+    const result = await requestBoundaryQuote(row)
+    expect(result.statusCode, result.body).toBe(200)
+    const quote = JSON.parse(result.body).quote
+    expect(quote.estimate.feeCosts).toHaveLength(2)
+    expect(quote.estimate.feeCosts[0].feeSplit.integratorFee).toBe('2500000000000000')
+    expect(quote.estimate.feeCosts[1].name).toBe('LayerSwap fee')
+  })
 
   it.each([
     ['zero output', row => { row.estimate.toAmount = '0'; row.estimate.toAmountMin = '0' }],
