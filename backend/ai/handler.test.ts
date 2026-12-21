@@ -10,6 +10,8 @@ type Counter = { requests: number; expiresAt: number }
 
 function testRuntime(env: Record<string, string> = {}, answers: (string | Error)[] = [],
   research: { result?: unknown; error?: Error } = {}) {
+  let now = Date.now()
+  class RuntimeDate extends Date { static now() { return now } }
   const counters = new Map<string, Counter>()
   const bedrockCalls: { input: unknown; maxAttempts?: number; abortSignal?: AbortSignal }[] = []
   const researchCalls: string[] = []
@@ -64,7 +66,7 @@ function testRuntime(env: Record<string, string> = {}, answers: (string | Error)
       PDAO_AI_QUOTA_TABLE: 'synthetic-only',
       ...env,
     } },
-    Date,
+    Date: RuntimeDate,
     URL,
     AbortSignal,
     console,
@@ -80,7 +82,7 @@ function testRuntime(env: Record<string, string> = {}, answers: (string | Error)
       throw new Error('Unexpected import: ' + name)
     },
   }, { filename: 'ai-handler.cjs' })
-  return { handler: exports.handler!, counters, bedrockCalls, researchCalls }
+  return { handler: exports.handler!, counters, bedrockCalls, researchCalls, setNow: (value: number) => { now = value } }
 }
 function event(sub: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -108,6 +110,16 @@ describe('Bedrock AI hardened quotas and authorization', () => {
     expect((await handler(event('auth0|B'))).statusCode).toBe(200)
     expect(bedrockCalls).toHaveLength(7)
     expect([...counters.keys()].some(key => key.includes('auth0|A'))).toBe(false)
+  })
+  it('opens a new per-minute quota only when the UTC minute changes', async () => {
+    const { handler, bedrockCalls, setNow } = testRuntime()
+    const minute = Math.floor(Date.now() / 60_000) * 60_000
+    setNow(minute + 59_999)
+    for (let i = 0; i < 6; i++) expect((await handler(event('auth0|A'))).statusCode).toBe(200)
+    expect((await handler(event('auth0|A'))).statusCode).toBe(429)
+    setNow(minute + 60_000)
+    expect((await handler(event('auth0|A'))).statusCode).toBe(200)
+    expect(bedrockCalls).toHaveLength(7)
   })
   it('fails closed without a quota table before invoking a model', async () => {
     const { handler, bedrockCalls } = testRuntime({ PDAO_AI_QUOTA_TABLE: '' })
