@@ -450,8 +450,13 @@ function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
     const integratorRecipients = split.recipients.filter(recipient =>
       isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
       typeof recipient.fee === 'string' && UINT.test(recipient.fee))
+    const lifiRecipients = split.recipients.filter(recipient =>
+      isObject(recipient) && recipient.name === 'lifi' && recipient.type === 'FIXED' &&
+      typeof recipient.fee === 'string' && UINT.test(recipient.fee))
     if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== roundedUpFee) ||
-        integratorRecipients.length !== 1 || BigInt(integratorRecipients[0].fee) !== actualFee ||
+        split.recipients.length !== 2 || integratorRecipients.length !== 1 ||
+        BigInt(integratorRecipients[0].fee) !== actualFee || lifiRecipients.length !== 1 ||
+        BigInt(lifiRecipients[0].fee) !== BigInt(split.lifiFee) ||
         BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
     // Preserve the provider's existing 1e-8 percentage tolerance, using exact
     // base-unit and decimal arithmetic even above Number.MAX_SAFE_INTEGER.
