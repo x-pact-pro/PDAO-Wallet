@@ -31,8 +31,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50748901156
-          name: pdao-appgallery-signed-1.0.911-d0fbea620ec56d6d3195091822636d15fe0fc82b
+          run-id: 50762982807
+          name: pdao-appgallery-signed-1.0.913-143c5b537762f92cf48ec86b7568e19941018778
           path: ${{ runner.temp }}/pdao-upgrade/new
       - name: Prepare official Android emulator
         run: |
@@ -90,7 +90,7 @@ jobs:
           adb shell wm dismiss-keyguard
           python3 scripts/android-upgrade-smoke.py \
             "$RUNNER_TEMP/pdao-upgrade/old/PDAO-Wallet-Android-1.0.887-AppGallery.apk" \
-            "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.911-AppGallery.apk" \
+            "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.913-AppGallery.apk" \
             "$RUNNER_TEMP/pdao-upgrade/evidence"
           SH
           sudo ip netns exec pdao-upgrade runuser -u "$(id -un)" -- \
