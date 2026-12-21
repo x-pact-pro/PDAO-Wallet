@@ -136,8 +136,11 @@ class Device:
 
     def swipe(self, tree, upward=True):
         views = [n for n in self.nodes(tree) if n.get('class') == 'android.webkit.WebView']
-        assert len(views) == 1, 'Expected one wallet WebView'
-        left, top, right, bottom = rectangle(views[0])
+        # Accessibility exposes both the native WebView container and its
+        # document root. Target the observed PDAO document, not their count.
+        documents = [n for n in views if label(n) == 'PDAO Wallet | Self-custody for Solana and Ethereum']
+        assert len(documents) == 1, 'Expected one named PDAO wallet document'
+        left, top, right, bottom = rectangle(documents[0])
         x = (left + right)//2
         ys = [top + (bottom-top)*3//4, top + (bottom-top)//4]
         if not upward: ys.reverse()
@@ -227,8 +230,12 @@ class Device:
             assert 'Wallet unlocked locally' not in self.text(self.tree())
         self.fill(0, self.passphrase, 1, clear=check_wrong)
         self.click('Unlock wallet')
-        self.wait('vault decrypts after restart', lambda t: not self.fields(t) and
-                  'Wallet unlocked locally' in self.text(t))
+        self.wait('unlock dialog closed', lambda t: not self.fields(t))
+        for _ in range(12):
+            tree = self.tree()
+            if 'Wallet unlocked locally' in self.text(tree): return
+            self.swipe(tree)
+        raise RuntimeError('Unlocked wallet status was not shown')
 
     def package(self):
         value = self.adb('shell', 'dumpsys', 'package', PACKAGE)
@@ -246,7 +253,11 @@ class Device:
                   and n.get('class') != 'android.widget.EditText']
         labels = [x.replace(PHRASE, '[test phrase]').replace(self.passphrase, '[test password]')[:160]
                   for x in labels if x]
-        return {'stage': self.stage, 'accessibility': self.probe, 'focus': self.focus, 'visibleLabels': labels[-35:]}
+        geometry = [{'class': n.get('class'), 'bounds': n.get('bounds'),
+                     'label': label(n)[:160]} for n in self.nodes(self.last)
+                    if n.get('class') == 'android.webkit.WebView' or n.get('scrollable') == 'true']
+        return {'stage': self.stage, 'accessibility': self.probe, 'focus': self.focus,
+                'visibleLabels': labels[-35:], 'scrollGeometry': geometry}
 
 
 def main():
