@@ -1,7 +1,10 @@
-browser.action.onClicked.addListener(tab => {
+browser.action.onClicked.addListener(async tab => {
+  const { os } = await browser.runtime.getPlatformInfo()
   return browser.tabs.create({
     url: browser.runtime.getURL('index.html'),
-    ...(Number.isInteger(tab?.id) ? { openerTabId: tab.id, windowId: tab.windowId } : {}),
+    // Firefox Android does not support openerTabId. Keep its existing wallet
+    // opening behavior; the desktop dApp bridge uses the supported opener.
+    ...(os !== 'android' && Number.isInteger(tab?.id) ? { openerTabId: tab.id, windowId: tab.windowId } : {}),
   })
 })
 

@@ -30,13 +30,18 @@ listed release, Firefox and Firefox for Android check AMO for updates
 automatically. The local XPI is only an unsigned review candidate; it cannot
 install in normal Firefox or receive signed updates until Mozilla signs it.
 
-## Connecting an external dApp
+## Connecting an external dApp on Firefox desktop
 
 Open the dApp and click the PDAO toolbar button. Firefox grants `activeTab` to
 that website; the wallet opens in a separate tab with the dApp as its opener.
 In Wallets, choose **Add PDAO to active dApp** and approve the optional
 `scripting` permission. Reloading or navigating the dApp ends Firefox's grant;
 click the toolbar again to reconnect. No all-sites injection permission is used.
+
+Firefox Android does not support `tabs.create.openerTabId`. Its toolbar keeps
+opening the wallet without this option. Desktop dApp connection acceptance must
+not be presented as Firefox Android acceptance; that platform remains a
+separate device gate.
 
 The package loads the shared EVM/Solana provider and approval background module,
 including per-document request binding and explicit approval/rejection. Firefox

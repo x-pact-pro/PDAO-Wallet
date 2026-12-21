@@ -7,7 +7,7 @@ import * as protocol from '../platforms/chrome/dapp-protocol.mjs'
 const root = new URL('../', import.meta.url)
 const read = name => readFileSync(new URL(name, root), 'utf8')
 
-function runtime() {
+function runtime(os = 'linux') {
   const listeners = []
   const opened = []
   const lifecycle = []
@@ -21,6 +21,7 @@ function runtime() {
     },
     runtime: {
       id: 'pdao-test', getURL: path => `moz-extension://pdao-test/${path.replace(/^\//, '')}`,
+      getPlatformInfo: async () => ({ os }),
       onMessage: { addListener(fn) { listeners.push(fn) } },
       onInstalled: { addListener(fn) { lifecycle.push(fn) } },
       onStartup: { addListener(fn) { lifecycle.push(fn) } },
@@ -63,6 +64,18 @@ test('Firefox toolbar preserves the source tab in the wallet opener', async () =
   assert.equal(app.opened[0].openerTabId, 7)
   assert.equal(app.opened[0].windowId, 3)
   for (const callback of app.lifecycle) assert.doesNotThrow(callback)
+})
+
+test('Firefox Android toolbar opens without the unsupported openerTabId', async () => {
+  const app = runtime('android')
+  app.api.tabs.create = async options => {
+    assert.equal('openerTabId' in options, false)
+    app.opened.push(options)
+    return { id: 101 }
+  }
+  await app.toolbar({ id: 7, windowId: 3 })
+  assert.equal(app.opened.length, 1)
+  assert.equal(app.opened[0].url, 'moz-extension://pdao-test/index.html')
 })
 
 test('Auth0 callback listener leaves provider, token and approval replies unclaimed', () => {
