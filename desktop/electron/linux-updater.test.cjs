@@ -58,6 +58,41 @@ async function flush() {
 }
 
 describe('Linux desktop updater policy', () => {
+  it('runs the installed menu action and reports the current version', async () => {
+    const state = runtime()
+    let checks = 0
+    state.updater.checkForUpdates = async () => { checks += 1; return { isUpdateAvailable: false } }
+    state.Menu.menu[0].submenu[0].click()
+    await flush()
+    assert.equal(checks, 1)
+    assert.equal(state.dialogs.at(-1).message, 'You are using the latest version.')
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('reports a failed manual check from the installed menu without downloading', async () => {
+    const state = runtime()
+    state.updater.checkForUpdates = async () => { throw new Error('offline') }
+    state.Menu.menu[0].submenu[0].click()
+    await flush()
+    assert.equal(state.dialogs.at(-1).message, 'Update check could not be completed.')
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('reports the result when a manual click joins the scheduled check', async () => {
+    const state = runtime()
+    let complete
+    let checks = 0
+    state.updater.checkForUpdates = () => { checks += 1; return new Promise(resolve => { complete = resolve }) }
+    state.scheduled[0].callback()
+    state.Menu.menu[0].submenu[0].click()
+    complete({ isUpdateAvailable: false })
+    await flush()
+    assert.equal(checks, 1)
+    assert.equal(state.dialogs.at(-1)?.message, 'You are using the latest version.')
+  })
+
   it('enables automatic updates only for packaged Linux AppImages', () => {
     assert.equal(isAppImageRuntime({ platform: 'linux', isPackaged: true, appImagePath: '/opt/wallet.AppImage' }), true)
     assert.equal(isAppImageRuntime({ platform: 'linux', isPackaged: false, appImagePath: '/opt/wallet.AppImage' }), false)
