@@ -76,8 +76,22 @@ class Acceptance:
     def page_url(self):
         self.driver.get('about:debugging#/runtime/this-firefox')
         def discover():
-            links = [e.get_attribute('href') for e in self.driver.find_elements(
-                By.CSS_SELECTOR, 'a[href^="moz-extension://"]')]
+            identities = self.driver.find_elements(By.XPATH,
+                f'//*[not(*) and normalize-space(.)={json.dumps(ADDON_ID)}]')
+            if len(identities) != 1:
+                return False
+            # The built-in theme also has a moz-extension manifest. Read the
+            # nearest developer-UI card for our exact add-on ID, not every card.
+            links = self.driver.execute_script('''
+                let node = arguments[0].parentElement;
+                while (node) {
+                  const links = Array.from(node.querySelectorAll('a[href^="moz-extension://"]'))
+                    .map(a => a.href).filter(href => new URL(href).pathname === '/manifest.json');
+                  if (links.length) return links;
+                  node = node.parentElement;
+                }
+                return [];
+            ''', identities[0])
             origins = {urlsplit(x).netloc for x in links if urlsplit(x).path == '/manifest.json'}
             return next(iter(origins)) if len(origins) == 1 else False
         # Read Mozilla's developer UI rather than inject an origin or modify
