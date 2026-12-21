@@ -1,0 +1,51 @@
+name: Resume exact signed Linux release
+
+on:
+  push:
+    branches: [codex/linux-release-resume-2026-12-21]
+    paths:
+      - .github/workflows/linux-release-resume.yml
+      - scripts/resume-linux-015.py
+      - .github/release-evidence/linux-0.1.5-signatures.json
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: pdao-linux-beta-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50785045169
+          name: pdao-wallet-linux-0.1.5-beta.1
+          path: ${{ runner.temp }}/pdao-linux-exact-release
+      - name: Verify existing signatures and resume only the specified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: c0664753a88a027b747a9475d7b8eb78da6c5883
+        run: python3 scripts/resume-linux-015.py "$RUNNER_TEMP/pdao-linux-exact-release"
+      - name: Retain publication evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-linux-015-publication-${{ github.sha }}
+          path: ${{ runner.temp }}/pdao-linux-exact-release/publication.json
+          if-no-files-found: error
+          retention-days: 14

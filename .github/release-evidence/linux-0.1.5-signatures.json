@@ -1,0 +1,17 @@
+{
+  "source": "c0664753a88a027b747a9475d7b8eb78da6c5883",
+  "tag": "v0.1.5-beta.1",
+  "signatures": {
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.AppImage.sig.json": "{\n  \"schema\": \"pdao-linux-update/v1\",\n  \"version\": \"0.1.5-beta.1\",\n  \"filename\": \"PDAO-Wallet-Linux-0.1.5-beta.1-x64.AppImage\",\n  \"size\": 126138318,\n  \"sha512\": \"Qty-GryzoUxuOhTjmv8sBcDXUsrHbQqc56pi-t6W87eMFWUBnmXkYaLXzo8BwgDb6PvHXjgS91iMl_kmNVAOGA\",\n  \"signature\": \"ZaG387bRMgAax-kOpHLHTqBTnEfbgBS1uymFGOCWsR_LP20LsHK3Wx0uZpu6dw8IWuy2nhBiMULgUqQbUDrNBQ\"\n}\n",
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.deb.sig.json": "{\n  \"schema\": \"pdao-linux-update/v1\",\n  \"version\": \"0.1.5-beta.1\",\n  \"filename\": \"PDAO-Wallet-Linux-0.1.5-beta.1-x64.deb\",\n  \"size\": 101053324,\n  \"sha512\": \"IuImgb_CAnG_Kl1wg8OjTVd8v9mRXMj-rf524vAkWgkqCeGXAwVB5ICSw15g_d2b28Xv2KmcxwzpofYi2NTHAw\",\n  \"signature\": \"Df0DMeizqYfKNZPNqrjhmKjhxdTP_pUG1n_ww6-7UIglTvQ8iZa7iwGrRgP7HIJu6wEXTVQNxSp7yniRGr-IBg\"\n}\n"
+  },
+  "digests": {
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.AppImage": "4dc75d775670ed5ea705e2cebee0aa396cae6ff95889cac2a343134f9a0b8a82",
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.AppImage.sig.json": "b32d37e98bc48756cde80a6fa7a1fdb99d7b499b93c9123f6e751b88f3efb87f",
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.deb": "2fd42324edf98bdc2cf62d47d02564759dcc33a5cce8fdfc141dbf4c5d9464b1",
+    "PDAO-Wallet-Linux-0.1.5-beta.1-x64.deb.sig.json": "4dd72b2b2c51991287b17fd8bc6f61f34b436da73daf6ef96e824f875ccb50fb",
+    "SHA256SUMS": "0dfd245e253d7adab3e863e5b6ceb2fec809ece79d1131921670a918d9dcdb21",
+    "beta-linux.yml": "603d9e5f56771d0b46b107c2c8604639eeeba9b574bd0a34a19c7b61869b60e0",
+    "latest-linux.yml": "603d9e5f56771d0b46b107c2c8604639eeeba9b574bd0a34a19c7b61869b60e0"
+  }
+}
