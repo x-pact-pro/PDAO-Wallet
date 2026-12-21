@@ -461,6 +461,96 @@ describe('Wallet EVM market and LI.FI backend', () => {
     expect(JSON.parse(result.body)).toEqual({ error: 'lifi_quote_validation_failed' })
   })
 
+  const quoteAtAmount = (units, roundedFee) => {
+    const row = quoteResponse()
+    row.action.fromAmount = units
+    row.estimate.fromAmount = units
+    const fee = roundedFee ?? (BigInt(units) * 25n / 10_000n).toString()
+    row.estimate.feeCosts[0] = {
+      ...row.estimate.feeCosts[0],
+      amount: (BigInt(fee) * 2n).toString(),
+      percentage: '0.005',
+      feeSplit: {
+        integratorFee: fee, lifiFee: fee,
+        recipients: [
+          { name: 'lifi', type: 'FIXED', fee },
+          { name: 'pdao-wallet', type: 'FIXED', fee },
+        ],
+      },
+    }
+    row.transactionRequest.value = `0x${BigInt(units).toString(16)}`
+    return row
+  }
+
+  async function requestBoundaryQuote(row) {
+    const p = packaged(quoteUpstream(row))
+    return p.call(event('POST', '/v1/trade/lifi/quote', {
+      fromChainId: 1, toChainId: 8453, fromToken: sourceToken, toToken: destinationToken,
+      fromAddress, toAddress, fromAmount: row.action.fromAmount, slippage: 0.01,
+    }))
+  }
+
+  it.each([
+    ['zero output', row => { row.estimate.toAmount = '0'; row.estimate.toAmountMin = '0' }],
+    ['numeric output instead of exact base-unit text', row => { row.estimate.toAmount = 1000 }],
+    ['numeric minimum instead of exact base-unit text', row => { row.estimate.toAmountMin = 990 }],
+    ['output above uint256', row => { row.estimate.toAmount = (1n << 256n).toString(); row.estimate.toAmountMin = row.estimate.toAmount }],
+    ['fee above the exact percentage when no rounding is needed', row => {
+      const cost = row.estimate.feeCosts[0]
+      cost.feeSplit.integratorFee = '2500000000000001'
+      cost.feeSplit.recipients[1].fee = cost.feeSplit.integratorFee
+      cost.amount = '5000000000000001'
+    }],
+    ['fee percentage just outside tolerance beyond floating-point precision', row => {
+      row.estimate.feeCosts[0].percentage = '0.00500001000000000000000000001'
+    }],
+    ['minimum receive below the requested slippage', row => { row.estimate.toAmountMin = '989' }],
+  ])('rejects %s before returning an executable LI.FI quote', async (_name, mutate) => {
+    const row = quoteResponse()
+    mutate(row)
+    const result = await requestBoundaryQuote(row)
+    expect(result.statusCode).toBe(502)
+    expect(JSON.parse(result.body)).toEqual({ error: 'lifi_quote_validation_failed' })
+  })
+
+  it.each(['9007199254740993', ((1n << 256n) - 1n).toString()])(
+    'preserves exact base-unit strings above Number precision (%s)', async units => {
+      const row = quoteAtAmount(units)
+      const result = await requestBoundaryQuote(row)
+      expect(result.statusCode, result.body).toBe(200)
+      const received = JSON.parse(result.body).quote
+      expect(received.estimate.fromAmount).toBe(units)
+      expect(received.estimate.feeCosts[0].feeSplit.integratorFee)
+        .toBe((BigInt(units) * 25n / 10_000n).toString())
+    },
+  )
+
+  it.each(['0.005', '5e-3', '0.00500001', '0.00499999'])(
+    'accepts equivalent decimal/scientific fee percentages and exact tolerance endpoints (%s)', async percentage => {
+      const row = quoteResponse({ percentage })
+      const result = await requestBoundaryQuote(row)
+      expect(result.statusCode, result.body).toBe(200)
+    },
+  )
+
+  it.each(['2', '3'])('accepts provider floor/ceiling rounding only for a fractional fee (%s)', async fee => {
+    const row = quoteAtAmount('999', fee)
+    row.estimate.feeCosts[0].percentage = fee === '2' ? '0.004004004004004004' : '0.006006006006006006'
+    const result = await requestBoundaryQuote(row)
+    expect(result.statusCode, result.body).toBe(200)
+  })
+
+  it('rejects an input above uint256 before fetching any provider data', async () => {
+    const upstream = quoteUpstream()
+    const p = packaged(upstream)
+    const result = await p.call(event('POST', '/v1/trade/lifi/quote', {
+      fromChainId: 1, toChainId: 8453, fromToken: sourceToken, toToken: destinationToken,
+      fromAddress, toAddress, fromAmount: (1n << 256n).toString(), slippage: 0.01,
+    }))
+    expect(result.statusCode).toBe(400)
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
   it('validates LI.FI status hashes as 32-byte transaction hashes', async () => {
     const upstream = vi.fn(async url => {
       const parsed = new URL(url)
