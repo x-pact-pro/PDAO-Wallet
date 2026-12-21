@@ -48,8 +48,10 @@ selection. Existing consent and second verification before installation remain
 unchanged; extra regressions cover Later and changes between verification passes.
 
 The CI runtime harness launches the actual packaged AppImage through the
-publisher's `APPIMAGE_EXTRACT_AND_RUN=1` mode in Xvfb; this avoids dependence on
-argument ordering when Playwright prepends debugger flags. Playwright enables Chromium
+publisher's `--appimage-extract` command, then launches the packaged `AppRun`
+entry point in Xvfb. This supports older AppImage runtimes without FUSE and avoids
+argument ordering when Playwright prepends debugger flags. The report records
+this extracted-package launch mode. Playwright enables Chromium
 sandboxing and checks packaged state, WebView isolation, no renderer Node access,
 the public guest Wallets screen and the packaged beta-channel configuration.
 It also records live feed discovery separately. An unavailable feed does not

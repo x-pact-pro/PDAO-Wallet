@@ -5,6 +5,8 @@ const { createHash } = require('node:crypto')
 const { readFile, mkdir, writeFile } = require('node:fs/promises')
 const { writeFileSync } = require('node:fs')
 const path = require('node:path')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
 const { _electron: electron } = require('playwright')
 
 async function main() {
@@ -16,6 +18,7 @@ async function main() {
   const expected = require('../desktop/electron/package.json').version
   const sha256 = createHash('sha256').update(await readFile(executablePath)).digest('hex')
   const report = { status: 'running', version: expected, sha256, checks: {},
+    launchMode: 'extracted-AppImage',
     environment: 'GitHub-hosted Ubuntu 24.04 with Xvfb',
     notCovered: ['owner desktop', 'Auth0 sign-in', 'funded transactions', 'installation of a newer update'] }
   // Preserve evidence even if the automation driver rejects a launch-side
@@ -27,16 +30,22 @@ async function main() {
   })
   let application
   try {
+    // The builder's older AppImage runtime requires this argument first and
+    // does not consistently support the newer extract-and-run environment
+    // switch. Extract the actual package using its documented runtime command.
+    await promisify(execFile)(executablePath, ['--appimage-extract'], {
+      cwd: directory, timeout: 60000, maxBuffer: 16 * 1024 * 1024,
+    })
+    const appDirectory = path.join(directory, 'squashfs-root')
     application = await electron.launch({
-      executablePath,
+      executablePath: path.join(appDirectory, 'AppRun'),
       args: [`--user-data-dir=${path.join(directory, 'profile')}`],
-      // Playwright prepends debugger arguments. The runtime environment switch
-      // enables extraction regardless of their order and needs no FUSE mount.
-      env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1' },
+      env: { ...process.env, APPIMAGE: executablePath, APPDIR: appDirectory, ARGV0: executablePath },
       chromiumSandbox: true,
       timeout: 90000,
     })
     const page = await application.firstWindow({ timeout: 90000 })
+    await page.setViewportSize({ width: 1200, height: 900 })
     await page.waitForURL('https://pdaowallet.com/', { timeout: 90000 })
     await page.getByRole('button', { name: 'Import wallet', exact: true }).waitFor({ state: 'visible', timeout: 90000 })
     const runtime = await application.evaluate(({ app, BrowserWindow, Menu }) => {
