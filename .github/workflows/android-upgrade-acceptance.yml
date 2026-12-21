@@ -63,11 +63,9 @@ jobs:
           sudo ip -n pdao-upgrade link add pdao-local type dummy
           sudo ip -n pdao-upgrade -6 addr add fd42:7064:616f::1/128 dev pdao-local
           sudo ip -n pdao-upgrade link set pdao-local up
-          sudo ip netns exec pdao-upgrade runuser -u "$(id -un)" -- \
-            env "HOME=$HOME" "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
-            "RUNNER_TEMP=$RUNNER_TEMP" "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-upgrade/user" \
-            "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-upgrade/user/avd" "ANDROID_SERIAL=emulator-5554" \
-            bash -euo pipefail <<'SH'
+          # ADB shell commands read stdin. Execute a file so they cannot consume
+          # the remaining commands from a shell heredoc and skip the test.
+          cat > "$RUNNER_TEMP/pdao-upgrade/run.sh" <<'SH'
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd pdao-upgrade -port 5554 -no-window -no-snapshot \
             -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
@@ -91,11 +89,17 @@ jobs:
             "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.911-AppGallery.apk" \
             "$RUNNER_TEMP/pdao-upgrade/evidence"
           SH
+          sudo ip netns exec pdao-upgrade runuser -u "$(id -un)" -- \
+            env "HOME=$HOME" "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
+            "RUNNER_TEMP=$RUNNER_TEMP" "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-upgrade/user" \
+            "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-upgrade/user/avd" "ANDROID_SERIAL=emulator-5554" \
+            bash -euo pipefail "$RUNNER_TEMP/pdao-upgrade/run.sh"
+          python3 -c 'import json,os; from pathlib import Path; p=Path(os.environ["RUNNER_TEMP"])/"pdao-upgrade/evidence/report.json"; assert json.loads(p.read_text())["status"] == "passed"'
       - name: Retain sanitized acceptance report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pdao-signed-upgrade-${{ github.sha }}
           path: ${{ runner.temp }}/pdao-upgrade/evidence/report.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
