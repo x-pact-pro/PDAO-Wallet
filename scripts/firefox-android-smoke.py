@@ -54,6 +54,25 @@ class AndroidAcceptance(desktop.DappAcceptance):
                     return True
         return False
 
+    def finish_browser_onboarding(self):
+        # A fresh Mozilla release profile can show native first-run screens
+        # above WebDriver's content tab. Dismiss only onboarding controls;
+        # never accept Android default-browser or account-sign-in prompts.
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            labels = {node.get('text') or node.get('content-desc')
+                for node in self.native_nodes()}
+            if labels & {'Menu', 'Open menu', 'More options'}:
+                self.report['browserOnboarding'] = 'completed through native first-run UI'
+                return
+            if 'Welcome to Firefox' in labels:
+                self.tap_native({'Continue'})
+            elif labels & {'Not now', 'Skip', 'Skip this step', 'Start browsing'}:
+                self.tap_native({'Not now', 'Skip', 'Skip this step', 'Start browsing'})
+            else:
+                time.sleep(1)
+        raise TimeoutError('Native Firefox first-run setup did not finish')
+
     def toolbar(self):
         before = set(self.driver.window_handles)
         self.wait(lambda: self.tap_native({'Menu', 'Open menu', 'More options'}), timeout=30)
@@ -115,6 +134,9 @@ def main():
         test.stage('install_unchanged_xpi')
         assert test.driver.install_addon(str(xpi), temporary=True) == desktop.helper.ADDON_ID
         test.report['checks']['unchangedCandidateInstalled'] = True
+        test.stage('browser_first_run_setup')
+        test.finish_browser_onboarding()
+        test.stage('load_offline_dapp')
         test.driver.get(site)
         test.wait(lambda: 'Offline public-fixture dApp' in test.text())
         dapp = test.driver.current_window_handle
