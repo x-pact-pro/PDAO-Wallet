@@ -29,7 +29,10 @@ async function main() {
   try {
     application = await electron.launch({
       executablePath,
-      args: ['--appimage-extract-and-run', `--user-data-dir=${path.join(directory, 'profile')}`],
+      args: [`--user-data-dir=${path.join(directory, 'profile')}`],
+      // Playwright prepends debugger arguments. The runtime environment switch
+      // enables extraction regardless of their order and needs no FUSE mount.
+      env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1' },
       chromiumSandbox: true,
       timeout: 90000,
     })
@@ -39,7 +42,8 @@ async function main() {
     const runtime = await application.evaluate(({ app, BrowserWindow, Menu }) => {
       const window = BrowserWindow.getAllWindows()[0]
       const preferences = window.webContents.getLastWebPreferences()
-      const updater = require(`${app.getAppPath()}/node_modules/electron-updater`).autoUpdater
+      const requireApp = process.getBuiltinModule('module').createRequire(`${app.getAppPath()}/package.json`)
+      const updater = requireApp('electron-updater').autoUpdater
       return {
         version: app.getVersion(), packaged: app.isPackaged, appImage: Boolean(process.env.APPIMAGE),
         sandbox: preferences.sandbox, contextIsolation: preferences.contextIsolation,
@@ -68,9 +72,23 @@ async function main() {
     await page.getByRole('button', { name: 'Restore with recovery phrase', exact: true }).waitFor({ state: 'visible', timeout: 60000 })
     report.checks.guestWalletWorkspace = true
     await page.screenshot({ path: path.join(directory, 'wallets.png') })
+    const configuration = await application.evaluate(async ({ app }) => {
+      const requireApp = process.getBuiltinModule('module').createRequire(`${app.getAppPath()}/package.json`)
+      const updater = requireApp('electron-updater').autoUpdater
+      const config = await updater.configOnDisk.value
+      return { provider: config.provider, url: config.url, channel: config.channel }
+    })
+    assert.deepEqual(configuration, {
+      provider: 'generic', channel: 'beta',
+      url: 'https://github.com/x-pact-pro/PDAO-Wallet/releases/download/linux-update-feed/',
+    })
+    report.checks.packagedLinuxChannelConfiguration = true
     const update = await application.evaluate(async ({ app }) => {
-      const updater = require(`${app.getAppPath()}/node_modules/electron-updater`).autoUpdater
-      const result = await updater.checkForUpdates()
+      const requireApp = process.getBuiltinModule('module').createRequire(`${app.getAppPath()}/package.json`)
+      const updater = requireApp('electron-updater').autoUpdater
+      let result
+      try { result = await updater.checkForUpdates() }
+      catch (error) { return { unavailable: true, code: error.code || 'UPDATE_CHECK_FAILED' } }
       const provider = await updater.clientPromise
       return {
         version: result.updateInfo.version,
@@ -81,14 +99,18 @@ async function main() {
         files: result.updateInfo.files.map(file => file.url),
       }
     })
-    assert.equal(update.provider, 'GenericProvider')
-    assert.equal(update.feedUrl, 'https://github.com/x-pact-pro/PDAO-Wallet/releases/download/linux-update-feed/')
-    assert.equal(update.downloadStarted, false)
-    assert.match(update.version, /^\d+\.\d+\.\d+-beta\.\d+$/)
-    assert(update.files.some(file => file.startsWith(`https://github.com/x-pact-pro/PDAO-Wallet/releases/download/v${update.version}/`) && file.endsWith('.AppImage')))
     report.update = update
-    report.checks.liveLinuxChannelDiscovery = true
-    report.checks.noAutomaticDownload = true
+    report.checks.liveLinuxChannelDiscovery = !update.unavailable
+    if (!update.unavailable) {
+      assert.equal(update.provider, 'GenericProvider')
+      assert.equal(update.feedUrl, configuration.url)
+      assert.equal(update.downloadStarted, false)
+      assert.match(update.version, /^\d+\.\d+\.\d+-beta\.\d+$/)
+      assert(update.files.some(file => file.startsWith(`https://github.com/x-pact-pro/PDAO-Wallet/releases/download/v${update.version}/`) && file.endsWith('.AppImage')))
+      report.checks.noAutomaticDownload = true
+    }
+    // Channel creation/recovery must remain possible when the remote feed is
+    // absent. Publication separately requires an exact live metadata readback.
     report.status = 'passed'
   } catch (error) {
     report.status = 'failed'

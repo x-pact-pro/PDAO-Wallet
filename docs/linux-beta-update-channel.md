@@ -31,6 +31,9 @@ release first, then updates only the beta channel metadata. AppImage and DEB
 assets remain on immutable versioned releases. The beta channel is mutable by
 design; previous signed releases remain available for manual recovery. Stable
 releases need their own explicit channel/publication setup before promotion.
+If channel publication fails after package publication, retrying verifies the
+existing release's source and all asset digests, then resumes only the channel
+upload. A different source or different asset is rejected without replacement.
 
 The 0.1.3 client still uses the old Atom provider. It can discover the new Linux
 release while that tag remains in the visible feed; otherwise users must install
@@ -45,9 +48,13 @@ selection. Existing consent and second verification before installation remain
 unchanged; extra regressions cover Later and changes between verification passes.
 
 The CI runtime harness launches the actual packaged AppImage through the
-publisher's extract-and-run mode in Xvfb. Playwright explicitly enables Chromium
+publisher's `APPIMAGE_EXTRACT_AND_RUN=1` mode in Xvfb; this avoids dependence on
+argument ordering when Playwright prepends debugger flags. Playwright enables Chromium
 sandboxing and checks packaged state, WebView isolation, no renderer Node access,
-the public guest Wallets screen and a live check of the dedicated beta feed.
+the public guest Wallets screen and the packaged beta-channel configuration.
+It also records live feed discovery separately. An unavailable feed does not
+block creating or repairing that feed: the publication job instead requires an
+exact readback of the newly uploaded channel metadata before it succeeds.
 No owner wallet, login credential or funded transaction is used. The report binds
 the result to the AppImage SHA-256. A failed assertion fails the build.
 

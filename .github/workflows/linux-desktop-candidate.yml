@@ -147,10 +147,24 @@ jobs:
           sha256sum *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml > SHA256SUMS
           sha256sum -c SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; refusing to replace it."
-            exit 1
+            gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/pdao-existing-linux-release.json"
+            python3 - "$RUNNER_TEMP/pdao-existing-linux-release.json" "$RELEASE_SHA" <<'PY'
+          import hashlib, json, pathlib, sys
+          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert not release['draft'] and release['prerelease']
+          assert release['target_commitish'] == sys.argv[2], 'Existing release has another source commit'
+          assets = {asset['name']: asset for asset in release['assets']}
+          files = [*pathlib.Path('.').glob('*.AppImage'), *pathlib.Path('.').glob('*.deb'),
+                   *pathlib.Path('.').glob('*.sig.json'), pathlib.Path('latest-linux.yml'),
+                   pathlib.Path('beta-linux.yml'), pathlib.Path('SHA256SUMS')]
+          for file in files:
+              digest = 'sha256:' + hashlib.sha256(file.read_bytes()).hexdigest()
+              assert assets.get(file.name, {}).get('digest') == digest, 'Existing asset mismatch: ' + file.name
+          print('Existing release matches the tested packages; resuming channel publication only.')
+          PY
+          else
+            gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --latest=false --title "PDAO Wallet Linux ${VERSION} Beta" --notes "Signed Linux beta with a dedicated update channel. Packaged AppImage launch and channel configuration passed in CI with Chromium sandboxing enabled. AppImage installation requires explicit user approval and a valid Ed25519 signature. Debian packages use the OS package manager. Owner-device sign-in and funded wallet operations remain separate acceptance checks; verify SHA256SUMS before installation." *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml SHA256SUMS
           fi
-          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --latest=false --title "PDAO Wallet Linux ${VERSION} Beta" --notes "Signed Linux beta with a dedicated update channel. Packaged AppImage launch and update discovery passed in CI with Chromium sandboxing enabled. AppImage installation requires explicit user approval and a valid Ed25519 signature. Debian packages use the OS package manager. Owner-device sign-in and funded wallet operations remain separate acceptance checks; verify SHA256SUMS before installation." *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml SHA256SUMS
           if gh release view linux-update-feed >/dev/null 2>&1; then
             gh release upload linux-update-feed channel/beta-linux.yml --clobber
           else
@@ -159,3 +173,14 @@ jobs:
               --notes "Channel metadata for signed Linux beta AppImages. Package downloads remain attached to immutable versioned releases." \
               channel/beta-linux.yml
           fi
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFile } from 'node:fs/promises'
+          const expected = await readFile('channel/beta-linux.yml', 'utf8')
+          const url = new URL('https://github.com/x-pact-pro/PDAO-Wallet/releases/download/linux-update-feed/beta-linux.yml')
+          url.searchParams.set('verification', Date.now().toString())
+          const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
+          assert(response.ok, `Channel readback failed: ${response.status}`)
+          assert.equal(await response.text(), expected, 'Published Linux channel differs from signed package metadata')
+          console.log('Published Linux channel matches the signed package metadata.')
+          JS
