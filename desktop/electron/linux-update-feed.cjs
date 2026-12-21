@@ -8,6 +8,23 @@ const { artifactVersion, verifySignedArtifact } = require('./linux-update-signat
 const LINUX_FEED_URL = 'https://github.com/x-pact-pro/PDAO-Wallet/releases/download/linux-update-feed/'
 const RELEASE_DOWNLOAD_URL = 'https://github.com/x-pact-pro/PDAO-Wallet/releases/download'
 
+function assertBetaChannelAdvance(current, next) {
+  const version = value => {
+    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.exec(value?.version)
+    if (!match) throw new Error('Linux beta channel version is invalid.')
+    return match.slice(1).map(BigInt)
+  }
+  const before = version(current)
+  const after = version(next)
+  for (let index = 0; index < before.length; index++) {
+    if (after[index] < before[index]) throw new Error('Refusing to roll back the Linux beta channel.')
+    if (after[index] > before[index]) return
+  }
+  // An identical publication may be retried, but a version cannot acquire
+  // different package URLs, sizes, checksums or additional metadata.
+  require('node:assert/strict').deepEqual(current, next, 'Linux beta version already has different metadata.')
+}
+
 async function createLinuxBetaFeed({ filePath, publicKey = appImagePublicKey() }) {
   const filename = path.basename(filePath)
   const { version, arch, extension } = artifactVersion(filename)
@@ -22,6 +39,13 @@ async function createLinuxBetaFeed({ filePath, publicKey = appImagePublicKey() }
 }
 
 async function main() {
+  if (process.argv[2] === '--check-advance' && process.argv.length === 5) {
+    const current = JSON.parse(await readFile(process.argv[3], 'utf8'))
+    const next = JSON.parse(await readFile(process.argv[4], 'utf8'))
+    assertBetaChannelAdvance(current, next)
+    console.log('Linux beta channel publication will not roll back or replace an existing version.')
+    return
+  }
   const [filePath, output] = process.argv.slice(2)
   if (!filePath || !output || process.argv.length !== 4 || path.basename(output) !== 'beta-linux.yml') {
     throw new Error('Usage: linux-update-feed.cjs APPIMAGE OUTPUT/beta-linux.yml')
@@ -37,4 +61,4 @@ if (require.main === module) main().catch(() => {
   process.exitCode = 1
 })
 
-module.exports = { LINUX_FEED_URL, createLinuxBetaFeed }
+module.exports = { LINUX_FEED_URL, createLinuxBetaFeed, assertBetaChannelAdvance }

@@ -146,6 +146,12 @@ jobs:
           TAG="v${VERSION}"
           sha256sum *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml > SHA256SUMS
           sha256sum -c SHA256SUMS
+          if gh release view linux-update-feed >/dev/null 2>&1; then
+            mkdir "$RUNNER_TEMP/pdao-current-linux-channel"
+            gh release download linux-update-feed --pattern beta-linux.yml --dir "$RUNNER_TEMP/pdao-current-linux-channel"
+            node ../desktop/electron/linux-update-feed.cjs --check-advance \
+              "$RUNNER_TEMP/pdao-current-linux-channel/beta-linux.yml" channel/beta-linux.yml
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/pdao-existing-linux-release.json"
             python3 - "$RUNNER_TEMP/pdao-existing-linux-release.json" "$RELEASE_SHA" <<'PY'

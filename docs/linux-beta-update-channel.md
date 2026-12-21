@@ -34,6 +34,10 @@ releases need their own explicit channel/publication setup before promotion.
 If channel publication fails after package publication, retrying verifies the
 existing release's source and all asset digests, then resumes only the channel
 upload. A different source or different asset is rejected without replacement.
+Before either publication step, the workflow checks the existing live channel:
+an older beta cannot replace a newer beta, and the same version cannot acquire
+different metadata. The publication concurrency group keeps that read and upload
+serialized with other Linux publications.
 
 The 0.1.3 client still uses the old Atom provider. It can discover the new Linux
 release while that tag remains in the visible feed; otherwise users must install

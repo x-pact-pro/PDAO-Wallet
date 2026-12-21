@@ -6,7 +6,7 @@ const { generateKeyPairSync } = require('node:crypto')
 const { mkdtemp, rm, writeFile } = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
-const { LINUX_FEED_URL, createLinuxBetaFeed } = require('./linux-update-feed.cjs')
+const { LINUX_FEED_URL, createLinuxBetaFeed, assertBetaChannelAdvance } = require('./linux-update-feed.cjs')
 const { writeSignedArtifact } = require('./linux-update-signature.cjs')
 
 async function fixture(t, version = '0.1.4-beta.1') {
@@ -20,6 +20,19 @@ async function fixture(t, version = '0.1.4-beta.1') {
 }
 
 describe('Linux beta update channel', () => {
+  it('allows forward publication and an identical retry while rejecting rollback or replacement', () => {
+    const current = { version: '0.1.4-beta.10', files: [{ url: 'original', sha512: 'original' }] }
+    assert.doesNotThrow(() => assertBetaChannelAdvance(current, structuredClone(current)))
+    for (const version of ['0.1.4-beta.11', '0.1.5-beta.1', '0.2.0-beta.1', '1.0.0-beta.1']) {
+      assert.doesNotThrow(() => assertBetaChannelAdvance(current, { ...current, version }))
+    }
+    for (const version of ['0.1.4-beta.9', '0.1.3-beta.99', '0.0.99-beta.99']) {
+      assert.throws(() => assertBetaChannelAdvance(current, { ...current, version }), /roll back/)
+    }
+    assert.throws(() => assertBetaChannelAdvance(current, { ...current, files: [{ url: 'replacement' }] }), /different metadata/)
+    assert.throws(() => assertBetaChannelAdvance(current, { version: '0.1.5' }), /invalid/)
+  })
+
   it('packages a dedicated generic beta feed rather than the mixed repository release feed', () => {
     const config = require('./package.json').build.publish
     assert.deepEqual(config, [{ provider: 'generic', url: LINUX_FEED_URL, channel: 'beta', useMultipleRangeRequest: false }])
