@@ -1,6 +1,16 @@
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const MAX_U64 = (1n << 64n) - 1n;
 
+function distributionAmount(value) {
+  // Legacy batch quotes persist DynamoDB numbers. Accept them only while exact;
+  // all comparisons and sums below still use integer arithmetic.
+  if (typeof value === "number")
+    return Number.isSafeInteger(value) && value > 0 ? BigInt(value) : null;
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,19}$/.test(value)) return null;
+  const amount = BigInt(value);
+  return amount <= MAX_U64 ? amount : null;
+}
+
 function tokenAmount(balance, quote) {
   if (balance?.mint !== quote.mint || balance.owner !== quote.treasuryOwner ||
       balance.programId !== TOKEN_PROGRAM || balance.uiTokenAmount?.decimals !== 6)
@@ -35,9 +45,9 @@ export function historicalTreasuryCredit(tx, quote, expected) {
     required = 0n;
     for (const item of quote.distribution) {
       if (!item || typeof item.destination !== "string" || !item.destination ||
-          item.mint != null && item.mint !== quote.mint ||
-          typeof item.amountAtomic !== "string" || !/^[1-9][0-9]{0,19}$/.test(item.amountAtomic)) return false;
-      const amount = BigInt(item.amountAtomic);
+          item.mint != null && item.mint !== quote.mint) return false;
+      const amount = distributionAmount(item.amountAtomic);
+      if (amount === null) return false;
       total += amount;
       if (total > MAX_U64) return false;
       if (item.destination === quote.treasuryTokenAccount) required += amount;

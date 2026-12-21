@@ -67,6 +67,10 @@ Historical-account regression cases additionally cover insufficient net credit
 above JavaScript's safe integer range, incorrect owner/mint/program/decimals,
 missing/duplicate balances, wrong account index, failed execution, malformed
 distribution and preservation of the original instruction checks.
+Legacy batch distributions may contain safe integer numbers; they are converted
+to BigInt before comparison or summation. Fractional, zero or unsafe numeric
+amounts are rejected. The numeric-batch regression failed before this correction
+and passes afterward.
 
 Provider contracts consulted: official Solana MCP for finalized transaction
 evidence and AWS Knowledge MCP's TransactWriteItems documentation for atomicity,

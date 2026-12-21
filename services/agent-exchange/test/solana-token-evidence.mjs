@@ -65,6 +65,12 @@ test("a recipient created by the payment has a provable zero opening balance", a
   assert.equal((await verify(f)).ok, true);
 });
 
+test("legacy batch quotes retain safe integer distribution amounts", async () => {
+  const f = fixture();
+  f.quote.distribution = [{ destination: ata, amountAtomic: 100, role: "batch_total" }];
+  assert.equal((await verify(f)).ok, true);
+});
+
 test("historical credit cannot substitute missing or conflicting payment evidence", async t => {
   const cases = {
     "wrong post owner": f => { f.tx.meta.postTokenBalances[0].owner = "other-owner"; },
@@ -99,6 +105,9 @@ test("historical credit cannot substitute missing or conflicting payment evidenc
     "empty distribution": f => { f.quote.distribution = []; },
     "distribution not conserving quote amount": f => { f.quote.distribution = [{ destination: ata, amountAtomic: "99" }]; },
     "no treasury distribution": f => { f.quote.distribution = [{ destination: "seller-account", amountAtomic: "100" }]; },
+    "fractional distribution amount": f => { f.quote.distribution = [{ destination: ata, amountAtomic: 100.5 }]; },
+    "unsafe numeric distribution amount": f => { f.quote.distribution = [{ destination: ata, amountAtomic: 9007199254740993 }]; },
+    "zero distribution amount": f => { f.quote.distribution = [{ destination: ata, amountAtomic: 0 }]; },
   };
   for (const [name, mutate] of Object.entries(cases)) await t.test(name, async () => {
     const f = fixture(); mutate(f);
