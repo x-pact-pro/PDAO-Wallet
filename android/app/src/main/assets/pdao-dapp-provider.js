@@ -83,6 +83,10 @@
     operation.resolve(message.result);
   }
   Object.defineProperty(window, '__pdaoWalletReceive', { value: receive, configurable: false, writable: false });
+  bridge.onmessage = (event) => {
+    try { receive(JSON.parse(event.data)); }
+    catch (_) { /* Ignore malformed transport replies. */ }
+  };
   Object.defineProperty(window, '__pdaoWalletSetChainId', {
     value(value) {
       if (typeof value !== 'string' || !supportedEvmChainIds.has(value) || value === evmChainId) return;
