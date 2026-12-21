@@ -234,9 +234,9 @@ def main():
         test.report['status'] = 'passed'
     except Exception as error:
         test.report.update(status='failed', errorType=type(error).__name__)
-        if test.report['phase'] == 'launch_disposable_firefox':
-            # No add-on or wallet has been loaded yet. Startup diagnostics may
-            # identify a missing runtime library or an unusable Firefox profile.
+        if test.report['phase'] in ('launch_disposable_firefox', 'install_original_candidate'):
+            # No wallet has been imported yet. Retain installation diagnostics
+            # as well as browser startup failures; later errors remain redacted.
             test.report['startupError'] = str(error)[:1500]
             log = output.parent / 'firefox-driver-startup.log'
             if log.exists(): test.report['startupLog'] = log.read_text(errors='replace')[-3000:]
