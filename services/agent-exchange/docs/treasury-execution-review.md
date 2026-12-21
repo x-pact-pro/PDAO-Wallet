@@ -101,10 +101,10 @@ A separately captured public unsigned route is identified below; none of these
 tests is funded Mainnet execution evidence.
 
 Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
-passed 595 tests with one pre-existing skip, including no-charge reconciliation checks. The owner-process suite passed 14
+passed 601 tests with one pre-existing skip, including no-charge reconciliation checks. The owner-process suite passed 16
 tests; the recorded Pump route suite passed 25, including exhaustive nonzero
-account-state-byte rejection. The five added offline integration tests passed
-with those suites on the exact candidate source tree (44 combined reported
+account-state-byte rejection. The six offline integration tests passed
+with those suites on the exact candidate source tree (47 combined reported
 tests). DynamoDB Local passed eleven scenarios plus the parent test (12 reported
 tests). Existing Core Jupiter inspection/receipt checks, provider conformance
 root lint and TypeScript checks passed. Focused funding/status/handler results are included in the
@@ -133,7 +133,13 @@ the existing Wallet slippage ceiling; these are PDAO product choices, not
 universal Jupiter requirements. Credentials are read from owner-only local files.
 The API origin is fixed to `agents.pdaowallet.com`, Jupiter credentials are sent
 only to `api.jup.ag`, redirects are refused, and RPC genesis is checked against
-Mainnet. No new dependency or identity-provider setting is introduced.
+Mainnet. No new npm dependency or identity-provider setting is introduced.
+The owner CLI runs on Linux and requires the system `flock` utility from
+util-linux. It takes a nonblocking exclusive lock on the owner-only state
+directory's open descriptor, retained by the Node process. The kernel releases
+that lock on close or process death, including SIGKILL. No PID file is reclaimed
+or lock inode unlinked. Use the same local state directory for every invocation;
+older CLI processes must be stopped before upgrading.
 
 Execution displays exact base-unit amounts, assets, minimum output, fees, rent,
 message hash and funding observations. After the owner's confirmation it saves
@@ -168,9 +174,12 @@ unrecorded liabilities or a payment whose accounting has not yet been written.
 It must not be enabled as an unattended revenue sweeper. A reconciled treasury
 cutover and end-to-end owner acceptance remain release gates; the local command
 does not override them. No transaction was signed or broadcast by this work.
-The existing production reconciliation API separately migrated 24 historical
-paid rows on 2026-12-21, preserving their originals; 94 remained unchanged.
-The zero-charge candidate described below has not changed those remaining rows.
+The existing production reconciliation API separately migrated 27 historical
+paid rows on 2026-12-21, preserving their originals and journals: 2.84 USDC and
+0.0001 SOL of recorded treasury revenue. One completed SOL job first recovered
+its existing original quote link through a conditioned seven-action transaction,
+after verifying the original finalized payment. No funds moved. The 91 no-charge
+legacy rows remain unchanged in production pending this candidate's deployment.
 
 Offline orchestration tests use a synthetic transfer with an injected inspection
 boundary to exercise crash/retry ordering; the real Core inspector rejects that
@@ -191,7 +200,8 @@ HTTP authentication and pinned production RPC/treasury configuration remain
 covered separately by the service handler tests. No production configuration
 accepts a test treasury to make this test possible.
 
-Five integration tests cover the complete local success path, cancellation,
+Six integration tests cover the complete local success path, cancellation,
+execution while another unsigned reservation retains its own input,
 lost provider response with a new executor resuming the original signature,
 changed simulation/source/funding before signing, and invalid receipt output,
 slot or bytes followed by recovery. They confirm JSON boundary compatibility,
@@ -281,4 +291,20 @@ lost acknowledgements, HTTP admin authorization and real DynamoDB conditions.
 A restricted local clone of the 91 observed no-charge legacy jobs and receipts
 passed all 91 previews, 91 local reconciliations and 91 idempotent replays. This
 used captured original evidence; no production record was modified by that test.
-The three other legacy records still need their own original payment evidence.
+The 27 paid records were separately reconciled using original payment evidence.
+
+## Review corrections
+
+An unsigned reservation now retains its conversion input without demanding a
+nonexistent execution fee budget. Once another batch is prepared or signed,
+its reviewed fee and rent ceilings are retained; missing ceilings still require
+reconciliation. Funding is rechecked after preparation and before local signing.
+This removes the deadlock between two reservations without releasing their
+principal or treating a balance observation as cross-device spending authority.
+
+Process tests kill the lock holder with SIGKILL, race two successors, require
+exactly one owner, and verify that the original journal survives. A separate
+test confirms that `mkdir` with mode 0700 under umask 022 creates mode 0700;
+umask removes permission bits and cannot add group/world access. Existing
+insecure directories and symlinks remain rejected, without silently chmodding
+them. The util-linux `flock(1)` descriptor interface is the lock contract.

@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, chmod, symlink, rm, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPublicKeyAsync, signAsync } from "@noble/ed25519";
 import { PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { createTreasuryExecutor } from "./lib/treasury-executor.mjs";
-import { createOwnerJournal, signWithOwnerFile, requestJson } from "./treasury-convert.mjs";
+import { acquireOwnerLock, createOwnerJournal, signWithOwnerFile, requestJson } from "./treasury-convert.mjs";
 import { decodeJupiterTransaction, jupiterMessageHash, SOL_MINT, USDC_MINT, CLASSIC_TOKEN_PROGRAM } from "../src/lib/jupiterOrder.ts";
 
 // Public deterministic test seed only. No production key, RPC, API or funds.
@@ -150,6 +152,60 @@ test("one durable owner journal cannot overwrite a signed record", async t => {
   await assert.rejects(journal.save(id, { ...record, signature: "replacement" }), /cannot be replaced/);
   assert.deepEqual(await journal.load(id), record);
   assert.equal((await stat(join(directory, `${id}.json`))).mode & 0o777, 0o600);
+});
+test("normal umask preserves 0700 journal permissions; existing insecure directories and links are refused", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pdao-treasury-mode-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, "journal"), old = process.umask(0o022);
+  try { await createOwnerJournal(directory); } finally { process.umask(old); }
+  assert.equal((await stat(directory)).mode & 0o777, 0o700);
+  const alias = join(root, "alias"); await symlink(directory, alias);
+  await assert.rejects(createOwnerJournal(alias), /owner-only/);
+  await assert.rejects(acquireOwnerLock(alias));
+  await chmod(directory, 0o755);
+  await assert.rejects(createOwnerJournal(directory), /owner-only/);
+  await assert.rejects(acquireOwnerLock(directory), /owner-only/);
+  assert.equal((await stat(directory)).mode & 0o777, 0o755);
+});
+async function lockChild(t, directory) {
+  const module = new URL("./treasury-convert.mjs", import.meta.url).href;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { acquireOwnerLock } from ${JSON.stringify(module)};
+    try {
+      const lock = await acquireOwnerLock(process.argv[1]);
+      process.send("locked");
+      process.on("message", async () => { await lock.close(); process.exit(0); });
+    } catch { process.send("blocked"); process.exit(0); }
+  `, directory], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  const exited = once(child, "exit");
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); await exited; });
+  const status = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => { child.kill("SIGKILL"); reject(Error("Lock child timed out")); }, 10000);
+    child.once("message", message => { clearTimeout(timeout); resolve(message); });
+    child.once("error", error => { clearTimeout(timeout); reject(error); });
+    child.once("exit", () => { clearTimeout(timeout); reject(Error("Lock child exited before readiness")); });
+  });
+  return { child, status, exited };
+}
+test("kernel lock excludes live processes and recovers after SIGKILL with only one successor", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "pdao-treasury-lock-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const journal = await createOwnerJournal(directory), record = { signature: "fixture-original" };
+  await journal.save(id, record);
+  // A marker left by the old CLI is not a live lock and is never deleted.
+  await writeFile(join(directory, "executor.lock"), "12345", { mode: 0o600 });
+  const first = await lockChild(t, directory);
+  assert.equal(first.status, "locked");
+  await assert.rejects(acquireOwnerLock(directory), /Another treasury command/);
+  first.child.kill("SIGKILL"); await first.exited;
+  const contenders = await Promise.all([lockChild(t, directory), lockChild(t, directory)]);
+  assert.deepEqual(contenders.map(child => child.status).sort(), ["blocked", "locked"]);
+  const winner = contenders.find(child => child.status === "locked");
+  await assert.rejects(acquireOwnerLock(directory), /Another treasury command/);
+  winner.child.send("release"); await winner.exited;
+  const recovered = await acquireOwnerLock(directory); await recovered.close();
+  assert.deepEqual(await journal.load(id), record);
+  assert.equal(await readFile(join(directory, "executor.lock"), "utf8"), "12345");
 });
 test("owner key reader signs only the matching payer and rejects public-readable files and symlinks", async t => {
   const directory = await mkdtemp(join(tmpdir(), "pdao-treasury-key-test-")); t.after(() => rm(directory, { recursive: true, force: true }));

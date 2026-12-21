@@ -187,6 +187,16 @@ test('cancellation after real route inspection leaves the reservation unsigned',
   assert(!f.state.phase.some(phase => ['key', 'prepare', 'submit'].includes(phase)))
 })
 
+test('an additional unsigned reservation does not deadlock the owner execution path', async t => {
+  const f = await fixture(t)
+  const other = { ...f.batch, id: `treasury_conversion_${'d'.repeat(64)}` }
+  await f.storage.put('Registry', other.id, other)
+  assert.equal((await f.executor().execute(f.batch.id, 100)).batch.state, 'finalized')
+  assert.equal(f.state.fundingReads, 2)
+  assert.equal(f.state.confirmation.funding.retained.SOL.otherConversionsBaseUnits, other.inputAmountBaseUnits)
+  assert.deepEqual(await f.storage.get('Registry', other.id), other)
+})
+
 test('lost provider response and process restart preserve the same signed bytes', async t => {
   const f = await fixture(t); f.state.submitLosesResponse = true
   assert.equal((await f.executor().execute(f.batch.id, 100)).pending, true)

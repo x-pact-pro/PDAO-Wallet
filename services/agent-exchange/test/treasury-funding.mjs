@@ -94,7 +94,7 @@ test("a settled payout releases principal only after finalized original receipt 
   await assert.rejects(f.run(), { code: "TREASURY_BALANCE_UNAVAILABLE" });
 });
 for (const [name, mutate] of Object.entries({
-  missing: tx => null,
+  missing: _tx => null,
   failed: tx => { tx.meta.err = { InstructionError: [0, "Custom"] }; return tx; },
   signature: tx => { tx.transaction.signatures[0] = "3".repeat(88); return tx; },
   payer: tx => { tx.transaction.message.accountKeys[0].pubkey = seller; return tx; },
@@ -189,8 +189,29 @@ test("other conversion inputs and gas remain reserved until a finalized outcome"
   assert.equal((await f.run()).status, "observed_available");
   assert.equal(f.calls.at(-1).minContextSlot, 1800);
 });
-test("unpriced or opaque other conversions require reconciliation", async () => {
-  for (const state of ["reserved", "unknown", "finalized"]) {
+test("two unsigned reservations retain both inputs without blocking either funding review", async () => {
+  const f = await fixture({ external: false });
+  const other = { ...f.batch, id: `treasury_conversion_${"b".repeat(64)}` };
+  await f.storage.put("Registry", other.id, other);
+  f.observed.usdcBalanceBaseUnits = "2000000";
+  for (const id of [f.batch.id, other.id]) {
+    const r = await readTreasuryFunding({ ...f.args, id });
+    assert.equal(r.status, "observed_available");
+    assert.equal(r.retained.USDC.otherConversionsBaseUnits, "1000000");
+    assert.equal(r.otherConversionGasLamports, "0");
+    f.observed.usdcBalanceBaseUnits = "1999999";
+    assert.equal((await readTreasuryFunding({ ...f.args, id })).status, "insufficient_funds");
+    f.observed.usdcBalanceBaseUnits = "2000000";
+  }
+  other.state = "prepared";
+  other.executionRecord = { maximumFeeLamports: "5000", maximumRentLamports: "8000000" };
+  await f.storage.put("Registry", other.id, other);
+  const r = await f.run();
+  assert.equal(r.otherConversionGasLamports, "8005000");
+  assert.equal(r.status, "insufficient_funds");
+});
+test("unpriced executable or opaque other conversions require reconciliation", async () => {
+  for (const state of ["prepared", "signed", "unknown", "finalized"]) {
     const f = await fixture(); await f.storage.put("Registry", "other", { ...f.batch, id: "other", state });
     assert.equal((await f.run()).status, "needs_reconciliation");
   }

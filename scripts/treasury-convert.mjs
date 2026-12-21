@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { createInterface } from "node:readline/promises";
+import { spawn } from "node:child_process";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { getPublicKeyAsync, signAsync } from "@noble/ed25519";
 import bs58 from "bs58";
@@ -74,6 +75,26 @@ export async function createOwnerJournal(directory) {
     },
   };
 }
+export async function acquireOwnerLock(directory) {
+  // Linux/util-linux flock locks the shared open file description. The parent
+  // keeps this directory descriptor after flock exits; the kernel releases the
+  // lock when the parent closes it or dies. Never unlink/recreate a lock inode.
+  const handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isDirectory() || stat.uid !== process.getuid() || stat.mode & 0o077)
+      throw Error("Use an owner-only state directory (0700).");
+    await new Promise((resolve, reject) => {
+      const child = spawn("flock", ["--nonblock", "--conflict-exit-code", "73", "3"],
+        { stdio: ["ignore", "ignore", "ignore", handle.fd] });
+      child.once("error", () => reject(Error("The owner command requires util-linux flock.")));
+      child.once("exit", code => code === 0 ? resolve() : reject(Error(code === 73
+        ? "Another treasury command owns this state directory."
+        : "The state directory could not be locked.")));
+    });
+    return handle;
+  } catch (error) { await handle.close(); throw error; }
+}
 export async function requestJson(url, options = {}) {
   let response;
   try { response = await fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(30000) }); }
@@ -106,9 +127,8 @@ async function main(argv) {
   const directory = resolve(config.stateDirectory || join(homedir(), ".local/state/pdao-wallet/treasury-executions"));
   const journal = await createOwnerJournal(directory);
   // This is a local-process exclusion only, not a cross-device treasury spend lock.
-  const lockPath = join(directory, "executor.lock"), lock = await open(lockPath, "wx", 0o600);
+  const lock = await acquireOwnerLock(directory);
   try {
-    await lock.writeFile(String(process.pid)); await lock.sync();
     const connection = new Connection(rpc, { commitment: "confirmed", disableRetryOnRateLimit: true,
       fetch: (url, options) => fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(30000) }) });
     if (await connection.getGenesisHash() !== "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d") throw Error("The configured RPC is not Solana Mainnet.");
@@ -142,7 +162,7 @@ async function main(argv) {
       console.log(JSON.stringify({ batchId: flags["--batch"], state: r.batch?.state ?? (r.pending ? "pending" : "cancelled"),
         signature: r.signature ?? r.batch?.executionRecord?.signature ?? null, receipt: r.batch?.receipt ?? null }, null, 2));
     }
-  } finally { await lock.close(); await unlink(lockPath); }
+  } finally { await lock.close(); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
   main(process.argv.slice(2)).catch(() => { console.error("Treasury command stopped. Check configuration and the original batch; no replacement transaction was created."); process.exitCode = 1; });

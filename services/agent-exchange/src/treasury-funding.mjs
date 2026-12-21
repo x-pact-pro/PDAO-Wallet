@@ -145,7 +145,9 @@ export async function readTreasuryFunding({ storage, config, id, body, balances 
       if (!["reserved", "prepared", "signed"].includes(row.state)) throw Error();
       groups[row.asset].otherConversions += units(row.inputAmountBaseUnits);
       if (row.executionRecord) otherGas += units(row.executionRecord.maximumFeeLamports) + units(row.executionRecord.maximumRentLamports);
-      else issue(row.id, "other_conversion_fee_budget_unreviewed");
+      // A reservation holds its input, but has no executable transaction or gas
+      // budget yet. Prepared/signed batches must retain their reviewed budget.
+      else if (row.state !== "reserved") issue(row.id, "other_conversion_fee_budget_unreviewed");
     } catch { issue(row.id, "other_conversion_requires_reconciliation"); }
   }
   let observed;
