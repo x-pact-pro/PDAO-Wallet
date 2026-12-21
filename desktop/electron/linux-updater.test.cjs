@@ -16,10 +16,12 @@ function runtime(overrides = {}) {
   const menuTemplates = []
   const windows = [{}]
   const dialogs = []
+  const dialogResponse = overrides.dialogResponse ?? 0
   const dialog = {
     async showMessageBox(...args) {
-      dialogs.push(args.at(-1))
-      return { response: 0 }
+      const options = args.at(-1)
+      dialogs.push(options)
+      return { response: typeof dialogResponse === 'function' ? dialogResponse(options) : dialogResponse }
     },
   }
   const shell = { async openExternal(url) { opened.push(url) } }
@@ -88,6 +90,31 @@ describe('Linux desktop updater policy', () => {
     assert.equal(state.installs(), 1)
     assert.equal(verificationCalls[1].signatureRecord.signature, 'signed-record')
     assert.equal(state.dialogs.length, 2)
+  })
+
+  it('does not download an update when the user chooses Later', async () => {
+    const state = runtime({ dialogResponse: options => options.buttons?.[0] === 'Download update' ? 1 : 0 })
+    state.updater.emit('update-available', { version: '0.1.4-beta.1' })
+    await flush()
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('refuses installation if the downloaded AppImage changes after the first signature check', async () => {
+    const verificationCalls = []
+    const state = runtime({ verifyUpdate: async args => {
+      verificationCalls.push(args)
+      return verificationCalls.length === 1
+        ? { sha512: 'signed-digest', size: 42, signatureRecord: { signature: 'signed-record' } }
+        : { sha512: 'changed-digest', size: 42, signatureRecord: { signature: 'changed-record' } }
+    } })
+    state.updater.emit('update-downloaded', {
+      version: '0.1.4-beta.1', downloadedFile: '/tmp/PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage',
+    })
+    await flush()
+    assert.equal(verificationCalls.length, 2)
+    assert.equal(state.installs(), 0)
+    assert.match(state.dialogs.at(-1).title, /not installed/)
   })
 
   it('never installs an AppImage when signature verification fails', async () => {

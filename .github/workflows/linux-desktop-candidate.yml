@@ -35,6 +35,8 @@ jobs:
           cache: npm
       - name: Install dependency graph
         run: npm ci --no-audit
+      - name: Install locked Electron tooling
+        run: npm ci --prefix desktop/electron
       - name: Verify wallet code
         run: |
           npm run provider:gate -- --surface web
@@ -51,23 +53,47 @@ jobs:
       - name: Build wallet assets
         run: |
           npm run build
-      - name: Install locked Electron tooling
-        run: |
-          cd desktop/electron
-          npm ci
       - name: Build Linux AppImage and DEB
         env:
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'false'
         run: |
           cd desktop/electron
           npx electron-builder --linux AppImage deb --x64 --publish never
-          test -s ../../release-linux/latest-linux.yml
+          test -s ../../release-linux/beta-linux.yml
+          cp ../../release-linux/beta-linux.yml ../../release-linux/latest-linux.yml
           ls -lh ../../release-linux
       - name: Record package digest
         run: |
           cd release-linux
-          sha256sum *.AppImage *.deb latest-linux.yml > SHA256SUMS
+          sha256sum *.AppImage *.deb latest-linux.yml beta-linux.yml > SHA256SUMS
           cat SHA256SUMS
+      - name: Prepare packaged Linux runtime acceptance
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pdao-linux-qa-tools" --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Exercise the packaged AppImage with Chromium sandbox enabled
+        env:
+          NODE_PATH: ${{ runner.temp }}/pdao-linux-qa-tools/node_modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/pdao-linux-acceptance"
+          chmod +x release-linux/*.AppImage
+          dbus-run-session -- xvfb-run --auto-servernum node scripts/linux-desktop-smoke.cjs \
+            "release-linux/PDAO-Wallet-Linux-${{ steps.version.outputs.version }}-x64.AppImage" \
+            "$RUNNER_TEMP/pdao-linux-acceptance"
+      - name: Retain Linux runtime acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-linux-runtime-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/pdao-linux-acceptance/report.json
+            ${{ runner.temp }}/pdao-linux-acceptance/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: pdao-wallet-linux-${{ steps.version.outputs.version }}
@@ -75,6 +101,7 @@ jobs:
             release-linux/*.AppImage
             release-linux/*.deb
             release-linux/latest-linux.yml
+            release-linux/beta-linux.yml
             release-linux/SHA256SUMS
           retention-days: 7
           if-no-files-found: error
@@ -85,6 +112,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency:
+      group: pdao-linux-beta-publication
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +132,8 @@ jobs:
           PDAO_LINUX_UPDATE_SIGNING_KEY: ${{ secrets.PDAO_LINUX_UPDATE_SIGNING_KEY }}
         run: |
           node desktop/electron/sign-linux-updates.cjs release-linux/*.AppImage release-linux/*.deb
+          mkdir release-linux/channel
+          node desktop/electron/linux-update-feed.cjs release-linux/*.AppImage release-linux/channel/beta-linux.yml
       - name: Verify checksums and publish signed beta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,10 +143,18 @@ jobs:
           cd release-linux
           VERSION='${{ needs.build-linux.outputs.version }}'
           TAG="v${VERSION}"
-          sha256sum *.AppImage *.deb *.sig.json latest-linux.yml > SHA256SUMS
+          sha256sum *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml > SHA256SUMS
           sha256sum -c SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refusing to replace it."
             exit 1
           fi
-          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --title "PDAO Wallet Linux ${VERSION} Beta" --notes "Signed Linux beta. AppImage updates require explicit user approval and a valid Ed25519 signature. Debian packages must be updated through the system package manager. This beta has not completed owner device QA; verify SHA256SUMS before installation." *.AppImage *.deb *.sig.json latest-linux.yml SHA256SUMS
+          gh release create "$TAG" --target "$RELEASE_SHA" --prerelease --latest=false --title "PDAO Wallet Linux ${VERSION} Beta" --notes "Signed Linux beta with a dedicated update channel. Packaged AppImage launch and update discovery passed in CI with Chromium sandboxing enabled. AppImage installation requires explicit user approval and a valid Ed25519 signature. Debian packages use the OS package manager. Owner-device sign-in and funded wallet operations remain separate acceptance checks; verify SHA256SUMS before installation." *.AppImage *.deb *.sig.json latest-linux.yml beta-linux.yml SHA256SUMS
+          if gh release view linux-update-feed >/dev/null 2>&1; then
+            gh release upload linux-update-feed channel/beta-linux.yml --clobber
+          else
+            gh release create linux-update-feed --target "$RELEASE_SHA" --prerelease --latest=false \
+              --title "PDAO Wallet Linux beta update feed" \
+              --notes "Channel metadata for signed Linux beta AppImages. Package downloads remain attached to immutable versioned releases." \
+              channel/beta-linux.yml
+          fi

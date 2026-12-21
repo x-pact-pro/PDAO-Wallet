@@ -2,9 +2,9 @@
   "name": "pdao-wallet-linux",
   "productName": "PDAO Wallet",
   "desktopName": "pdao-wallet",
-  "version": "0.1.3-beta.1",
+  "version": "0.1.4-beta.1",
   "private": true,
-  "description": "PDAO Wallet Linux Desktop Beta — secure window for the production web wallet",
+  "description": "PDAO Wallet Linux Desktop Beta \u2014 secure window for the production web wallet",
   "homepage": "https://pdaowallet.com",
   "main": "main.cjs",
   "author": {
@@ -44,10 +44,10 @@
     ],
     "publish": [
       {
-        "provider": "github",
-        "owner": "x-pact-pro",
-        "repo": "PDAO-Wallet",
-        "releaseType": "prerelease"
+        "provider": "generic",
+        "url": "https://github.com/x-pact-pro/PDAO-Wallet/releases/download/linux-update-feed/",
+        "channel": "beta",
+        "useMultipleRangeRequest": false
       }
     ],
     "linux": {
