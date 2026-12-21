@@ -26,9 +26,17 @@ CERT = '6b54fe00d26e79b41384d650f98e52c2abbaeb65f2212ec9a801f998ad41366a'
 
 
 def command(args, timeout=30):
-    r = subprocess.run([str(x) for x in args], capture_output=True, text=True, timeout=timeout)
+    # Never include argv/output in errors: adb input arguments contain the
+    # disposable vault passphrase, which must stay out of CI logs as well.
+    operation = Path(str(args[0])).name
+    if operation == 'adb': operation += ' ' + ' '.join(args[3:5])
+    try:
+        r = subprocess.run([str(x) for x in args], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(operation + ' timed out') from None
     if r.returncode:
-        raise RuntimeError(f'{Path(str(args[0])).name} failed with exit {r.returncode}')
+        raise RuntimeError(f'{operation} failed with exit {r.returncode}')
     return r.stdout.strip()
 
 
@@ -50,16 +58,54 @@ class Device:
         self.passphrase = secrets.token_hex(16)
         self.stage = 'preflight'
         self.last = None
+        self.pid = None
+        self.probe = None
 
     def adb(self, *args, timeout=30):
         return command(['adb', '-s', self.serial, *args], timeout)
 
-    def tree(self):
-        self.adb('shell', 'uiautomator', 'dump', '/sdcard/pdao-upgrade-ui.xml')
-        data = self.adb('shell', 'cat', '/sdcard/pdao-upgrade-ui.xml')
-        self.adb('shell', 'rm', '/sdcard/pdao-upgrade-ui.xml')
-        self.last = ET.fromstring(data[data.index('<?xml'):])
-        return self.last
+    def require_original_process(self):
+        assert self.pid and self.adb('shell', 'pidof', PACKAGE) == self.pid, 'Wallet process changed during UI interaction'
+
+    def focused(self):
+        display = self.adb('shell', 'dumpsys', 'window', 'displays')
+        matches = re.findall(r'^\s*mCurrentFocus=(.+?)\s*$', display, re.M)
+        return len(matches) == 1 and bool(re.fullmatch(
+            r'Window\{[\da-f]+ u\d+ ' + re.escape(PACKAGE) + r'/(?:com\.pdaowallet)?\.MainActivity\}', matches[0]))
+
+    def tree(self, timeout=60):
+        # Use the shell-owned directory and bounded idle/root retry used by the
+        # existing Android candidate smoke test. A dump may return exit zero
+        # without writing any XML while accessibility is still starting.
+        path = '/data/local/tmp/pdao-upgrade-ui.xml'
+        deadline = time.monotonic() + timeout
+        previous = None
+        while time.monotonic() < deadline:
+            self.require_original_process()
+            self.probe = 'wallet-not-focused'
+            if self.focused():
+                self.adb('shell', 'rm', '-f', path)
+                result = self.adb('shell', 'uiautomator', 'dump', path)
+                if 'null root node' in result.lower():
+                    self.probe = 'null-accessibility-root'
+                elif 'could not get idle state' in result.lower():
+                    self.probe = 'accessibility-not-idle'
+                elif not result.endswith('dumped to: ' + path):
+                    self.probe = 'no-hierarchy-file'
+                else:
+                    data = self.adb('exec-out', 'cat', path)
+                    self.adb('shell', 'rm', '-f', path)
+                    self.require_original_process()
+                    if self.focused():
+                        self.last = ET.fromstring(data)
+                        self.probe = 'ready'
+                        return self.last
+                    self.probe = 'wallet-focus-changed'
+            if self.probe != previous:
+                print('Accessibility: ' + self.probe, flush=True)
+                previous = self.probe
+            time.sleep(1)
+        raise RuntimeError('Accessibility unavailable: ' + self.probe)
 
     def nodes(self, tree):
         return [n for n in tree.iter('node') if n.get('package') == PACKAGE and rectangle(n)
@@ -80,6 +126,8 @@ class Device:
         raise RuntimeError('Timed out: ' + name)
 
     def tap(self, node):
+        self.require_original_process()
+        assert self.focused(), 'Wallet lost focus before UI input'
         left, top, right, bottom = rectangle(node)
         self.adb('shell', 'input', 'tap', str((left + right)//2), str((top + bottom)//2))
         time.sleep(.5)
@@ -127,6 +175,8 @@ class Device:
         self.adb('shell', 'am', 'force-stop', PACKAGE)
         result = self.adb('shell', 'am', 'start', '-W', '-n', PACKAGE+'/com.pdaowallet.MainActivity')
         assert 'Status: ok' in result
+        self.pid = self.adb('shell', 'pidof', PACKAGE)
+        assert re.fullmatch(r'\d+', self.pid), 'Wallet did not start exactly one application process'
         self.wait('wallet activity', lambda t: any(n.get('class') == 'android.webkit.WebView' for n in self.nodes(t)))
 
     def wallets(self):
@@ -164,6 +214,7 @@ class Device:
             self.fill(0, 'invalid-test-passphrase', 1)
             self.click('Unlock wallet')
             self.wait('incorrect passphrase rejected', lambda t: len(self.fields(t)) == 1 and
+                      'The passphrase did not unlock this wallet.' in self.text(t) and
                       any(label(n) == 'Unlock wallet' and n.get('clickable') == 'true' and
                           n.get('enabled') == 'true' for n in self.nodes(t)))
             assert 'Wallet unlocked locally' not in self.text(self.tree())
@@ -183,12 +234,12 @@ class Device:
         return result
 
     def diagnostic(self):
-        if self.last is None: return {'stage': self.stage}
+        if self.last is None: return {'stage': self.stage, 'accessibility': self.probe}
         labels = [label(n) for n in self.nodes(self.last) if n.get('password') != 'true'
                   and n.get('class') != 'android.widget.EditText']
         labels = [x.replace(PHRASE, '[test phrase]').replace(self.passphrase, '[test password]')[:160]
                   for x in labels if x]
-        return {'stage': self.stage, 'visibleLabels': labels[-35:]}
+        return {'stage': self.stage, 'accessibility': self.probe, 'visibleLabels': labels[-35:]}
 
 
 def main():
