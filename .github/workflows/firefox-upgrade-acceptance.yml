@@ -68,6 +68,8 @@ jobs:
           sudo ip netns exec pdao-firefox runuser --preserve-environment -u "$(id -un)" -- \
             env "PDAO_FIREFOX_BINARY=$RUNNER_TEMP/pdao-firefox/firefox/firefox" \
                 "PDAO_GECKODRIVER=$RUNNER_TEMP/pdao-firefox/geckodriver" \
+                "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" "RUNNER_TEMP=$RUNNER_TEMP" \
+                "GITHUB_SHA=$GITHUB_SHA" \
                 NO_PROXY=localhost,127.0.0.1,::1 \
             timeout --signal=TERM --kill-after=10s 10m \
             "$RUNNER_TEMP/pdao-firefox/tools/bin/python" scripts/firefox-upgrade-smoke.py \
