@@ -24,15 +24,15 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50696747044
-          name: pdao-appgallery-signed-1.0.887-2fbc21750a45759000511231b7d7ad792b57642b
+          run-id: 50762982807
+          name: pdao-appgallery-signed-1.0.913-143c5b537762f92cf48ec86b7568e19941018778
           path: ${{ runner.temp }}/pdao-upgrade/old
       - name: Download current signed release
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50762982807
-          name: pdao-appgallery-signed-1.0.913-143c5b537762f92cf48ec86b7568e19941018778
+          run-id: 50822317083
+          name: pdao-appgallery-signed-1.0.934-9e54e31efcb3f2840ed158454b1216151afe8b9b
           path: ${{ runner.temp }}/pdao-upgrade/new
       - name: Prepare official Android emulator
         run: |
@@ -89,12 +89,12 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           python3 scripts/android-upgrade-smoke.py \
-            "$RUNNER_TEMP/pdao-upgrade/old/PDAO-Wallet-Android-1.0.887-AppGallery.apk" \
-            "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.913-AppGallery.apk" \
+            "$RUNNER_TEMP/pdao-upgrade/old/PDAO-Wallet-Android-1.0.913-AppGallery.apk" \
+            "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.934-AppGallery.apk" \
             "$RUNNER_TEMP/pdao-upgrade/evidence"
           SH
           sudo ip netns exec pdao-upgrade runuser -u "$(id -un)" -- \
-            env "HOME=$HOME" "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
+            env "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
             "RUNNER_TEMP=$RUNNER_TEMP" "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-upgrade/user" \
             "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-upgrade/user/avd" "ANDROID_SERIAL=emulator-5554" \
             bash -euo pipefail "$RUNNER_TEMP/pdao-upgrade/run.sh"
