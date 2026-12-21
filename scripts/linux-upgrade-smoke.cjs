@@ -144,7 +144,16 @@ async function main() {
     await page.screenshot({ path: path.join(directory, 'before.png') })
     report.checks.originalSignedPackageLaunched = true
     report.checks.isolatedProfile = true
-    await application.evaluate(({ Menu }) => { Menu.getApplicationMenu().items[0].submenu.items[0].click() })
+    // The published 0.1.3 menu calls an undefined checkManually function. Record
+    // that observed defect, then test its independent scheduled update path.
+    // Do not patch the old package or replace its updater to hide the failure.
+    try {
+      await application.evaluate(({ Menu }) => { Menu.getApplicationMenu().items[0].submenu.items[0].click() })
+      report.previousManualCheck = 'passed'
+    } catch (error) {
+      if (!String(error.message).includes('checkManually is not defined')) throw error
+      report.previousManualCheck = 'failed: checkManually is not defined; scheduled check used'
+    }
     await until(async () => (await readJson(path.join(directory, 'events.json')))?.dialogs.some(item => item.phase === 'download'), 90000, 'download approval')
     assert.equal(await sha256(previous), OLD.sha256)
     assert.equal((await readJson(path.join(directory, 'events.json'))).downloaded, null)
