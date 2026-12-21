@@ -12,8 +12,8 @@ const { extractFile } = require('@electron/asar')
 const { verifySignedArtifact } = require('../desktop/electron/linux-update-signature.cjs')
 const { appImagePublicKey } = require('../desktop/electron/linux-updater.cjs')
 
-const OLD = { version: '0.1.3-beta.1', sha256: '803e8c5a62d4cf0bae6b7d53c948fae77ded534f06046d0c1a82c3d5ec4e40ec' }
-const NEXT = { version: '0.1.4-beta.1', sha256: '47c409464bf94318ce8dc3dfbdca5a8d2b4cd2b14e5c9648e31b3ff44f9e11b0', source: '3a345aed6dad2493496dfdd4b857db99842888b1' }
+const OLD = { version: '0.1.4-beta.1', sha256: '47c409464bf94318ce8dc3dfbdca5a8d2b4cd2b14e5c9648e31b3ff44f9e11b0' }
+const NEXT = { version: '0.1.5-beta.1', sha256: '4dc75d775670ed5ea705e2cebee0aa396cae6ff95889cac2a343134f9a0b8a82', source: 'c0664753a88a027b747a9475d7b8eb78da6c5883' }
 const filename = version => `PDAO-Wallet-Linux-${version}-x64.AppImage`
 const sha256 = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex')
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -152,7 +152,7 @@ async function main() {
     report.checks.originalSignedPackageLaunched = true
     report.checks.isolatedProfile = true
     checkpoint('await_download_approval')
-    // The published 0.1.3 menu calls an undefined checkManually function. Record
+    // The published 0.1.3/0.1.4 menu calls an undefined checkManually function. Record
     // that observed defect, then test its independent scheduled update path.
     // Do not patch the old package or replace its updater to hide the failure.
     try {
@@ -190,6 +190,8 @@ async function main() {
     originalProcess.stdout?.destroy()
     originalProcess.stderr?.destroy()
     report.originalProcessExit = { code: originalProcess.exitCode, signal: originalProcess.signalCode }
+    assert.equal(originalProcess.exitCode, 0)
+    assert.equal(originalProcess.signalCode, null)
     application = null
     checkpoint('await_automatic_restart')
     restarted = await until(() => runningInstalledApp(installed), 90000, 'real automatic restart')
@@ -238,6 +240,23 @@ async function main() {
       require: typeof window.require, process: typeof window.process,
     }), marker)
     assert.deepEqual(stored, { local: marker.value, indexed: marker.value, require: 'undefined', process: 'undefined' })
+    const manualPrompt = await monitor.evaluate(async ({ dialog, Menu }) => {
+      const original = dialog.showMessageBox
+      let timer
+      try {
+        return await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('Updated manual check timed out')), 30000)
+          dialog.showMessageBox = async (...args) => {
+            const options = args.at(-1)
+            resolve(options.message)
+            return { response: options.cancelId ?? 0 }
+          }
+          Menu.getApplicationMenu().items[0].submenu.items[0].click()
+        })
+      } finally { clearTimeout(timer); dialog.showMessageBox = original }
+    })
+    assert.equal(manualPrompt, 'You are using the latest version.')
+    report.checks.updatedManualCheckReportsCurrentVersion = true
     await afterPage.screenshot({ path: path.join(directory, 'after.png') })
     report.checks.browserStoragePreserved = true
     report.checks.sandboxAndIsolationPreserved = true

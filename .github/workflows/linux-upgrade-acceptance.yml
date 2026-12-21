@@ -39,9 +39,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p "$RUNNER_TEMP/pdao-linux-upgrade-input"
-          gh release download v0.1.3-beta.1 \
-            --pattern PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage \
-            --pattern PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage.sig.json \
+          gh release download v0.1.4-beta.1 \
+            --pattern PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage \
+            --pattern PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage.sig.json \
             --dir "$RUNNER_TEMP/pdao-linux-upgrade-input"
       - name: Download, verify, install and restart through the packaged updater
         env:
@@ -49,7 +49,7 @@ jobs:
           DEBUG: pw:browser
         run: |
           dbus-run-session -- xvfb-run --auto-servernum node scripts/linux-upgrade-smoke.cjs \
-            "$RUNNER_TEMP/pdao-linux-upgrade-input/PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage" \
+            "$RUNNER_TEMP/pdao-linux-upgrade-input/PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage" \
             "$RUNNER_TEMP/pdao-linux-upgrade-acceptance"
       - name: Retain only the acceptance report and screenshots
         if: always()
