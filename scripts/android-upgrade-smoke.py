@@ -248,9 +248,16 @@ class Device:
         raise RuntimeError('Unlocked wallet status was not shown')
 
     def package(self):
+        self.stage = 'installed package identity'
         value = self.adb('shell', 'dumpsys', 'package', PACKAGE)
         result = {}
-        for key, pattern in [('versionCode', r'\bversionCode=(\d+)'), ('uid', r'\buserId=(\d+)'),
+        # Use Package Manager's UID query; newer dumpsys output uses appId
+        # rather than the older userId field for the package record.
+        identity = self.adb('shell', 'pm', 'list', 'packages', '-U', '--user', '0', PACKAGE)
+        uid = re.fullmatch(r'package:' + re.escape(PACKAGE) + r' uid:(\d+)', identity)
+        assert uid, 'Package Manager did not return exactly one package UID'
+        result['uid'] = uid.group(1)
+        for key, pattern in [('versionCode', r'\bversionCode=(\d+)'),
                              ('firstInstallTime', r'\bfirstInstallTime=([^\r\n]+)')]:
             m = re.search(pattern, value); assert m, 'Package metadata missing: '+key
             result[key] = m.group(1).strip()
