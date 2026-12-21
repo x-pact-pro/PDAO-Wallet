@@ -1,12 +1,48 @@
-browser.action.onClicked.addListener(async tab => {
+const DAPP_TARGET_PREFIX = 'pdao.firefox.dapp.target.'
+const pendingDappTargets = new Set()
+
+async function openWalletFromToolbar(tab) {
   const { os } = await browser.runtime.getPlatformInfo()
-  return browser.tabs.create({
+  const wallet = await browser.tabs.create({
     url: browser.runtime.getURL('index.html'),
-    // Firefox Android does not support openerTabId. Keep its existing wallet
-    // opening behavior; the desktop dApp bridge uses the supported opener.
+    // Keep desktop tab grouping, but don't depend on this Android-unsupported
+    // property for the dApp target. Both platforms use the session association.
     ...(os !== 'android' && Number.isInteger(tab?.id) ? { openerTabId: tab.id, windowId: tab.windowId } : {}),
   })
+  if (Number.isInteger(wallet.id) && Number.isInteger(tab?.id) && tab.id >= 0) {
+    await browser.storage.session.set({ [DAPP_TARGET_PREFIX + wallet.id]: tab.id })
+  }
+  return wallet
+}
+
+browser.action.onClicked.addListener(tab => {
+  const opening = openWalletFromToolbar(tab)
+  pendingDappTargets.add(opening)
+  void opening.finally(() => pendingDappTargets.delete(opening)).catch(() => {})
+  return opening
 })
+
+async function clearDappTargets(tabId) {
+  await Promise.allSettled(pendingDappTargets)
+  const records = await browser.storage.session.get(null)
+  const keys = Object.entries(records).filter(([key, source]) =>
+    key.startsWith(DAPP_TARGET_PREFIX) && (key === DAPP_TARGET_PREFIX + tabId || source === tabId),
+  ).map(([key]) => key)
+  if (keys.length) await browser.storage.session.remove(keys)
+}
+
+async function dappTarget(sender) {
+  if (!trustedExtensionPage(sender) || !Number.isInteger(sender.tab?.id)) return { tabId: null }
+  const url = new URL(sender.url)
+  const wallet = new URL(browser.runtime.getURL('index.html'))
+  if (url.protocol !== wallet.protocol || url.host !== wallet.host || url.pathname !== wallet.pathname ||
+      url.username || url.password) return { tabId: null }
+  await Promise.allSettled(pendingDappTargets)
+  const key = DAPP_TARGET_PREFIX + sender.tab.id
+  const record = await browser.storage.session.get(key)
+  const tabId = record[key]
+  return { tabId: Number.isInteger(tabId) && tabId >= 0 ? tabId : null }
+}
 
 const CALLBACKS = new Set(['/auth/callback', '/coinbase-import'])
 const AUTH_TIMEOUT_MS = 9 * 60 * 1000
@@ -16,6 +52,7 @@ const expectedCallbacks = new Map()
 browser.tabs.onRemoved.addListener(tabId => {
   const prefix = `${tabId}:`
   for (const key of expectedCallbacks.keys()) if (key.startsWith(prefix)) expectedCallbacks.delete(key)
+  return clearDappTargets(tabId).catch(() => {})
 })
 
 function trustedExtensionPage(sender) {
@@ -55,6 +92,9 @@ function trustedCallback(rawUrl, sender) {
 }
 
 browser.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === 'PDAO_FIREFOX_DAPP_TARGET') {
+    return dappTarget(sender).catch(() => ({ tabId: null }))
+  }
   if (message?.type === 'PDAO_FIREFOX_AUTH_EXPECT') {
     const expected = callbackExpectation(message)
     if (!trustedExtensionPage(sender) || !Number.isInteger(message.tabId) || !CALLBACKS.has(message.path) || !expected) {

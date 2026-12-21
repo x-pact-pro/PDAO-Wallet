@@ -7,18 +7,24 @@ import * as protocol from '../platforms/chrome/dapp-protocol.mjs'
 const root = new URL('../', import.meta.url)
 const read = name => readFileSync(new URL(name, root), 'utf8')
 
-function runtime(os = 'linux') {
+function runtime(os = 'linux', stored = {}) {
   const listeners = []
   const opened = []
   const lifecycle = []
+  const removed = []
   let toolbar
   const api = {
     action: { onClicked: { addListener(fn) { toolbar = fn } } },
     tabs: {
       create: async options => { opened.push(options); return { id: opened.length + 100 } },
       get: async () => { throw Error('Tab closed') },
-      onRemoved: { addListener() {} },
+      onRemoved: { addListener(fn) { removed.push(fn) } },
     },
+    storage: { session: {
+      get: async key => key === null ? { ...stored } : { [key]: stored[key] },
+      set: async items => { Object.assign(stored, items) },
+      remove: async keys => { for (const key of Array.isArray(keys) ? keys : [keys]) delete stored[key] },
+    } },
     runtime: {
       id: 'pdao-test', getURL: path => `moz-extension://pdao-test/${path.replace(/^\//, '')}`,
       getPlatformInfo: async () => ({ os }),
@@ -43,12 +49,17 @@ function runtime(os = 'linux') {
       }
     })
   }
-  return { api, opened, lifecycle, toolbar: (...args) => toolbar(...args), dispatch, listeners }
+  const target = (changes = {}, message = {}) => listeners[0]({ type: 'PDAO_FIREFOX_DAPP_TARGET', ...message }, {
+    ...sender, tab: { id: 101 }, ...changes,
+  })
+  return { api, opened, lifecycle, stored, target, toolbar: (...args) => toolbar(...args), dispatch, listeners,
+    close: async id => { for (const fn of removed) await fn(id) } }
 }
 
 test('Firefox declares per-site injection and loads the shared approval backend', () => {
   const manifest = JSON.parse(read('platforms/firefox/manifest.json'))
   assert.ok(manifest.permissions.includes('activeTab'))
+  assert.ok(manifest.permissions.includes('storage'))
   assert.ok(manifest.optional_permissions.includes('scripting'))
   assert.equal(manifest.background.type, 'module')
   assert.ok(manifest.background.scripts.includes('dapp-background.mjs'))
@@ -63,6 +74,7 @@ test('Firefox toolbar preserves the source tab in the wallet opener', async () =
   await app.toolbar({ id: 7, windowId: 3 })
   assert.equal(app.opened[0].openerTabId, 7)
   assert.equal(app.opened[0].windowId, 3)
+  assert.equal((await app.target())?.tabId, 7)
   for (const callback of app.lifecycle) assert.doesNotThrow(callback)
 })
 
@@ -76,6 +88,76 @@ test('Firefox Android toolbar opens without the unsupported openerTabId', async 
   await app.toolbar({ id: 7, windowId: 3 })
   assert.equal(app.opened.length, 1)
   assert.equal(app.opened[0].url, 'moz-extension://pdao-test/index.html')
+  assert.equal((await app.target())?.tabId, 7)
+})
+
+test('each toolbar-created wallet retains only its own selected dApp', async () => {
+  const app = runtime('android')
+  await Promise.all([app.toolbar({ id: 7, windowId: 3 }), app.toolbar({ id: 8, windowId: 3 })])
+  assert.equal((await app.target({ tab: { id: 101 } }))?.tabId, 7)
+  assert.equal((await app.target({ tab: { id: 102 } }))?.tabId, 8)
+  assert.equal((await app.target({ tab: { id: 103 } }))?.tabId, null)
+})
+
+test('caller-selected tab fields cannot retarget a toolbar-created wallet', async () => {
+  const app = runtime('android')
+  await app.toolbar({ id: 7, windowId: 3 })
+  assert.equal((await app.target({}, { tabId: 999, targetTabId: 999 }))?.tabId, 7)
+})
+
+test('web pages, subframes and other extension pages cannot read toolbar targets', async () => {
+  const app = runtime('android')
+  await app.toolbar({ id: 7, windowId: 3 })
+  for (const changed of [{ url: 'https://dapp.example/index.html' }, { frameId: 1 },
+    { id: 'another-extension' }, { tab: undefined }, { url: app.api.runtime.getURL('other.html') },
+    { url: 'moz-extension://other/index.html' }]) {
+    assert.equal((await app.target(changed))?.tabId, null)
+  }
+})
+
+test('session-only target survives an event-page restart without retaining site URLs', async () => {
+  const app = runtime('android')
+  await app.toolbar({ id: 7, windowId: 3, url: 'https://dapp.example/private-path' })
+  const restored = runtime('android', app.stored)
+  assert.equal((await restored.target())?.tabId, 7)
+  assert.equal(JSON.stringify(app.stored).includes('dapp.example'), false)
+  assert.equal((await runtime('android').target())?.tabId, null)
+})
+
+test('closing either target or wallet removes its association without clearing other state', async () => {
+  const app = runtime('android', { unrelated: 'keep' })
+  await app.toolbar({ id: 7, windowId: 3 })
+  await app.toolbar({ id: 8, windowId: 3 })
+  await app.close(7)
+  assert.equal((await app.target({ tab: { id: 101 } }))?.tabId, null)
+  assert.equal((await app.target({ tab: { id: 102 } }))?.tabId, 8)
+  await app.close(102)
+  assert.equal((await app.target({ tab: { id: 102 } }))?.tabId, null)
+  assert.equal(app.stored.unrelated, 'keep')
+})
+
+test('target lookup waits for the toolbar association to finish saving', async () => {
+  const app = runtime('android')
+  const set = app.api.storage.session.set
+  let unblock
+  app.api.storage.session.set = async items => {
+    await new Promise(resolve => { unblock = resolve })
+    await set(items)
+  }
+  const opening = app.toolbar({ id: 7, windowId: 3 })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(typeof unblock, 'function')
+  const target = app.target()
+  unblock()
+  await opening
+  assert.equal((await target)?.tabId, 7)
+})
+
+test('target lookup fails closed when session storage is unavailable', async () => {
+  const app = runtime('android')
+  await app.toolbar({ id: 7, windowId: 3 })
+  app.api.storage.session.get = async () => { throw Error('Storage unavailable') }
+  assert.equal((await app.target())?.tabId, null)
 })
 
 test('Auth0 callback listener leaves provider, token and approval replies unclaimed', () => {
