@@ -135,6 +135,50 @@ test("PrivatePAY preflight directs an undelegated payer to Shield before provide
   }
 });
 
+test("direct PrivatePAY checkout rejects an undelegated payer before creating a provider payment", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalPreflight = process.env.PRIVATEPAY_BALANCE_PREFLIGHT;
+  let providerCheckoutCalls = 0;
+  process.env.PRIVATEPAY_BALANCE_PREFLIGHT = "true";
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/v1/spl/balance?"))
+      return Response.json({ delegation: { status: "undelegated" } });
+    if (target.endsWith("/v1/payments")) {
+      providerCheckoutCalls += 1;
+      throw new Error("provider checkout must not be reached for an undelegated payer");
+    }
+    throw new Error(`unexpected fixture request: ${target}`);
+  };
+  try {
+    resetForTests();
+    const response = await request("/api/privatepay/x402/checkout", "POST", {
+      payer: "BkNcuvQZr6392aZCwcGnB6SQptV6vhWa7syJs5fgLz6",
+      resource: "https://agents.example/api/privatepay-test",
+      amount_base_units: "1000",
+      external_reference: "privatepay-direct-preflight-test",
+    });
+    assert.equal(response.statusCode, 422);
+    assert.equal(JSON.parse(response.body).code, "PRIVATEPAY_PAYER_DELEGATION_REQUIRED");
+    assert.equal(providerCheckoutCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalPreflight === undefined) delete process.env.PRIVATEPAY_BALANCE_PREFLIGHT;
+    else process.env.PRIVATEPAY_BALANCE_PREFLIGHT = originalPreflight;
+  }
+});
+
+test("PrivatePAY checkout OpenAPI schema requires phase-specific fields", async () => {
+  resetForTests();
+  const response = await request("/openapi.json");
+  assert.equal(response.statusCode, 200);
+  const schema = JSON.parse(response.body).paths["/api/privatepay/x402/checkout"].post
+    .requestBody.content["application/json"].schema;
+  assert.deepEqual(schema.allOf[0].then.required, ["payment_id"]);
+  assert.deepEqual(schema.allOf[0].else.required,
+    ["payer", "resource", "amount_base_units", "external_reference"]);
+});
+
 for (const checkoutMode of ["keyed", "unkeyed", "legacy-unkeyed"]) {
 test(`PrivatePAY ${checkoutMode} job verifies, settles, executes once, and redacts public payment data`, async (t) => {
   const originalFetch = globalThis.fetch;
