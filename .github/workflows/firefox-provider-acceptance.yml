@@ -34,12 +34,12 @@ jobs:
           root=Path(os.environ['RUNNER_TEMP'])/'pdao-firefox'
           root.mkdir(parents=True, exist_ok=True)
           prefix='repos/x-pact-pro/PDAO-Wallet/actions'
-          run_id=50801072713
-          expected_head='7a48c8bf9b40e0aa17615459bbb33f17d78109df'
+          run_id=50802779794
+          expected_head='541c2415492c79288123242a4cdbfdb4736c8ff2'
           artifact=None
           for attempt in range(32):
               run=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}']))
-              assert run['head_sha']==expected_head and run['event']=='pull_request'
+              assert run['head_sha']==expected_head and run['event']=='push'
               artifacts=json.loads(subprocess.check_output(['gh','api',f'{prefix}/runs/{run_id}/artifacts']))['artifacts']
               matches=[a for a in artifacts if a['name'].startswith('pdao-wallet-release-candidate-')]
               if matches:
@@ -68,6 +68,13 @@ jobs:
               env.write('PDAO_CANDIDATE_COMMIT='+sha+'\n')
           print(json.dumps(provenance))
           PYCODE
+      - name: Download the unchanged previous Firefox handoff
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50763146279
+          name: firefox-amo-review-1.0.913-143c5b537762f92cf48ec86b7568e19941018778
+          path: ${{ runner.temp }}/pdao-firefox/previous
       - name: Prepare publisher-pinned browser and driver
         run: |
           python3 -m venv "$RUNNER_TEMP/pdao-firefox/tools"
@@ -105,6 +112,7 @@ jobs:
             timeout --signal=TERM --kill-after=10s 10m \
             "$RUNNER_TEMP/pdao-firefox/tools/bin/python" scripts/firefox-dapp-smoke.py \
               "$RUNNER_TEMP/pdao-firefox/candidate" \
+              "$RUNNER_TEMP/pdao-firefox/previous/PDAO-Wallet-Firefox-1.0.913.xpi" \
               "$RUNNER_TEMP/pdao-firefox/evidence"
       - name: Retain sanitized acceptance evidence
         if: always()

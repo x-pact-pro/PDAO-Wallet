@@ -28,6 +28,8 @@ helper = importlib.util.module_from_spec(helper_spec)
 helper_spec.loader.exec_module(helper)
 
 SOURCE = os.environ.get('PDAO_CANDIDATE_COMMIT', '')
+PREVIOUS_VERSION = '1.0.913'
+PREVIOUS_SHA256 = '235dca77127e3275222826f906d498e433dd63ad21ece65aa55ae9e9f4fa1d0d'
 MESSAGE = 'PDAO Firefox offline acceptance: review these exact public bytes.'
 PAGE = b'''<!doctype html><html lang="en"><meta charset="utf-8">
 <title>PDAO offline dApp acceptance</title><h1>Offline public-fixture dApp</h1>
@@ -152,7 +154,7 @@ class DappAcceptance(helper.Acceptance):
 
 
 def main():
-    candidate, output = map(Path, sys.argv[1:])
+    candidate, previous, output = map(Path, sys.argv[1:])
     assert os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
     assert re.fullmatch(r'[0-9a-f]{40}', SOURCE), 'Exact candidate commit required'
     assert output.resolve().is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve())
@@ -173,6 +175,12 @@ def main():
             for name in ['dapp-background.mjs', 'dapp-protocol.mjs', 'dapp-provider-content.js', 'dapp-provider-main.js']:
                 assert archive.getinfo(name).file_size > 0
         test.report['candidate'] = {'sha256': digest, 'version': manifest['version'], 'commit': SOURCE}
+        assert hashlib.sha256(previous.read_bytes()).hexdigest() == PREVIOUS_SHA256
+        with zipfile.ZipFile(previous) as archive:
+            previous_manifest = json.loads(archive.read('manifest.json'))
+        assert previous_manifest['version'] == PREVIOUS_VERSION
+        assert previous_manifest['browser_specific_settings']['gecko']['id'] == helper.ADDON_ID
+        test.report['previousCandidate'] = {'version': PREVIOUS_VERSION, 'sha256': PREVIOUS_SHA256}
         options = Options()
         options.binary_location = os.environ['PDAO_FIREFOX_BINARY']
         options.add_argument('-headless')
@@ -187,10 +195,10 @@ def main():
         test.driver.set_script_timeout(30)
         test.report['firefoxVersion'] = test.driver.capabilities['browserVersion']
         test.report['geckodriverVersion'] = test.driver.capabilities.get('moz:geckodriverVersion')
-        assert test.driver.install_addon(str(xpi.resolve()), temporary=True) == helper.ADDON_ID
+        assert test.driver.install_addon(str(previous.resolve()), temporary=True) == helper.ADDON_ID
         url = test.page_url()
         test.driver.get(url)
-        test.installed_version(manifest['version'])
+        test.installed_version(PREVIOUS_VERSION)
         test.stage('import_public_fixture')
         test.button('Import wallet')
         fields = test.fields(3)
@@ -202,6 +210,23 @@ def main():
         test.addresses()
         storage = test.storage()
         test.report['checks']['publicFixtureImported'] = True
+        test.stage('update_existing_wallet_to_current_candidate')
+        test.driver.get('about:blank')
+        assert test.driver.install_addon(str(xpi.resolve()), temporary=True) == helper.ADDON_ID
+        updated_url = test.page_url()
+        assert updated_url == url, 'Extension origin changed during temporary update'
+        test.wallets(updated_url)
+        test.installed_version(manifest['version'])
+        test.addresses()
+        test.unlock(wrong=True)
+        assert test.storage() == storage
+        test.report['checks']['temporaryUpdatePreservedOriginAddressesAndRecord'] = True
+        test.stage('updated_wallet_reload_and_unlock')
+        test.wallets(updated_url)
+        test.addresses()
+        test.unlock()
+        assert test.storage() == storage
+        test.report['checks']['updatedWalletReloadPreservedVault'] = True
         test.driver.switch_to.new_window('tab')
         dapp = test.driver.current_window_handle
         origin = test.serve()
