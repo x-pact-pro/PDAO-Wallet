@@ -4,7 +4,7 @@ import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, rea
 import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
 import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount, PDAO_SOLANA_TREASURY } from './jupiterPlatformFee.ts'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
-import { CLOSE_PUMP_VOLUME, emptyPumpVolumeCloseEvent, emptyPumpVolumeRefund, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
+import { assertEmptyPumpVolumeTokenBalances, CLOSE_PUMP_VOLUME, emptyPumpVolumeCloseEvent, emptyPumpVolumeRefund, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const SYSTEM = '11111111111111111111111111111111'
@@ -29,7 +29,8 @@ type RouteAccounts = Readonly<{
   transit: Map<string, TransitAccount>; volume: string | null
   volumeSnapshot: AccountInfo<Uint8Array> | null
 }>
-type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'>
+type SwapRpc = Pick<Connection, 'getAccountInfo' | 'getAddressLookupTable' | 'getMinimumBalanceForRentExemption' | 'simulateTransaction'> &
+  Partial<Pick<Connection, 'getTokenAccountsByOwner'>>
 
 // Fixed-size Swap variants from the Jupiter aggregator v6 IDL. Variants with
 // variable-length fields need a separate decoder before enabling them here.
@@ -438,6 +439,10 @@ export async function inspectJupiterSwap({ connection, transaction, intent, allo
   }
   const reclaimedAccountRent = inspectSimulation(simulation.value, addresses, accounts, intent, routeIndex, wrapped, maxNetworkFee, maxAccountRent,
     created, classicRent, extendedRent, volumeRent)
+  if (reclaimedAccountRent && volume) {
+    if (!connection.getTokenAccountsByOwner) throw new Error('Pump AMM cashback account evidence is unavailable.')
+    await assertEmptyPumpVolumeTokenBalances({ getTokenAccountsByOwner: connection.getTokenAccountsByOwner.bind(connection) }, volume)
+  }
   return { messageHash: await jupiterMessageHash(transaction), programs: [...programs], writableAccounts, maxNetworkFee, maxAccountRent,
     ...(reclaimedAccountRent ? { reclaimedAccountRent } : {}) }
 }

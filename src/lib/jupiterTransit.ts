@@ -1,5 +1,5 @@
 import { PublicKey } from '@solana/web3.js'
-import type { AccountInfo } from '@solana/web3.js'
+import type { AccountInfo, Connection } from '@solana/web3.js'
 import bs58 from 'bs58'
 
 export const PUMP_AMM = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'
@@ -44,6 +44,24 @@ export function emptyPumpVolumeCloseEvent(data: string, payer: string) {
     return bytes.length === 88 && prefix.every((byte, i) => bytes[i] === byte) &&
       new PublicKey(bytes.subarray(16, 48)).toBase58() === payer && !bytes.subarray(56).some(Boolean)
   } catch { return false }
+}
+
+// Pump AMM cashback is held in token accounts owned by the accumulator, not
+// necessarily in the accumulator's data. Check both token programs, all mints.
+export async function assertEmptyPumpVolumeTokenBalances(connection: Pick<Connection, 'getTokenAccountsByOwner'>, volume: string) {
+  const owner = new PublicKey(volume)
+  for (const program of ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']) {
+    const result = await connection.getTokenAccountsByOwner(owner, { programId: new PublicKey(program) }, 'confirmed')
+    if (!Array.isArray(result.value) || result.value.length > 64)
+      throw new UnsupportedJupiterRouteShape('Pump AMM cashback balances could not be reviewed.')
+    for (const { account } of result.value) {
+      const data = account.data
+      // Unknown extensions, frozen accounts and nonzero rewards require a separate review.
+      if (account.executable || account.owner.toBase58() !== program || data.length !== 165 ||
+          !new PublicKey(data.subarray(32, 64)).equals(owner) || data[108] !== 1 || data.subarray(64, 72).some(Boolean))
+        throw new UnsupportedJupiterRouteShape('Pump AMM cashback balances must be reviewed before retiring this account.')
+    }
+  }
 }
 
 export async function pumpVolumeAccount(payer: PublicKey) {

@@ -102,8 +102,8 @@ tests is funded Mainnet execution evidence.
 
 Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
 passed 560 tests with one pre-existing skip. The owner-process suite passed 14
-tests; the recorded Pump route suite passed 22, including exhaustive nonzero
-account-state-byte rejection (36 combined reported tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
+tests; the recorded Pump route suite passed 25, including exhaustive nonzero
+account-state-byte rejection (39 combined reported tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
 tests). Existing Core Jupiter inspection/receipt checks, provider conformance
 root lint and TypeScript checks passed. Focused funding/status/handler results are included in the
 service totals and must not be added again. The official DynamoDB archive
@@ -192,7 +192,11 @@ user. Every byte of reward/cashback/history/reserved state must be zero. Its
 read balance must equal the simulation's starting balance and its final balance
 must be zero. The close CPI must contain the exact payer, PDA, event authority
 and program, followed by the matching close event with zero reward/volume
-counters. Unknown layouts or nonempty accounts remain unsupported. Native
+counters. It also enumerates token accounts owned by the accumulator under both SPL
+programs, across all mints: every account must have a known layout, the correct
+owner and zero token balance. Nonzero cashback, unknown extensions, frozen
+accounts or unavailable balance evidence stop retirement. Unknown layouts or
+nonempty accounts remain unsupported. Native
 accounting subtracts the verified refund before comparing the exact reviewed
 input, preventing a one-lamport extra debit from hiding behind refunded rent.
 The backend separately includes canonical volume-account debits in its native
@@ -219,3 +223,11 @@ the unsigned Core route-shape check only; historical-funds reconciliation and
 a funded finalized conversion receipt remain outstanding. The captured fixture
 uses an earlier real unsigned order with the same closure, for deterministic
 positive and negative regression tests.
+
+Additional cashback evidence: confirmed public reads at slots 484089697 and
+484089698 returned one initialized classic token account with zero balance,
+and no Token-2022 accounts for this accumulator. These were later reads, not
+part of the earlier simulation bank. The final guard passed recorded replay.
+A subsequent fresh quote request (`01a29724-bc50-709b-af91-27eaed6b3da6`) returned
+HTTP 400 `Failed to get quotes`; it was not signed, submitted or automatically
+retried. A fresh provider order is still required at execution time.

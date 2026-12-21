@@ -18,10 +18,11 @@ async function replay(change = () => {}) {
   const simulation = rows.find(r => r.method === 'simulateTransaction').result.value
   const route = simulation.innerInstructions.find(g => g.instructions.some(i => i.data === CLOSE_PUMP_VOLUME)).instructions
   const closeIndex = route.findIndex(i => i.data === CLOSE_PUMP_VOLUME)
-  change({ account, simulation, route, closeIndex, data })
+  change({ account, simulation, route, closeIndex, data, rows })
   const connection = new Connection('https://fixture.invalid', { disableRetryOnRateLimit: true, fetch: async (_url, options) => {
     const request = JSON.parse(options.body)
-    const row = rows.find(r => r.method === request.method && (request.method === 'simulateTransaction' || r.params[0] === request.params[0]))
+    const row = rows.find(r => r.method === request.method && (request.method === 'simulateTransaction' || r.params[0] === request.params[0]) &&
+      (request.method !== 'getTokenAccountsByOwner' || r.params[1].programId === request.params[1].programId))
     assert(row, `Unexpected RPC operation: ${request.method}`)
     if (request.method === 'simulateTransaction') {
       assert.notEqual(request.params[1].sigVerify, true) // SDK omits the false default on the wire.
@@ -81,6 +82,23 @@ test('event identity and all close-time counters are independently bound', async
       const event = x.route[x.closeIndex + 1], b = bs58.decode(event.data); b[offset] ^= 1; event.data = bs58.encode(b)
     })), /prove an empty volume/, `event offset ${offset}`)
   }
+})
+for (const program of ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']) {
+  test(`separate ${program} cashback accounts must have zero balances`, async () => {
+    const change = amount => x => {
+      const data = Buffer.alloc(165); Buffer.from(new PublicKey(volume).toBytes()).copy(data, 32);
+      data.writeBigUInt64LE(amount, 64); data[108] = 1;
+      const row = x.rows.find(r => r.method === 'getTokenAccountsByOwner' && r.params[1].programId === program);
+      row.result.value = [{ pubkey: PublicKey.default.toBase58(), account: { owner: program, lamports: 2039280,
+        executable: false, rentEpoch: 0, data: [data.toString('base64'), 'base64'], space: 165 } }];
+    }
+    await inspectJupiterSwap(await replay(change(0n)))
+    await assert.rejects(inspectJupiterSwap(await replay(change(1n))), /cashback balances/)
+  })
+}
+test('missing token-account RPC capability stops retirement', async () => {
+  const params = await replay(); params.connection.getTokenAccountsByOwner = undefined;
+  await assert.rejects(inspectJupiterSwap(params), /cashback account evidence/)
 })
 test('the recorded close belongs to the canonical Pump AMM and funded public account', async () => {
   assert.equal(fixture.submitted, false)
