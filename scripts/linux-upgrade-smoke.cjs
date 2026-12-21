@@ -289,17 +289,24 @@ async function main() {
     if (restarted) { try { process.kill(restarted.pid, 'SIGTERM') } catch {} }
     for (const instance of [application, monitor].filter(Boolean)) {
       let timer
+      // Playwright disposes the application channel when close() resolves;
+      // retain the child handle before closing instead of querying it afterward.
+      const driverProcess = instance.process()
       try {
         await Promise.race([
           instance.close(),
           new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Acceptance driver cleanup timed out')), 10000) }),
         ])
+        report.checks.acceptanceDriverClosed = true
       } catch {
         report.forcedDriverCleanup = true
-        instance.process().kill('SIGKILL')
+        report.status = 'failed'
+        report.error ??= { name: 'Error', message: 'Acceptance driver did not close cleanly' }
+        process.exitCode = 1
+        driverProcess.kill('SIGKILL')
       } finally {
         clearTimeout(timer)
-        for (const pipe of instance.process().stdio) pipe?.destroy()
+        for (const pipe of driverProcess.stdio) pipe?.destroy()
       }
     }
     await fs.writeFile(path.join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
