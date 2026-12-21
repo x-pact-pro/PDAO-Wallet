@@ -44,6 +44,7 @@ import { runScheduledSellerSettlements } from "./settlement.mjs";
 import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } from "./revenue.mjs";
 import { reserveTreasuryConversion } from "./treasury-conversion.mjs";
 import { reconcileLegacyTreasuryRevenue } from "./treasury-reconciliation.mjs";
+import { readTreasuryStatus } from "./treasury-status.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -3282,37 +3283,6 @@ async function telemetrySummary() {
     byService,
     providerRuntime: evmRuntimeStats(),
     lastEventAt: events.map((event) => event.createdAt).sort().at(-1) || null,
-  };
-}
-async function treasuryStatus() {
-  const ata = await treasuryTokenAccount(config);
-  const [native, token, activity] = await Promise.all([
-    readRpc(config, "getBalance", [config.treasury]),
-    readRpc(config, "getTokenAccountBalance", [ata]).catch(() => ({
-      result: { value: null },
-    })),
-    readRpc(config, "getSignaturesForAddress", [ata, { limit: 10 }]),
-  ]);
-  return {
-    network: "solana:mainnet-beta",
-    owner: config.treasury,
-    usdcMint: config.usdcMint,
-    usdcAta: ata,
-    solLamports: native.result?.value || 0,
-    usdc: token.result?.value || null,
-    usdcStatus: token.result?.value ? "ready" : "ATA_NOT_INITIALIZED",
-    recentSignatures: (activity.result || []).map((item) => ({
-      signature: item.signature,
-      slot: item.slot,
-      status: item.err ? "failed" : "confirmed",
-      blockTime: item.blockTime || null,
-    })),
-    notifications: {
-      telegram: config.telegramNotifications ? "configured" : "disabled",
-      discord: config.discordNotifications ? "configured" : "disabled",
-      custody: "receive-only",
-    },
-    observedAt: now(),
   };
 }
 async function recordRevenue(job, payment) {
@@ -7037,7 +7007,7 @@ async function handle(e) {
   }
   if (method === "GET" && path === "/api/treasury/status") {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
-    return json(await treasuryStatus());
+    return json(await readTreasuryStatus(config));
   }
   if (method === "POST" && path === "/api/treasury/conversions") {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
