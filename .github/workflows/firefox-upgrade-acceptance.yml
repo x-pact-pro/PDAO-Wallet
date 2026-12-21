@@ -65,7 +65,7 @@ jobs:
           trap 'sudo ip netns delete pdao-firefox' EXIT
           sudo ip -n pdao-firefox link set lo up
           mkdir -p "$RUNNER_TEMP/pdao-firefox/evidence"
-          sudo ip netns exec pdao-firefox runuser --preserve-environment -u "$(id -un)" -- \
+          sudo ip netns exec pdao-firefox runuser -u "$(id -un)" -- \
             env "PDAO_FIREFOX_BINARY=$RUNNER_TEMP/pdao-firefox/firefox/firefox" \
                 "PDAO_GECKODRIVER=$RUNNER_TEMP/pdao-firefox/geckodriver" \
                 "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" "RUNNER_TEMP=$RUNNER_TEMP" \

@@ -178,7 +178,9 @@ def main():
         options.set_preference('browser.shell.checkDefaultBrowser', False)
         test.stage('launch_disposable_firefox')
         test.driver = webdriver.Firefox(options=options, service=Service(
-            executable_path=os.environ['PDAO_GECKODRIVER'], log_output=os.devnull))
+            executable_path=os.environ['PDAO_GECKODRIVER'],
+            service_args=['--log', 'error'],
+            log_output=str(output.parent / 'firefox-driver-startup.log')))
         test.driver.set_window_size(1400, 1100)
         test.driver.set_page_load_timeout(60)
         test.driver.set_script_timeout(30)
@@ -232,6 +234,12 @@ def main():
         test.report['status'] = 'passed'
     except Exception as error:
         test.report.update(status='failed', errorType=type(error).__name__)
+        if test.report['phase'] == 'launch_disposable_firefox':
+            # No add-on or wallet has been loaded yet. Startup diagnostics may
+            # identify a missing runtime library or an unusable Firefox profile.
+            test.report['startupError'] = str(error)[:1500]
+            log = output.parent / 'firefox-driver-startup.log'
+            if log.exists(): test.report['startupLog'] = log.read_text(errors='replace')[-3000:]
         # Exception/driver messages can contain entered values. Retain only
         # sanitized visible labels and the stage, not raw browser logs/profile.
         if test.driver:
