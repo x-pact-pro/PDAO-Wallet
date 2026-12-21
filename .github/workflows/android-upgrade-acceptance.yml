@@ -1,0 +1,101 @@
+name: Android signed upgrade acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/android-signed-upgrade-acceptance-2026-12-21]
+    paths:
+      - .github/workflows/android-upgrade-acceptance.yml
+      - scripts/android-upgrade-smoke.py
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  signed-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download previous signed release
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50696747044
+          name: pdao-appgallery-signed-1.0.887-2fbc21750a45759000511231b7d7ad792b57642b
+          path: ${{ runner.temp }}/pdao-upgrade/old
+      - name: Download current signed release
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50748901156
+          name: pdao-appgallery-signed-1.0.911-d0fbea620ec56d6d3195091822636d15fe0fc82b
+          path: ${{ runner.temp }}/pdao-upgrade/new
+      - name: Prepare official Android emulator
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo rm -rf -- /usr/share/dotnet
+          fi
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          image='system-images;android-35;default;x86_64'
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$sdkmanager" --sdk-root "$ANDROID_HOME"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-upgrade/user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name pdao-upgrade --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-upgrade.avd"
+          sed -i -E '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$ANDROID_AVD_HOME/pdao-upgrade.avd/config.ini"
+          printf '\ndisk.dataPartition.size=2G\n' >> "$ANDROID_AVD_HOME/pdao-upgrade.avd/config.ini"
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Upgrade unchanged release APKs in an offline emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pdao-upgrade/evidence"
+          sudo ip netns add pdao-upgrade
+          trap 'sudo ip netns delete pdao-upgrade' EXIT
+          sudo ip -n pdao-upgrade link set lo up
+          sudo ip -n pdao-upgrade link add pdao-local type dummy
+          sudo ip -n pdao-upgrade -6 addr add fd42:7064:616f::1/128 dev pdao-local
+          sudo ip -n pdao-upgrade link set pdao-local up
+          sudo ip netns exec pdao-upgrade runuser -u "$(id -un)" -- \
+            env "HOME=$HOME" "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
+            "RUNNER_TEMP=$RUNNER_TEMP" "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-upgrade/user" \
+            "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-upgrade/user/avd" "ANDROID_SERIAL=emulator-5554" \
+            bash -euo pipefail <<'SH'
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd pdao-upgrade -port 5554 -no-window -no-snapshot \
+            -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
+            > "$RUNNER_TEMP/pdao-upgrade/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; adb kill-server' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            kill -0 "$emulator_pid"
+            (( SECONDS < deadline )) || { echo 'Emulator boot timed out'; exit 1; }
+            sleep 2
+          done
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          sleep 15
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 scripts/android-upgrade-smoke.py \
+            "$RUNNER_TEMP/pdao-upgrade/old/PDAO-Wallet-Android-1.0.887-AppGallery.apk" \
+            "$RUNNER_TEMP/pdao-upgrade/new/PDAO-Wallet-Android-1.0.911-AppGallery.apk" \
+            "$RUNNER_TEMP/pdao-upgrade/evidence"
+          SH
+      - name: Retain sanitized acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-signed-upgrade-${{ github.sha }}
+          path: ${{ runner.temp }}/pdao-upgrade/evidence/report.json
+          if-no-files-found: warn
+          retention-days: 14
