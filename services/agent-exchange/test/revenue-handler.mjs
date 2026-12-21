@@ -92,7 +92,7 @@ test("paid first-party execution writes exact revenue once and exposes totals on
     assert.equal((await request(`/api/treasury/conversions/${batch.id}`)).statusCode, 404);
     const recovered = await request(`/api/treasury/conversions/${batch.id}`, "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"});
     assert.deepEqual(JSON.parse(recovered.body).batch, batch);
-    for (const action of ["prepare", "signed", "finalize"]) {
+    for (const action of ["prepare", "signed", "finalize", "funding"]) {
       const path = `/api/treasury/conversions/${batch.id}/${action}`;
       for (const headers of [{}, { authorization: "Bearer fixture-human-token" },
         { "x-pdao-admin-smoke": "different-fixture-admin" }]) {
@@ -102,9 +102,15 @@ test("paid first-party execution writes exact revenue once and exposes totals on
       }
       const invalid = await request(path, "POST", {}, { "x-pdao-admin-smoke": "revenue-test-admin" });
       assert.equal(invalid.statusCode, action === "finalize" ? 409 : 400, invalid.body);
+      assert.match(JSON.parse(invalid.body).code, /^TREASURY_/);
       assert.deepEqual(await storage.get("Registry", batch.id), batch);
     }
     assert.equal(paymentReads, 4, "invalid and unauthorized executions perform no payment RPC");
+    await storage.put("Registry", batch.id, { ...batch, state: "signed", executionRecord: { signature: "3".repeat(88) } });
+    globalThis.fetch = async (_url, options) => Response.json({ jsonrpc: "2.0", id: JSON.parse(options.body).id, result: null });
+    const pending = await request(`/api/treasury/conversions/${batch.id}/finalize`, "POST", {}, { "x-pdao-admin-smoke": "revenue-test-admin" });
+    assert.equal(pending.statusCode, 503);
+    assert.equal(JSON.parse(pending.body).code, "TREASURY_RECEIPT_PENDING");
     assert.equal((await request("/api/treasury/conversions/treasury_conversion_" + "0".repeat(64), "GET", undefined, {"x-pdao-admin-smoke":"revenue-test-admin"})).statusCode, 404);
   } finally {
     globalThis.fetch = originalFetch;

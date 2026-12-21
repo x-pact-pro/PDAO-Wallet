@@ -3,6 +3,7 @@ import test from "node:test";
 import { handler, resetForTests } from "../src/handler.mjs";
 import { MemoryStore } from "../src/storage.mjs";
 import { config } from "./fixtures/treasury-source.mjs";
+import { readTreasuryStatus } from "../src/treasury-status.mjs";
 
 const ata = "5RyKShQxSkbUJ9vA2MZ1Qf2TKgnwhhS3m7mj2ZZaVh6t";
 const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -14,6 +15,25 @@ const snapshot = () => ({ context: { slot: 4242 }, value: [
       tokenAmount: { amount: "2730000", decimals: 6, uiAmount: 999, uiAmountString: "999" } },
   } } },
 ] });
+
+test("minimum payout slot is carried to the bank read and stale responses are rejected", async t => {
+  const calls = [], accounts = snapshot();
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(options.body); calls.push(request);
+    return Response.json({ jsonrpc: "2.0", id: request.id,
+      result: request.method === "getMultipleAccounts" ? accounts : [] });
+  });
+  // The standard test environment supplies a public fixture endpoint only.
+  const fixtureConfig = { ...config, cluster: "mainnet-beta", rpcPrimary: "https://api.mainnet-beta.solana.com" };
+  const r = await readTreasuryStatus(fixtureConfig, { minContextSlot: 4242 });
+  assert.equal(r.balanceContext.slot, 4242);
+  assert.equal(calls.find(call => call.method === "getMultipleAccounts").params[1].minContextSlot, 4242);
+  accounts.context.slot = 4241;
+  await assert.rejects(readTreasuryStatus(fixtureConfig, { minContextSlot: 4242 }), { code: "TREASURY_BALANCE_UNAVAILABLE" });
+  const count = calls.length;
+  await assert.rejects(readTreasuryStatus(fixtureConfig, { minContextSlot: -1 }), { code: "TREASURY_BALANCE_UNAVAILABLE" });
+  assert.equal(calls.length, count);
+});
 
 async function run({ accounts = snapshot(), unavailable = false, authorized = true, activity = [], historyLag = false } = {}) {
   const priorAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;

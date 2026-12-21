@@ -36,13 +36,16 @@ function readBalances(result, config) {
 }
 
 /** Read-only chain observation. It does not reconcile liabilities or authorize a conversion. */
-export async function readTreasuryStatus(config) {
+export async function readTreasuryStatus(config, { minContextSlot } = {}) {
   try {
+    if (minContextSlot !== undefined && !safeInteger(minContextSlot)) throw unavailable();
     const ata = await treasuryTokenAccount(config);
     // A single bank snapshot keeps native gas and token balance observations together.
     const accounts = await readRpc(config, "getMultipleAccounts", [[config.treasury, ata],
-      { commitment: "finalized", encoding: "jsonParsed" }]);
+      { commitment: "finalized", encoding: "jsonParsed", ...(minContextSlot === undefined ? {} : { minContextSlot }) }]);
     const balances = readBalances(accounts.result, config);
+    if (minContextSlot !== undefined && (!safeInteger(minContextSlot) || balances.balanceContext.slot < minContextSlot))
+      throw unavailable();
     let recentSignatures = null;
     try {
       const activity = await readRpc(config, "getSignaturesForAddress", [ata,

@@ -41,7 +41,7 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
     const f = await source(storage, 1, { gross: "9007199254740993" });
     const result = await reserve([f.record.id], "local_batch_00001");
     assert.equal(result.batch.inputAmountBaseUnits, "9007199254740993");
-    assert.equal((await storage.list("Registry")).length, 3);
+    assert.equal((await storage.list("Registry", { consistentRead: true })).length, 3);
     assert.equal((await storage.get("Revenue", f.record.id)).treasuryRevenueBaseUnits, "9007199254740993");
     assert.deepEqual((await reserve([f.record.id], "local_batch_00001")).batch, result.batch);
   });

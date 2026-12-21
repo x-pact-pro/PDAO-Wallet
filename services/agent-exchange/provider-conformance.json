@@ -61,7 +61,7 @@
       "publisher": "Jupiter",
       "officialMcp": "mcp__jupiter",
       "officialContract": "https://dev.jup.ag/api-reference/swap/order",
-      "mcpGap": "The official MCP exposes Swap V2 order/execute schemas, but not the binary instruction IDL. Treasury receipt verification uses the existing Wallet Core ExactIn layout references; it is not a pre-signing inspector or a submission client. See docs/treasury-execution-review.md."
+      "mcpGap": "The official MCP exposes Swap V2 order/execute schemas, but not the binary instruction IDL. Treasury receipt verification uses the existing Wallet Core ExactIn layout references. The owner-local command reuses Core pre-signing inspection and simulation, and follows order/sign/execute with durable original-byte recovery. See docs/treasury-execution-review.md."
     },
     {
       "id": "robinhood-chain",

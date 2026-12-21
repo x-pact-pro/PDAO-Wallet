@@ -236,12 +236,13 @@ export async function createStore(config) {
       async transitionTreasuryConversion(execution) {
         await client.send(new TransactWriteCommand(treasuryExecutionTransaction(execution, table)));
       },
-      async list(collection) {
+      async list(collection, { consistentRead = false } = {}) {
         const items = [];
         let ExclusiveStartKey;
         do {
           const result = await client.send(new ScanCommand({
             TableName: table(collection),
+            ...(consistentRead ? { ConsistentRead: true } : {}),
             ...(ExclusiveStartKey ? { ExclusiveStartKey } : {}),
           }));
           items.push(...(result.Items || []));

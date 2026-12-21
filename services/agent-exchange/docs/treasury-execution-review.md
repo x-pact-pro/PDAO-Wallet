@@ -17,6 +17,7 @@ tokens receive 404. Auth0 human login and Descope agent authorization are unchan
 | `prepare` | `requestId`, `transactionBase64`, `lastValidBlockHeight`, `minimumOutputBaseUnits`, `maximumFeeLamports`, `maximumRentLamports`, `expiresAt` | Revalidate each reserved payment and atomically save its unsigned message and reviewed terms. |
 | `signed` | `signedTransactionBase64` | Validate the owner's signature over the exact saved message; persist its bytes and exclusive signature claim atomically. |
 | `finalize` | Empty object | Read the original signature from finalized Solana RPC and verify its conversion evidence. |
+| `funding` | `maximumFeeLamports`, `maximumRentLamports` | Observe finalized balances after recorded source/payout slots, retaining seller principal, processing reserves and other conversion inputs/gas. Always returns an observation, not spending authority. |
 
 Atomic amount, fee and block-height fields are decimal integer strings.
 `expiresAt` is a safe integer Unix timestamp in milliseconds. The quote's
@@ -98,27 +99,77 @@ actual conditional expressions, nested values and competing signature claims.
 All wallet keys and receipts in those tests are disposable fixtures. They are
 not funded Mainnet execution evidence.
 
-Local validation on 2026-12-21 with Node.js 24.23.0: 49 focused tests passed
-(47 journal tests and two handler tests); the service suite passed 503 tests
-with one pre-existing skip. DynamoDB Local passed nine scenarios plus the parent
-test (10 reported tests). These counts overlap and must not be added together.
-Provider conformance and syntax checks passed. The official DynamoDB archive
+Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
+passed 558 tests with one pre-existing skip. The owner-process suite passed 12
+tests. DynamoDB Local passed nine scenarios plus the parent test (10 reported
+tests). Existing Core Jupiter inspection/receipt checks, provider conformance
+and root lint passed. Focused funding/status/handler results are included in the
+service totals and must not be added again. The official DynamoDB archive
 matched its published SHA-256
 `7a94eb65f81aee270738751a4e5e3e6a7ad02a5d25194f55b83e08ec2ba6342b`.
 
-Before enabling the owner execution command, complete the following:
-
-- Reconcile available funds, retained processing costs, seller obligations,
-  legacy records and other active batches without treating historical revenue
-  as a current balance or treating a non-snapshot scan as spending authority.
-- Reuse the reviewed Core transaction inspection and simulation in the local
-  signer, with exact review/approval binding and private-key buffer cleanup.
-- Persist the signed transaction before submission and implement original-byte
-  recovery across process restarts and ambiguous network responses.
-- Complete a specifically approved funded conversion and retain its verified
-  finalized PDAO receipt. Cross-network LI.FI proceeds and private withdrawals
-  still require their own source and fee-wallet evidence.
+Before enabling treasury conversion, reconcile the historical ledger and current
+spendable funds, validate the owner command against a real unsigned PDAO route,
+and complete a specifically approved funded conversion with its finalized PDAO
+receipt. Cross-network LI.FI proceeds and private withdrawals still require
+their own source and fee-wallet evidence. Unattended or cross-device treasury
+execution additionally needs an atomic accounting/cutover protocol; a scan and
+local file lock do not provide that property.
 
 This component remains a review candidate until that integration is complete.
 It is not a Certora report, a whole-wallet certificate, or a claim that treasury
 automation is live. Production and the paused identity migration remain intact.
+
+## Owner-local execution candidate
+
+`scripts/treasury-convert.mjs` provides `review`, `execute` and `resume`. It uses
+the existing Wallet Core mint verification, Jupiter intent parser, instruction
+inspection and simulation. It chooses the provider-supported Metis v0 path and
+the existing Wallet slippage ceiling; these are PDAO product choices, not
+universal Jupiter requirements. Credentials are read from owner-only local files.
+The API origin is fixed to `agents.pdaowallet.com`, Jupiter credentials are sent
+only to `api.jup.ag`, redirects are refused, and RPC genesis is checked against
+Mainnet. No new dependency or identity-provider setting is introduced.
+
+Execution displays exact base-unit amounts, assets, minimum output, fees, rent,
+message hash and funding observations. After the owner's confirmation it saves
+the reviewed terms on the backend, repeats the funding observation and Core
+simulation, and only then reads the owner key. The key reader accepts a local
+32/64-byte JSON array or base58 export, validates its public owner, and clears
+its owned byte buffers and parsed numeric array in `finally`. JavaScript string
+copies and garbage-collected internals do not offer guaranteed memory erasure;
+this is not a hardware-wallet isolation claim.
+
+Signed bytes are fsynced to an owner-only local journal using an atomic
+no-overwrite link. The backend must acknowledge those same bytes and the
+exclusive signature before Jupiter receives them. Lost acknowledgements recover
+by reading the same batch. Resume never reads a private key or requests a fresh
+order. It checks the original finalized receipt before rebroadcasting the exact
+saved bytes; an expired transaction with no receipt stays unresolved.
+
+The new funding review independently verifies settled seller payouts using
+finalized transaction evidence: original signature, treasury payer and token
+source, payout recipient, USDC mint/decimals, settlement memo, exact source debit
+and recipient credit. Incoming-payment verification deliberately remains bound
+to the production treasury and is not reused for outgoing seller payouts.
+Legacy, private-withdrawal, orphaned or ambiguous accounting is reported for
+reconciliation and never becomes a fabricated zero liability. Balance reads use
+Solana's documented `minContextSlot` at or after relevant receipts.
+
+Strongly consistent DynamoDB scans are **not an atomic ledger snapshot**. The
+CLI lock excludes concurrent processes only on the owner's configured local
+state directory. This candidate does not solve cross-device treasury operation,
+unrecorded liabilities or a payment whose accounting has not yet been written.
+It must not be enabled as an unattended revenue sweeper. A reconciled treasury
+cutover and end-to-end owner acceptance remain release gates; the local command
+does not override them. Current production funds and the 118 legacy rows have
+not been changed by this work.
+
+Offline orchestration tests use a synthetic transfer with an injected inspection
+boundary to exercise crash/retry ordering; the real Core inspector rejects that
+transfer. Separate existing Core tests inspect recorded Jupiter routes and
+simulations. These fixtures establish neither a funded USDC-to-PDAO execution
+nor Solana Mainnet settlement. The service journal and funding verifier have
+their own boundary and negative tests. Run `node --test
+scripts/test-treasury-executor.mjs` from the root and the standard service suite
+from `services/agent-exchange`; CI includes the owner-process tests.
