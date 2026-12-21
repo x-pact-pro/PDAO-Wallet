@@ -45,6 +45,24 @@ const LIFI_INTEGRATOR = 'pdao-wallet'
 const LIFI_INTEGRATOR_FEE = '0.0025'
 const SLIPPAGE_SCALE = 1_000_000n
 
+const UINT256_MAX = (1n << 256n) - 1n
+function positiveBaseUnits(value) {
+  return typeof value === 'string' && UINT.test(value) && value !== '0' && BigInt(value) <= UINT256_MAX
+}
+function exactDecimalFraction(value) {
+  if (typeof value !== 'string' || value.length > 128) return null
+  const parts = /^(0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d{1,3}))?$/.exec(value)
+  if (!parts) return null
+  const exponent = Number(parts[3] ?? 0)
+  if (Math.abs(exponent) > 256) return null
+  const fraction = parts[2] ?? ''
+  const places = fraction.length - exponent
+  const digits = BigInt(parts[1] + fraction)
+  return places >= 0
+    ? { numerator: digits, denominator: 10n ** BigInt(places) }
+    : { numerator: digits * 10n ** BigInt(-places), denominator: 1n }
+}
+
 let secretsClient
 let lifiSecretCache
 let lifiSecretLoad
@@ -392,8 +410,8 @@ function validRequestQuote(body) {
       !validChainId(body.fromChainId) || !validChainId(body.toChainId) ||
       !validAddress(body.fromToken) || !validAddress(body.toToken) ||
       !validAddress(body.fromAddress) || !validAddress(body.toAddress) ||
-      (body.fromAmount !== undefined && (typeof body.fromAmount !== 'string' || !UINT.test(body.fromAmount) || body.fromAmount === '0')) ||
-      (body.toAmount !== undefined && (typeof body.toAmount !== 'string' || !UINT.test(body.toAmount) || body.toAmount === '0')) ||
+      (body.fromAmount !== undefined && !positiveBaseUnits(body.fromAmount)) ||
+      (body.toAmount !== undefined && !positiveBaseUnits(body.toAmount)) ||
       (body.fromAmount === undefined) === (body.toAmount === undefined) ||
       (body.slippage !== undefined && (!Number.isFinite(body.slippage) || body.slippage < 0.0001 || body.slippage > 0.05))) return false
   return true
@@ -406,15 +424,16 @@ function slippageParts(value) {
   return { value: slippage, scaled: BigInt(scaled) }
 }
 function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
-  if (!Array.isArray(estimate?.feeCosts) || estimate.feeCosts.length > 32) return false
+  if (!positiveBaseUnits(estimate?.fromAmount) ||
+      !Array.isArray(estimate.feeCosts) || estimate.feeCosts.length > 32) return false
   const fixedFees = estimate.feeCosts.filter(cost => isObject(cost) && cost.name === 'LIFI Fixed Fee')
   if (fixedFees.length !== 1) return false
   const cost = fixedFees[0]
+  const percentage = exactDecimalFraction(cost.percentage)
   if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
       !sameAddress(cost.token.address, fromTokenAddress) ||
-      typeof cost.amount !== 'string' || !UINT.test(cost.amount) || BigInt(cost.amount) <= 0n ||
-      typeof cost.percentage !== 'string' || !DECIMAL_PRICE.test(cost.percentage) ||
-      !Number.isFinite(Number(cost.percentage))) return false
+      !positiveBaseUnits(cost.amount) || BigInt(cost.amount) > BigInt(estimate.fromAmount) ||
+      !percentage) return false
 
   // Some LI.FI routes report the PDAO fee together with LI.FI's share in one
   // fixed-fee row. Validate the split recipient and exact 25 bps PDAO portion;
@@ -424,17 +443,22 @@ function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
     if (!isObject(split) || !Array.isArray(split.recipients) || split.recipients.length > 8 ||
         typeof split.lifiFee !== 'string' || !UINT.test(split.lifiFee) ||
         typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee)) return false
-    const expectedFee = BigInt(estimate.fromAmount) * 25n / 10_000n
+    const feeNumerator = BigInt(estimate.fromAmount) * 25n
+    const expectedFee = feeNumerator / 10_000n
+    const roundedUpFee = (feeNumerator + 9_999n) / 10_000n
     const actualFee = BigInt(split.integratorFee)
     const integratorRecipients = split.recipients.filter(recipient =>
       isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
       typeof recipient.fee === 'string' && UINT.test(recipient.fee))
-    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== expectedFee + 1n) ||
+    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== roundedUpFee) ||
         integratorRecipients.length !== 1 || BigInt(integratorRecipients[0].fee) !== actualFee ||
         BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
-    const combinedPercentage = Number(cost.amount) / Number(estimate.fromAmount)
-    if (!Number.isFinite(combinedPercentage) || Math.abs(Number(cost.percentage) - combinedPercentage) > 1e-8)
-      return false
+    // Preserve the provider's existing 1e-8 percentage tolerance, using exact
+    // base-unit and decimal arithmetic even above Number.MAX_SAFE_INTEGER.
+    const difference = percentage.numerator * BigInt(estimate.fromAmount) -
+      BigInt(cost.amount) * percentage.denominator
+    const distance = difference < 0n ? -difference : difference
+    if (distance * 100_000_000n > BigInt(estimate.fromAmount) * percentage.denominator) return false
     return true
   }
 
@@ -448,13 +472,13 @@ function validQuote(value, body, fromChain, fromToken, toToken) {
   const tx = value?.transactionRequest
   const slippage = slippageParts(body.slippage)
   if (!isObject(action) || !isObject(estimate) || !isObject(tx) ||
-      !slippage || !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken) ||
+      !slippage || !positiveBaseUnits(action.fromAmount) || !positiveBaseUnits(estimate.fromAmount) ||
+      !positiveBaseUnits(estimate.toAmount) || !positiveBaseUnits(estimate.toAmountMin) ||
+      !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken) ||
       action.fromChainId !== body.fromChainId || action.toChainId !== body.toChainId ||
       action.fromToken?.chainId !== body.fromChainId || !sameAddress(action.fromToken?.address, body.fromToken) ||
       action.toToken?.chainId !== body.toChainId || !sameAddress(action.toToken?.address, body.toToken) ||
       !sameAddress(action.fromAddress, body.fromAddress) || !sameAddress(action.toAddress, body.toAddress) ||
-      !UINT.test(String(action.fromAmount)) || !UINT.test(String(estimate.fromAmount)) ||
-      !UINT.test(String(estimate.toAmount)) || !UINT.test(String(estimate.toAmountMin)) ||
       action.fromAmount !== estimate.fromAmount ||
       (body.fromAmount !== undefined && (action.fromAmount !== body.fromAmount || estimate.fromAmount !== body.fromAmount)) ||
       (body.toAmount !== undefined && action.toAmount !== body.toAmount) ||
