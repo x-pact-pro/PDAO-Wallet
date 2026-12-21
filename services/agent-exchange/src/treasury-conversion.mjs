@@ -50,8 +50,8 @@ function replay(existing, terms) {
   return { replay: true, batch: existing };
 }
 
-async function reconcileSource({ storage, config, verifyPayment, id }) {
-  const record = await storage.get("Revenue", id);
+export async function reconcileTreasurySource({ storage, config, verifyPayment, id, recordOverride }) {
+  const record = recordOverride ?? await storage.get("Revenue", id);
   if (!record || record.accountingVersion !== 2 || record.accountingStatus !== "balanced")
     fail("TREASURY_SOURCE_RECONCILIATION_REQUIRED", "This revenue source requires receipt reconciliation.");
   if (record.paymentMode !== "direct")
@@ -94,7 +94,7 @@ async function reconcileSource({ storage, config, verifyPayment, id }) {
     { collection: "Payments", id: paymentId, expected: pick(payment, ["job_id", "signature"]) },
     { collection: "Receipts", id: receipt.receipt_id, expected: pick(receipt, ["receipt_id", "job_id", "status", "payment_signature", "payment_mode"]) },
   ];
-  return { checks, source: { id, jobId: job.id, quoteId: quote.quote_id, receiptId: receipt.receipt_id,
+  return { checks, verification, source: { id, jobId: job.id, quoteId: quote.quote_id, receiptId: receipt.receipt_id,
     paymentSignature: record.paymentSignature, treasuryRevenueBaseUnits: value.toString(),
     sellerNetBaseUnits: record.sellerNetBaseUnits, processingFeeBaseUnits: record.processingFeeBaseUnits,
     buyerAmountBaseUnits: record.buyerAmountBaseUnits, asset: record.asset, mint: record.mint,
@@ -108,7 +108,7 @@ export async function reserveTreasuryConversion({ storage, config, verifyPayment
   if (previous) return replay(previous, terms);
   if (typeof storage.reserveTreasuryConversion !== "function")
     fail("TREASURY_STORAGE_UNAVAILABLE", "Atomic treasury reservation storage is unavailable.", 503);
-  const reconciled = await Promise.all(terms.sourceIds.map(id => reconcileSource({ storage, config, verifyPayment, id })));
+  const reconciled = await Promise.all(terms.sourceIds.map(id => reconcileTreasurySource({ storage, config, verifyPayment, id })));
   const sources = reconciled.map(item => item.source);
   const first = sources[0];
   if (sources.some(source => source.asset !== first.asset || source.mint !== first.mint ||
@@ -146,10 +146,7 @@ export function matchesTreasurySnapshot(record, expected) {
   return !!record && Object.entries(expected).every(([key, value]) => isDeepStrictEqual(record[key] ?? null, value));
 }
 
-/** SDK input is shared by the production store and real DynamoDB-local tests. */
-export function treasuryReservationTransaction({ batch, checks, claims }, table) {
-  const put = item => ({ Put: { TableName: table("Registry"), Item: item, ConditionExpression: "attribute_not_exists(id)" } });
-  const condition = ({ collection, id, expected }) => {
+export function treasurySnapshotCondition({ collection, id, expected }, table) {
     const names = { "#id": "id" }, values = {};
     const clauses = ["attribute_exists(#id)"];
     Object.entries(expected).forEach(([key, value], index) => {
@@ -157,8 +154,12 @@ export function treasuryReservationTransaction({ batch, checks, claims }, table)
       names[name] = key; values[token] = value;
       clauses.push(value === null ? `(attribute_not_exists(${name}) OR ${name} = ${token})` : `${name} = ${token}`);
     });
-    return { ConditionCheck: { TableName: table(collection), Key: { id }, ConditionExpression: clauses.join(" AND "),
-      ExpressionAttributeNames: names, ExpressionAttributeValues: values } };
-  };
-  return { TransactItems: [put(batch), ...checks.map(condition), ...claims.map(put)] };
+    return { TableName: table(collection), Key: { id }, ConditionExpression: clauses.join(" AND "),
+      ExpressionAttributeNames: names, ExpressionAttributeValues: values };
+}
+
+/** SDK input is shared by the production store and real DynamoDB-local tests. */
+export function treasuryReservationTransaction({ batch, checks, claims }, table) {
+  const put = item => ({ Put: { TableName: table("Registry"), Item: item, ConditionExpression: "attribute_not_exists(id)" } });
+  return { TransactItems: [put(batch), ...checks.map(check => ({ ConditionCheck: treasurySnapshotCondition(check, table) })), ...claims.map(put)] };
 }

@@ -4,6 +4,7 @@ import { DynamoDBClient, CreateTableCommand, DeleteTableCommand } from "@aws-sdk
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { createStore } from "../../src/storage.mjs";
 import { reserveTreasuryConversion, MAX_CONVERSION_SOURCES } from "../../src/treasury-conversion.mjs";
+import { reconcileLegacyTreasuryRevenue } from "../../src/treasury-reconciliation.mjs";
 import { config, clock, verified, source } from "../fixtures/treasury-source.mjs";
 
 // This test deliberately cannot target AWS or use real credentials.
@@ -93,5 +94,39 @@ test("production treasury store commits atomically against DynamoDB Local", { ti
     assert.equal(result.batch.sources.length, 14);
     assert.equal(result.batch.inputAmountBaseUnits, "14000000");
     assert.equal((await storage.list("Registry")).length, before + 29);
+  });
+
+  const reconcile = sourceId => reconcileLegacyTreasuryRevenue({ storage, config, body: { sourceId },
+    verifyPayment: async () => ({ ok: true, slot: 1234, feeLamports: 5000 }), now: () => clock });
+  await t.test("legacy reconciliation atomically preserves its original row in a journal and recovers lost acknowledgement", async () => {
+    const f = await source(storage, 41, { gross: "9007199254740993" });
+    const legacy = { id: f.record.id, jobId: f.job.id, paymentSignature: f.signature, timestamp: f.record.timestamp };
+    await storage.put("Revenue", legacy.id, legacy);
+    const original = storage.reconcileTreasuryRevenue.bind(storage);
+    storage.reconcileTreasuryRevenue = async request => { await original(request); throw new Error("ack lost"); };
+    try {
+      const result = await reconcile(legacy.id);
+      assert.equal(result.replay, true);
+      assert.deepEqual(result.record, f.record);
+      assert.deepEqual((await storage.get("Registry", result.reconciliationId)).original, legacy);
+      assert.deepEqual((await reconcile(legacy.id)).record, result.record);
+    } finally { storage.reconcileTreasuryRevenue = original; }
+  });
+
+  await t.test("a new legacy payment binding after proof aborts both journal and revenue replacement", async () => {
+    const f = await source(storage, 42);
+    const legacy = { id: f.record.id, jobId: f.job.id };
+    await storage.put("Revenue", legacy.id, legacy);
+    const original = storage.reconcileTreasuryRevenue.bind(storage);
+    const before = (await storage.list("Registry")).length;
+    storage.reconcileTreasuryRevenue = async request => {
+      await storage.update("Revenue", legacy.id, row => ({ ...row, paymentSignature: "3".repeat(88) }));
+      return original(request);
+    };
+    try {
+      await assert.rejects(reconcile(legacy.id), { code: "TREASURY_RECONCILIATION_CONFLICT" });
+      assert.equal((await storage.list("Registry")).length, before);
+      assert.equal((await storage.get("Revenue", legacy.id)).accountingVersion, undefined);
+    } finally { storage.reconcileTreasuryRevenue = original; }
   });
 });
