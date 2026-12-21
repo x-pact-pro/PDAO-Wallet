@@ -103,7 +103,9 @@ tests is funded Mainnet execution evidence.
 Local validation on 2026-12-21 uses Node.js 24.23.0. The expanded service suite
 passed 560 tests with one pre-existing skip. The owner-process suite passed 14
 tests; the recorded Pump route suite passed 25, including exhaustive nonzero
-account-state-byte rejection (39 combined reported tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
+account-state-byte rejection. The five added offline integration tests passed
+with those suites on the exact candidate source tree (44 combined reported
+tests). DynamoDB Local passed nine scenarios plus the parent test (10 reported
 tests). Existing Core Jupiter inspection/receipt checks, provider conformance
 root lint and TypeScript checks passed. Focused funding/status/handler results are included in the
 service totals and must not be added again. The official DynamoDB archive
@@ -174,8 +176,29 @@ transfer. Separate existing Core tests inspect recorded Jupiter routes and
 simulations. These fixtures establish neither a funded USDC-to-PDAO execution
 nor Solana Mainnet settlement. The service journal and funding verifier have
 their own boundary and negative tests. Run `node --test
-scripts/test-treasury-executor.mjs scripts/test-jupiter-pump-volume.mjs` from the root and the standard service suite
+scripts/test-treasury-executor.mjs scripts/test-jupiter-pump-volume.mjs scripts/test-treasury-integration.mjs` from the root and the standard service suite
 from `services/agent-exchange`; CI includes the owner-process tests.
+
+The added offline integration suite combines the real owner executor, Core
+inspection, funding calculation, reservation/preparation/signature/receipt
+backend functions and fsynced local journal. It re-addresses the recorded
+unsigned SOL/PDAO route and its RPC observations to a public deterministic
+test seed. The resulting transaction, signature and receipt are synthetic.
+Incoming-payment verification and chain observations remain fixture boundaries;
+HTTP authentication and pinned production RPC/treasury configuration remain
+covered separately by the service handler tests. No production configuration
+accepts a test treasury to make this test possible.
+
+Five integration tests cover the complete local success path, cancellation,
+lost provider response with a new executor resuming the original signature,
+changed simulation/source/funding before signing, and invalid receipt output,
+slot or bytes followed by recovery. They confirm JSON boundary compatibility,
+two inspections and funding reads, persisted signed bytes before submission,
+and no replacement order or key access during finalized recovery. CI installs
+the service's own locked dependencies alongside the root dependencies to test
+both Solana client implementations together. This closes the offline module
+integration gap; reconciled production API acceptance and a funded finalized
+receipt are still separate release gates.
 
 ## Empty Pump AMM account retirement — owner command only
 
