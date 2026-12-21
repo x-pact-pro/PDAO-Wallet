@@ -1,0 +1,63 @@
+name: Linux signed upgrade acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/linux-signed-upgrade-acceptance-2026-12-21]
+    paths:
+      - .github/workflows/linux-upgrade-acceptance.yml
+      - scripts/linux-upgrade-smoke.cjs
+
+permissions:
+  contents: read
+
+jobs:
+  signed-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare isolated package acceptance tools
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pdao-linux-upgrade-tools" --ignore-scripts --no-audit --no-fund playwright@1.66.1 @electron/asar@3.4.1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libfuse2t64 xdotool imagemagick xvfb dbus-x11
+          test -c /dev/fuse
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Download the existing signed previous package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pdao-linux-upgrade-input"
+          gh release download v0.1.3-beta.1 \
+            --pattern PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage \
+            --pattern PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage.sig.json \
+            --dir "$RUNNER_TEMP/pdao-linux-upgrade-input"
+      - name: Download, verify, install and restart through the packaged updater
+        env:
+          NODE_PATH: ${{ runner.temp }}/pdao-linux-upgrade-tools/node_modules
+          DEBUG: pw:browser
+        run: |
+          dbus-run-session -- xvfb-run --auto-servernum node scripts/linux-upgrade-smoke.cjs \
+            "$RUNNER_TEMP/pdao-linux-upgrade-input/PDAO-Wallet-Linux-0.1.3-beta.1-x64.AppImage" \
+            "$RUNNER_TEMP/pdao-linux-upgrade-acceptance"
+      - name: Retain only the acceptance report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-linux-signed-upgrade-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/pdao-linux-upgrade-acceptance/report.json
+            ${{ runner.temp }}/pdao-linux-upgrade-acceptance/*.png
+          if-no-files-found: error
+          retention-days: 14
