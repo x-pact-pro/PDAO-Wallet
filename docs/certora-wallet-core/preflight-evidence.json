@@ -1,0 +1,46 @@
+{
+  "sourceCommit": "9e54e31efcb3f2840ed158454b1216151afe8b9b",
+  "ciRun": 50820601800,
+  "verifyJob": 156841856491,
+  "ciStatus": "success",
+  "clientAndBackendSuite": {
+    "filesPassed": 127,
+    "testsPassed": 1942,
+    "testsSkipped": 2
+  },
+  "selectedSuites": {
+    "walletVault": 26,
+    "encryptedWalletConnectStorage": 7,
+    "walletConnectTransaction": 70,
+    "walletConnectRequestIdentity": 20,
+    "dappMessageReview": 12,
+    "walletBackendHandler": 21
+  },
+  "skippedSuites": [
+    "src/lib/localMandate.test.ts",
+    "src/lib/sprHumanTransfer.test.ts"
+  ],
+  "limits": [
+    "Skipped cases are not passes.",
+    "Local/CI fixtures do not establish funded execution, physical-device acceptance or third-party certification.",
+    "The 13-rule router Prover job is separate from this request."
+  ],
+  "checkedAt": "2026-12-21T15:17:34.199291+00:00",
+  "estimateClientSafetyTests": {
+    "passed": 5,
+    "networkRequests": 0,
+    "command": "python3 scripts/test-certora-wallet-review.py"
+  },
+  "skippedCases": [
+    {
+      "file": "src/lib/localMandate.test.ts",
+      "condition": "PDAO_SPR_EXECUTOR_MODULE was not provided in the combined suite.",
+      "case": "installs and revokes wallet exports in the same real offline Exchange ledger across restart"
+    },
+    {
+      "file": "src/lib/sprHumanTransfer.test.ts",
+      "condition": "SPR_OBSERVED_TRANSFER was not provided.",
+      "case": "recovers the original signed bank wire and independently opens the receiver note"
+    }
+  ]
+}

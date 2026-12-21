@@ -1,0 +1,28 @@
+{
+  "source": {
+    "repository_url": "https://github.com/x-pact-pro/PDAO-Wallet",
+    "commit_sha": "9e54e31efcb3f2840ed158454b1216151afe8b9b",
+    "authentication": {
+      "type": "public"
+    }
+  },
+  "scope": [
+    "src/lib/walletVault.ts",
+    "src/lib/encryptedWalletConnectStorage.ts",
+    "src/lib/walletConnectRequestIdentity.ts",
+    "src/lib/walletConnectSigner.ts",
+    "src/lib/walletConnectWalletKit.ts",
+    "src/lib/dappMessageReview.ts",
+    "src/lib/walletConnectTypedData.ts",
+    "src/lib/walletConnectTransaction.ts",
+    "src/WalletConnectSigning.tsx",
+    "src/WalletConnectEvmReview.tsx",
+    "backend/wallet/handler.cjs",
+    "backend/billing/contract.cjs"
+  ],
+  "model_mode": "normal",
+  "max_iterations": 6,
+  "use_memory": false,
+  "instructions": "Review PDAO-owned application signing, local vault custody and backend data authorization. Focus on immutable review-to-sign binding, account/chain/recipient/amount/calldata and typed-data consistency; cancellation or session revocation during asynchronous signing; WalletConnect topic, pending request, peer and account permission binding; replay-safe submission and integer amount boundaries; private-key/seed handling and sensitive logging; encrypted connection storage; backend ownership and trusted API Gateway authorizer boundaries. Trace supporting callers, tests and deployment authorization configuration as context. Use established cryptographic libraries as black-box dependencies and review their integration; do not analyze cryptographic primitives, mathematical hardness, or develop cryptanalytic attacks. Do not audit Descope or Auth0 provider internals, change identity providers, or substitute the fee-router proof for wallet/backend review. Report concrete file/line findings, reachability, existing mitigations, assumptions, untested boundaries and scope limitations. Existing tests and reviews are evidence to examine, not assumptions that code is secure. This run must not be described as certification of the entire wallet or live Mainnet behavior.",
+  "client_reference": "pdao-wallet-core-9e54e31-20261221"
+}

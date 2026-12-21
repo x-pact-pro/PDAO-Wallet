@@ -1,0 +1,69 @@
+{
+  "sourceCommit": "9e54e31efcb3f2840ed158454b1216151afe8b9b",
+  "sourceTree": "c29f3ae3a884e4c949e9c6afa584a61b49c3473b",
+  "requestSha256": "14a40ebc86717f6b45ba0e2646311e48e72ce327fd66fcffb925658fbf0de5fb",
+  "files": [
+    {
+      "path": "src/lib/walletVault.ts",
+      "sha256": "e9a0b2522c252ca3cb77e41a5af4b24aeb85e4dfc6e7a493ae9165e9c7405546",
+      "lines": 889
+    },
+    {
+      "path": "src/lib/encryptedWalletConnectStorage.ts",
+      "sha256": "558bcb3cdbb9620fa7fdf2c85f5e61bc7b2cb962773ae16a2c0451e2c66c6b39",
+      "lines": 75
+    },
+    {
+      "path": "src/lib/walletConnectRequestIdentity.ts",
+      "sha256": "275579616bb8c057757a996d15b32e790437c23ff250d5582244f7b3bc1d8abb",
+      "lines": 100
+    },
+    {
+      "path": "src/lib/walletConnectSigner.ts",
+      "sha256": "26d6846308144170294cfa520eaca666fc985ba74e2e82acbe3e69d3dc2015bb",
+      "lines": 496
+    },
+    {
+      "path": "src/lib/walletConnectWalletKit.ts",
+      "sha256": "80f060b8c1d6010ad23bf67c7dfd4203e4f7a8832c89899baef08b1980e435ff",
+      "lines": 228
+    },
+    {
+      "path": "src/lib/dappMessageReview.ts",
+      "sha256": "7d4c1dc91d0aec4f9738497a1572a46909e799a528a0b4abc5c3ac3b6f7c4c8d",
+      "lines": 56
+    },
+    {
+      "path": "src/lib/walletConnectTypedData.ts",
+      "sha256": "4671f73cf7829bb93e9bb24c8adeb55e476c26bc64334ca926dae33dcca4123d",
+      "lines": 104
+    },
+    {
+      "path": "src/lib/walletConnectTransaction.ts",
+      "sha256": "3e0c49fce2b6b71d6407f6b8f7154cd9278062a658c5d9d65b5c175b64135607",
+      "lines": 738
+    },
+    {
+      "path": "src/WalletConnectSigning.tsx",
+      "sha256": "51a88636ff1a82fea413436848feba4e8014ad44c7a07c7c38eba079a6d788d7",
+      "lines": 232
+    },
+    {
+      "path": "src/WalletConnectEvmReview.tsx",
+      "sha256": "71e031ae2678083646f79f1138c968f5ebded0b43d4d2c719c1e1653b2da2c7e",
+      "lines": 53
+    },
+    {
+      "path": "backend/wallet/handler.cjs",
+      "sha256": "2b8b752801e1c32a8fed797ee290551fa95ac38f51cd3dd38985549b29196446",
+      "lines": 228
+    },
+    {
+      "path": "backend/billing/contract.cjs",
+      "sha256": "d71802702f3f30e3749f7788c03e962cd2d55f5dbad838cd4cc5c87c5113175b",
+      "lines": 193
+    }
+  ],
+  "scopeLines": 3392,
+  "status": "prepared; not submitted; Runs key scopes and engine estimate pending"
+}
