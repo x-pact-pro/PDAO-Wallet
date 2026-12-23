@@ -1,5 +1,5 @@
 const sections = [
-  'overview', 'markets', 'trade', 'alpha', 'exchange', 'wallet',
+  'overview', 'markets', 'prediction-launchpad', 'trade', 'alpha', 'exchange', 'wallet',
   'bots', 'payments', 'cards', 'identity', 'settings', 'help', 'ask',
 ] as const
 
