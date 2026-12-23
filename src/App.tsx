@@ -79,7 +79,7 @@ import { ChromeWalletApiAccess } from './platform/ChromeAskAccess'
 import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermission'
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
-import { sectionFromHash, type Section } from './lib/sections'
+import { routeHashFromLocation, sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { HelpCenter } from './HelpCenter'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
@@ -208,7 +208,7 @@ function App() {
     try { return { uri: readWalletConnectRedirectUri(window.location.pathname, window.location.search), error: '' } }
     catch (reason) { return { uri: undefined, error: reason instanceof Error ? reason.message : 'The WalletConnect link is invalid.' } }
   })
-  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : window.location.hash)
+  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : routeHashFromLocation(window.location.pathname, window.location.hash))
   const section = sectionFromHash(routeHash)
   useLayoutEffect(() => {
     document.getElementById('main-content')?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
@@ -223,7 +223,7 @@ function App() {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}#wallet`)
   }, [walletConnectRedirect.uri])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
+  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && window.location.pathname.replace(/\/+$/, '') !== '/prediction-markets' && !window.location.hash.startsWith('#help'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -520,7 +520,7 @@ function App() {
   }, [isAuthenticated])
   useLayoutEffect(() => {
     const followLocation = () => {
-      const hash = window.location.hash
+      const hash = routeHashFromLocation(window.location.pathname, window.location.hash)
       setRouteHash(hash)
       if (hash.startsWith('#trade?')) {
         tradeWalletReturnDraft = undefined
@@ -537,8 +537,9 @@ function App() {
       setMobileNav(false)
     }
     window.addEventListener('hashchange', followLocation)
+    window.addEventListener('popstate', followLocation)
     followLocation()
-    return () => window.removeEventListener('hashchange', followLocation)
+    return () => { window.removeEventListener('hashchange', followLocation); window.removeEventListener('popstate', followLocation) }
   }, [])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
@@ -622,7 +623,14 @@ function App() {
   const currentMeta = sectionMeta[section]
 
   const changeSection = (id: Section) => {
-    if (window.location.hash !== `#${id}`) window.location.hash = id
+    const onPredictionPermalink = window.location.pathname.replace(/\/+$/, '') === '/prediction-markets'
+    if (id === 'prediction-launchpad') {
+      if (!onPredictionPermalink) window.history.pushState(window.history.state, '', '/prediction-markets')
+    } else if (onPredictionPermalink) {
+      window.history.pushState(window.history.state, '', `/#${id}`)
+    } else if (window.location.hash !== `#${id}`) {
+      window.location.hash = id
+    }
     setRouteHash(`#${id}`)
     setAskOpen(false)
     setMenuOpen(false)

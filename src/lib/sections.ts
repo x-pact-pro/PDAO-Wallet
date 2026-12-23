@@ -5,6 +5,13 @@ const sections = [
 
 export type Section = typeof sections[number]
 
+/** Resolve the public, first-party permalink for the prediction-market launchpad. */
+export function routeHashFromLocation(pathname: string, hash: string): string {
+  if (hash) return hash
+  const path = pathname.replace(/\/+$/, '') || '/'
+  return path === '/prediction-markets' ? '#prediction-launchpad' : ''
+}
+
 const aliases = new Map<string, Section>([
   ['trading-bots', 'bots'], ['agent-exchange', 'exchange'],
   ['privatepay', 'payments'], ['security', 'identity'],
