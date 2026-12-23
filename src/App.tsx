@@ -105,6 +105,7 @@ import './ChoicePresentation.css'
 import './SwapWorkspace.css'
 import { PortfolioAccountPicker, PortfolioAccountScope, PortfolioSnapshotRows, usePortfolioAccounts } from './PortfolioHome'
 import { SpatialTesseract } from './SpatialTesseract'
+import PredictionRoomsPreview from './PredictionRoomsPreview'
 import './SpatialWalletTheme.css'
 import './Welcome.css'
 import './WalletEase.css'
@@ -1363,7 +1364,7 @@ function Markets({ prices, state, refresh, marketWatchlist, onOpenRoutedSwap }: 
   const filtered = prices.filter(coin => `${coin.name} ${coin.symbol}`.toLowerCase().includes(search.toLowerCase()))
   const sortValue = (coin: Market) => !freshMarketTime(coin.statsAt) ? -Infinity : mode === 'Top volume' ? coin.volume ?? -Infinity : coin.change === null ? -Infinity : Math.abs(coin.change)
   const visible = mode === 'Watchlist' ? filtered.filter(coin => watchlist.includes(coin.id)) : [...filtered].sort((a, b) => sortValue(b) - sortValue(a))
-  return <><TokenDiscovery onOpenRoutedSwap={onOpenRoutedSwap} /><NetworkHealth /><section className="data-page card-surface">
+  return <><TokenDiscovery onOpenRoutedSwap={onOpenRoutedSwap} /><PredictionRoomsPreview /><NetworkHealth /><section className="data-page card-surface">
     <div className="data-toolbar"><div className="market-tabs">{(['Trending','Top volume','Watchlist'] as const).map(tab => <button key={tab} className={mode === tab ? 'tab-active' : ''} onClick={() => setMode(tab)}>{tab}</button>)}</div><label className="search-field"><Search size={16} /><input value={search} onChange={e => setSearch(e.target.value)} aria-label="Filter market prices" placeholder="Filter market prices" /><kbd>/</kbd></label></div>
     <div className="data-table market-table" aria-busy={state === 'loading'}><div className="table-head"><span>ASSET</span><span>7D TREND</span><span>USD PRICE</span><span>24H</span><span>24H VOLUME</span><span /></div>
       {visible.map((coin, index) => {
