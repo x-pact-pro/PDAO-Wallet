@@ -152,6 +152,9 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'help', label: 'Help & support', icon: LifeBuoy },
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
+const primaryNavIds = new Set<Section>(['overview', 'trade', 'wallet', 'payments', 'markets'])
+const primaryNavItems = navItems.filter(item => primaryNavIds.has(item.id))
+const moreNavItems = navItems.filter(item => !primaryNavIds.has(item.id))
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
   overview: { eyebrow: 'YOUR WALLET', title: 'Your wallet, at a glance.', subtitle: 'Balances, markets and recent activity in one clear view.' },
   markets: { eyebrow: 'MARKET INTELLIGENCE', title: 'The market, in focus.', subtitle: 'Live prices and movement, with the signal in view.' },
@@ -777,6 +780,14 @@ function App() {
     localStorage.setItem('pdao-sidebar-collapsed', String(next))
     return next
   })
+  const renderNavigationItem = (item: (typeof navItems)[number], showGroup = true) => <div key={item.id}>
+    {showGroup && item.group && <span className="nav-group">{item.group}</span>}
+    <button className={`nav-link ${section === item.id ? 'active' : ''}`} aria-label={item.label} aria-current={section === item.id ? 'page' : undefined} title={sidebarCollapsed ? item.label : undefined} onClick={() => {
+      changeSection(item.id)
+      if (mobileNav) window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
+    }}><span className="nav-glyph"><item.icon size={18} strokeWidth={1.75} /></span><span>{item.label}</span></button>
+  </div>
+  const moreNavigationActive = moreNavItems.some(item => item.id === section)
 
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
     onPointerMove={trackSpatialPointer} onPointerOut={resetSpatialPointer}
@@ -799,14 +810,16 @@ function App() {
       <div className="sidebar-brand"><BrandLockup size={39} detail="Wallet" /><button ref={navigationClose} className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18} /></button></div>
       <div className="workspace-select"><span className="workspace-avatar" aria-hidden="true"><Layers size={17} /></span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span></div>
       <nav className="primary-nav" aria-label="Main navigation">
-        {navItems.map((item, index) => <div key={item.id}>
-          {item.group && <span className="nav-group">{item.group}</span>}
-          <button className={`nav-link ${section === item.id ? 'active' : ''}`} aria-label={item.label} aria-current={section === item.id ? 'page' : undefined} title={sidebarCollapsed ? item.label : undefined} onClick={() => {
-            changeSection(item.id)
-            if (mobileNav) window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
-          }}><span className="nav-glyph"><item.icon size={18} strokeWidth={1.75} /></span><span>{item.label}</span></button>
-          {index === 0 && <div className="nav-divider" />}
-        </div>)}
+        <span className="nav-group">Everyday</span>
+        {primaryNavItems.map(item => renderNavigationItem(item, false))}
+        <details className="nav-more" open={moreNavigationActive || undefined}>
+          <summary className={`nav-more-trigger ${moreNavigationActive ? 'active' : ''}`} aria-label="More services" title={sidebarCollapsed ? 'More services' : undefined}>
+            <span className="nav-glyph"><Network size={18} strokeWidth={1.75} /></span>
+            <span className="nav-more-label">More services</span>
+            <ChevronDown className="nav-more-chevron" size={15} aria-hidden="true" />
+          </summary>
+          <div className="nav-more-items">{moreNavItems.map(item => renderNavigationItem(item))}</div>
+        </details>
       </nav>
       <div className="sidebar-bottom"><div className="privacy-card"><span className="privacy-emblem"><Fingerprint size={25} /></span><div><b>Private by design</b><p>Your assets. Your decisions.</p></div><ArrowUpRight size={16} /></div><button type="button" className="help-link ecosystem-help" aria-controls="ecosystem-resources" onClick={() => {
         if (mobileNav) closeNavigation()
