@@ -2,7 +2,7 @@ import { PACKET_DATA_SIZE, PublicKey, TransactionMessage } from '@solana/web3.js
 import type { AccountInfo, Connection, SimulatedTransactionResponse, TokenBalance, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
 import { CLASSIC_TOKEN_PROGRAM as SPL, jupiterMessageHash, jupiterSwapToken, readJupiterSwapMint, SOL_MINT, type JupiterIntent } from './jupiterOrder.ts'
 import { TOKEN_2022_PROGRAM as TOKEN_2022 } from './swapMint.ts'
-import { pdaoJupiterFeeAccount, PDAO_SOLANA_TREASURY } from './jupiterPlatformFee.ts'
+import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount, PDAO_SOLANA_TREASURY } from './jupiterPlatformFee.ts'
 import { jupiterExactInLayout, matchesJupiterRouteAccounts } from './jupiterRoute.ts'
 import { assertEmptyPumpVolumeTokenBalances, CLOSE_PUMP_VOLUME, emptyPumpVolumeCloseEvent, emptyPumpVolumeRefund, matchesPumpVolumeClose, observeTransit, PUMP_AMM, PUMP_VOLUME_SIZE, pumpVolumeAccount, UnsupportedJupiterRouteShape, type TransitAccount } from './jupiterTransit.ts'
 
@@ -83,7 +83,7 @@ async function inspectRoute(instruction: TransactionInstruction, intent: Jupiter
   if (amount !== intent.inputAmount || quoted !== intent.quotedOutput || slippage !== intent.slippageBps ||
       quoted * BigInt(10_000 - slippage) / 10_000n < intent.minimumOutput || fee !== intent.platformFeeBps)
     throw new Error('Jupiter instruction amount, minimum output, slippage or platform fee differs from the reviewed order.')
-  if (intent.platformFeeBps > 0 &&
+  if (intent.platformFeeBps === PDAO_JUPITER_FEE_BPS &&
       (!accounts.fee || intent.feeMint !== intent.outputMint || accounts.fee.mint !== intent.outputMint))
     throw new Error('The encoded route does not match PDAO\'s reviewed output-token fee.')
   // RouteV2 has a further basis point field before the route plan. Wallet
@@ -314,7 +314,7 @@ export async function inspectJupiterSwap({ connection, transaction, intent, allo
     endpoints.set(mint, { address: await derive(mint, token.program), token })
   }
   const feeTokenProgram = intent.outputMint === SOL_MINT ? SPL : jupiterSwapToken(intent, intent.outputMint).program
-  const fee = intent.platformFeeBps > 0
+  const fee = intent.platformFeeBps === PDAO_JUPITER_FEE_BPS
     ? await pdaoJupiterFeeAccount(intent.outputMint, feeTokenProgram) : null
   if (fee && (intent.feeMint !== intent.outputMint || intent.feeAccount !== fee.address))
     throw new Error('PDAO fee terms do not match the configured treasury token account.')
