@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { consumePublicTradeRateLimit } = require('./publicTradeRateLimit.cjs')
+const { isPdaoChristmasSwapOfferActive, PDAO_JUPITER_STANDARD_FEE_BPS } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const JUPITER_KEY = /^jup_[A-Za-z0-9_-]{8,200}$/
@@ -22,11 +23,11 @@ function loadBody(event) {
   try { const body = JSON.parse(event.body); return fields(body, ['action', 'query']) ? body : null }
   catch { return null }
 }
-function orderQuery(value, { build }) {
+function orderQuery(value, { build, now = Date.now() }) {
   if (typeof value !== 'string' || value.length > 4096) return false
   const params = new URLSearchParams(value)
   const allowed = new Set(['inputMint', 'outputMint', 'amount', 'taker', 'slippageBps', 'excludeDexes',
-    ...(build ? ['computeUnitPricePercentile', 'platformFeeBps', 'feeAccount'] : [])])
+    ...(build ? ['computeUnitPricePercentile', 'platformFeeBps', 'feeAccount', 'pdaoChristmasOffer'] : [])])
   const seen = new Set()
   for (const [key, val] of params) {
     if (!allowed.has(key) || seen.has(key) || !val || val.length > 256) return false
@@ -45,14 +46,22 @@ function orderQuery(value, { build }) {
   const percentile = params.get('computeUnitPricePercentile')
   if (percentile !== null && !['medium', 'high', 'veryHigh'].includes(percentile)) return false
   const platformFeeBps = params.get('platformFeeBps'), feeAccount = params.get('feeAccount')
-  if (build !== (taker !== null) || (build && (percentile === null || slippage === null ||
-      platformFeeBps !== '50' || !PUBKEY.test(feeAccount ?? '')))) return false
+  if (build !== (taker !== null)) return false
+  if (build) {
+    const christmasOffer = params.get('pdaoChristmasOffer')
+    if (christmasOffer !== null && christmasOffer !== '1') return false
+    const expectedFee = christmasOffer === '1' && isPdaoChristmasSwapOfferActive(now) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
+    const validFee = christmasOffer === '1'
+      ? platformFeeBps === String(expectedFee) && (expectedFee === 0 ? feeAccount === null : PUBKEY.test(feeAccount ?? ''))
+      : platformFeeBps === String(PDAO_JUPITER_STANDARD_FEE_BPS) && PUBKEY.test(feeAccount ?? '')
+    if (percentile === null || slippage === null || !validFee) return false
+  }
   return true
 }
-function validRequest(body) {
+function validRequest(body, now = Date.now()) {
   if (!body) return false
   if (body.action === 'order' || body.action === 'build')
-    return Object.keys(body).sort().join(',') === 'action,query' && orderQuery(body.query, { build: body.action === 'build' })
+    return Object.keys(body).sort().join(',') === 'action,query' && orderQuery(body.query, { build: body.action === 'build', now })
   if (body.action === 'token-search') return Object.keys(body).sort().join(',') === 'action,query' &&
     typeof body.query === 'string' && body.query.length >= 1 && body.query.length <= 64 &&
     /^[\p{L}\p{M}\p{N}$ _.-]+$/u.test(body.query) && !/^\s|\s$/.test(body.query)
@@ -187,7 +196,14 @@ async function lookupTokenMetadata(mints) {
 }
 async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false }) {
   const body = loadBody(event)
-  if (!validRequest(body)) return reply(400, { error: 'jupiter_invalid_request' })
+  const feePolicyCapturedAt = Date.now()
+  const buildParams = body?.action === 'build' && typeof body.query === 'string' ? new URLSearchParams(body.query) : null
+  if (buildParams?.get('pdaoChristmasOffer') === '1') {
+    const expectedFeeBps = isPdaoChristmasSwapOfferActive(feePolicyCapturedAt) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
+    if (buildParams.get('platformFeeBps') !== String(expectedFeeBps))
+      return reply(409, { error: 'jupiter_fee_policy_refresh_quote', platformFeeBps: expectedFeeBps })
+  }
+  if (!validRequest(body, feePolicyCapturedAt)) return reply(400, { error: 'jupiter_invalid_request' })
   if (allowAnonymous) {
     const limit = await consumePublicTradeRateLimit(event)
     if (limit.state === 'limited') return reply(429, { error: 'jupiter_rate_limited' })
@@ -226,6 +242,14 @@ async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnon
     const path = body.action === 'build' ? 'build' : 'order'
     url = `https://api.jup.ag/swap/v2/${path}?${body.query}`
     headers = { accept: 'application/json', 'x-api-key': key }
+  }
+  if (body.action === 'build') {
+    const currentBuildParams = new URLSearchParams(body.query)
+    if (currentBuildParams.get('pdaoChristmasOffer') === '1') {
+      const expectedFeeBps = isPdaoChristmasSwapOfferActive(Date.now()) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
+      if (currentBuildParams.get('platformFeeBps') !== String(expectedFeeBps))
+        return reply(409, { error: 'jupiter_fee_policy_refresh_quote', platformFeeBps: expectedFeeBps })
+    }
   }
   let upstream
   try { upstream = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(15_000), redirect: 'manual', credentials: 'omit' }) }

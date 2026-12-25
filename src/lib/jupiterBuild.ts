@@ -93,21 +93,24 @@ function units(value: unknown, label: string) {
 }
 
 /** Converts Jupiter Build instructions into the locally reviewed wallet transaction. */
-export async function buildJupiterSwapTransaction(body: unknown, selection: SwapSelection, connection: LookupConnection) {
+export async function buildJupiterSwapTransaction(body: unknown, selection: SwapSelection, connection: LookupConnection, platformFeeBps = PDAO_JUPITER_FEE_BPS) {
   const row = record(body)
   const metadata = record(row.blockhashWithMetadata)
   const { payer, inputMint, outputMint, inputAmount, slippageBps } = selection
   if (row.inputMint !== inputMint || row.outputMint !== outputMint || row.swapMode !== 'ExactIn' ||
       row.slippageBps !== slippageBps || inputAmount <= 0n || units(row.inAmount, 'input amount') !== inputAmount ||
-      units(row.outAmount, 'estimated output') === 0n || units(row.otherAmountThreshold, 'minimum output') === 0n)
+      units(row.outAmount, 'estimated output') === 0n || units(row.otherAmountThreshold, 'minimum output') === 0n ||
+      ![0, PDAO_JUPITER_FEE_BPS].includes(platformFeeBps) ||
+      (row.feeBps !== undefined && row.feeBps !== platformFeeBps))
     throw new Error('Jupiter swap build does not match the selected wallet assets, amount, or slippage.')
   if (!Number.isSafeInteger(metadata.lastValidBlockHeight) || Number(metadata.lastValidBlockHeight) < 1)
     throw new Error('Jupiter did not return a valid block height for the transaction.')
 
   const feeProgram = outputMint === SOL_MINT ? CLASSIC_TOKEN_PROGRAM : jupiterSwapToken(selection, outputMint).program
-  const feeAccount = await pdaoJupiterFeeAccount(outputMint, feeProgram)
+  const feeAccount = platformFeeBps > 0 ? await pdaoJupiterFeeAccount(outputMint, feeProgram) : null
   const compute = readInstructionList(row.computeBudgetInstructions, 'compute budget')
-  const setup = [createPdaoJupiterFeeAccountInstruction(payer, feeAccount), ...readInstructionList(row.setupInstructions, 'setup')]
+  const setup = [...(feeAccount ? [createPdaoJupiterFeeAccountInstruction(payer, feeAccount)] : []),
+    ...readInstructionList(row.setupInstructions, 'setup')]
   const other = readInstructionList(row.otherInstructions, 'other')
   const swap = readInstruction(row.swapInstruction, 'swap')
   const cleanup = row.cleanupInstruction == null ? [] : [readInstruction(row.cleanupInstruction, 'cleanup')]
@@ -166,10 +169,10 @@ export async function buildJupiterSwapTransaction(body: unknown, selection: Swap
     signatureFeePayer: payer,
     prioritizationFeePayer: payer,
     rentFeePayer: payer,
-    feeBps: PDAO_JUPITER_FEE_BPS,
-    feeMint: feeAccount.mint,
-    feeAccount: feeAccount.address,
-    platformFee: { feeBps: PDAO_JUPITER_FEE_BPS, feeMint: feeAccount.mint },
+    feeBps: platformFeeBps,
+    feeMint: feeAccount?.mint ?? null,
+    feeAccount: feeAccount?.address ?? null,
+    platformFee: feeAccount ? { feeBps: platformFeeBps, feeMint: feeAccount.mint } : { feeBps: 0 },
     signatureFeeLamports: 5_000,
     prioritizationFeeLamports: 1_000_000,
   }

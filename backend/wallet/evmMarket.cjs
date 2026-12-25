@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { getAlchemyApiKey } = require('./providerSecrets.cjs')
+const { PDAO_SWAP_OFFER_ENDS_AT, pdaoLifiSpotFeeBpsAt } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
@@ -423,55 +424,63 @@ function slippageParts(value) {
   if (Math.abs(slippage - scaled / Number(SLIPPAGE_SCALE)) > 1e-12) return null
   return { value: slippage, scaled: BigInt(scaled) }
 }
-function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
-  if (!positiveBaseUnits(estimate?.fromAmount) ||
-      !Array.isArray(estimate.feeCosts) || estimate.feeCosts.length > 32) return false
-  const fixedFees = estimate.feeCosts.filter(cost => isObject(cost) && cost.name === 'LIFI Fixed Fee')
+function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress, expectedFeeBps) {
+  if (!positiveBaseUnits(estimate?.fromAmount) || ![0, 25].includes(expectedFeeBps)) return false
+  const fees = estimate.feeCosts ?? []
+  if (!Array.isArray(fees) || fees.length > 32 || fees.some(cost => !isObject(cost))) return false
+  const fixedFees = fees.filter(cost => cost.name === 'LIFI Fixed Fee')
+
+  if (expectedFeeBps === 0) {
+    if (fixedFees.length === 0) return fees.length === 0
+    if (fixedFees.length !== 1) return false
+    const cost = fixedFees[0]
+    const percentage = exactDecimalFraction(cost.percentage)
+    const split = cost.feeSplit
+    if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
+        !sameAddress(cost.token.address, fromTokenAddress) || !positiveBaseUnits(cost.amount) ||
+        BigInt(cost.amount) > BigInt(estimate.fromAmount) || !percentage || !isObject(split) ||
+        split.integratorFee !== '0' || split.lifiFee !== cost.amount ||
+        !Array.isArray(split.recipients) || split.recipients.length !== 1) return false
+    const recipient = split.recipients[0]
+    if (!isObject(recipient) || recipient.name !== 'lifi' || recipient.type !== 'FIXED' ||
+        recipient.fee !== split.lifiFee) return false
+    const difference = percentage.numerator * BigInt(estimate.fromAmount) -
+      BigInt(cost.amount) * percentage.denominator
+    const distance = difference < 0n ? -difference : difference
+    return distance * 100_000_000n <= BigInt(estimate.fromAmount) * percentage.denominator
+  }
+
   if (fixedFees.length !== 1) return false
   const cost = fixedFees[0]
   const percentage = exactDecimalFraction(cost.percentage)
   if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
       !sameAddress(cost.token.address, fromTokenAddress) ||
       !positiveBaseUnits(cost.amount) || BigInt(cost.amount) > BigInt(estimate.fromAmount) ||
-      !percentage) return false
-
-  // Some LI.FI routes report the PDAO fee together with LI.FI's share in one
-  // fixed-fee row. Validate the split recipient and exact 25 bps PDAO portion;
-  // the row's percentage is the combined amount paid by the user.
-  if (cost.feeSplit !== undefined) {
-    const split = cost.feeSplit
-    if (!isObject(split) || !Array.isArray(split.recipients) || split.recipients.length > 8 ||
-        typeof split.lifiFee !== 'string' || !UINT.test(split.lifiFee) ||
-        typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee)) return false
-    const feeNumerator = BigInt(estimate.fromAmount) * 25n
-    const expectedFee = feeNumerator / 10_000n
-    const roundedUpFee = (feeNumerator + 9_999n) / 10_000n
-    const actualFee = BigInt(split.integratorFee)
-    const integratorRecipients = split.recipients.filter(recipient =>
-      isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
-      typeof recipient.fee === 'string' && UINT.test(recipient.fee))
-    const lifiRecipients = split.recipients.filter(recipient =>
-      isObject(recipient) && recipient.name === 'lifi' && recipient.type === 'FIXED' &&
-      typeof recipient.fee === 'string' && UINT.test(recipient.fee))
-    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== roundedUpFee) ||
-        split.recipients.length !== 2 || integratorRecipients.length !== 1 ||
-        BigInt(integratorRecipients[0].fee) !== actualFee || lifiRecipients.length !== 1 ||
-        BigInt(lifiRecipients[0].fee) !== BigInt(split.lifiFee) ||
-        BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
-    // Preserve the provider's existing 1e-8 percentage tolerance, using exact
-    // base-unit and decimal arithmetic even above Number.MAX_SAFE_INTEGER.
-    const difference = percentage.numerator * BigInt(estimate.fromAmount) -
-      BigInt(cost.amount) * percentage.denominator
-    const distance = difference < 0n ? -difference : difference
-    if (distance * 100_000_000n > BigInt(estimate.fromAmount) * percentage.denominator) return false
-    return true
-  }
-
-  // A combined percentage without its fee split cannot prove that PDAO is
-  // the recipient. Do not present LI.FI's provider fee as PDAO revenue.
-  return false
+      !percentage || !isObject(cost.feeSplit)) return false
+  const split = cost.feeSplit
+  if (!Array.isArray(split.recipients) || split.recipients.length !== 2 ||
+      typeof split.lifiFee !== 'string' || !UINT.test(split.lifiFee) ||
+      typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee)) return false
+  const feeNumerator = BigInt(estimate.fromAmount) * BigInt(expectedFeeBps)
+  const expectedFee = feeNumerator / 10_000n
+  const roundedUpFee = (feeNumerator + 9_999n) / 10_000n
+  const actualFee = BigInt(split.integratorFee)
+  const integratorRecipients = split.recipients.filter(recipient =>
+    isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
+    typeof recipient.fee === 'string' && UINT.test(recipient.fee))
+  const lifiRecipients = split.recipients.filter(recipient =>
+    isObject(recipient) && recipient.name === 'lifi' && recipient.type === 'FIXED' &&
+    typeof recipient.fee === 'string' && UINT.test(recipient.fee))
+  if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== roundedUpFee) ||
+      integratorRecipients.length !== 1 || BigInt(integratorRecipients[0].fee) !== actualFee ||
+      lifiRecipients.length !== 1 || BigInt(lifiRecipients[0].fee) !== BigInt(split.lifiFee) ||
+      BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
+  const difference = percentage.numerator * BigInt(estimate.fromAmount) -
+    BigInt(cost.amount) * percentage.denominator
+  const distance = difference < 0n ? -difference : difference
+  return distance * 100_000_000n <= BigInt(estimate.fromAmount) * percentage.denominator
 }
-function validQuote(value, body, fromChain, fromToken, toToken) {
+function validQuote(value, body, fromChain, fromToken, toToken, expectedFeeBps) {
   const action = value?.action
   const estimate = value?.estimate
   const tx = value?.transactionRequest
@@ -479,7 +488,7 @@ function validQuote(value, body, fromChain, fromToken, toToken) {
   if (!isObject(action) || !isObject(estimate) || !isObject(tx) ||
       !slippage || !positiveBaseUnits(action.fromAmount) || !positiveBaseUnits(estimate.fromAmount) ||
       !positiveBaseUnits(estimate.toAmount) || !positiveBaseUnits(estimate.toAmountMin) ||
-      !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken) ||
+      !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken, expectedFeeBps) ||
       action.fromChainId !== body.fromChainId || action.toChainId !== body.toChainId ||
       action.fromToken?.chainId !== body.fromChainId || !sameAddress(action.fromToken?.address, body.fromToken) ||
       action.toToken?.chainId !== body.toChainId || !sameAddress(action.toToken?.address, body.toToken) ||
@@ -536,6 +545,8 @@ async function quote(event, reply) {
       lifiToken(body.fromChainId, body.fromToken), lifiToken(body.toChainId, body.toToken),
     ])
     const url = new URL(`https://li.quest/v1/quote${body.toAmount ? '/toAmount' : ''}`)
+    const feePolicyCapturedAt = Date.now()
+    const pdaoFeeBps = pdaoLifiSpotFeeBpsAt(feePolicyCapturedAt, body.fromChainId === body.toChainId)
     const params = {
       fromChain: String(body.fromChainId),
       toChain: String(body.toChainId),
@@ -543,13 +554,12 @@ async function quote(event, reply) {
       toToken: body.toToken,
       fromAddress: body.fromAddress,
       toAddress: body.toAddress,
-      // Request the configured 25 bps PDAO share explicitly. LI.FI's own
-      // provider fee is reported separately in feeCosts and remains visible
-      // to the user in the quote review.
+      // The offer removes PDAO's fee only on same-network swaps. Normal PDAO
+      // fees return automatically at the campaign boundary.
       integrator: LIFI_INTEGRATOR,
-      fee: LIFI_INTEGRATOR_FEE,
       slippage: String(body.slippage ?? 0.005),
     }
+    if (pdaoFeeBps > 0) params.fee = LIFI_INTEGRATOR_FEE
     if (body.fromAmount !== undefined) params.fromAmount = body.fromAmount
     else params.toAmount = body.toAmount
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
@@ -558,8 +568,10 @@ async function quote(event, reply) {
       limit: 512 * 1024,
       timeout: 12_000,
     })
-    if (!validQuote(value, body, fromChain, fromToken, toToken))
+    if (!validQuote(value, body, fromChain, fromToken, toToken, pdaoFeeBps))
       return reply(502, { error: 'lifi_quote_validation_failed' })
+    if (pdaoFeeBps === 0 && pdaoLifiSpotFeeBpsAt(Date.now(), true) !== 0)
+      return reply(409, { error: 'lifi_offer_expired_refresh_quote' })
     const result = pickQuote(value, fromToken, toToken)
     if (JSON.stringify(result).length > 400_000) return reply(502, { error: 'lifi_quote_unavailable' })
     return reply(200, {
@@ -567,6 +579,12 @@ async function quote(event, reply) {
       preparedForUserSigning: true,
       simulationRequired: true,
       quote: result,
+      pdaoFeePolicy: {
+        platformFeeBps: pdaoFeeBps,
+        christmasOfferApplied: pdaoFeeBps === 0,
+        capturedAt: new Date(feePolicyCapturedAt).toISOString(),
+        promotionEndsAt: PDAO_SWAP_OFFER_ENDS_AT,
+      },
       capturedAt: new Date().toISOString(),
     })
   } catch (error) {

@@ -135,6 +135,10 @@ describe('protected Wallet LI.FI routes', () => {
     const getToken = vi.fn(async () => 'wallet-access-token')
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({
       provider: 'lifi', preparedForUserSigning: true, simulationRequired: true, quote: quote(),
+      pdaoFeePolicy: {
+        platformFeeBps: 25, christmasOfferApplied: false, capturedAt: new Date().toISOString(),
+        promotionEndsAt: '2026-12-31T22:00:00.000Z',
+      },
     }))
 
     const result = await requestLifiEvmQuote({ ...input, slippage: 0.005 }, { getToken, fetchImpl })
