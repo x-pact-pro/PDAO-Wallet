@@ -108,7 +108,7 @@ function integer(value: unknown, max: number, label: string) {
   return value
 }
 
-export function readJupiterIntent(body: unknown, selection: SwapSelection, requestedAt: number, expectedPlatformFeeBps = PDAO_JUPITER_FEE_BPS): JupiterIntent {
+export function readJupiterIntent(body: unknown, selection: SwapSelection, requestedAt: number, expectedPlatformFeeBps?: number): JupiterIntent {
   if (selection.inputMint === selection.outputMint) throw new Error('Choose two different tokens.')
   if (selection.inputMint !== SOL_MINT) jupiterSwapToken(selection, selection.inputMint)
   if (selection.outputMint !== SOL_MINT) jupiterSwapToken(selection, selection.outputMint)
@@ -140,12 +140,13 @@ export function readJupiterIntent(body: unknown, selection: SwapSelection, reque
     throw new Error('Jupiter returned a minimum above its quoted output. Request a fresh quote.')
   const platformFeeBps = integer(row.feeBps, MAX_PLATFORM_FEE_BPS, 'swap fee')
   const platform = record(row.platformFee)
-  if (![0, PDAO_JUPITER_FEE_BPS].includes(expectedPlatformFeeBps) || platformFeeBps !== expectedPlatformFeeBps ||
+  if ((expectedPlatformFeeBps !== undefined &&
+       (![0, PDAO_JUPITER_FEE_BPS].includes(expectedPlatformFeeBps) || platformFeeBps !== expectedPlatformFeeBps)) ||
       (platform.feeBps ?? 0) !== platformFeeBps ||
       (platformFeeBps !== 0 && ((row.feeMint !== inputMint && row.feeMint !== outputMint) || platform.feeMint !== row.feeMint)))
     throw new Error('Jupiter returned an unsupported fee breakdown or fee asset.')
   let feeAccount: string | null = null
-  if (platformFeeBps > 0) {
+  if (platformFeeBps === PDAO_JUPITER_FEE_BPS) {
     if (row.feeMint !== outputMint) throw new Error('PDAO swap fees must be collected in the output token.')
     if (typeof row.feeAccount !== 'string') throw new Error('Jupiter did not return PDAO\'s reviewed swap-fee account.')
     try {
