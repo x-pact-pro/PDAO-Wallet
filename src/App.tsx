@@ -48,7 +48,7 @@ import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } 
 import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { buildJupiterSwapTransaction } from './lib/jupiterBuild'
-import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount } from './lib/jupiterPlatformFee'
+import { pdaoJupiterFeeAccount, pdaoJupiterSpotFeeBpsAt } from './lib/jupiterPlatformFee'
 import { CLASSIC_TOKEN_PROGRAM } from './lib/swapMint'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
@@ -82,6 +82,7 @@ import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
 import { routeHashFromLocation, sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { HelpCenter } from './HelpCenter'
+import { ChristmasSwapOffer } from './ChristmasSwapOffer'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
 import { readWalletConnectRedirectUri, readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
@@ -848,6 +849,7 @@ function App() {
           else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
         }}><span className="account-dot" aria-hidden="true">{isAuthenticated && user?.name ? user.name.slice(0, 1) : <UserRound size={15} />}</span><span>{authLoading ? 'Loading…' : isAuthenticated ? (user?.name ?? 'Account') : 'Sign in'}</span></button></div>
       </header>
+      <ChristmasSwapOffer />
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
         <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId}
@@ -1026,6 +1028,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
         <img src={`${import.meta.env.BASE_URL}assets/solana-dapp-store-badge-white.svg`} alt="Get it on the Solana dApp Store" />
       </a>
     </header>
+    <ChristmasSwapOffer />
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
         <span className="pdao-entry-eyebrow">SELF-CUSTODY · PDAO UTILITY BUILT IN</span>
@@ -1777,16 +1780,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (alternate) {
         if (alternate.params !== identity) throw new Error('The swap changed. Review the new selection.')
       }
-      const feeAccount = await pdaoJupiterFeeAccount(outputMint, outputTokenMeta?.program ?? CLASSIC_TOKEN_PROGRAM)
+      const requestedAt = Date.now()
+      const feeTokenProgram = outputTokenMeta?.program ?? CLASSIC_TOKEN_PROGRAM
+      const platformFeeBps = pdaoJupiterSpotFeeBpsAt(requestedAt)
+      const feeAccount = platformFeeBps > 0 ? await pdaoJupiterFeeAccount(outputMint, feeTokenProgram) : undefined
       const prepared = await prepareAdaptiveJupiterBuild({ api: tradeApi, signal, inputMint, outputMint, units,
-        payer: payerAddress, feeAccount: feeAccount.address, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
-        pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
+        payer: payerAddress, feeAccount: feeAccount?.address, feeTokenProgram, requestedAt, christmasOffer: true,
+        mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate), pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
       const effectiveSlippageBps = prepared.slippageBps
       const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps: effectiveSlippageBps,
         inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
-      const body = await buildJupiterSwapTransaction(prepared.providerBody, selection, connection)
-      const requestedAt = prepared.requestedAt
-      const quote = readJupiterIntent(body, selection, requestedAt)
+      const body = await buildJupiterSwapTransaction(prepared.providerBody, selection, connection, prepared.platformFeeBps)
+      const quote = readJupiterIntent(body, selection, prepared.requestedAt, prepared.platformFeeBps)
       const usesPump = pumpAmmInRoutePlan(body)
       if (alternate && usesPump !== false) throw new Error('The swap route did not exclude Pump AMM.')
       if (alternate && (quote.platformFeeBps !== alternate.platformFeeBps ||
@@ -1961,8 +1966,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <dl>
         <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>PDAO fee</dt><dd>{(PDAO_JUPITER_FEE_BPS / 100).toFixed(2)}% · {order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : to}</dd>
-        {Number(reviewedSwap.quote.rentCeilingSol) > 0 && <><dt>First-time account setup</dt><dd>Up to {reviewedSwap.quote.rentCeilingSol} SOL, paid by this wallet. This may include PDAO's fee account.</dd></>}
+        <dt>PDAO platform fee</dt><dd>{order.platformFeeBps === 0 ? '0% · Christmas offer' : `${(order.platformFeeBps / 100).toFixed(2)}% · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : to}`}</dd>
+        {Number(reviewedSwap.quote.rentCeilingSol) > 0 && <><dt>First-time account setup</dt><dd>Up to {reviewedSwap.quote.rentCeilingSol} SOL, paid by this wallet. This may include required token-account setup.</dd></>}
         <dt>Estimated network fee</dt><dd>Up to {reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
       </dl>
       <details className="routed-trade-help"><summary>Advanced details</summary>

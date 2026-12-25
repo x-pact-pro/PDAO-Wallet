@@ -1,5 +1,6 @@
 import { createClient, getChains, getTokens } from '@lifi/sdk'
 import { abortable, BILLING_API_AUDIENCE, BILLING_API_ORIGIN, type BillingTokenOptions } from './assistantBilling'
+import { pdaoLifiSpotFeeBpsAt, PDAO_SWAP_OFFER_ENDS_AT } from './pdaoSwapFeePolicy'
 
 const client = createClient({ integrator: 'pdao-wallet' })
 const SUPPORTED_EVM_MAINNETS = new Set([1, 8453, 42161, 4663, 5042])
@@ -74,6 +75,9 @@ export type LifiEvmQuote = {
     feeCosts?: Array<{ name: string; amount: string; amountUSD?: string; token: LifiEvmToken; included: boolean }>
     gasCosts?: Array<{ amount: string; amountUSD?: string; token: LifiEvmToken; type: string }>
   }
+  pdaoFeeBps?: number
+  pdaoChristmasOfferApplied?: boolean
+  pdaoPromotionEndsAt?: string
   transactionRequest?: {
     from?: string
     to?: string
@@ -210,6 +214,7 @@ async function walletApiRequest(
   if (response.status === 401 || response.status === 403)
     throw new Error('Sign in again to continue with this trade.')
   const length = Number(response.headers.get('content-length') ?? 0)
+  if (response.status === 409) throw new Error('The PDAO fee changed. Request a fresh route before continuing.')
   if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
       (Number.isFinite(length) && length > 512_000))
     throw new Error('Could not complete the trade request. Refresh the quote and try again.')
@@ -273,7 +278,18 @@ export async function requestLifiEvmQuote(
   }, { ...options, signal: options.signal ?? input.signal })
   if (result.provider !== 'lifi' || result.preparedForUserSigning !== true || result.simulationRequired !== true)
     throw new Error('A verified quote is unavailable right now. Try again shortly.')
-  return validateLifiEvmQuote(result.quote, input)
+  const policy = result.pdaoFeePolicy
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy))
+    throw new Error('The PDAO fee policy could not be verified. Request a fresh route.')
+  const record = policy as Record<string, unknown>
+  const capturedAt = typeof record.capturedAt === 'string' ? Date.parse(record.capturedAt) : Number.NaN
+  const expectedFeeBps = pdaoLifiSpotFeeBpsAt(capturedAt, input.fromChainId === input.toChainId)
+  if (!Number.isFinite(capturedAt) || new Date(capturedAt).toISOString() !== record.capturedAt ||
+      record.promotionEndsAt !== PDAO_SWAP_OFFER_ENDS_AT || record.platformFeeBps !== expectedFeeBps ||
+      record.christmasOfferApplied !== (expectedFeeBps === 0))
+    throw new Error('The PDAO fee policy could not be verified. Request a fresh route.')
+  return { ...validateLifiEvmQuote(result.quote, input), pdaoFeeBps: expectedFeeBps,
+    pdaoChristmasOfferApplied: expectedFeeBps === 0, pdaoPromotionEndsAt: PDAO_SWAP_OFFER_ENDS_AT }
 }
 
 export async function readLifiEvmStatus(input: {
