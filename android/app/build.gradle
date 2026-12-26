@@ -3,7 +3,10 @@ apply plugin: 'com.android.application'
 def walletPackage = new groovy.json.JsonSlurper().parse(
     new File(rootProject.projectDir.parentFile, 'package.json')
 )
-def walletVersion = System.getenv('PDAO_RELEASE_VERSION') ?: walletPackage.version
+// F-Droid supplies reproducible release values as Gradle project properties;
+// release workflows continue to supply the same values through the environment.
+def walletVersionOverride = project.findProperty('PDAO_RELEASE_VERSION') ?: System.getenv('PDAO_RELEASE_VERSION')
+def walletVersion = walletVersionOverride ?: walletPackage.version
 def walletVersionParts = walletVersion.tokenize('.').collect { it.toInteger() }
 if (walletVersionParts.size() != 3 || walletVersionParts.any { it < 0 || it > 65535 }) {
     throw new GradleException('PDAO_RELEASE_VERSION must use three numeric components from 0 to 65535.')
@@ -13,9 +16,13 @@ def derivedAndroidVersionCode =
 if (derivedAndroidVersionCode < 1 || derivedAndroidVersionCode > 2100000000L) {
     throw new GradleException('PDAO_RELEASE_VERSION cannot be encoded as a supported Android versionCode.')
 }
-def walletAndroidVersionCode = System.getenv('PDAO_ANDROID_VERSION_CODE') != null
-    ? System.getenv('PDAO_ANDROID_VERSION_CODE').toInteger()
-    : derivedAndroidVersionCode.toInteger()
+def walletAndroidVersionCodeOverride = project.findProperty('PDAO_ANDROID_VERSION_CODE')
+def walletAndroidVersionCodeFromEnvironment = System.getenv('PDAO_ANDROID_VERSION_CODE')
+def walletAndroidVersionCode = walletAndroidVersionCodeOverride != null
+    ? walletAndroidVersionCodeOverride.toString().toInteger()
+    : walletAndroidVersionCodeFromEnvironment != null
+        ? walletAndroidVersionCodeFromEnvironment.toInteger()
+        : derivedAndroidVersionCode.toInteger()
 def qaInstallSetting = System.getenv('PDAO_ANDROID_QA_INSTALL')
 if (qaInstallSetting != null && !['true', 'false'].contains(qaInstallSetting)) {
     throw new GradleException('PDAO_ANDROID_QA_INSTALL must be true or false.')
