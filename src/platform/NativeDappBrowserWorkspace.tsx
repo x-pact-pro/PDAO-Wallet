@@ -267,20 +267,21 @@ export function NativeDappBrowserWorkspace() {
       if (!sameNativeIntent(review.intent, currentIntent)) throw new Error('The website changed this transaction. Review the updated request before approving.')
       if (call?.requiresAcknowledgement && !acknowledgedEvmCall) throw new Error('Review and acknowledge the contract action before signing.')
       const transfer = reviewedEvmTransfer(review)
-      const { gas, nonce, chainId, type, ...transactionFields } = transfer
-      const signingTransfer = {
-        ...transactionFields,
-        gasLimit: BigInt(gas),
-        nonce: Number(BigInt(nonce)),
-        chainId: BigInt(chainId),
-        type: type === '0x2' ? 2 as const : 0 as const,
-      }
-      const wire = await signNativeEvmTransaction(selectedWallet, passphrase || undefined, signingTransfer)
-      const reference = reviewedEvmReference(review, wire)
       const sent = await submitNativeTransfer({
         rpc, review, storage: window.localStorage,
         async assertCurrent() { isLiveRequest(item.id, pendingIds) },
-        async sign() { return { wire, reference } },
+        async sign() {
+          const { gas, nonce, chainId, type, ...transactionFields } = transfer
+          const signingTransfer = {
+            ...transactionFields,
+            gasLimit: BigInt(gas),
+            nonce: Number(BigInt(nonce)),
+            chainId: BigInt(chainId),
+            type: type === '0x2' ? 2 as const : 0 as const,
+          }
+          const wire = await signNativeEvmTransaction(selectedWallet, passphrase || undefined, signingTransfer)
+          return { wire, reference: reviewedEvmReference(review, wire) }
+        },
         onPending() {},
       })
       if (!sent.reference || !sent.acknowledged) throw new Error('The network response is uncertain. Check the pending transfer in PDAO before retrying.')
