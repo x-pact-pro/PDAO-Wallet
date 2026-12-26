@@ -513,8 +513,13 @@ async function checkNativeReview(rpc: NativeRpc, review: NativeReview, external?
   } else {
     const network = evmNetwork(intentNetwork(review.intent))
     if ((network === 'arc') !== (review.fee.type === 2)) throw new Error('The selected network fee format changed. Review the transfer again.')
-    const nonce = await readEvm(rpc, external, network, 'eth_getTransactionCount', [review.intent.from, 'pending'], quantity)
+    const [nonce, gasEstimate] = await Promise.all([
+      readEvm(rpc, external, network, 'eth_getTransactionCount', [review.intent.from, 'pending'], quantity),
+      readEvm(rpc, undefined, network, 'eth_estimateGas', [evmTransfer(review.intent)], value => quantity(value, maxU64))
+        .catch(() => { throw new Error('The transaction could not be simulated successfully. Review it again before signing.') }),
+    ])
     if (nonce !== BigInt(review.nonce)) throw new Error(`The ${evmNetworkLabels[network]} account nonce changed. Review the transfer again.`)
+    if (gasEstimate === 0n || gasEstimate > review.gas) throw new Error('The transaction no longer fits the reviewed gas limit. Review it again before signing.')
   }
 }
 
