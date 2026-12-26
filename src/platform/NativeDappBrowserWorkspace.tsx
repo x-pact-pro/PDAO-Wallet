@@ -315,7 +315,7 @@ export function NativeDappBrowserWorkspace() {
     try {
       isLiveRequest(item.id, pendingIds)
       const typed = typedDataReview
-      if (!typed || inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
+      if (!typed || typed.signerMismatch.length > 0 || inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
         throw new Error('The signature request changed. Review the current message before approving.')
       }
       const signature = await signNativeEvmTypedData(
@@ -452,6 +452,7 @@ export function NativeDappBrowserWorkspace() {
     try {
       if (!network) throw new Error('Choose a supported network before reviewing this signature.')
       typedDataReview = inspectEvmTypedDataRequest(item.params, selectedWallet?.evmAddress, network.chainId)
+      if (typedDataReview.signerMismatch.length > 0) typedDataInvalid = true
     } catch { typedDataInvalid = true }
   }
   const personalPayload = item?.method === 'personal_sign' && selectedWallet ? personalSignData(item, selectedWallet.evmAddress) : undefined
@@ -523,6 +524,10 @@ export function NativeDappBrowserWorkspace() {
             <div><span>Action type</span><b>{typedDataReview.primaryType}</b></div>
             <div><span>Network</span><b>{network?.label ?? 'Unsupported network'}{typedDataReview.chainId !== undefined && ` · ${typedDataReview.chainId}`}</b></div>
             {typedDataReview.verifyingContract && <div><span>Contract</span><code>{typedDataReview.verifyingContract}</code></div>}
+            {typedDataReview.signerMismatch.length > 0 && <p className="dapp-typed-data-danger" role="alert">The signed account field does not match the selected PDAO wallet ({typedDataReview.signerMismatch.join(', ')}). Signing is disabled.</p>}
+            {typedDataReview.potentialAuthorization && <p className="dapp-typed-data-danger">Permission signature: check the spender and raw amount carefully. Token decimals are not inferred here.</p>}
+            {typedDataReview.reviewFields.length > 0 && <div className="dapp-typed-data-fields" aria-label="Important signed fields">{typedDataReview.reviewFields.map(field => <div key={field.path}><span>{field.label} · {field.path}</span><code>{field.value}</code></div>)}</div>}
+            {typedDataReview.warnings.length > 0 && <ul className="dapp-typed-data-warnings" aria-label="Signature safety notes">{typedDataReview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
             <details><summary>Review all signature fields</summary><pre className="dapp-approval-message">{typedDataReview.payloadJson}</pre></details>
             <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedEvmCall} onChange={event => setAcknowledgedEvmCall(event.target.checked)} disabled={busy} /><span>I reviewed these fields and understand this signature can authorize an action without a transaction.</span></label>
           </> : <p className="dapp-approval-error" role="alert">This typed signature does not match the selected account or network.</p>}
