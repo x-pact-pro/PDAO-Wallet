@@ -1,5 +1,9 @@
 # PDAO Wallet
 
+[![PDAO Wallet CI](https://github.com/x-pact-pro/PDAO-Wallet/actions/workflows/ci.yml/badge.svg)](https://github.com/x-pact-pro/PDAO-Wallet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/x-pact-pro/PDAO-Wallet?style=flat)](https://github.com/x-pact-pro/PDAO-Wallet/stargazers)
+
 The canonical wallet source repository selected by the project owner. One React
 and TypeScript application feeds the AWS Amplify web app, Linux browser install,
 Chrome and Firefox extensions, and the Android Capacitor app.
