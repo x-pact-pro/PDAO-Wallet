@@ -455,7 +455,7 @@ jobs:
       - name: Install the pinned artwork generator
         run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
       - name: Set up Android Gradle caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Configure Android SDK 36
         run: |
           set -euo pipefail
