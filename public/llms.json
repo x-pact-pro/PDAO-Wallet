@@ -1,6 +1,7 @@
 {
   "schemaVersion": "1.0",
   "canonicalUrl": "https://pdaowallet.com/",
+  "sourceRepository": "https://github.com/x-pact-pro/PDAO-Wallet",
   "discovery": {
     "plainTextProductGuide": "https://pdaowallet.com/llms.txt",
     "structuredProductGuide": "https://pdaowallet.com/llms.json",
