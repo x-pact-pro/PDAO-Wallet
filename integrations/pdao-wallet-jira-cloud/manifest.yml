@@ -4,10 +4,11 @@ modules:
       resource: main
       resolver:
         function: resolver
+      render: native
       title: PDAO Wallet
   function:
     - key: resolver
-      handler: src/backend/index.handler
+      handler: index.handler
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -15,10 +16,11 @@ permissions:
   external:
     fetch:
       backend:
-        - https://pdaowallet.com
+        - address: https://pdaowallet.com
+          inScopeEUD: false
 app:
-  name: PDAO Wallet Service Hub
   runtime:
-    name: nodejs22.x
+    name: nodejs26.x
     memoryMB: 256
     architecture: arm64
+  id: ari:cloud:ecosystem::app/f73fc013-3d95-44f7-8603-314fe6799d3b
