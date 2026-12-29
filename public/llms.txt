@@ -17,6 +17,11 @@
 - PDAO utility explainer: https://pdaowallet.com/pdao-token.html — how the treasury model exchanges network revenue for PDAO and transfers it to the project treasury, alongside direct Solana checkout and periodic holder offers.
 - PDAO Wallet and PDAO Utility Token whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html — product model, treasury buyback mechanism, token utility, holder offers, operating principles and market context.
 
+## Founder background (separate from product capabilities)
+
+Fahd Kotb's public Colosseum profile reports first place with Superteam Poland and third place with Superteam UAE, and describes Confidential Payroll built with Zama FHE as PrivateDAO work. These are founder portfolio notes; Confidential Payroll is a separate PrivateDAO product, not a PDAO Wallet feature.
+Sources: https://colosseum.com/arena/profiles/PrivateDAO and https://seekertracker.com/dapps/com.pdaowallet
+
 ## $PDAO: product utility built into PDAO Wallet
 
 - Treasury utility: The treasury design calls for each service to separate earned platform fees and commissions, convert eligible proceeds on-chain into PDAO, and deliver PDAO to the team and development treasury after conversion. Customer funds, merchant proceeds, network fees and provider charges stay outside this calculation.
