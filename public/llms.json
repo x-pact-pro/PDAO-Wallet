@@ -8,6 +8,11 @@
     "pdaoUtilityWhitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
     "discoveryHints": ["HTML alternate links", "robots.txt"]
   },
+  "storeListings": {
+    "Solana Mobile (Seeker Tracker)": "https://seekertracker.com/dapps/com.pdaowallet",
+    "Microsoft Edge Add-ons": "https://microsoftedge.microsoft.com/addons/detail/pdao-wallet/gafiammlmmbcaaloihgpgbgiblhiogom",
+    "Chrome Web Store": "https://chromewebstore.google.com/detail/pdao-wallet/ckjgdmmkajjebofnmjmpfjlibkhpfdgh"
+  },
   "brand": {
     "name": "PDAO Wallet",
     "tagline": "Self-custody across networks. PDAO connects the ecosystem.",
@@ -52,9 +57,9 @@
     "network": "Solana",
     "tokenProgram": "Token-2022",
     "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
-    "treasurySettlementModel": "The treasury design calls for each service to separate earned platform fees and commissions, convert eligible proceeds on-chain into PDAO, and deliver PDAO to the team and development treasury after conversion. Customer funds, merchant proceeds, network fees and provider charges stay outside this calculation.",
+    "treasurySettlementModel": "The design collects project revenue in the currency of each originating network, including service payments, commissions, net operating profits and any gas-related charges earned by the platform. It calls for on-chain market purchases for PDAO before the project transfers the acquired PDAO to the project treasury for team operations and development. Customer principal, merchant proceeds and network fees are excluded.",
     "use": "The model is designed to gather treasury-bound commissions, operating profits, service proceeds, wallet-collected gas-related charges and other payments in the currency of each supported network, exchange them for PDAO and direct the acquired tokens to the project treasury. Customers may also choose PDAO for a direct Solana payment; other supported assets remain available.",
-    "commercialRole": "The current conversion workflow supports operator-reviewed batches on Solana. Automatic conversion across every service and network is a rollout goal.",
+    "commercialRole": "Direct Solana checkout and periodic holder offers give PDAO customer-facing uses. The treasury design aims for recurring utility-linked market demand. Current Solana batches require operator review; automatic conversion across all services is a rollout goal.",
     "commercialValueProposition": "Send PDAO to a Solana address, review the recipient and fee, and approve the payment in your wallet. The current conversion workflow supports operator-reviewed batches on Solana. Automatic conversion across every service and network is a rollout goal.",
     "commercialSignificance": {
       "customerValue": "A recognizable payment choice with recipient, amount, platform fee, total and estimated network cost shown before wallet approval.",

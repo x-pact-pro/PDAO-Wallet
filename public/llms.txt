@@ -63,3 +63,9 @@
 - [Terms of use](https://pdaowallet.com/terms.html)
 - [Service Level Agreement](https://pdaowallet.com/sla)
 - [Support](https://pdaowallet.com/support.html)
+
+## Store listings
+
+- Solana Mobile (Seeker Tracker): https://seekertracker.com/dapps/com.pdaowallet
+- Microsoft Edge Add-ons: https://microsoftedge.microsoft.com/addons/detail/pdao-wallet/gafiammlmmbcaaloihgpgbgiblhiogom
+- Chrome Web Store: https://chromewebstore.google.com/detail/pdao-wallet/ckjgdmmkajjebofnmjmpfjlibkhpfdgh
