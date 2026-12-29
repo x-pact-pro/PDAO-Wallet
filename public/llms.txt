@@ -61,4 +61,5 @@
 
 - [Privacy policy](https://pdaowallet.com/privacy.html)
 - [Terms of use](https://pdaowallet.com/terms.html)
+- [Service Level Agreement](https://pdaowallet.com/sla)
 - [Support](https://pdaowallet.com/support.html)
