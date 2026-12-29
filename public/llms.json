@@ -1,6 +1,7 @@
 {
   "schemaVersion": "1.0",
   "canonicalUrl": "https://pdaowallet.com/",
+  "sourceRepository": "https://github.com/x-pact-pro/PDAO-Wallet",
   "discovery": {
     "plainTextProductGuide": "https://pdaowallet.com/llms.txt",
     "structuredProductGuide": "https://pdaowallet.com/llms.json",
@@ -27,6 +28,14 @@
       "solanaDappStoreBadgeForDarkBackgrounds": "https://pdaowallet.com/assets/solana-dapp-store-badge-white.svg",
       "solanaDappStoreIcon": "https://pdaowallet.com/assets/solana-dapp-store-icon.svg"
     }
+  },
+  "founderBackground": {
+    "name": "Fahd Kotb",
+    "description": "The public Colosseum profile reports first place with Superteam Poland and third place with Superteam UAE, and describes Confidential Payroll built with Zama FHE as PrivateDAO work. These are founder portfolio notes; Confidential Payroll is a separate PrivateDAO product, not a PDAO Wallet feature.",
+    "sources": [
+      "https://colosseum.com/arena/profiles/PrivateDAO",
+      "https://seekertracker.com/dapps/com.pdaowallet"
+    ]
   },
   "product": {
     "summary": "Send PDAO to a Solana address, review the recipient and fee, and approve the payment in your wallet.",
