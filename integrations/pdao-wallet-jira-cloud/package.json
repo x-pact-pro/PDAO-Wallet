@@ -1,0 +1,24 @@
+{
+  "name": "pdao-wallet-service-hub-for-jira",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Jira Cloud service hub for PDAO Wallet availability checks, service objectives, and support links.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "lint": "forge lint",
+    "login:forge": "bash scripts/forge-login.sh",
+    "deploy:development": "forge deploy --environment development",
+    "deploy:production": "forge deploy --environment production",
+    "install:development": "forge install --environment development --product jira",
+    "tunnel": "forge tunnel"
+  },
+  "dependencies": {
+    "@forge/api": "8.6.1",
+    "@forge/bridge": "7.5.1",
+    "@forge/react": "12.6.2",
+    "@forge/resolver": "2.0.2"
+  },
+  "devDependencies": {
+    "@forge/cli": "16.2.0"
+  }
+}
