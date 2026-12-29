@@ -1,4 +1,5 @@
 /community /community.html 200
 /support /support.html 200
+/sla /sla.html 200
 /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource.json 200
 /* /index.html 200
