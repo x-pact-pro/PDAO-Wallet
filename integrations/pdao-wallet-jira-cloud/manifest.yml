@@ -1,0 +1,26 @@
+modules:
+  jira:globalPage:
+    - key: pdao-wallet-service-hub
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: PDAO Wallet
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://pdaowallet.com
+          inScopeEUD: false
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/f73fc013-3d95-44f7-8603-314fe6799d3b
