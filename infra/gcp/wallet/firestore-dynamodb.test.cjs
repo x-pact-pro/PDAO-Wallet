@@ -79,3 +79,11 @@ test('Firestore shadow transaction token prevents duplicate counter charges', as
   const owner = (await db.send(new GetItemCommand({ TableName: 'limits', Key: item('owner') }))).Item
   assert.equal(owner.usedUnits.N, '1')
 })
+
+
+test('read-only shadow rejects adapter writes even through a read route', async () => {
+  const db = new FirestoreDynamoClient({ firestore: new FakeFirestore(), readOnly: true })
+  await assert.rejects(db.send(new PutItemCommand({ TableName: 'wallet', Item: item('blocked') })), error => error.name === 'ShadowReadOnlyError')
+  await assert.rejects(db.send(new UpdateItemCommand({ TableName: 'wallet', Key: item('blocked') })), error => error.name === 'ShadowReadOnlyError')
+  await assert.rejects(db.send(new TransactWriteItemsCommand({ TransactItems: [] })), error => error.name === 'ShadowReadOnlyError')
+})
