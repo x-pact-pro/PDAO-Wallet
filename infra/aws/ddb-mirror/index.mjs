@@ -17,12 +17,14 @@ function refFor(table, image) {
   const agentSub = image?.agentSub?.S;
   const resourceKey = image?.resourceKey?.S;
   let identity;
-  if (typeof pk === "string" && pk && pk.length <= 1024) identity = pk;
-  else if (table === "pdao-wallet-agent-bot-config" &&
+  if (table === "pdao-wallet-agent-bot-config" &&
     typeof agentSub === "string" && agentSub && agentSub.length <= 1024 &&
     typeof resourceKey === "string" && resourceKey && resourceKey.length <= 1024) {
+    if (image.pk !== undefined) throw new Error("invalid_partition_key");
     identity = `${agentSub}\0${resourceKey}`;
-  } else throw new Error("invalid_partition_key");
+  } else if (table !== "pdao-wallet-agent-bot-config" &&
+    typeof pk === "string" && pk && pk.length <= 1024) identity = pk;
+  else throw new Error("invalid_partition_key");
   const id = createHash("sha256").update(table).update("\0").update(identity).digest("hex");
   return firestore.collection("walletItems").doc(id);
 }
