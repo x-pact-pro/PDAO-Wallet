@@ -482,8 +482,8 @@ paths:
       security:
       - descope_agent_jwt: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '200':
@@ -497,8 +497,8 @@ paths:
       summary: CORS preflight /v1/agent/identity
       security: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '204':
@@ -517,8 +517,8 @@ paths:
         required: false
         type: string
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '200':
@@ -532,8 +532,8 @@ paths:
       summary: CORS preflight /v1/bots
       security: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '204':
@@ -552,8 +552,8 @@ paths:
       security:
       - descope_agent_jwt: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '200':
@@ -569,8 +569,8 @@ paths:
       summary: CORS preflight /v1/bots/{botId}/settings
       security: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '204':
@@ -593,8 +593,8 @@ paths:
       security:
       - descope_agent_jwt: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '200':
@@ -608,8 +608,8 @@ paths:
       summary: CORS preflight /v1/bots/{botId}/files
       security: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '204':
@@ -632,8 +632,8 @@ paths:
       security:
       - descope_agent_jwt: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '200':
@@ -649,8 +649,8 @@ paths:
       summary: CORS preflight /v1/bots/{botId}/files/{fileName}
       security: []
       x-google-backend:
-        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
-        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        address: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-795688438784.us-east1.run.app
         path_translation: APPEND_PATH_TO_ADDRESS
       responses:
         '204':
