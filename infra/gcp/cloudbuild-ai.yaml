@@ -1,0 +1,12 @@
+steps:
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "infra/gcp/ai", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp/ai/gemini.test.mjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp/Dockerfile.ai", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

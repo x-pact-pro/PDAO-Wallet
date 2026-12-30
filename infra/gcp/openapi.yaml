@@ -440,3 +440,33 @@ paths:
           description: CORS preflight accepted
         '403':
           description: CORS preflight rejected
+  /v1/ai/analysis:
+    post:
+      operationId: postV1AiAnalysis
+      summary: Authenticated PDAO Wallet AI analysis
+      security:
+      - auth0_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: AI analysis response
+        default:
+          description: AI analysis error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1AiAnalysis
+      summary: CORS preflight /v1/ai/analysis
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
