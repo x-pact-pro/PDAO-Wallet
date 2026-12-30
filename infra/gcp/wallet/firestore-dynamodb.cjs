@@ -21,7 +21,8 @@ const transactionError = () => Object.assign(new Error('Transaction cancelled'),
 })
 
 class FirestoreDynamoClient {
-  constructor({ firestore } = {}) {
+  constructor({ firestore, readOnly = process.env.PDAO_API_SHADOW_READ_ONLY === 'true' } = {}) {
+    this.readOnly = readOnly === true
     const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT
     const databaseId = process.env.PDAO_WALLET_FIRESTORE_DATABASE || 'pdao-wallet-shadow'
     this.firestore = firestore || new Firestore({ projectId, databaseId })
@@ -150,7 +151,11 @@ class FirestoreDynamoClient {
 
   async send(command) {
     const input = command?.input
-    switch (command?.constructor?.name) {
+    const kind = command?.constructor?.name
+    if (this.readOnly && ['PutItemCommand', 'UpdateItemCommand', 'TransactWriteItemsCommand'].includes(kind)) {
+      throw Object.assign(new Error('wallet_api_shadow_read_only'), { name: 'ShadowReadOnlyError' })
+    }
+    switch (kind) {
       case 'PutItemCommand': return this._put(input)
       case 'GetItemCommand': return this._get(input)
       case 'UpdateItemCommand': return this._update(input)
