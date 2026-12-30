@@ -54,6 +54,7 @@ jobs:
           --git-source-revision="${SOURCE_SHA}"
           --project="${PROJECT_ID}"
           --region="${REGION}"
+          --service-account=projects/795688438784/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
           --config=infra/gcp/cloudbuild-web.yaml
           --substitutions="_IMAGE=${IMAGE}"
 
