@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { getAlchemyApiKey } = require('./providerSecrets.cjs')
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
 const { PDAO_SWAP_OFFER_ENDS_AT, pdaoLifiSpotFeeBpsAt } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
@@ -313,8 +314,8 @@ async function alchemyForRequest() {
   try { return await getAlchemyApiKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
 }
 async function lifiApiKey() {
-  const arn = process.env.LIFI_API_SECRET_ARN || ''
-  if (!SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
+  const arn = process.env.PDAO_SECRET_BACKEND === 'google' ? process.env.LIFI_API_SECRET_ID || '' : process.env.LIFI_API_SECRET_ARN || ''
+  if (process.env.PDAO_SECRET_BACKEND === 'google' ? !validSecretReference(arn) : !SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
   if (lifiSecretCache?.arn === arn && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
   if (lifiSecretLoad?.arn === arn) return lifiSecretLoad.promise
   const promise = readLifiApiKey(arn)
@@ -324,13 +325,8 @@ async function lifiApiKey() {
   finally { if (lifiSecretLoad?.promise === promise) lifiSecretLoad = undefined }
 }
 async function readLifiApiKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secretsClient ??= new SecretsManagerClient({})
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
   let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  try { values = JSON.parse(await getSecretString(arn, { timeoutMs: 3000 })) } catch { throw Error() }
   if (!exactFields(values, ['LIFI_API_KEY']) || typeof values.LIFI_API_KEY !== 'string' ||
       !LIFI_API_KEY.test(values.LIFI_API_KEY)) throw Error()
   lifiSecretCache = { arn, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }

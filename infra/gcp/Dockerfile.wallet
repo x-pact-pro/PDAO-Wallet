@@ -1,0 +1,17 @@
+FROM node:24-slim
+
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY infra/gcp/wallet/package.json ./package.json
+COPY infra/gcp/wallet/package-lock.json ./package-lock.json
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+COPY --chown=node:node backend/wallet ./backend/wallet
+COPY --chown=node:node backend/billing ./backend/billing
+COPY --chown=node:node infra/gcp/wallet ./infra/gcp/wallet
+COPY --chown=node:node infra/gcp/wallet-server.mjs ./infra/gcp/wallet-server.mjs
+
+USER node
+EXPOSE 8080
+CMD ["node", "infra/gcp/wallet-server.mjs"]

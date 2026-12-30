@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto')
 const { ownerKey, principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { methods, requestParams, validResult, units } = require('./sprContract.cjs')
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
 
 const SECRET_ARN = /^arn:aws:secretsmanager:us-east-1:[0-9]{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const RESPONSE_BYTES = 256 * 1024
@@ -17,12 +18,9 @@ class SprError extends Error {
   }
 }
 async function credential(arn) {
-  if (!SECRET_ARN.test(arn)) throw new SprError(503, 'spr_unavailable')
+  if (process.env.PDAO_SECRET_BACKEND === 'google' ? !validSecretReference(arn) : !SECRET_ARN.test(arn)) throw new SprError(503, 'spr_unavailable')
   if (cachedCredential?.arn === arn && cachedCredential.until > Date.now()) return cachedCredential.key
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secrets ??= new SecretsManagerClient({})
-  const value = await secrets.send(new GetSecretValueCommand({ SecretId: arn }), { abortSignal: AbortSignal.timeout(4000) })
-  const key = JSON.parse(value.SecretString).HELIUS_API_KEY
+  const key = JSON.parse(await getSecretString(arn, { timeoutMs: 4000 })).HELIUS_API_KEY
   if (typeof key !== 'string' || !/^[A-Za-z0-9._~-]{1,256}$/.test(key)) throw new SprError(503, 'spr_unavailable')
   cachedCredential = { arn, key, until: Date.now() + 60_000 }
   return key
@@ -111,7 +109,7 @@ async function sprRead(event, method, { db, table, issuer, identityIssuer, audie
     return error.statusCode === 401 ? reply(401, { error: 'authentication_required' }) : reply(503, { error: 'spr_unavailable' })
   }
   if (!methods.has(method)) return reply(404, { error: 'spr_unknown_method' })
-  const arn = process.env.HELIUS_SPR_SECRET_ARN
+  const arn = process.env.PDAO_SECRET_BACKEND === 'google' ? process.env.HELIUS_SPR_SECRET_ID : process.env.HELIUS_SPR_SECRET_ARN
   if (!arn) return reply(503, { error: 'spr_unconfigured' })
   const params = parseRequest(event, method)
   if (!params) return reply(400, { error: 'spr_invalid_request' })

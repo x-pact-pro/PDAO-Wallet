@@ -7,7 +7,7 @@ const WINDOW_MS = 60_000
 const LIMIT_PER_WINDOW = 120
 let client
 
-async function consumePublicTradeRateLimit(event, now = Date.now()) {
+async function consumePublicTradeRateLimit(event, now = Date.now(), clientOverride) {
   const tableName = process.env.JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME
   const sourceIp = event?.requestContext?.http?.sourceIp
   if (!tableName || typeof sourceIp !== 'string' || !sourceIp || sourceIp.length > 64 || !Number.isSafeInteger(now)) {
@@ -16,9 +16,9 @@ async function consumePublicTradeRateLimit(event, now = Date.now()) {
   const window = Math.floor(now / WINDOW_MS)
   const ipHash = createHash('sha256').update(sourceIp).digest('hex')
   const pk = `PUBLIC_TRADE#${window}#${ipHash}`
-  client ??= new DynamoDBClient({})
+  const database = clientOverride || (client ??= new DynamoDBClient({}))
   try {
-    await client.send(new UpdateItemCommand({
+    await database.send(new UpdateItemCommand({
       TableName: tableName,
       Key: { pk: { S: pk } },
       UpdateExpression: 'SET #expiresAt = :expiresAt ADD #requests :one',
