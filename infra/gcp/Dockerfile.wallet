@@ -8,7 +8,6 @@ COPY infra/gcp/wallet/package-lock.json ./package-lock.json
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY --chown=node:node backend/wallet ./backend/wallet
-COPY --chown=node:node backend/billing ./backend/billing
 COPY --chown=node:node infra/gcp/wallet ./infra/gcp/wallet
 COPY --chown=node:node infra/gcp/wallet-server.mjs ./infra/gcp/wallet-server.mjs
 
