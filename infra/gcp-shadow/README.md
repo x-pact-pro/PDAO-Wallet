@@ -92,11 +92,19 @@ so object-by-object evidence parity remains unverified.
 
 - This is a shadow, not a production migration. Current clients and release
   workflows still target AWS.
+- A method-and-path comparison against the live AWS APIs on 2026-12-30 found
+  20 of 21 Wallet routes and 6 of 10 Agent routes in the Gateway spec. The
+  omitted Wallet route is `POST /v1/ai/ask`; the four omitted Agent routes are
+  `PUT` and `DELETE` for bot settings and files. The Agent write routes remain
+  intentionally unavailable until their storage, policy, and authorization
+  behavior is migrated and verified.
 - Agent reads have not been exercised with a valid Descope session token, and
   the mirrored Agent table is empty. Do not cut clients over on this evidence.
 - `/v1/ai/ask` remains unpublished because the Gemini wrapper has no verified
-  client-IP trust boundary. Do not trust a caller-supplied
-  `X-Forwarded-For` value.
+  client-IP trust boundary. The deployed Gateway has not been verified to
+  replace or safely append to a caller-supplied `X-Forwarded-For` value. Do not
+  use that header as the quota identity until the Gateway-to-backend proxy
+  chain is verified.
 - Wallet and AI shadows remain read-only. State-changing Wallet operations and
   Agent bot policy/file writes have not been migrated or authenticated end to
   end. The GCP shadow cannot replace the AWS production API yet.
