@@ -1,0 +1,30 @@
+serviceAccount: projects/795688438784/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+timeout: 1800s
+options:
+  logging: CLOUD_LOGGING_ONLY
+steps:
+  - name: node:24.23.0-bookworm-slim
+    entrypoint: bash
+    timeout: 1200s
+    args:
+      - -ceu
+      - |
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-pip
+        python3 -m pip install --break-system-packages --no-cache-dir -r requirements-client-assets.txt
+        npm ci --no-audit --no-fund
+        npm run build
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_IMAGE}
+      - -f
+      - infra/gcp/Dockerfile.web
+      - .
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_IMAGE}
+images:
+  - ${_IMAGE}

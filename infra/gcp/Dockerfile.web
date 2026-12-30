@@ -1,0 +1,8 @@
+FROM node:24.23.0-bookworm-slim
+WORKDIR /app
+COPY dist ./dist
+COPY infra/gcp/server.mjs ./server.mjs
+ENV PORT=8080
+EXPOSE 8080
+USER node
+CMD ["node", "server.mjs"]
