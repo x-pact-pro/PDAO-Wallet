@@ -1,0 +1,659 @@
+swagger: '2.0'
+info:
+  title: PDAO Wallet Unified API Gateway (GCP shadow)
+  description: Parallel GCP shadow for Wallet, authenticated AI analysis, and read-only
+    Descope Agent identity/configuration routes. AWS remains production; this is not a cutover.
+  version: 1.0.0
+schemes:
+- https
+consumes:
+- application/json
+produces:
+- application/json
+securityDefinitions:
+  auth0_jwt:
+    type: oauth2
+    flow: implicit
+    authorizationUrl: ''
+    x-google-issuer: https://auth.pdaowallet.com/
+    x-google-jwks_uri: https://auth.pdaowallet.com/.well-known/jwks.json
+    x-google-audiences: https://wallet.privatedao.org/api
+  descope_agent_jwt:
+    type: oauth2
+    flow: implicit
+    authorizationUrl: https://api.descope.com/oauth2/v1/apps/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt/authorize
+    x-google-issuer: https://api.descope.com/v1/apps/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt
+    x-google-jwks_uri: https://api.descope.com/P3LeEm9CWaHUiGrt0hNS1Xglk2Mt/.well-known/jwks.json
+    x-google-audiences: https://nnnx1tvyqb.execute-api.us-east-1.amazonaws.com
+x-google-backend:
+  address: https://pdao-wallet-api-shadow-zfmwgvwzmq-ue.a.run.app
+  jwt_audience: https://pdao-wallet-api-shadow-zfmwgvwzmq-ue.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+paths:
+  /health:
+    get:
+      operationId: shadowHealth
+      summary: Private Wallet API shadow health
+      security: []
+      responses:
+        '200':
+          description: Healthy
+  /v1/billing/status:
+    get:
+      operationId: getV1BillingStatus
+      summary: GET /v1/billing/status
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+    options:
+      operationId: optionsV1BillingStatus
+      summary: CORS preflight /v1/billing/status
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/cards/early-access:
+    get:
+      operationId: getV1CardsEarlyAccess
+      summary: GET /v1/cards/early-access
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+    post:
+      operationId: postV1CardsEarlyAccess
+      summary: POST /v1/cards/early-access
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1CardsEarlyAccess
+      summary: CORS preflight /v1/cards/early-access
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/early-access:
+    post:
+      operationId: postV1EarlyAccess
+      summary: POST /v1/early-access
+      security: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1EarlyAccess
+      summary: CORS preflight /v1/early-access
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/market/assets:
+    post:
+      operationId: postV1MarketAssets
+      summary: POST /v1/market/assets
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1MarketAssets
+      summary: CORS preflight /v1/market/assets
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/market/networks:
+    get:
+      operationId: getV1MarketNetworks
+      summary: GET /v1/market/networks
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+    options:
+      operationId: optionsV1MarketNetworks
+      summary: CORS preflight /v1/market/networks
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/market/prices:
+    post:
+      operationId: postV1MarketPrices
+      summary: POST /v1/market/prices
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1MarketPrices
+      summary: CORS preflight /v1/market/prices
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/market/top-prices:
+    post:
+      operationId: postV1MarketTopPrices
+      summary: POST /v1/market/top-prices
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1MarketTopPrices
+      summary: CORS preflight /v1/market/top-prices
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/market/transfers:
+    post:
+      operationId: postV1MarketTransfers
+      summary: POST /v1/market/transfers
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1MarketTransfers
+      summary: CORS preflight /v1/market/transfers
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/spr/{method}:
+    parameters:
+    - name: method
+      in: path
+      required: true
+      type: string
+    post:
+      operationId: postV1SprMethod
+      summary: POST /v1/spr/{method}
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1SprMethod
+      summary: CORS preflight /v1/spr/{method}
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/evm-rpc:
+    post:
+      operationId: postV1TradeEvmRpc
+      summary: POST /v1/trade/evm-rpc
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeEvmRpc
+      summary: CORS preflight /v1/trade/evm-rpc
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/jupiter:
+    post:
+      operationId: postV1TradeJupiter
+      summary: POST /v1/trade/jupiter
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeJupiter
+      summary: CORS preflight /v1/trade/jupiter
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/jupiter/public:
+    post:
+      operationId: postV1TradeJupiterPublic
+      summary: POST /v1/trade/jupiter/public
+      security: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeJupiterPublic
+      summary: CORS preflight /v1/trade/jupiter/public
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/lifi/quote:
+    post:
+      operationId: postV1TradeLifiQuote
+      summary: POST /v1/trade/lifi/quote
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeLifiQuote
+      summary: CORS preflight /v1/trade/lifi/quote
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/lifi/status:
+    post:
+      operationId: postV1TradeLifiStatus
+      summary: POST /v1/trade/lifi/status
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeLifiStatus
+      summary: CORS preflight /v1/trade/lifi/status
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/solana-rpc:
+    post:
+      operationId: postV1TradeSolanaRpc
+      summary: POST /v1/trade/solana-rpc
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeSolanaRpc
+      summary: CORS preflight /v1/trade/solana-rpc
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/trade/solana-rpc/public:
+    post:
+      operationId: postV1TradeSolanaRpcPublic
+      summary: POST /v1/trade/solana-rpc/public
+      security: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1TradeSolanaRpcPublic
+      summary: CORS preflight /v1/trade/solana-rpc/public
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/vaults:
+    post:
+      operationId: postV1Vaults
+      summary: POST /v1/vaults
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1Vaults
+      summary: CORS preflight /v1/vaults
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/vaults/{vaultId}:
+    parameters:
+    - name: vaultId
+      in: path
+      required: true
+      type: string
+    get:
+      operationId: getV1VaultsVaultid
+      summary: GET /v1/vaults/{vaultId}
+      security:
+      - auth0_jwt: []
+      responses:
+        '200':
+          description: Wallet API response
+        default:
+          description: Wallet API error response
+    options:
+      operationId: optionsV1VaultsVaultid
+      summary: CORS preflight /v1/vaults/{vaultId}
+      security: []
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/ai/analysis:
+    post:
+      operationId: postV1AiAnalysis
+      summary: Authenticated PDAO Wallet AI analysis
+      security:
+      - auth0_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: AI analysis response
+        default:
+          description: AI analysis error response
+      consumes:
+      - application/json
+    options:
+      operationId: optionsV1AiAnalysis
+      summary: CORS preflight /v1/ai/analysis
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/agent/identity:
+    get:
+      operationId: getV1AgentIdentityShadow
+      summary: Read Descope agent identity in the GCP shadow
+      security:
+      - descope_agent_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: Agent identity response
+        '401':
+          description: JWT missing or invalid
+        '403':
+          description: Agent identity scope missing
+    options:
+      operationId: optionsV1AgentIdentityShadow
+      summary: CORS preflight /v1/agent/identity
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/bots:
+    get:
+      operationId: getV1BotsShadow
+      summary: Read the authenticated agent bot list in the GCP shadow
+      security:
+      - descope_agent_jwt: []
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        type: string
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: Bot configuration resource list
+        '401':
+          description: JWT missing or invalid
+        '403':
+          description: Bot read scope missing
+    options:
+      operationId: optionsV1BotsShadow
+      summary: CORS preflight /v1/bots
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/bots/{botId}/settings:
+    parameters:
+    - name: botId
+      in: path
+      required: true
+      type: string
+    get:
+      operationId: getV1BotSettingsShadow
+      summary: Read the authenticated agent bot settings in the GCP shadow
+      security:
+      - descope_agent_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: Bot settings
+        '401':
+          description: JWT missing or invalid
+        '403':
+          description: Bot read scope missing
+        '404':
+          description: Bot settings not found in the synchronized shadow table
+    options:
+      operationId: optionsV1BotSettingsShadow
+      summary: CORS preflight /v1/bots/{botId}/settings
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/bots/{botId}/files:
+    parameters:
+    - name: botId
+      in: path
+      required: true
+      type: string
+    - name: cursor
+      in: query
+      required: false
+      type: string
+    get:
+      operationId: getV1BotFilesShadow
+      summary: Read the authenticated agent bot file list in the GCP shadow
+      security:
+      - descope_agent_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: Bot file list
+        '401':
+          description: JWT missing or invalid
+        '403':
+          description: Bot read scope missing
+    options:
+      operationId: optionsV1BotFilesShadow
+      summary: CORS preflight /v1/bots/{botId}/files
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected
+  /v1/bots/{botId}/files/{fileName}:
+    parameters:
+    - name: botId
+      in: path
+      required: true
+      type: string
+    - name: fileName
+      in: path
+      required: true
+      type: string
+    get:
+      operationId: getV1BotFileShadow
+      summary: Read an authenticated agent bot configuration file in the GCP shadow
+      security:
+      - descope_agent_jwt: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '200':
+          description: Bot configuration file
+        '401':
+          description: JWT missing or invalid
+        '403':
+          description: Bot read scope missing
+        '404':
+          description: Bot configuration file not found in the synchronized shadow table
+    options:
+      operationId: optionsV1BotFileShadow
+      summary: CORS preflight /v1/bots/{botId}/files/{fileName}
+      security: []
+      x-google-backend:
+        address: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        jwt_audience: https://pdao-wallet-agent-shadow-zfmwgvwzmq-ue.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        '204':
+          description: CORS preflight accepted
+        '403':
+          description: CORS preflight rejected

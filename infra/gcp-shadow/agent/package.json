@@ -1,0 +1,9 @@
+{
+  "name": "pdao-wallet-gcp-agent-shadow",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@google-cloud/firestore": "9.4.1",
+    "jose": "6.3.1"
+  }
+}
