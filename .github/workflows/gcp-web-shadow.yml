@@ -1,0 +1,78 @@
+name: PDAO Wallet GCP web shadow
+
+on:
+  workflow_run:
+    workflows: ["PDAO Wallet CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pdao-wallet-gcp-web-shadow
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PROJECT_ID: project-52027130-6ebb-40a9-b1a
+      REGION: us-east1
+      SERVICE: pdao-wallet-web-shadow
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUNTIME_SERVICE_ACCOUNT: pdao-wallet-web-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/web:${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check out the exact CI commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Authenticate to Google Cloud with GitHub OIDC
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-main
+          service_account: pdao-wallet-github-deployer@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Build the checked-out source in Cloud Build
+        run: >-
+          gcloud builds submit .
+          --project="${PROJECT_ID}"
+          --region="${REGION}"
+          --config=infra/gcp/cloudbuild-web.yaml
+          --substitutions="_IMAGE=${IMAGE}"
+
+      - name: Deploy to the private Cloud Run shadow
+        run: >-
+          gcloud run deploy "${SERVICE}"
+          --project="${PROJECT_ID}"
+          --region="${REGION}"
+          --image="${IMAGE}"
+          --service-account="${RUNTIME_SERVICE_ACCOUNT}"
+          --min=0
+          --max=3
+          --cpu=1
+          --memory=512Mi
+          --no-allow-unauthenticated
+          --quiet
+
+      - name: Record deployed revision
+        run: |
+          gcloud run services describe "${SERVICE}" \
+            --project="${PROJECT_ID}" \
+            --region="${REGION}" \
+            --format='value(status.latestReadyRevisionName)'
