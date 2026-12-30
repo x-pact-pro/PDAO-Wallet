@@ -50,7 +50,8 @@ jobs:
 
       - name: Build the checked-out source in Cloud Build
         run: >-
-          gcloud builds submit .
+          gcloud builds submit "https://github.com/x-pact-pro/PDAO-Wallet.git"
+          --git-source-revision="${SOURCE_SHA}"
           --project="${PROJECT_ID}"
           --region="${REGION}"
           --config=infra/gcp/cloudbuild-web.yaml
