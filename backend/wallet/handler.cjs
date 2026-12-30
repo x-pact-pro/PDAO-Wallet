@@ -162,11 +162,13 @@ exports.handler = async (event, runtime = {}) => {
           Key: { pk: { S: legacyVaultKey(vaultId) } }, ConsistentRead: true }))
         if (legacy.Item?.record?.S && legacy.Item?.ownerSub?.S === sub) {
           const migrated = { ...legacy.Item, pk: { S: key }, migratedAt: { S: new Date().toISOString() } }
-          try {
-            await db.send(new PutItemCommand({ TableName: TABLE, Item: migrated,
-              ConditionExpression: 'attribute_not_exists(pk)' }))
-          } catch (error) {
-            if (error?.name !== 'ConditionalCheckFailedException') throw error
+          if (process.env.PDAO_API_SHADOW_READ_ONLY !== 'true') {
+            try {
+              await db.send(new PutItemCommand({ TableName: TABLE, Item: migrated,
+                ConditionExpression: 'attribute_not_exists(pk)' }))
+            } catch (error) {
+              if (error?.name !== 'ConditionalCheckFailedException') throw error
+            }
           }
           found = { Item: migrated }
         }
@@ -227,3 +229,4 @@ exports.handler = async (event, runtime = {}) => {
     return reply(500, { error: 'internal_error' })
   }
 }
+
