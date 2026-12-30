@@ -29,7 +29,7 @@ jobs:
       REGION: us-east1
       SERVICE: pdao-wallet-ai-shadow
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-      RUNTIME_SERVICE_ACCOUNT: pdao-wallet-api-shadow-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      RUNTIME_SERVICE_ACCOUNT: pdao-wallet-ai-shadow-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
       IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/ai:${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Check out the exact CI commit
