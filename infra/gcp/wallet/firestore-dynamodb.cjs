@@ -6,6 +6,8 @@ const { Firestore, Timestamp } = require('@google-cloud/firestore')
 class PutItemCommand { constructor(input) { this.input = input } }
 class GetItemCommand { constructor(input) { this.input = input } }
 class UpdateItemCommand { constructor(input) { this.input = input } }
+class DeleteItemCommand { constructor(input) { this.input = input } }
+class QueryCommand { constructor(input) { this.input = input } }
 class TransactWriteItemsCommand { constructor(input) { this.input = input } }
 
 const attribute = (item, name) => item?.[name]?.S ?? item?.[name]?.N ?? item?.[name]?.BOOL
@@ -31,8 +33,16 @@ class FirestoreDynamoClient {
   _ref(table, key) {
     if (typeof table !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(table)) throw new Error('Invalid table')
     const pk = key?.pk?.S
-    if (typeof pk !== 'string' || pk.length < 1 || pk.length > 1024) throw new Error('Invalid key')
-    const id = createHash('sha256').update(table).update('\0').update(pk).digest('hex')
+    const agentSub = key?.agentSub?.S
+    const resourceKey = key?.resourceKey?.S
+    let identity
+    if (typeof pk === 'string' && pk.length > 0 && pk.length <= 1024) identity = pk
+    else if (table === 'pdao-wallet-agent-bot-config' &&
+      typeof agentSub === 'string' && agentSub.length > 0 && agentSub.length <= 1024 &&
+      typeof resourceKey === 'string' && resourceKey.length > 0 && resourceKey.length <= 1024) {
+      identity = `${agentSub}\0${resourceKey}`
+    } else throw new Error('Invalid key')
+    const id = createHash('sha256').update(table).update('\0').update(identity).digest('hex')
     return this.firestore.collection('walletItems').doc(id)
   }
 
@@ -80,6 +90,48 @@ class FirestoreDynamoClient {
     const ref = this._ref(input.TableName, input.Key)
     const snapshot = await ref.get()
     return snapshot.exists ? { Item: structuredClone(snapshot.data().item) } : {}
+  }
+
+  async _delete(input) {
+    const ref = this._ref(input.TableName, input.Key)
+    const snapshot = await ref.get()
+    if (!snapshot.exists) return {}
+    await ref.delete()
+    return { Attributes: structuredClone(snapshot.data().item) }
+  }
+
+  async _query(input) {
+    if (input.TableName !== 'pdao-wallet-agent-bot-config') throw new Error('Unsupported Firestore query')
+    const names = input.ExpressionAttributeNames || {}
+    const values = input.ExpressionAttributeValues || {}
+    const resolve = token => token.startsWith('#') ? names[token] : token
+    const expression = (input.KeyConditionExpression || '').replace(/\s+/g, ' ').trim()
+    const match = /^(#[A-Za-z0-9_]+|[A-Za-z][A-Za-z0-9_]*)\s*=\s*(:[A-Za-z0-9_]+)\s+AND\s+begins_with\(\s*(#[A-Za-z0-9_]+|[A-Za-z][A-Za-z0-9_]*)\s*,\s*(:[A-Za-z0-9_]+)\s*\)$/.exec(expression)
+    if (!match || resolve(match[1]) !== 'agentSub' || resolve(match[3]) !== 'resourceKey') throw new Error('Unsupported Firestore query')
+    const agentSub = values[match[2]]?.S
+    const prefix = values[match[4]]?.S
+    if (typeof agentSub !== 'string' || typeof prefix !== 'string') throw new Error('Invalid query values')
+    const pageSize = input.Limit === undefined ? 100 : input.Limit
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000) throw new Error('Invalid query limit')
+    const collection = this.firestore.collection('walletItems')
+    let query = collection.where('table', '==', input.TableName)
+      .where('item.agentSub.S', '==', agentSub)
+      .where('item.resourceKey.S', '>=', prefix)
+      .where('item.resourceKey.S', '<', `${prefix}\uf8ff`)
+      .orderBy('item.resourceKey.S')
+    let cursor = input.ExclusiveStartKey?.resourceKey?.S
+    if (input.ExclusiveStartKey && input.ExclusiveStartKey.agentSub?.S !== agentSub) throw new Error('Invalid query cursor')
+    if (cursor !== undefined) query = query.startAfter(cursor)
+    const snapshot = await query.limit(pageSize + 1).get()
+    const docs = snapshot.docs || []
+    const visible = docs.slice(0, pageSize)
+    const Items = visible.map(doc => structuredClone(doc.data().item))
+    let LastEvaluatedKey
+    if (docs.length > pageSize && visible.length) {
+      const last = visible[visible.length - 1]
+      LastEvaluatedKey = { agentSub: { S: agentSub }, resourceKey: structuredClone(last.data().item.resourceKey) }
+    }
+    return { Items, ...(LastEvaluatedKey ? { LastEvaluatedKey } : {}) }
   }
 
   _updateItem(current, input) {
@@ -152,12 +204,14 @@ class FirestoreDynamoClient {
   async send(command) {
     const input = command?.input
     const kind = command?.constructor?.name
-    if (this.readOnly && ['PutItemCommand', 'UpdateItemCommand', 'TransactWriteItemsCommand'].includes(kind)) {
+    if (this.readOnly && ['PutItemCommand', 'UpdateItemCommand', 'DeleteItemCommand', 'TransactWriteItemsCommand'].includes(kind)) {
       throw Object.assign(new Error('wallet_api_shadow_read_only'), { name: 'ShadowReadOnlyError' })
     }
     switch (kind) {
       case 'PutItemCommand': return this._put(input)
       case 'GetItemCommand': return this._get(input)
+      case 'DeleteItemCommand': return this._delete(input)
+      case 'QueryCommand': return this._query(input)
       case 'UpdateItemCommand': return this._update(input)
       case 'TransactWriteItemsCommand': return this._transact(input)
       default: throw new Error('Unsupported Dynamo command in Firestore shadow')
@@ -165,4 +219,4 @@ class FirestoreDynamoClient {
   }
 }
 
-module.exports = { FirestoreDynamoClient, PutItemCommand, GetItemCommand, UpdateItemCommand, TransactWriteItemsCommand }
+module.exports = { FirestoreDynamoClient, PutItemCommand, GetItemCommand, UpdateItemCommand, DeleteItemCommand, QueryCommand, TransactWriteItemsCommand }
