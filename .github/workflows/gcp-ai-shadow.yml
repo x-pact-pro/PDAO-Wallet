@@ -40,7 +40,7 @@ jobs:
       - name: Authenticate to Google Cloud with GitHub OIDC
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
-          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-main
+          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-ai
           service_account: pdao-wallet-github-deployer@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
 
       - name: Set up gcloud
