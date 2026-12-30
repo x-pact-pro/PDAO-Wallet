@@ -9,7 +9,10 @@ const { FirestoreDynamoClient } = require('./wallet/firestore-dynamodb.cjs');
 const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
 const databaseId = process.env.PDAO_WALLET_FIRESTORE_DATABASE || 'pdao-wallet-shadow';
 if (process.env.PDAO_STORAGE_BACKEND !== 'firestore' || !projectId) throw new Error('Wallet shadow storage is not configured');
-const storage = new FirestoreDynamoClient({ firestore: new Firestore({ projectId, databaseId }) });
+const storage = new FirestoreDynamoClient({
+  firestore: new Firestore({ projectId, databaseId }),
+  readOnly: process.env.PDAO_API_SHADOW_READ_ONLY === 'true',
+});
 const issuers = [...new Set([process.env.AUTH_ISSUER || '', ...(process.env.AUTH_ISSUER_ALIASES || '').split(',')]
   .map(value => value.trim().replace(/\/+$/, '')).filter(Boolean))];
 const audience = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api';
@@ -61,18 +64,14 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function shadowWriteBlocked(pathname, method, body) {
-  if (process.env.PDAO_API_SHADOW_READ_ONLY !== 'true' || method !== 'POST') return false;
-  if (pathname === '/v1/vaults' || pathname === '/v1/cards/early-access' || pathname === '/v1/early-access' ||
-      pathname.startsWith('/v1/exchange/coinbase/')) return true;
-  if (pathname === '/v1/trade/solana-rpc' || pathname === '/v1/trade/solana-rpc/public') {
-    try { return JSON.parse(body).method === 'sendTransaction'; } catch { return true; }
-  }
-  if (pathname === '/v1/trade/evm-rpc') {
-    try { return ['eth_sendRawTransaction', 'eth_sendTransaction', 'wallet_sendCalls'].includes(JSON.parse(body).method); }
-    catch { return true; }
-  }
-  return false;
+const SHADOW_QUERY_POSTS = new Set([
+  '/v1/market/assets', '/v1/market/prices', '/v1/market/top-prices', '/v1/market/transfers',
+  '/v1/trade/lifi/quote', '/v1/trade/lifi/status',
+]);
+function shadowWriteBlocked(_pathname, method) {
+  if (process.env.PDAO_API_SHADOW_READ_ONLY !== 'true') return false;
+  if (method === 'GET') return false;
+  return !(method === 'POST' && SHADOW_QUERY_POSTS.has(_pathname));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -87,7 +86,7 @@ const server = http.createServer(async (req, res) => {
   let body = '';
   try { body = await readBody(req); }
   catch (error) { return sendJson(res, error.statusCode || 400, { error: error.statusCode === 413 ? 'Request body too large' : 'Invalid request body' }); }
-  if (shadowWriteBlocked(pathname, method, body)) return sendJson(res, 409, { error: 'wallet_api_shadow_read_only' });
+  if (shadowWriteBlocked(pathname, method)) return sendJson(res, 409, { error: 'wallet_api_shadow_read_only' });
   const claims = await verifyClaims(req.headers.authorization);
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([, value]) => typeof value === 'string'));
   const event = {
@@ -123,3 +122,4 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
+
