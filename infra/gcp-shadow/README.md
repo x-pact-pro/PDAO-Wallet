@@ -68,6 +68,13 @@ and its Firestore mirror both had zero items at the time of verification.
   [`source-snapshots/`](source-snapshots/README.md). Those builds were started
   from storage archives without a Git revision; the recovered copies now make
   those shadow builds reviewable and reproducible from this repository.
+- Source commit `893bc9e` was rebuilt in Cloud Build: Wallet adapter tests and
+  Gemini provider tests passed, and both container builds succeeded. The
+  resulting images are deployed to tagged, **0% traffic** revisions for direct
+  health checks: Wallet `pdao-wallet-api-shadow-00009-tuk`, AI
+  `pdao-wallet-ai-shadow-00008-pib`. Both `/health` checks returned `200` with
+  IAM-authenticated requests. These revisions do not receive Gateway traffic;
+  Wallet revision `00006-cbf` and AI revision `00006-hez` remain at 100%.
 
 ## Replication evidence
 

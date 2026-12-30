@@ -19,3 +19,19 @@ the AWS production Lambda package or as a production cutover.
 
 The active Agent shadow has a separate, directly tracked Git source and build
 record documented in the parent README.
+
+## Rebuild from the recovered Git source
+
+The snapshots were committed as `893bc9e` on
+`codex/gcp-agent-shadow-20261230`, then rebuilt from their restored source
+directories. Cloud Build ran install, unit-test, and container-build steps
+successfully:
+
+| Shadow | Cloud Build | Image tag and digest | Tagged Cloud Run revision | Traffic |
+| --- | --- | --- | --- | --- |
+| Wallet API | `e86f6641-1e7b-492a-bd66-2a5af6ca910f` (`SUCCESS`) | `wallet-api:893bc9e-source-recovery`, `sha256:c234b60e0434745768fa1bda430e6a9f53a4b822fe3e6f934c48ef0a888574e4` | `pdao-wallet-api-shadow-00009-tuk` | 0% |
+| Gemini AI | `844457a7-1ffb-452c-a5d7-a9623b999a7d` (`SUCCESS`) | `ai:893bc9e-source-recovery`, `sha256:c5c6df0c2801eaf1ff1d96216a3f173875aa8753c1e36a9d032eb38fe7525cdd` | `pdao-wallet-ai-shadow-00008-pib` | 0% |
+
+Each tagged revision's authenticated `/health` request returned HTTP `200`.
+The prior service revisions remain at 100% traffic; these builds are not a
+production Wallet cutover.
