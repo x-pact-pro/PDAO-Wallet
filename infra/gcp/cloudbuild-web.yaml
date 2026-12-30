@@ -1,4 +1,4 @@
-serviceAccount: projects/795688438784/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+serviceAccount: projects/project-52027130-6ebb-40a9-b1a/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
 timeout: 1800s
 options:
   logging: CLOUD_LOGGING_ONLY
