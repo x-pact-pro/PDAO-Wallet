@@ -48,10 +48,12 @@ only the configured Wallet origins.
 
 The unauthenticated probes on 2026-12-30 returned `200` for `/health`, `401`
 for the existing Wallet and AI protected routes and each Agent route, `204`
-for an allowed Agent CORS preflight, and `404` for `/v1/ai/ask`. A valid
-Descope JWT was not available, so authorized identity/config reads and
-scope-denial responses have not been verified end to end. The AWS Agent table
-and its Firestore mirror both had zero items at the time of verification.
+for an allowed Agent CORS preflight, and `404` for `/v1/ai/ask`. Invalid Wallet
+and Agent bearer tokens returned `401`; a disallowed Agent origin returned
+`403`. A valid Descope JWT was not available, so authorized identity/config
+reads and scope-denial responses have not been verified end to end. The AWS
+Agent table and its Firestore mirror both had zero items at the time of
+verification.
 
 ## Build and source evidence
 
