@@ -1,0 +1,12 @@
+steps:
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "infra/gcp/wallet", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp/wallet/firestore-dynamodb.test.cjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp/Dockerfile.wallet", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

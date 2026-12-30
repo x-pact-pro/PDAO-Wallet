@@ -24,6 +24,9 @@ contract was switched.
 - Runtime identity: `pdao-wallet-agent-ro@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com`.
   It has `roles/datastore.viewer` conditioned on the Firestore database resource
   `projects/project-52027130-6ebb-40a9-b1a/databases/pdao-wallet-shadow`.
+- Wallet, AI, and DynamoDB mirror runtime identities have `roles/datastore.user`
+  conditioned on that same database. The previous project-wide binding was removed.
+- Firestore delete protection is enabled. Point-in-time recovery remains disabled.
 - The Firestore composite index for the Agent table query is `READY`.
 
 ## Gateway routes
@@ -60,6 +63,23 @@ and its Firestore mirror both had zero items at the time of verification.
 - Image digest: `sha256:19c79614d88e60cc64a66482cd7aa84b28b041f982d8e63f741e4ffd64f65bdd`
 - Agent handler tests: 6 passed, 0 failed. The same test command is in the
   Cloud Build configuration.
+- Exact source archives for the deployed Wallet API and Gemini AI shadows were
+  recovered from their successful Cloud Build inputs and preserved under
+  [`source-snapshots/`](source-snapshots/README.md). Those builds were started
+  from storage archives without a Git revision; the recovered copies now make
+  those shadow builds reviewable and reproducible from this repository.
+
+## Replication evidence
+
+The AWS DynamoDB stream mappings for the four Wallet data tables were enabled
+at inspection time, and the compliance-evidence S3 bucket had an active
+`ObjectCreated` trigger to the GCS mirror Lambda. A read-only comparison on
+2026-12-30 scanned each DynamoDB table and compared canonical item hashes with
+the Firestore mirror: Wallet records `2/2`, AI quota records `2/2`, public
+trade-limit records `0/0`, and Agent bot-config records `0/0` matched. The
+mirror's read-only Firestore probe returned `status: ok` and one collection.
+The source S3 bucket has versioning enabled. The GCS object set was not counted,
+so object-by-object evidence parity remains unverified.
 
 ## Limits and remaining gates
 
@@ -70,6 +90,9 @@ and its Firestore mirror both had zero items at the time of verification.
 - `/v1/ai/ask` remains unpublished because the Gemini wrapper has no verified
   client-IP trust boundary. Do not trust a caller-supplied
   `X-Forwarded-For` value.
+- Wallet and AI shadows remain read-only. State-changing Wallet operations and
+  Agent bot policy/file writes have not been migrated or authenticated end to
+  end. The GCP shadow cannot replace the AWS production API yet.
 - Wallet write parity, authenticated provider flows, stream freshness and
   recovery, app-client compatibility, monitoring/cost controls, and a full
   rollback exercise remain before production cutover.
