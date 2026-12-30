@@ -150,11 +150,11 @@ async function providerRead(url, request, keys) {
   // Preserve u64 JSON number tokens and bank evidence, including result.value.err, byte for byte.
   return raw
 }
-async function jupiterTradeRpc(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false }) {
+async function jupiterTradeRpc(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false, db }) {
   const request = parseRequest(event)
   if (!request) return reply(400, { error: 'trade_rpc_invalid_request' })
   if (allowAnonymous) {
-    const limit = await consumePublicTradeRateLimit(event)
+    const limit = await consumePublicTradeRateLimit(event, Date.now(), db)
     if (limit.state === 'limited') return reply(429, { error: 'trade_rpc_rate_limited' })
     if (limit.state !== 'allowed') return reply(503, { error: 'trade_rpc_public_route_unavailable' })
   } else {

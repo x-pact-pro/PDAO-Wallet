@@ -1,0 +1,23 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "walletItems",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "table",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "item.agentSub.S",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "item.resourceKey.S",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

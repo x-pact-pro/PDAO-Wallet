@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { consumePublicTradeRateLimit } = require('./publicTradeRateLimit.cjs')
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
 const { isPdaoChristmasSwapOfferActive, PDAO_JUPITER_STANDARD_FEE_BPS } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
@@ -69,7 +70,7 @@ function validRequest(body, now = Date.now()) {
   return false
 }
 async function jupiterCredentials(arn) {
-  if (!SECRET.test(arn)) throw Error()
+  if (process.env.PDAO_SECRET_BACKEND === 'google' ? !validSecretReference(arn) : !SECRET.test(arn)) throw Error()
   if (cachedJupiter?.arn === arn && cachedJupiter.until > Date.now()) return cachedJupiter.key
   if (loadingJupiter?.arn === arn) return loadingJupiter.promise
   const promise = loadKey(arn)
@@ -77,10 +78,7 @@ async function jupiterCredentials(arn) {
   try { return await promise } finally { if (loadingJupiter?.promise === promise) loadingJupiter = undefined }
 }
 async function loadKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secrets ??= new SecretsManagerClient({})
-  const secret = await secrets.send(new GetSecretValueCommand({ SecretId: arn }), { abortSignal: AbortSignal.timeout(3000) })
-  const value = JSON.parse(secret.SecretString)
+  const value = JSON.parse(await getSecretString(arn, { timeoutMs: 3000 }))
   if (!fields(value, ['JUP_API']) || typeof value.JUP_API !== 'string' || !JUPITER_KEY.test(value.JUP_API)) throw Error()
   cachedJupiter = { arn, key: value.JUP_API, until: Date.now() + 60_000 }
   return value.JUP_API
@@ -160,7 +158,7 @@ async function lookupTokenMetadata(mints) {
   }
   if (!pending.length) return result
 
-  const key = await jupiterCredentials(process.env.JUPITER_API_SECRET_ARN)
+  const key = await jupiterCredentials((process.env.PDAO_SECRET_BACKEND === 'google' ? process.env.JUPITER_API_SECRET_ID : process.env.JUPITER_API_SECRET_ARN))
   const url = `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(pending.join(','))}`
   let upstream
   try {
@@ -194,7 +192,7 @@ async function lookupTokenMetadata(mints) {
   }
   return result
 }
-async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false }) {
+async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false, db }) {
   const body = loadBody(event)
   const feePolicyCapturedAt = Date.now()
   const buildParams = body?.action === 'build' && typeof body.query === 'string' ? new URLSearchParams(body.query) : null
@@ -205,7 +203,7 @@ async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnon
   }
   if (!validRequest(body, feePolicyCapturedAt)) return reply(400, { error: 'jupiter_invalid_request' })
   if (allowAnonymous) {
-    const limit = await consumePublicTradeRateLimit(event)
+    const limit = await consumePublicTradeRateLimit(event, Date.now(), db)
     if (limit.state === 'limited') return reply(429, { error: 'jupiter_rate_limited' })
     if (limit.state !== 'allowed') return reply(503, { error: 'jupiter_public_route_unavailable' })
   } else {
@@ -230,14 +228,14 @@ async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnon
   let url
   let headers
   if (tokenAction) {
-    try { key = await jupiterCredentials(process.env.JUPITER_API_SECRET_ARN) }
+    try { key = await jupiterCredentials((process.env.PDAO_SECRET_BACKEND === 'google' ? process.env.JUPITER_API_SECRET_ID : process.env.JUPITER_API_SECRET_ARN)) }
     catch { return reply(503, { error: 'token_metadata_unavailable' }) }
     url = tokenSearch
       ? `https://api.jup.ag/tokens/v2/search?query=${encodeURIComponent(body.query)}`
       : 'https://api.jup.ag/tokens/v2/recent'
     headers = { accept: 'application/json', 'x-api-key': key }
   } else {
-    try { key = await jupiterCredentials(process.env.JUPITER_API_SECRET_ARN) }
+    try { key = await jupiterCredentials((process.env.PDAO_SECRET_BACKEND === 'google' ? process.env.JUPITER_API_SECRET_ID : process.env.JUPITER_API_SECRET_ARN)) }
     catch { return reply(503, { error: 'jupiter_swap_unavailable' }) }
     const path = body.action === 'build' ? 'build' : 'order'
     url = `https://api.jup.ag/swap/v2/${path}?${body.query}`
