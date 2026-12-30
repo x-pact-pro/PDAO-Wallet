@@ -4,20 +4,32 @@
  * Deploy through the configured API Gateway routes, not a public Function URL.
  * The model never signs, broadcasts or authorizes blockchain transactions.
  */
-const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
-const { DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb');
+const PDAO_AI_PROVIDER = process.env.PDAO_AI_PROVIDER || 'bedrock';
+if (!['bedrock', 'gemini'].includes(PDAO_AI_PROVIDER)) throw new Error('Unsupported PDAO AI provider');
+const USE_GEMINI = PDAO_AI_PROVIDER === 'gemini';
+let BedrockRuntimeClient;
+let ConverseCommand;
+let DynamoDBClient;
+let TransactWriteItemsCommand;
+if (!USE_GEMINI) {
+  ({ BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime'));
+  ({ DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb'));
+}
 const { createHash } = require('node:crypto');
 
-const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1' });
-const correctionClient = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1', maxAttempts: 1 });
-const quotaDb = new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
-const MODEL = process.env.PDAO_AI_MODEL_ID || 'qwen.qwen3-32b-v1:0';
+const client = USE_GEMINI ? null : new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1' });
+const correctionClient = USE_GEMINI ? null : new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1', maxAttempts: 1 });
+const quotaDb = USE_GEMINI ? null : new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
+const GEMINI_API_KEY = process.env.PDAO_AI_GEMINI_API_KEY || '';
+const QUOTA_BACKEND = process.env.PDAO_AI_QUOTA_BACKEND || 'dynamodb';
+const MODEL = process.env.PDAO_AI_MODEL_ID || (USE_GEMINI ? 'gemini-3.1-flash-lite' : 'qwen.qwen3-32b-v1:0');
 const ASK_MODEL = process.env.PDAO_ASK_MODEL_ID || MODEL;
 const TRADER_MODEL = process.env.PDAO_TRADER_MODEL_ID || MODEL;
 const GUARDRAIL = process.env.PDAO_AI_GUARDRAIL_ID;
 const GUARDRAIL_VERSION = process.env.PDAO_AI_GUARDRAIL_VERSION;
 const MAX_INPUT = 4000;
 const QUOTA_TABLE = process.env.PDAO_AI_QUOTA_TABLE;
+const QUOTA_DATABASE = process.env.PDAO_AI_QUOTA_DATABASE || '(default)';
 const AUTH_ISSUER = (process.env.AUTH_ISSUER || '').replace(/\/+$/, '');
 const AUTH_ISSUER_ALIASES = String(process.env.AUTH_ISSUER_ALIASES || '')
   .split(',').map(issuer => issuer.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -27,6 +39,10 @@ const QUOTA_LIMITS = { userMinute: 6, userDay: 60, allMinute: 100, allDay: 4000 
 const ALLOWED = new Set(['market_summary', 'token_risk_explanation', 'portfolio_explanation', 'trade_plan_review', 'bot_policy_review']);
 const REVIEW_CONTEXTS = new Set(['ask', 'bot_policy_review', 'trade_quote_review']);
 const ASK_PATH = '/v1/ai/ask';
+function safetyPolicyAvailable() {
+  return USE_GEMINI ? GEMINI_API_KEY.length >= 20 :
+    Boolean(GUARDRAIL && /^[0-9]+$/.test(GUARDRAIL_VERSION || ''));
+}
 const ASK_ALLOWED_ORIGINS = new Set([
   'https://wallet.privatedao.org',
   'https://pdaowallet.com',
@@ -144,7 +160,14 @@ function plainlyNonArabic(text) {
 }
 
 async function generateReply(input, arabicSpr, runtime) {
-  const first = await client.send(new ConverseCommand(input));
+  const invoke = async (request, timeoutMs) => {
+    if (USE_GEMINI) {
+      const { generateGeminiReply } = await import('../../infra/gcp/gemini.mjs');
+      return generateGeminiReply(request, { apiKey: GEMINI_API_KEY, timeoutMs });
+    }
+    return client.send(new ConverseCommand(request));
+  };
+  const first = await invoke(input, runtime?.getRemainingTimeInMillis?.() ?? 9_000);
   const answer = responseText(first);
   const firstTokens = first.usage?.totalTokens ?? null;
   if (!arabicSpr || !answer || !plainlyNonArabic(answer)) return { answer, tokens: firstTokens };
@@ -161,8 +184,10 @@ async function generateReply(input, arabicSpr, runtime) {
     }],
   }] };
   try {
-    const second = await correctionClient.send(new ConverseCommand(correction),
-      { abortSignal: AbortSignal.timeout(Math.min(8_000, remaining - 1_000)) });
+    const second = USE_GEMINI
+      ? await invoke(correction, Math.min(8_000, remaining - 1_000))
+      : await correctionClient.send(new ConverseCommand(correction),
+        { abortSignal: AbortSignal.timeout(Math.min(8_000, remaining - 1_000)) });
     const corrected = responseText(second);
     const secondTokens = second.usage?.totalTokens;
     const tokens = Number.isSafeInteger(firstTokens) && Number.isSafeInteger(secondTokens)
@@ -462,10 +487,37 @@ function researchContent(sources) {
 }
 
 
-// A DynamoDB transaction atomically enforces all limits across concurrent Lambda instances.
-// Keys are irreversible hashes and UTC time buckets; no usernames, email, or prompts are stored.
+// Atomic per-user and global UTC bucket quotas. GCP shadow uses Firestore; AWS keeps its existing DynamoDB transaction.
+let quotaFirestore;
+let quotaFirestoreTimestamp;
+async function reserveFirestoreQuota(counters) {
+  if (!quotaFirestore) {
+    const { Firestore, Timestamp } = await import('@google-cloud/firestore');
+    quotaFirestore = new Firestore({
+      projectId: process.env.GOOGLE_CLOUD_PROJECT,
+      databaseId: QUOTA_DATABASE,
+    });
+    quotaFirestoreTimestamp = Timestamp;
+  }
+  const refs = counters.map(([pk]) => quotaFirestore.collection('pdaoAiQuota').doc(String(pk)));
+  await quotaFirestore.runTransaction(async transaction => {
+    const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+    for (let index = 0; index < snapshots.length; index++) {
+      const current = snapshots[index].exists ? Number(snapshots[index].get('requests') || 0) : 0;
+      if (current >= counters[index][1]) {
+        throw Object.assign(new Error('AI quota exceeded'), { name: 'TransactionCanceledException' });
+      }
+    }
+    for (let index = 0; index < refs.length; index++) {
+      const current = snapshots[index].exists ? Number(snapshots[index].get('requests') || 0) : 0;
+      transaction.set(refs[index], {
+        requests: current + 1,
+        expiresAt: quotaFirestoreTimestamp.fromMillis(counters[index][2] * 1000),
+      }, { merge: true });
+    }
+  });
+}
 async function reserveAIQuota(sub, limits = QUOTA_LIMITS) {
-  if (!QUOTA_TABLE) throw new Error('AI quota table not configured');
   const nowSeconds = Math.floor(Date.now() / 1000);
   const minuteBucket = Math.floor(nowSeconds / 60);
   const dayBucket = Math.floor(nowSeconds / 86400);
@@ -476,6 +528,9 @@ async function reserveAIQuota(sub, limits = QUOTA_LIMITS) {
     ['G#' + (limits === ASK_QUOTA_LIMITS ? 'ASK' : 'AUTH') + '#M#' + minuteBucket, limits.allMinute, nowSeconds + 3600],
     ['G#' + (limits === ASK_QUOTA_LIMITS ? 'ASK' : 'AUTH') + '#D#' + dayBucket, limits.allDay, nowSeconds + 259200],
   ];
+  if (QUOTA_BACKEND === 'firestore') return reserveFirestoreQuota(counters);
+  if (QUOTA_BACKEND !== 'dynamodb') throw new Error('AI quota backend is not configured');
+  if (!QUOTA_TABLE) throw new Error('AI quota table not configured');
   await quotaDb.send(new TransactWriteItemsCommand({
     TransactItems: counters.map(([pk, max, expiresAt]) => ({ Update: {
       TableName: QUOTA_TABLE,
@@ -505,7 +560,7 @@ function verifiedSubject(claims) {
 // Public, quota-limited consumer assistant. The HTTP API supplies the source IP,
 // never an X-Forwarded-For or another caller-controlled header.
 async function askPdao(event, runtime) {
-  if (!GUARDRAIL || !/^[0-9]+$/.test(GUARDRAIL_VERSION || '')) {
+  if (!safetyPolicyAvailable()) {
     return reply(503, { error: 'Ask PDAO safety policy unavailable' });
   }
   const sourceIp = event?.requestContext?.http?.sourceIp;
@@ -632,7 +687,7 @@ exports.handler = async function handler(event, runtime) {
   const claims = event?.requestContext?.authorizer?.jwt?.claims;
   const sub = verifiedSubject(claims);
   if (!sub) return reply(401, { error: 'Authenticated wallet account required' });
-  if (!GUARDRAIL || !/^[0-9]+$/.test(GUARDRAIL_VERSION || '')) return reply(503, { error: 'AI safety policy is unavailable' });
+  if (!safetyPolicyAvailable()) return reply(503, { error: 'AI safety policy is unavailable' });
   const raw = typeof event?.body === 'string' ? event.body : '';
   if (!raw || raw.length > 9000) return reply(413, { error: 'Invalid or oversized request body' });
   let body;
