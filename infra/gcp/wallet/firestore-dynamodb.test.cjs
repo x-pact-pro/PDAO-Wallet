@@ -3,13 +3,21 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
-  FirestoreDynamoClient, PutItemCommand, GetItemCommand, UpdateItemCommand, TransactWriteItemsCommand,
+  FirestoreDynamoClient, PutItemCommand, GetItemCommand, UpdateItemCommand, DeleteItemCommand, QueryCommand, TransactWriteItemsCommand,
 } = require('./firestore-dynamodb.cjs')
 
 class FakeFirestore {
   constructor() { this.rows = new Map() }
   collection(name) {
-    return { doc: id => ({ key: `${name}/${id}`, get: async () => this.snapshot(`${name}/${id}`) }) }
+    return {
+      doc: id => ({
+        key: `${name}/${id}`,
+        get: async () => this.snapshot(`${name}/${id}`),
+        set: async value => this.rows.set(`${name}/${id}`, structuredClone(value)),
+        delete: async () => this.rows.delete(`${name}/${id}`),
+      }),
+      where: (field, operator, value) => new FakeQuery(this, name).where(field, operator, value),
+    }
   }
   snapshot(key) {
     const value = this.rows.get(key)
@@ -28,6 +36,34 @@ class FakeFirestore {
     const result = await work(tx)
     for (const [key, value] of writes) this.rows.set(key, value)
     return result
+  }
+}
+
+class FakeQuery {
+  constructor(db, collection, filters = [], cursor, pageSize = Infinity, sortField) {
+    Object.assign(this, { db, collection, filters, cursor, pageSize, sortField })
+  }
+  where(field, operator, value) {
+    return new FakeQuery(this.db, this.collection, [...this.filters, [field, operator, value]], this.cursor, this.pageSize, this.sortField)
+  }
+  orderBy(field) { return new FakeQuery(this.db, this.collection, this.filters, this.cursor, this.pageSize, field) }
+  startAfter(value) { return new FakeQuery(this.db, this.collection, this.filters, value, this.pageSize, this.sortField) }
+  limit(value) { return new FakeQuery(this.db, this.collection, this.filters, this.cursor, value, this.sortField) }
+  async get() {
+    const read = (obj, field) => field.split('.').reduce((node, key) => node?.[key], obj)
+    let docs = [...this.db.rows.entries()]
+      .filter(([key]) => key.startsWith(`${this.collection}/`))
+      .map(([key, value]) => ({ key, data: () => structuredClone(value) }))
+      .filter(doc => this.filters.every(([field, operator, expected]) => {
+        const actual = read(doc.data(), field)
+        if (operator === '==') return actual === expected
+        if (operator === '>=') return actual >= expected
+        if (operator === '<') return actual < expected
+        return false
+      }))
+    if (this.sortField) docs.sort((a, b) => read(a.data(), this.sortField).localeCompare(read(b.data(), this.sortField)))
+    if (this.cursor !== undefined && this.sortField) docs = docs.filter(doc => read(doc.data(), this.sortField) > this.cursor)
+    return { docs: docs.slice(0, this.pageSize) }
   }
 }
 
@@ -85,5 +121,33 @@ test('read-only shadow rejects adapter writes even through a read route', async 
   const db = new FirestoreDynamoClient({ firestore: new FakeFirestore(), readOnly: true })
   await assert.rejects(db.send(new PutItemCommand({ TableName: 'wallet', Item: item('blocked') })), error => error.name === 'ShadowReadOnlyError')
   await assert.rejects(db.send(new UpdateItemCommand({ TableName: 'wallet', Key: item('blocked') })), error => error.name === 'ShadowReadOnlyError')
+  await assert.rejects(db.send(new DeleteItemCommand({ TableName: 'wallet', Key: item('blocked') })), error => error.name === 'ShadowReadOnlyError')
   await assert.rejects(db.send(new TransactWriteItemsCommand({ TransactItems: [] })), error => error.name === 'ShadowReadOnlyError')
+})
+
+test('agent config uses composite keys, prefix queries and delete semantics', async () => {
+  const db = new FirestoreDynamoClient({ firestore: new FakeFirestore() })
+  const row = (agentSub, resourceKey, value) => ({
+    agentSub: { S: agentSub }, resourceKey: { S: resourceKey }, value: { S: value },
+  })
+  const write = async record => db.send(new PutItemCommand({ TableName: 'pdao-wallet-agent-bot-config', Item: record }))
+  await write(row('agent-a', 'wallet#b', 'two'))
+  await write(row('agent-a', 'wallet#a', 'one'))
+  await write(row('agent-a', 'other#x', 'skip'))
+  await write(row('agent-b', 'wallet#c', 'skip'))
+  const query = new QueryCommand({
+    TableName: 'pdao-wallet-agent-bot-config',
+    KeyConditionExpression: '#agent = :agent AND begins_with(#resource, :prefix)',
+    ExpressionAttributeNames: { '#agent': 'agentSub', '#resource': 'resourceKey' },
+    ExpressionAttributeValues: { ':agent': { S: 'agent-a' }, ':prefix': { S: 'wallet#' } },
+    Limit: 1,
+  })
+  const first = await db.send(query)
+  assert.deepEqual(first.Items, [row('agent-a', 'wallet#a', 'one')])
+  assert.deepEqual(first.LastEvaluatedKey, { agentSub: { S: 'agent-a' }, resourceKey: { S: 'wallet#a' } })
+  const second = await db.send(new QueryCommand({ ...query.input, ExclusiveStartKey: first.LastEvaluatedKey }))
+  assert.deepEqual(second.Items, [row('agent-a', 'wallet#b', 'two')])
+  assert.equal(second.LastEvaluatedKey, undefined)
+  assert.deepEqual((await db.send(new GetItemCommand({ TableName: 'pdao-wallet-agent-bot-config', Key: { agentSub: { S: 'agent-a' }, resourceKey: { S: 'wallet#a' } } }))).Item, row('agent-a', 'wallet#a', 'one'))
+  assert.deepEqual((await db.send(new DeleteItemCommand({ TableName: 'pdao-wallet-agent-bot-config', Key: { agentSub: { S: 'agent-a' }, resourceKey: { S: 'wallet#a' } } }))).Attributes, row('agent-a', 'wallet#a', 'one'))
 })
