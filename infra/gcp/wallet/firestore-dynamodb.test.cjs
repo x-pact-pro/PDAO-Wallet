@@ -61,6 +61,7 @@ test('Firestore shadow enforces atomic public-rate and SPR quota limits', async 
     ExpressionAttributeValues: { ':ttl': { N: '2000000000' }, ':weight': { N: '2' }, ':remaining': { N: '2' } },
   })
   await db.send(quota)
+  await db.send(quota)
   await assert.rejects(db.send(quota), error => error.name === 'ConditionalCheckFailedException')
 })
 
