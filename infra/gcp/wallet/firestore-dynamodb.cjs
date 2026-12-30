@@ -36,12 +36,14 @@ class FirestoreDynamoClient {
     const agentSub = key?.agentSub?.S
     const resourceKey = key?.resourceKey?.S
     let identity
-    if (typeof pk === 'string' && pk.length > 0 && pk.length <= 1024) identity = pk
-    else if (table === 'pdao-wallet-agent-bot-config' &&
+    if (table === 'pdao-wallet-agent-bot-config' &&
       typeof agentSub === 'string' && agentSub.length > 0 && agentSub.length <= 1024 &&
       typeof resourceKey === 'string' && resourceKey.length > 0 && resourceKey.length <= 1024) {
+      if (key.pk !== undefined) throw new Error('Invalid key')
       identity = `${agentSub}\0${resourceKey}`
-    } else throw new Error('Invalid key')
+    } else if (table !== 'pdao-wallet-agent-bot-config' &&
+      typeof pk === 'string' && pk.length > 0 && pk.length <= 1024) identity = pk
+    else throw new Error('Invalid key')
     const id = createHash('sha256').update(table).update('\0').update(identity).digest('hex')
     return this.firestore.collection('walletItems').doc(id)
   }
@@ -120,7 +122,8 @@ class FirestoreDynamoClient {
       .where('item.resourceKey.S', '<', `${prefix}\uf8ff`)
       .orderBy('item.resourceKey.S')
     let cursor = input.ExclusiveStartKey?.resourceKey?.S
-    if (input.ExclusiveStartKey && input.ExclusiveStartKey.agentSub?.S !== agentSub) throw new Error('Invalid query cursor')
+    if (input.ExclusiveStartKey && (input.ExclusiveStartKey.agentSub?.S !== agentSub ||
+      typeof cursor !== 'string' || !cursor.startsWith(prefix))) throw new Error('Invalid query cursor')
     if (cursor !== undefined) query = query.startAfter(cursor)
     const snapshot = await query.limit(pageSize + 1).get()
     const docs = snapshot.docs || []
