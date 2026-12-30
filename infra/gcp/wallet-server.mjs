@@ -18,13 +18,34 @@ const issuers = [...new Set([process.env.AUTH_ISSUER || '', ...(process.env.AUTH
 const audience = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api';
 const keySets = new Map();
 const MAX_BODY_BYTES = 200_000;
+const CORS_ORIGINS = new Set([
+  'https://wallet.privatedao.org',
+  'https://localhost',
+  'https://pdaowallet.com',
+  'https://www.pdaowallet.com',
+]);
+const CORS_METHODS = new Set(['GET', 'POST']);
+const CORS_HEADERS = new Set(['authorization', 'content-type']);
 
-function sendJson(res, status, body) {
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !CORS_ORIGINS.has(origin)) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-headers': 'authorization,content-type',
+    'access-control-max-age': '300',
+    vary: 'Origin',
+  };
+}
+
+function sendJson(res, status, body, req) {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
+    ...(req ? corsHeaders(req) : {}),
   });
   res.end(JSON.stringify(body));
 }
@@ -76,19 +97,35 @@ function shadowWriteBlocked(_pathname, method) {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url?.split('?')[0] === '/health')
-    return sendJson(res, 200, { status: 'ok', service: 'pdao-wallet-api-shadow' });
+    return sendJson(res, 200, { status: 'ok', service: 'pdao-wallet-api-shadow' }, req);
   let parsed;
   try { parsed = new URL(req.url || '/', 'http://localhost'); }
-  catch { return sendJson(res, 400, { error: 'Invalid request path' }); }
+  catch { return sendJson(res, 400, { error: 'Invalid request path' }, req); }
   const pathname = parsed.pathname;
   const method = String(req.method || '').toUpperCase();
-  if (!pathname.startsWith('/v1/')) return sendJson(res, 404, { error: 'Not found' });
+  if (method === 'OPTIONS') {
+    const requestedMethod = String(req.headers['access-control-request-method'] || '').toUpperCase();
+    const requestedHeaders = String(req.headers['access-control-request-headers'] || '')
+      .split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+    if (!CORS_ORIGINS.has(req.headers.origin) || !CORS_METHODS.has(requestedMethod) ||
+        requestedHeaders.some(header => !CORS_HEADERS.has(header)))
+      return sendJson(res, 403, { error: 'cors_preflight_rejected' }, req);
+    res.writeHead(204, { ...corsHeaders(req), 'cache-control': 'no-store' });
+    return res.end();
+  }
+  if (!pathname.startsWith('/v1/')) return sendJson(res, 404, { error: 'Not found' }, req);
   let body = '';
   try { body = await readBody(req); }
-  catch (error) { return sendJson(res, error.statusCode || 400, { error: error.statusCode === 413 ? 'Request body too large' : 'Invalid request body' }); }
-  if (shadowWriteBlocked(pathname, method)) return sendJson(res, 409, { error: 'wallet_api_shadow_read_only' });
-  const claims = await verifyClaims(req.headers.authorization);
+  catch (error) { return sendJson(res, error.statusCode || 400, { error: error.statusCode === 413 ? 'Request body too large' : 'Invalid request body' }, req); }
+  if (shadowWriteBlocked(pathname, method)) return sendJson(res, 409, { error: 'wallet_api_shadow_read_only' }, req);
+  // API Gateway moves the client Authorization header to this reserved header
+  // when it authenticates to Cloud Run with its backend service account.
+  const clientAuthorization = req.headers['x-forwarded-authorization'];
+  const claims = await verifyClaims(clientAuthorization);
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([, value]) => typeof value === 'string'));
+  delete headers.authorization;
+  delete headers['x-forwarded-authorization'];
+  if (typeof clientAuthorization === 'string') headers.authorization = clientAuthorization;
   const event = {
     rawPath: pathname,
     path: pathname,
@@ -110,6 +147,7 @@ const server = http.createServer(async (req, res) => {
       'cache-control': responseHeaders['cache-control'] || responseHeaders['Cache-Control'] || 'no-store',
       'x-content-type-options': responseHeaders['x-content-type-options'] || 'nosniff',
       'referrer-policy': responseHeaders['referrer-policy'] || 'no-referrer',
+      ...corsHeaders(req),
     };
     if (typeof responseHeaders.location === 'string') outputHeaders.location = responseHeaders.location;
     if (Array.isArray(result?.cookies)) outputHeaders['set-cookie'] = result.cookies;
