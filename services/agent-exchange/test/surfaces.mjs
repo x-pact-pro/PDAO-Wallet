@@ -4,6 +4,7 @@ import { Keypair } from "@solana/web3.js";
 import { handler, paymentStatusCode, publicRegistryAgent, resetForTests } from "../src/handler.mjs";
 import { SERVICES } from "../src/catalog.mjs";
 import { curatedTools } from "../src/exchange-metadata.mjs";
+import { MemoryStore } from "../src/storage.mjs";
 import { withSolanaRpcFixture } from "./solana-rpc-fixture.mjs";
 
 const request = (path, method = "GET", body, headers = {}) =>
@@ -560,6 +561,60 @@ test("batch checkout creates one exact quote and keeps child inputs private", as
     items: Array.from({ length: 11 }, () => ({ service_id: "forensics.trace", input: { network: "solana-mainnet-beta", wallet: "11111111111111111111111111111111", limit: 1 } })),
   });
   assert.equal(tooMany.statusCode, 400);
+});
+
+test("paid batch creation commits Job and Quote through one atomic storage call", async () => {
+  class AtomicProbeStore extends MemoryStore {
+    atomicCalls = 0;
+    committed = false;
+    async put(collection, key, value, condition = false) {
+      if (!this.committed && ["Jobs", "Quotes"].includes(collection))
+        throw new Error(`partial ${collection} write before atomic commit`);
+      return super.put(collection, key, value, condition);
+    }
+    async putJobAndQuote(job, quote) {
+      this.atomicCalls += 1;
+      const result = await super.putJobAndQuote(job, quote);
+      this.committed = true;
+      return result;
+    }
+  }
+
+  const storage = new AtomicProbeStore();
+  resetForTests({ storage });
+  const response = await withSolanaRpcFixture(() => request("/api/checkout/batch", "POST", {
+    items: [
+      { service_id: "forensics.trace", input: { network: "solana-mainnet-beta", wallet: "11111111111111111111111111111111", limit: 2 } },
+      { service_id: "agent.research.report", input: { network: "ethereum-mainnet", asset: "0x0000000000000000000000000000000000000001" } },
+    ],
+  }));
+  assert.equal(response.statusCode, 402, response.body);
+  assert.equal(storage.atomicCalls, 1);
+  const jobs = await storage.list("Jobs");
+  const quotes = await storage.list("Quotes");
+  assert.equal(jobs.length, 1);
+  assert.equal(quotes.length, 1);
+  assert.equal(jobs[0].quote_id, quotes[0].quote_id);
+  assert.equal(quotes[0].job_id, jobs[0].id);
+});
+
+test("paid batch quote preparation failure leaves no partial Job or Quote", async () => {
+  const storage = new MemoryStore();
+  resetForTests({ storage });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("upstream unavailable", { status: 503 });
+  try {
+    const response = await request("/api/checkout/batch", "POST", {
+      items: [
+        { service_id: "forensics.trace", input: { network: "solana-mainnet-beta", wallet: "11111111111111111111111111111111", limit: 2 } },
+      ],
+    });
+    assert.notEqual(response.statusCode, 402, response.body);
+    assert.equal((await storage.list("Jobs")).length, 0);
+    assert.equal((await storage.list("Quotes")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("transaction simulation rejects a transaction hash before payment", async () => {

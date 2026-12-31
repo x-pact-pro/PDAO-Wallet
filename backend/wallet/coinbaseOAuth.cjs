@@ -3,7 +3,7 @@ const {
   createHash, randomBytes, randomUUID, timingSafeEqual, createCipheriv, createDecipheriv,
 } = require('node:crypto')
 const ROOT = '/v1/exchange/coinbase'
-const ORIGIN = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
+const ORIGIN = process.env.PDAO_WALLET_API_ORIGIN || 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 const CALLBACK = ORIGIN + ROOT + '/callback'
 const AUTHORIZE = 'https://login.coinbase.com/oauth2/auth'
 const TOKEN = 'https://login.coinbase.com/oauth2/token'

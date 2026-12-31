@@ -1,0 +1,20 @@
+swagger: '2.0'
+info:
+  title: PDAO Gateway source-IP trust probe
+  version: 1.0.0
+schemes:
+  - https
+produces:
+  - application/json
+x-google-backend:
+  address: https://pdao-header-probe-zfmwgvwzmq-ue.a.run.app
+  jwt_audience: https://pdao-header-probe-zfmwgvwzmq-ue.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+paths:
+  /probe:
+    get:
+      operationId: sourceIpTrustProbe
+      security: []
+      responses:
+        '200':
+          description: IP-related headers observed by the private backend

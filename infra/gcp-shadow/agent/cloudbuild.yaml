@@ -1,0 +1,12 @@
+steps:
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "infra/gcp-shadow/agent", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp-shadow/agent/handler.test.cjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/agent/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -1,0 +1,78 @@
+name: PDAO Wallet GCP API shadow
+
+on:
+  workflow_run:
+    workflows: ["PDAO Wallet CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pdao-wallet-gcp-api-shadow
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PROJECT_ID: project-52027130-6ebb-40a9-b1a
+      REGION: us-east1
+      SERVICE: pdao-wallet-api-shadow
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUNTIME_SERVICE_ACCOUNT: pdao-wallet-api-shadow-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/wallet-api:${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check out the exact CI commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Authenticate to Google Cloud with GitHub OIDC
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-api
+          service_account: pdao-wallet-github-deployer@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Build Wallet API shadow from the exact CI commit
+        run: >-
+          gcloud builds submit "https://github.com/x-pact-pro/PDAO-Wallet.git"
+          --git-source-revision="${SOURCE_SHA}"
+          --project="${PROJECT_ID}"
+          --region="${REGION}"
+          --service-account=projects/project-52027130-6ebb-40a9-b1a/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+          --config=infra/gcp/cloudbuild-wallet.yaml
+          --substitutions="_IMAGE=${IMAGE}"
+
+      - name: Deploy the private Wallet API shadow
+        run: >-
+          gcloud run deploy "${SERVICE}"
+          --project="${PROJECT_ID}"
+          --region="${REGION}"
+          --image="${IMAGE}"
+          --service-account="${RUNTIME_SERVICE_ACCOUNT}"
+          --set-env-vars="AUTH_ISSUER=https://auth.pdaowallet.com/,AUTH_AUDIENCE=https://wallet.privatedao.org/api,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},PDAO_WALLET_FIRESTORE_DATABASE=pdao-wallet-shadow,PDAO_STORAGE_BACKEND=firestore,PDAO_SECRET_BACKEND=google,PDAO_API_SHADOW_READ_ONLY=true,TABLE_NAME=pdao-wallet-beta,JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME=pdao-wallet-beta-public-trade-limits,ALCHEMY_RPC_SECRET_ID=pdao-wallet-alchemy-rpc,JUPITER_API_SECRET_ID=pdao-wallet-jupiter-api,LIFI_API_SECRET_ID=pdao-wallet-lifi-api-key,HELIUS_SPR_SECRET_ID=pdao-wallet-helius-spr"
+          --min=0
+          --max=3
+          --cpu=1
+          --memory=1Gi
+          --timeout=30
+          --no-allow-unauthenticated
+          --quiet
+
+      - name: Record deployed revision
+        run: gcloud run services describe "${SERVICE}" --project="${PROJECT_ID}" --region="${REGION}" --format='value(status.latestReadyRevisionName)'

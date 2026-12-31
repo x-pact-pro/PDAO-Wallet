@@ -31,6 +31,7 @@ import {
 import { intelProviderStatus, runIntelInference } from "./intel.mjs";
 import { ibmProviderStatus, runWatsonxInference } from "./ibm.mjs";
 import { bedrockProviderStatus, runBedrockInference } from "./bedrock.mjs";
+import { geminiProviderStatus, runGeminiInference } from "./gemini.mjs";
 import { githubProviderStatus, repositoryEvidence } from "./github.mjs";
 import { applyGithubMarketplacePurchase, githubAppConfigured, githubGetInstallation, githubInstallationRepositories, githubRepositoryContext, mergeGithubInstallationRepositories, publicGithubInstallationRecord, verifyGithubWebhook } from "./github-app.mjs";
 import { mongoProviderStatus, persistEvidence } from "./mongodb.mjs";
@@ -1048,12 +1049,16 @@ function openapi() {
     "/api/services": { get: { operationId: "services" } },
     "/api/marketplace/packaging": { get: { operationId: "marketplacePackaging" } },
     "/api/products": { get: { operationId: "products" } },
-    "/api/products/{productId}/quote": { post: { operationId: "productQuote" } },
+    "/api/products/{productId}/quote": { post: {
+      operationId: "productQuote",
+      parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe paid product quote creation. Reuse only with the identical product input; replay never moves funds." } }],
+      responses: { "402": { description: "Original or replayed unexpired payment quote" }, "409": { description: "Key is already bound to different product terms" }, "410": { description: "Original keyed quote expired; use a new key" } },
+    } },
     "/api/pricing": { get: { operationId: "pricing" } },
     "/api/jobs/idempotency": { get: { operationId: "directJobIdempotency", responses: { "200": { description: "First-party direct USDC keyed job creation capability" } } } },
     "/api/jobs/privatepay/idempotency": { get: { operationId: "privatePayJobIdempotency", responses: { "200": { description: "First-party PrivatePAY keyed checkout capability" } } } },
     "/api/jobs": { post: { operationId: "createJob", parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe direct or PrivatePAY job creation. Reuse only with the same payer and request terms." } }], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateJobRequest" } } } } } },
-    "/api/checkout/batch": { post: { operationId: "createBatchCheckout", description: "Create one quote for up to ten first-party services; payment remains finalized USDC on Solana Mainnet.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["items"], properties: { items: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", required: ["service_id", "input"], properties: { service_id: { type: "string" }, input: { type: "object" } }, additionalProperties: false } } }, additionalProperties: false } } } } } },
+    "/api/checkout/batch": { post: { operationId: "createBatchCheckout", description: "Create one quote for up to ten first-party services; payment remains finalized USDC on Solana Mainnet.", parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", format: "uuid", description: "UUIDv4 key for replay-safe paid batch quote creation. Reuse only with the identical ordered items and inputs; replay never moves funds." } }], responses: { "402": { description: "Original or replayed unexpired payment quote" }, "409": { description: "Key is already bound to different ordered batch terms" }, "410": { description: "Original keyed quote expired; use a new key" } }, requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["items"], properties: { items: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", required: ["service_id", "input"], properties: { service_id: { type: "string" }, input: { type: "object" } }, additionalProperties: false } } }, additionalProperties: false } } } } } },
     "/api/jobs/{jobId}": { get: { operationId: "jobStatus", parameters: [{ $ref: "#/components/parameters/JobId" }], responses: { "200": { description: "Current job status" }, "409": { description: "Job requires non-replaying recovery" } } } },
     "/api/jobs/{jobId}/payment": { post: { operationId: "submitPayment", parameters: [{ $ref: "#/components/parameters/JobId" }], responses: { "200": { description: "Payment accepted or job completed" }, "202": { description: "Payment verification or processing is still in progress" }, "409": { description: "Payment was accepted but execution requires non-replaying recovery" } }, requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentRequest" } } } } } },
     "/api/jobs/{jobId}/privatepay": { post: { operationId: "submitPrivatePayPayment", description: "Verify and settle an x402 v2 PrivatePAY payment for an existing paid job. The route is fail-closed until Mainnet privacy and facilitator conformance are independently verified.", parameters: [{ $ref: "#/components/parameters/JobId" }, { name: "PAYMENT-SIGNATURE", in: "header", required: false, schema: { type: "string" } }], responses: { "200": { description: "Private payment settled and service completed", headers: { "PAYMENT-RESPONSE": { description: "Base64-encoded x402 v2 settlement response", schema: { type: "string" } } } }, "402": { description: "PrivatePAY payment required" }, "409": { description: "Settlement was accepted but execution requires non-replaying recovery" } } } },
@@ -1738,7 +1743,7 @@ function validateServiceInput(serviceId, input = {}) {
     if (input.handshake && (!input.nonce || !input.aud)) throw new Error("nonce and aud are required with a handshake");
     return;
   }
-  if (serviceId === "intelligence.synthesize" && !config.intelInferenceUrl && ibmProviderStatus(config).status !== "configured" && bedrockProviderStatus(config).status !== "configured") {
+  if (serviceId === "intelligence.synthesize" && !config.intelInferenceUrl && ibmProviderStatus(config).status !== "configured" && geminiProviderStatus(config).status !== "configured" && bedrockProviderStatus(config).status !== "configured") {
     throw Object.assign(new Error("No inference provider is configured"), { statusCode: 503 });
   }
   if (serviceId === "github.repository") {
@@ -2222,11 +2227,11 @@ function publicReceiptPage(receipt, verified = false) {
 }
 function batchCheckoutPage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrivateDAO Batch Checkout</title><style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:28px 18px;color:#081b33}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.item{border:1px solid #dbe5f0;border-radius:12px;padding:16px}.item textarea{width:100%;box-sizing:border-box;margin-top:10px;min-height:100px;font:12px ui-monospace,monospace}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.button{border:0;border-radius:10px;background:#1769e0;color:white;padding:11px 15px;font-weight:750;cursor:pointer}.button.secondary{background:#eef4fb;color:#081b33}.button:disabled{opacity:.5}.panel{margin-top:18px;padding:16px;border:1px solid #dbe5f0;border-radius:12px;background:#fbfdff}pre{white-space:pre-wrap;overflow-wrap:anywhere}.muted{color:#52657c}</style></head><body><p><a href="/marketplace">PrivateDAO Agent Exchange</a></p><h1>Batch checkout</h1><p class="muted">Select up to ten first-party services. One exact quote, one wallet approval, and one ordered receipt. Payment is USDC on Solana Mainnet; target networks remain service-specific.</p><main><div id="services" class="grid">Loading services...</div><div class="actions"><button id="quote" class="button" type="button">Calculate exact total</button><button id="connect" class="button secondary" type="button">Connect payment wallet</button><button id="pay" class="button" type="button" disabled>Review and pay exact total</button></div><section class="panel"><b>Payment wallet</b><p id="wallet" class="muted">No wallet connected. No transaction has been signed.</p><pre id="status" aria-live="polite">Choose services to begin.</pre></section></main><script type="module">
-const root=document.querySelector("#services"),status=document.querySelector("#status"),walletLabel=document.querySelector("#wallet"),quoteButton=document.querySelector("#quote"),connectButton=document.querySelector("#connect"),payButton=document.querySelector("#pay");let catalog=[],quote=null,provider=null,payer="";
+const root=document.querySelector("#services"),status=document.querySelector("#status"),walletLabel=document.querySelector("#wallet"),quoteButton=document.querySelector("#quote"),connectButton=document.querySelector("#connect"),payButton=document.querySelector("#pay");let catalog=[],quote=null,provider=null,payer="",quoteRequest="",quoteKey="";
 const show=value=>status.textContent=typeof value==="string"?value:JSON.stringify(value,null,2);
 const selected=()=>[...document.querySelectorAll("[data-service]:checked")].map(box=>{const service=catalog.find(item=>item.id===box.dataset.service);return {service_id:service.id,input:JSON.parse(document.querySelector("#input-"+service.id).value||"{}")};});
 async function load(){const response=await fetch("/api/services"),payload=await response.json();catalog=(payload.services||[]).filter(service=>service.payment?.required&&!service.seller_agent_id);root.innerHTML=catalog.map(service=>{const example=JSON.stringify(service.example||{},null,2).replaceAll("&","&amp;").replaceAll("<","&lt;");return \`<article class="item"><label><input type="checkbox" data-service="\${service.id}"> <b>\${service.id}</b> · $\${service.payment.price} USDC</label><p class="muted">Target networks: \${(service.supported_target_networks||[]).join(", ")}</p><textarea id="input-\${service.id}">\${example}</textarea></article>\`;}).join("");}
-quoteButton.onclick=async()=>{try{const items=selected();if(!items.length)throw Error("Select at least one paid service");const response=await fetch("/api/checkout/batch",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items})}),payload=await response.json();if(response.status!==402)throw Error(payload.message||payload.error||"quote unavailable");quote=payload.payment_intent;payButton.disabled=!payer;show({status:"quote_ready",payment_intent:quote,action:"Review the exact amount and recipient in your wallet before approving."});}catch(error){show("QUOTE ERROR: "+(error.message||String(error)));}};
+quoteButton.onclick=async()=>{try{const items=selected();if(!items.length)throw Error("Select at least one paid service");const request=JSON.stringify({items});if(request!==quoteRequest){quoteRequest=request;quoteKey=crypto.randomUUID();}const response=await fetch("/api/checkout/batch",{method:"POST",headers:{"content-type":"application/json","Idempotency-Key":quoteKey},body:request}),payload=await response.json();if(response.status!==402)throw Error(payload.message||payload.error||"quote unavailable");quote=payload.payment_intent;payButton.disabled=!payer;show({status:"quote_ready",payment_intent:quote,action:"Review the exact amount and recipient in your wallet before approving."});}catch(error){show("QUOTE ERROR: "+(error.message||String(error)));}};
 connectButton.onclick=async()=>{connectButton.disabled=true;try{provider=window.phantom?.solana||window.solana||window.solflare?.solana||window.solflare;if(!provider)throw Error("No Solana wallet detected. Use a supported Solana wallet extension or mobile wallet.");const result=await provider.connect();payer=result?.publicKey?.toString?.()||provider.publicKey?.toString?.();if(!payer)throw Error("wallet did not return a public address");walletLabel.textContent="Connected: "+payer;payButton.disabled=!quote;show("Wallet connected. Review the quote before signing.");}catch(error){show("WALLET ERROR: "+(error.message||String(error)));}finally{connectButton.disabled=false;}};
 payButton.onclick=async()=>{payButton.disabled=true;try{if(!quote||!payer)throw Error("Connect a wallet and calculate a quote first");const builtResponse=await fetch("/api/jobs/"+encodeURIComponent(quote.jobId)+"/payment-transaction",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({payer})}),built=await builtResponse.json();if(!builtResponse.ok||!built.recentBlockhash)throw Error(built.message||"payment transaction unavailable");const web3=await import("/assets/browser/solana-web3.mjs"),spl=await import("/assets/browser/spl-token.mjs"),payerKey=new web3.PublicKey(payer),mint=new web3.PublicKey(built.mint),source=new web3.PublicKey(built.sourceTokenAccount),destination=new web3.PublicKey(built.treasuryTokenAccount),owner=new web3.PublicKey(built.treasuryOwner),tx=new web3.Transaction();tx.add(spl.createAssociatedTokenAccountIdempotentInstruction(payerKey,destination,owner,mint,spl.TOKEN_PROGRAM_ID,spl.ASSOCIATED_TOKEN_PROGRAM_ID),spl.createTransferCheckedInstruction(source,mint,destination,payerKey,BigInt(built.amountBaseUnits),6,[],spl.TOKEN_PROGRAM_ID),new web3.TransactionInstruction({programId:new web3.PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),keys:[{pubkey:payerKey,isSigner:true,isWritable:false}],data:new TextEncoder().encode(built.paymentReference)}));tx.feePayer=payerKey;tx.recentBlockhash=built.recentBlockhash;show({status:"transaction_ready",network:"solana-mainnet-beta",amount:quote.amount,currency:"USDC",recipient:built.treasuryOwner,message:"Review and approve only if the wallet details match."});const sent=await provider.signAndSendTransaction(tx);show({status:"payment_submitted",signature:sent.signature,message:"Waiting for finalized verification. Do not submit a second payment."});let result;for(let i=0;i<20;i++){const response=await fetch("/api/jobs/"+encodeURIComponent(quote.jobId)+"/payment",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signature:sent.signature})});result=await response.json();if(response.ok&&result.receipt)break;if(response.status===409){show(result);return;}if(!response.ok&&response.status!==202)throw Error(result.message||result.error||"payment verification failed");await new Promise(resolve=>setTimeout(resolve,3000));}show(result);}catch(error){show("PAYMENT ERROR: "+(error.message||String(error)));}finally{payButton.disabled=false;}};
 load().catch(error=>show("CATALOG ERROR: "+(error.message||String(error))));</script></body></html>`;
@@ -2234,7 +2239,7 @@ load().catch(error=>show("CATALOG ERROR: "+(error.message||String(error))));</sc
 
 function productsPage() {
   const cards = PRODUCTS.map((product) => `<article class="product" data-product="${escapeHtml(product.id)}"><p class="eyebrow">${escapeHtml(product.category)}</p><h2>${escapeHtml(product.name)}</h2><p>${escapeHtml(product.tagline)}</p><strong>${product.price.toFixed(2)} USDC · ${escapeHtml(product.billing_model.replaceAll("_", " "))}</strong><p class="muted">${escapeHtml(product.value)}</p><p class="small">Includes: ${escapeHtml(product.included_services.join(", "))}</p><label>Network<select data-field="network">${product.networks.map((network) => `<option value="${escapeHtml(network)}">${escapeHtml(network)}</option>`).join("")}</select></label><label>${product.fields.includes("wallet") ? "Wallet address" : product.fields.includes("mint") ? "Token or contract address" : "Unsigned transaction JSON"}${product.fields.includes("transaction") ? `<textarea data-field="transaction" placeholder='{"instructions":[]}'>${escapeHtml(JSON.stringify({ instructions: [] }, null, 2))}</textarea>` : `<input data-field="${product.fields.includes("wallet") ? "wallet" : "mint"}" placeholder="Paste a public address" autocomplete="off">`}</label><button data-action="quote" type="button">Get exact quote</button><a data-pay class="pay-link" hidden>Continue to wallet approval</a><pre data-result aria-live="polite">Ready. No wallet connected and no transaction signed.</pre></article>`).join("");
-  return injectLanguageWidget(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrivateDAO Products | Agent Exchange</title><meta name="description" content="Productized evidence workflows for treasury, asset diligence and transaction safety."><style>:root{--ink:#071a32;--muted:#52657b;--line:#dbe5ef;--blue:#1769e0;--pale:#f5f9ff;--green:#087f5b}*{box-sizing:border-box}body{margin:0;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:26px 24px 72px}header{display:flex;justify-content:space-between;gap:20px;padding-bottom:72px}.brand,a{color:var(--blue);font-weight:750;text-decoration:none}.brand{color:var(--ink);font-weight:850}.nav{display:flex;gap:18px}.eyebrow{color:var(--blue);font-size:.72rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase}.hero{max-width:760px;margin-bottom:48px}.hero h1{font-size:clamp(3rem,7vw,6rem);line-height:.95;letter-spacing:-.06em;margin:12px 0 18px}.hero p{color:var(--muted);font-size:1.15rem}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.product{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;padding:22px;min-height:540px;box-shadow:0 10px 28px rgba(14,42,78,.05)}.product h2{margin:5px 0 8px}.product>p{color:var(--muted)}.product strong{color:var(--green);margin:6px 0 14px}.product .small{font-size:.85rem}.product label{display:block;font-weight:750;margin-top:12px}.product input,.product select,.product textarea{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit}.product textarea{min-height:100px;font:12px ui-monospace,monospace}.product button{border:0;border-radius:999px;background:var(--ink);color:white;padding:11px 15px;font:inherit;font-weight:800;cursor:pointer;margin-top:16px}.product button:disabled{opacity:.55}.product .pay-link{display:inline-block;margin-top:10px;color:var(--blue);font-weight:800}.product pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.78rem;margin-top:14px;min-height:100px}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted)}@media(max-width:820px){main{padding:20px 16px 52px}.grid{grid-template-columns:1fr}.nav{gap:10px;font-size:.8rem}.product{min-height:0}}</style></head><body><main><header><a class="brand" href="/">PrivateDAO Agent Exchange</a><nav class="nav"><a href="/marketplace">Services</a><a href="/mcp">MCP</a><a href="/api/products">Product API</a></nav></header><section class="hero"><p class="eyebrow">Productized workflows</p><h1>Buy a decision, not a data point.</h1><p>Choose a repeatable workflow, provide the public subject, receive one exact quote, and get an ordered receipt for the completed evidence. Payment stays quote-first and requires explicit wallet approval.</p></section><section class="grid">${cards}</section><footer>Read-only execution · USDC payment on Solana Mainnet · target networks remain service-specific · no private keys requested.</footer></main><script>document.querySelectorAll('[data-action="quote"]').forEach(button=>button.addEventListener('click',async()=>{const card=button.closest('[data-product]'),product=card.dataset.product,result=card.querySelector('[data-result]'),pay=card.querySelector('[data-pay]'),network=card.querySelector('[data-field="network"]').value;button.disabled=true;pay.hidden=true;try{const input={network};const wallet=card.querySelector('[data-field="wallet"]'),mint=card.querySelector('[data-field="mint"]'),transaction=card.querySelector('[data-field="transaction"]');if(wallet)input.wallet=wallet.value.trim();if(mint)input.mint=mint.value.trim();if(transaction)input.transaction=JSON.parse(transaction.value||'{}');const response=await fetch('/api/products/'+encodeURIComponent(product)+'/quote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({input})}),payload=await response.json();if(!response.ok&&response.status!==402)throw Error(payload.message||payload.error||'quote unavailable');const intent=payload.payment_intent||payload;result.textContent=JSON.stringify({status:'quote_ready',product,amount:intent.amount||0,currency:intent.asset||'USDC',payment_network:intent.network||'solana-mainnet-beta',job_id:intent.jobId||null,next:intent.jobId?'/pay/'+intent.jobId:'/checkout'},null,2);if(intent.jobId){pay.href='/pay/'+encodeURIComponent(intent.jobId);pay.hidden=false}}catch(error){result.textContent='QUOTE ERROR: '+(error.message||String(error))}finally{button.disabled=false}}));</script></body></html>`);
+  return injectLanguageWidget(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrivateDAO Products | Agent Exchange</title><meta name="description" content="Productized evidence workflows for treasury, asset diligence and transaction safety."><style>:root{--ink:#071a32;--muted:#52657b;--line:#dbe5ef;--blue:#1769e0;--pale:#f5f9ff;--green:#087f5b}*{box-sizing:border-box}body{margin:0;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:26px 24px 72px}header{display:flex;justify-content:space-between;gap:20px;padding-bottom:72px}.brand,a{color:var(--blue);font-weight:750;text-decoration:none}.brand{color:var(--ink);font-weight:850}.nav{display:flex;gap:18px}.eyebrow{color:var(--blue);font-size:.72rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase}.hero{max-width:760px;margin-bottom:48px}.hero h1{font-size:clamp(3rem,7vw,6rem);line-height:.95;letter-spacing:-.06em;margin:12px 0 18px}.hero p{color:var(--muted);font-size:1.15rem}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.product{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;padding:22px;min-height:540px;box-shadow:0 10px 28px rgba(14,42,78,.05)}.product h2{margin:5px 0 8px}.product>p{color:var(--muted)}.product strong{color:var(--green);margin:6px 0 14px}.product .small{font-size:.85rem}.product label{display:block;font-weight:750;margin-top:12px}.product input,.product select,.product textarea{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit}.product textarea{min-height:100px;font:12px ui-monospace,monospace}.product button{border:0;border-radius:999px;background:var(--ink);color:white;padding:11px 15px;font:inherit;font-weight:800;cursor:pointer;margin-top:16px}.product button:disabled{opacity:.55}.product .pay-link{display:inline-block;margin-top:10px;color:var(--blue);font-weight:800}.product pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.78rem;margin-top:14px;min-height:100px}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);margin-top:60px;padding-top:20px;color:var(--muted)}@media(max-width:820px){main{padding:20px 16px 52px}.grid{grid-template-columns:1fr}.nav{gap:10px;font-size:.8rem}.product{min-height:0}}</style></head><body><main><header><a class="brand" href="/">PrivateDAO Agent Exchange</a><nav class="nav"><a href="/marketplace">Services</a><a href="/mcp">MCP</a><a href="/api/products">Product API</a></nav></header><section class="hero"><p class="eyebrow">Productized workflows</p><h1>Buy a decision, not a data point.</h1><p>Choose a repeatable workflow, provide the public subject, receive one exact quote, and get an ordered receipt for the completed evidence. Payment stays quote-first and requires explicit wallet approval.</p></section><section class="grid">${cards}</section><footer>Read-only execution · USDC payment on Solana Mainnet · target networks remain service-specific · no private keys requested.</footer></main><script>document.querySelectorAll('[data-action="quote"]').forEach(button=>button.addEventListener('click',async()=>{const card=button.closest('[data-product]'),product=card.dataset.product,result=card.querySelector('[data-result]'),pay=card.querySelector('[data-pay]'),network=card.querySelector('[data-field="network"]').value;button.disabled=true;pay.hidden=true;try{const input={network};const wallet=card.querySelector('[data-field="wallet"]'),mint=card.querySelector('[data-field="mint"]'),transaction=card.querySelector('[data-field="transaction"]');if(wallet)input.wallet=wallet.value.trim();if(mint)input.mint=mint.value.trim();if(transaction)input.transaction=JSON.parse(transaction.value||'{}');const request=JSON.stringify({input});if(card.dataset.quoteRequest!==request){card.dataset.quoteRequest=request;card.dataset.quoteKey=crypto.randomUUID();}const response=await fetch('/api/products/'+encodeURIComponent(product)+'/quote',{method:'POST',headers:{'content-type':'application/json','Idempotency-Key':card.dataset.quoteKey},body:request}),payload=await response.json();if(!response.ok&&response.status!==402)throw Error(payload.message||payload.error||'quote unavailable');const intent=payload.payment_intent||payload;result.textContent=JSON.stringify({status:'quote_ready',product,amount:intent.amount||0,currency:intent.asset||'USDC',payment_network:intent.network||'solana-mainnet-beta',job_id:intent.jobId||null,next:intent.jobId?'/pay/'+intent.jobId:'/checkout'},null,2);if(intent.jobId){pay.href='/pay/'+encodeURIComponent(intent.jobId);pay.hidden=false}}catch(error){result.textContent='QUOTE ERROR: '+(error.message||String(error))}finally{button.disabled=false}}));</script></body></html>`);
 }
 
 async function marketplacePage() {
@@ -3292,13 +3297,17 @@ async function telemetrySummary() {
     lastEventAt: events.map((event) => event.createdAt).sort().at(-1) || null,
   };
 }
-async function recordRevenue(job, payment) {
+async function revenueRecordForJob(job, payment, timestamp = now()) {
   const storage = await store();
   const quote = job.quote_id ? await storage.get("Quotes", job.quote_id) : null;
-  const record = buildRevenueRecord({
+  return buildRevenueRecord({
     job, payment, quote, policy: await marketplacePolicy(),
-    treasury: config.treasury, usdcMint: config.usdcMint, timestamp: now(),
+    treasury: config.treasury, usdcMint: config.usdcMint, timestamp,
   });
+}
+async function recordRevenue(job, payment) {
+  const storage = await store();
+  const record = await revenueRecordForJob(job, payment);
   await persistRevenueRecord(storage, record);
 }
 const upstreamFailurePattern = /(?:DynamoDB storage unavailable|DynamoDB|provided key element|ValidationException|Solana RPC|Jupiter quote HTTP|market data HTTP|IBM watsonx HTTP|Intel inference HTTP|GitHub (?:API returned|repository API) HTTP|RPC is not configured|fetch failed)/i;
@@ -3471,6 +3480,22 @@ function directJobIdempotencyId(scope, payer, key) {
   return `job_${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+const BATCH_DIRECT_IDEMPOTENCY_SCOPE = "batch_direct";
+
+function batchIdempotencyFingerprint(items) {
+  return directJobIdempotencyFingerprint({
+    scope: BATCH_DIRECT_IDEMPOTENCY_SCOPE,
+    serviceId: "batch",
+    input: items.map(({ service_id, input }) => ({ service_id, input })),
+    payer: "",
+  });
+}
+
+function batchJobIdempotencyId(key) {
+  const hex = digest({ scope: BATCH_DIRECT_IDEMPOTENCY_SCOPE, key }).slice(0, 32);
+  return `batch_${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 function directJobPendingError(job) {
   return Object.assign(new Error("The original Exchange request is still being prepared"), {
     statusCode: 202,
@@ -3531,7 +3556,7 @@ async function replayDirectJob(job, fingerprint, scope, external = false) {
   }
   const error = new Error("payment required");
   error.statusCode = 402;
-  error.payment_intent = {
+  error.payment_intent = job.kind === "batch" ? batchPaymentIntent(job, quote) : {
     jobId: job.id,
     status: "awaiting_payment",
     network: quote.network,
@@ -3645,7 +3670,7 @@ async function replayKeyedPrivatePayJob(job, fingerprint, external = false) {
   throw privatePayCheckoutPendingError(job);
 }
 
-async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", targetNetwork = null, paymentMode = "direct") {
+async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", targetNetwork = null, paymentMode = "direct", options = {}) {
   const service = serviceById(serviceId);
   if (!service) throw new Error("unknown service");
   const amount = admin && currency === "SOL"
@@ -3672,7 +3697,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
   const expiresAt = new Date(Date.now() + (admin ? 3600000 : 1800000));
   const quote = {
     created_at: now(),
-    quote_id: `q_${randomUUID()}`,
+    quote_id: options.quoteId || `q_${randomUUID()}`,
     job_id: jobId,
     service_id: serviceId,
     amount: buyerAmount,
@@ -3706,7 +3731,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
     privateDaoFeeBaseUnits: String(Math.round(privatePayFeeAmount * 1e6)),
     totalBaseUnits: String(quote.amountAtomic),
   });
-  await (await store()).put("Quotes", quote.quote_id, quote, true);
+  if (options.persist !== false) await (await store()).put("Quotes", quote.quote_id, quote, true);
   return quote;
 }
 
@@ -3899,6 +3924,188 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
   }
   return { job_id: id, status: "awaiting_payment", seller: { agent_id: service.seller_agent_id, name: service.provider }, payment_intent: externalDirectPaymentIntent(job, quote) };
 }
+
+const paidJournalJobSnapshot = job => ({
+  id: job.id,
+  status: job.status,
+  quote_id: job.quote_id,
+  input_hash: job.input_hash,
+  payment_mode: job.payment_mode || "direct",
+  ...(job.payment_id ? { payment_id: job.payment_id } : {}),
+  ...(job.execution_id ? { execution_id: job.execution_id } : {}),
+  ...(job.execution_claim_id ? { execution_claim_id: job.execution_claim_id } : {}),
+});
+
+function paidJournalIdentity(job, paymentId, paymentMode) {
+  const executionId = `execution_${digest({
+    job_id: job.id,
+    quote_id: job.quote_id,
+    input_hash: job.input_hash,
+    payment_id: paymentId,
+    payment_mode: paymentMode,
+  }).slice(0, 40)}`;
+  return {
+    executionId,
+    bindingDigest: digest({
+      job_id: job.id,
+      quote_id: job.quote_id,
+      input_hash: job.input_hash,
+      payment_id: paymentId,
+      payment_mode: paymentMode,
+      execution_id: executionId,
+    }),
+  };
+}
+
+async function reservePaidJob(storage, { job, paymentId, paymentMode = "direct", paymentState, jobStatus, payment = {}, jobFields = {} }) {
+  const claimInstallationId = randomUUID();
+  const { executionId, bindingDigest } = paidJournalIdentity(job, paymentId, paymentMode);
+  const expectedJob = paidJournalJobSnapshot(job);
+  const paymentRecord = {
+    id: paymentId,
+    job_id: job.id,
+    quote_id: job.quote_id,
+    input_hash: job.input_hash,
+    payment_mode: paymentMode,
+    state: paymentState,
+    binding_digest: bindingDigest,
+    execution_id: executionId,
+    claim_installation_id: claimInstallationId,
+    replay_policy: "never_automatic",
+    consumed_at: now(),
+    ...payment,
+  };
+  const nextJob = {
+    ...job,
+    ...jobFields,
+    status: jobStatus,
+    payment_mode: paymentMode,
+    payment_id: paymentId,
+    execution_id: executionId,
+    execution_claim_id: claimInstallationId,
+    payment_phase: paymentState,
+    updated_at: now(),
+  };
+  try {
+    const reserved = await storage.reservePaymentForJob({
+      payment: paymentRecord,
+      expectedJob,
+      nextJob,
+      transactionToken: randomUUID(),
+    });
+    return { owned: true, ...reserved };
+  } catch (error) {
+    const [currentPayment, currentJob] = await Promise.all([
+      storage.get("Payments", paymentId),
+      storage.get("Jobs", job.id),
+    ]);
+    const acknowledged = currentPayment?.claim_installation_id === claimInstallationId &&
+      currentPayment?.execution_id === executionId && currentJob?.payment_id === paymentId &&
+      currentJob?.execution_id === executionId && currentJob?.execution_claim_id === claimInstallationId;
+    if (acknowledged) return { owned: true, payment: currentPayment, job: currentJob, ambiguous_acknowledgement: true };
+    return { owned: false, payment: currentPayment, job: currentJob, error };
+  }
+}
+
+async function transitionPaidJob(storage, { payment, job, paymentState, jobStatus, paymentFields = {}, jobFields = {} }) {
+  const expectedPayment = structuredClone(payment);
+  const expectedJob = paidJournalJobSnapshot(job);
+  const nextPayment = { ...payment, ...paymentFields, state: paymentState, updated_at: now() };
+  const nextJob = { ...job, ...jobFields, status: jobStatus, payment_phase: paymentState, updated_at: now() };
+  return storage.transitionPaymentJob({
+    expectedPayment,
+    nextPayment,
+    expectedJob,
+    nextJob,
+    transactionToken: randomUUID(),
+  });
+}
+
+async function finalizePaidExecution(storage, { job, result, receipt, revenue, settlement = null }) {
+  if (!job.payment_id) throw new TypeError("paid execution job is missing its payment journal binding");
+  const payment = await storage.get("Payments", job.payment_id);
+  if (!payment) throw new Error("paid execution payment journal is unavailable");
+  const expectedJob = paidJournalJobSnapshot(job);
+  const completedAt = receipt.completed_at;
+  const nextPayment = {
+    ...payment,
+    state: "completed",
+    receipt_id: receipt.receipt_id,
+    completed_at: completedAt,
+    updated_at: completedAt,
+  };
+  const nextJob = {
+    ...job,
+    status: "completed",
+    result,
+    receipt_id: receipt.receipt_id,
+    completed_at: completedAt,
+    payment_phase: "completed",
+    updated_at: completedAt,
+  };
+  try {
+    return await storage.finalizePaidJob({
+      expectedPayment: payment,
+      nextPayment,
+      expectedJob,
+      nextJob,
+      receipt,
+      revenue,
+      ...(settlement ? { settlement } : {}),
+      transactionToken: randomUUID(),
+    });
+  } catch (error) {
+    const [currentPayment, currentJob, currentReceipt, currentRevenue, currentSettlement] = await Promise.all([
+      storage.get("Payments", payment.id),
+      storage.get("Jobs", job.id),
+      storage.get("Receipts", receipt.receipt_id),
+      storage.get("Revenue", revenue.id),
+      settlement ? storage.get("Registry", settlement.id) : null,
+    ]);
+    const acknowledged = currentPayment?.state === "completed" &&
+      currentPayment?.receipt_id === receipt.receipt_id && currentJob?.status === "completed" &&
+      currentJob?.receipt_id === receipt.receipt_id && currentReceipt?.job_id === job.id &&
+      currentRevenue?.jobId === job.id && (!settlement || currentSettlement?.job_id === job.id);
+    if (acknowledged) return {
+      payment: currentPayment,
+      job: currentJob,
+      receipt: currentReceipt,
+      revenue: currentRevenue,
+      ...(settlement ? { settlement: currentSettlement } : {}),
+      ambiguous_acknowledgement: true,
+    };
+    throw error;
+  }
+}
+
+async function markPaidJobRecovery(storage, { payment, job, reason, error }) {
+  const recovery = {
+    recovery_required_at: now(),
+    recovery_reason: reason,
+    recovery_error: String(error?.message || error || reason).slice(0, 240),
+  };
+  try {
+    return await transitionPaidJob(storage, {
+      payment,
+      job,
+      paymentState: "recovery_required",
+      jobStatus: "recovery_required",
+      paymentFields: recovery,
+      jobFields: recovery,
+    });
+  } catch {
+    return null;
+  }
+}
+
+const paidReservationResponse = reservation => {
+  if (reservation.job?.status === "completed" && reservation.job.receipt_id)
+    return { job_id: reservation.job.id, status: "completed", receipt_id: reservation.job.receipt_id, result: reservation.job.result };
+  if (reservation.job?.status === "running")
+    return { job_id: reservation.job.id, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
+  return { job_id: reservation.job?.id, status: "recovery_required", recovery_required: true, message: "payment was accepted but execution ownership could not be recovered safely; no automatic replay will occur", retryAfterSeconds: 30 };
+};
+
 async function completeExternalJob(job, execution, payment) {
   const storage = await store();
   if (job.status === "completed" && job.receipt_id) return { job_id: job.id, status: job.status, result: job.result, receipt: publicPrivatePayReceipt(await storage.get("Receipts", job.receipt_id)) };
@@ -3939,7 +4146,6 @@ async function completeExternalJob(job, execution, payment) {
   const privatePayment = payment?.payment_mode === "privatepay";
   const persistence = await persistEvidence(config, { job_id: job.id, service: job.service_id, input_hash: job.input_hash, completed_at: now(), result });
   const settlement = { id: `seller_settlement_${job.id}`, kind: "seller_settlement", job_id: job.id, seller_agent_id: job.seller_agent_id, gross_amount: grossAmount, gross_amount_base_units: grossAmountBaseUnits.toString(), buyer_amount: buyerAmount, buyer_amount_base_units: buyerAmountBaseUnits.toString(), platform_fee_amount: platformFee, platform_fee_base_units: platformFeeBaseUnits.toString(), platform_fee_bps: feeBps, processing_fee_amount: processingFee, processing_fee_base_units: processingFeeBaseUnits.toString(), processing_fee_bps: processingFeeBps, privatepay_fee_amount: privatePayFee, privatepay_fee_base_units: privatePayFeeBaseUnits.toString(), privatepay_fee_bps: Number(quote?.privatepay_fee_bps ?? 0), network_fee_lamports: Number(payment?.feeLamports || 0), network_fee_policy: privatePayment ? "private_rail_fee_payer_not_public" : "payer_direct", protocol_fee: platformFee, treasury_revenue_amount: Number(atomicUnitsToDecimal(platformFeeBaseUnits + privatePayFeeBaseUnits, 6)), treasury_revenue_base_units: (platformFeeBaseUnits + privatePayFeeBaseUnits).toString(), seller_net_amount: sellerNet, seller_net_amount_base_units: sellerNetBaseUnits.toString(), seller_amount: sellerNet, asset: payment?.currency || job.payment_asset, payout: (await storage.get("Registry", job.seller_agent_id))?.payout || null, status: "payable_pending_scheduled_settlement", created_at: now() };
-  await storage.put("Registry", settlement.id, settlement, true);
   const receipt = { receipt_id: receiptId({ job_id: job.id, service: job.service_id, result_hash: digest(result) }), job_id: job.id, service: job.service_id, payment_mode: privatePayment ? "privatepay" : "direct", input_hash: job.input_hash, result_hash: digest(result), evidence_hash: digest(result), payment_signature: privatePayment ? null : payment?.signature || null, amount: privatePayment ? 0 : payment?.amount || 0, gross_amount: privatePayment ? 0 : grossAmount, buyer_amount: privatePayment ? 0 : settlement.buyer_amount, platform_fee_amount: privatePayment ? 0 : platformFee, platform_fee_bps: feeBps, processing_fee_amount: privatePayment ? 0 : processingFee, processing_fee_bps: processingFeeBps, network_fee_lamports: privatePayment ? 0 : settlement.network_fee_lamports, network_fee_policy: settlement.network_fee_policy, seller_net_amount: privatePayment ? null : sellerNet, asset: privatePayment ? null : payment?.currency || null, treasury: config.treasury, network: "solana-mainnet-beta", target_network: job.target_network || null, seller_agent_id: job.seller_agent_id, seller_service_id: job.seller_service_id, ...(privatePayment ? {} : { seller_settlement: { id: settlement.id, gross_amount: settlement.gross_amount, buyer_amount: settlement.buyer_amount, protocol_fee: settlement.protocol_fee, platform_fee_amount: settlement.platform_fee_amount, platform_fee_bps: settlement.platform_fee_bps, processing_fee_amount: settlement.processing_fee_amount, processing_fee_bps: settlement.processing_fee_bps, network_fee_lamports: settlement.network_fee_lamports, seller_net_amount: settlement.seller_net_amount, seller_amount: settlement.seller_amount, status: settlement.status } }), evidence_persistence: persistence.status, status: "VERIFIED", created_at: job.created_at, completed_at: now(), ...(job.pdao_entitlement ? { access_method: "pdao_holder_rewards", access_wallet: job.pdao_entitlement.wallet, access_token_mint: job.pdao_entitlement.token_mint, access_threshold_usd: job.pdao_entitlement.threshold_usd, access_verified_at: job.pdao_entitlement.verified_at, access_active_until: job.pdao_entitlement.active_until } : {}) };
   if (!privatePayment && receipt.seller_settlement) Object.assign(receipt.seller_settlement, {
     gross_amount_base_units: settlement.gross_amount_base_units,
@@ -3952,11 +4158,17 @@ async function completeExternalJob(job, execution, payment) {
   if (privatePayment) receipt.privatepay_pdao_fee = payment?.pdao_fee || job.privatepay_pdao_fee || null;
   receipt.public_url = `https://${config.domain}/receipts/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.verification_url = `https://${config.domain}/verify/receipt/${encodeURIComponent(receipt.receipt_id)}`;
+  const completedJob = { ...job, status: "completed", result, receipt_id: receipt.receipt_id, completed_at: receipt.completed_at };
+  const revenue = await revenueRecordForJob(completedJob, payment, receipt.completed_at);
+  if (job.payment_id) {
+    const finalized = await finalizePaidExecution(storage, { job, result, receipt, revenue, settlement });
+    return { job_id: finalized.job.id, status: finalized.job.status, result: finalized.job.result, receipt: publicPrivatePayReceipt(finalized.receipt) };
+  }
+  await storage.put("Registry", settlement.id, settlement, true);
   await storage.put("Receipts", receipt.receipt_id, receipt, true);
-  job.status = "completed"; job.result = result; job.receipt_id = receipt.receipt_id; job.completed_at = receipt.completed_at;
-  await storage.put("Jobs", job.id, job);
-  await recordRevenue(job, payment);
-  return { job_id: job.id, status: job.status, result, receipt: publicPrivatePayReceipt(receipt) };
+  await storage.put("Jobs", completedJob.id, completedJob);
+  await persistRevenueRecord(storage, revenue);
+  return { job_id: completedJob.id, status: completedJob.status, result, receipt: publicPrivatePayReceipt(receipt) };
 }
 async function submitExternalPayment(jobId, body) {
   const storage = await store();
@@ -3972,6 +4184,10 @@ async function submitExternalPayment(jobId, body) {
       retryAfterSeconds: 30,
     };
   }
+  if (job.status === "running")
+    return { job_id: jobId, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
+  if (job.status !== "awaiting_payment")
+    throw Object.assign(new Error("external job is not awaiting payment"), { statusCode: 409 });
   const quote = (await storage.list("Quotes")).find((item) => item.job_id === jobId && item.external);
   if (!quote) throw new Error("external quote not found");
   if (!Number.isFinite(Date.parse(quote.expires_at)) || Date.parse(quote.expires_at) <= Date.now())
@@ -3981,51 +4197,34 @@ async function submitExternalPayment(jobId, body) {
   if (!payment.ok) throw Object.assign(new Error(payment.reason), { statusCode: 402, payment_intent: { jobId, quoteId: quote.quote_id, status: "awaiting_payment" } });
   if (!paymentWithinQuote(payment, quote)) throw Object.assign(new Error("external payment quote expired before on-chain payment"), { statusCode: 402 });
   const claimId = `payment_${body.signature}`;
-  let claim = await storage.get("Payments", claimId);
-  if (claim && claim.job_id !== jobId) throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-  let claimedByThisInvocation = false;
-  if (!claim) {
-    const candidate = { id: claimId, signature: body.signature, job_id: jobId, consumed_at: now() };
-    try {
-      await storage.put("Payments", claimId, candidate, true);
-      claimedByThisInvocation = true;
-    } catch (error) {
-      let raced = await storage.get("Payments", claimId);
-      if (!raced) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        raced = await storage.get("Payments", claimId);
-      }
-      if (!raced) throw Object.assign(new Error("payment claim could not be resolved after a concurrent request"), { statusCode: 409 });
-      if (raced.job_id !== jobId) throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-      claim = raced;
-    }
-  }
-  if (!claimedByThisInvocation && claim) {
-    // Never replay an external MCP call from a stale payment claim. The
-    // provider may have completed the side effect before Lambda crashed, so
-    // a buyer retry must remain non-executing.
-    const recoveryJob = {
-      ...job,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "payment_claim_exists_without_a_completed_receipt",
-      updated_at: now(),
-    };
-    await storage.put("Jobs", job.id, recoveryJob);
-    return {
-      job_id: jobId,
-      status: "recovery_required",
-      recovery_required: true,
-      message: "payment was accepted but execution requires recovery; the external service will not be replayed automatically",
-      retryAfterSeconds: 30,
-    };
+  const reservation = await reservePaidJob(storage, {
+    job,
+    paymentId: claimId,
+    paymentMode: "direct",
+    paymentState: "execution_started",
+    jobStatus: "running",
+    payment: { signature: body.signature, currency: quote.currency, amount: quote.amount },
+    jobFields: { execution_started_at: now() },
+  });
+  if (!reservation.owned) {
+    if (reservation.payment && reservation.payment.job_id !== jobId)
+      throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
+    return paidReservationResponse(reservation);
   }
   const agent = await storage.get("Registry", job.seller_agent_id);
-  if (!activeRegistryAgent(agent)) throw new Error("seller is no longer active");
-  job.execution_started_at = now();
-  await storage.put("Jobs", job.id, job);
-  const execution = await invokeMcpAgent(agent, job.seller_tool, job.execution_input);
-  return completeExternalJob(job, execution, { signature: body.signature, currency: quote.currency, amount: quote.amount });
+  try {
+    if (!activeRegistryAgent(agent)) throw new Error("seller is no longer active");
+    const execution = await invokeMcpAgent(agent, reservation.job.seller_tool, reservation.job.execution_input);
+    return completeExternalJob(reservation.job, execution, { signature: body.signature, currency: quote.currency, amount: quote.amount });
+  } catch (error) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: reservation.job,
+      reason: "external_execution_failed_after_atomic_payment_reservation",
+      error,
+    });
+    return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "payment was accepted but external execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
+  }
 }
 
 async function matchRegisteredAgents(input = {}) {
@@ -4335,6 +4534,13 @@ export async function executeService(id, input) {
         inference = { ...inference, fallback: { provider: "ibm-watsonx", status: "unavailable", reason: error.message } };
       }
     }
+    if (inference.status !== "completed" && geminiProviderStatus(config).status === "configured") {
+      try {
+        inference = await runGeminiInference(config, { evidence: input?.evidence || input, requested_output: input?.requested_output || "structured synthesis" });
+      } catch {
+        inference = { ...inference, fallback: { provider: "google-gemini", status: "unavailable", reason: "GEMINI_UNAVAILABLE" } };
+      }
+    }
     if (inference.status !== "completed" && bedrockProviderStatus(config).status === "configured") {
       try {
         inference = await runBedrockInference(config, { evidence: input?.evidence || input, requested_output: input?.requested_output || "structured synthesis" });
@@ -4494,19 +4700,11 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     ...(persistForPaymentRetry ? { execution_input: input } : {}),
     ...(pdaoEntitlement ? { access_method: "pdao_holder_rewards", pdao_entitlement: { ...pdaoEntitlement, benefit_claim_id: jobId }, pdao_benefit: holderBenefit } : {}),
   };
-  try {
-    await storage.put("Jobs", job.id, job, Boolean(key || directKey));
-  } catch (error) {
-    if (!key && !directKey) throw error;
-    const existing = await storage.get("Jobs", job.id);
-    if (!existing) throw error;
-    return key
-      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
-      : replayDirectJob(existing, directFingerprint, "direct");
-  }
-  trackFunnel("job_created", { service: serviceId, ...metadata });
   if (service.price && !holderAccess) {
-    const quote = await makeQuote(serviceId, job.id, admin, currency, input?.network || null, normalizedPaymentMode);
+    const quote = await makeQuote(serviceId, job.id, admin, currency, input?.network || null, normalizedPaymentMode, {
+      persist: false,
+      ...(key || directKey ? { quoteId: `q_${job.id.slice(4)}` } : {}),
+    });
     if (holderBenefit?.eligible) {
       quote.gross_amount = holderBenefit.charge_usd;
       quote.privatepay_fee_amount = normalizedPaymentMode === "privatepay" && currency === "USDC" ? privatePayCommercialFee(holderBenefit.charge_usd, holderBenefit.privatepay_fee_discount_bps) : 0;
@@ -4526,9 +4724,19 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
         privateDaoFeeBaseUnits: String(Math.round(quote.privatepay_fee_amount * 1e6)),
         totalBaseUnits: String(quote.amountAtomic),
       });
-      await storage.put("Quotes", quote.quote_id, quote);
     }
     job.quote_id = quote.quote_id;
+    try {
+      await storage.putJobAndQuote(job, quote);
+    } catch (error) {
+      if (!key && !directKey) throw error;
+      const existing = await storage.get("Jobs", job.id);
+      if (!existing) throw error;
+      return key
+        ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
+        : replayDirectJob(existing, directFingerprint, "direct");
+    }
+    trackFunnel("job_created", { service: serviceId, ...metadata });
     if (normalizedPaymentMode === "privatepay") {
       if (key) {
         job.privatepay_status = "creating_checkout";
@@ -4574,7 +4782,6 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
       await storage.put("Jobs", job.id, job);
       throw privatePayRequiredError(job);
     }
-    await storage.put("Jobs", job.id, job);
     const intent = {
       jobId: job.id,
       status: "awaiting_payment",
@@ -4604,6 +4811,17 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     e.payment_intent = intent;
     throw e;
   }
+  try {
+    await storage.put("Jobs", job.id, job, Boolean(key || directKey));
+  } catch (error) {
+    if (!key && !directKey) throw error;
+    const existing = await storage.get("Jobs", job.id);
+    if (!existing) throw error;
+    return key
+      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
+      : replayDirectJob(existing, directFingerprint, "direct");
+  }
+  trackFunnel("job_created", { service: serviceId, ...metadata });
   job.execution_started_at = now();
   await (await store()).put("Jobs", job.id, job);
   const execution = await executeMeasuredService(serviceId, input);
@@ -4752,7 +4970,7 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     return completeJob(job, job.result, null);
   if (job.status === "recovery_required")
     return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment was accepted but execution requires non-replaying recovery", retryAfterSeconds: 30 };
-  if (job.status === "running" && job.claim_expires_at && Date.parse(job.claim_expires_at) > Date.now())
+  if (job.status === "running")
     return { job_id: jobId, status: "pending", message: "private payment is already executing; do not submit another payment", retryAfterSeconds: 3 };
   if (job.status !== "awaiting_payment")
     throw Object.assign(new Error("job is not awaiting private payment"), { statusCode: 409 });
@@ -4841,14 +5059,20 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     paymentRequirements: job.privatepay_requirements.accepts[0],
   };
   const paymentId = `privatepay_${digest({ jobId, signatureHeader })}`;
-  const existingPayment = await storage.get("Payments", paymentId);
+  let existingPayment = await storage.get("Payments", paymentId);
   if (existingPayment && existingPayment.job_id !== jobId)
     throw Object.assign(new Error("private payment was already used"), { statusCode: 402 });
   if (existingPayment) {
     const current = await storage.get("Jobs", jobId);
     if (current?.status === "completed" && current.receipt_id)
       return completeJob(current, current.result, null);
-    if (!["settling", "settlement_pending", "settled"].includes(existingPayment.state))
+    if (existingPayment.state === "settlement_pending")
+      return { job_id: jobId, status: "pending", message: "private payment settlement is pending provider reconciliation; it will not be submitted again", retryAfterSeconds: existingPayment.retry_after_seconds || 3 };
+    if (existingPayment.state === "settlement_started")
+      return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment settlement acknowledgement is unresolved; it will not be submitted again automatically", retryAfterSeconds: 30 };
+    if (existingPayment.state === "execution_started")
+      return paidReservationResponse({ payment: existingPayment, job: current });
+    if (existingPayment.state !== "settled")
       return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment claim already exists; execution requires non-replaying recovery", retryAfterSeconds: 30 };
   }
   let paymentClaim = existingPayment;
@@ -4863,52 +5087,40 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
         code: "PRIVATEPAY_PAYMENT_INVALID",
       });
     }
-    paymentClaim = {
-    id: paymentId,
-    job_id: jobId,
-    payment_mode: "privatepay",
-    request_id: job.privatepay_request_id,
-    payment_digest: digest(signatureHeader),
-    payer,
-    pdao_fee: pdaoFee,
-    state: "settling",
-    consumed_at: now(),
-    };
-    try {
-      await storage.put("Payments", paymentId, paymentClaim, true);
-    } catch (error) {
-      const claimed = await storage.get("Payments", paymentId);
-      if (!claimed) throw error;
-      if (claimed.job_id !== jobId || !["settling", "settlement_pending", "settled"].includes(claimed.state))
-        return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment claim already exists; execution requires non-replaying recovery", retryAfterSeconds: 30 };
-      paymentClaim = claimed;
-      settlement = claimed.settlement || null;
+    const reservation = await reservePaidJob(storage, {
+      job,
+      paymentId,
+      paymentMode: "privatepay",
+      paymentState: "settlement_started",
+      jobStatus: "awaiting_payment",
+      payment: {
+        request_id: job.privatepay_request_id,
+        payment_digest: digest(signatureHeader),
+        payer,
+        pdao_fee: pdaoFee,
+        settlement_started_at: now(),
+      },
+      jobFields: { privatepay_pdao_fee: pdaoFee },
+    });
+    if (!reservation.owned) {
+      if (reservation.payment && reservation.payment.job_id !== jobId)
+        throw Object.assign(new Error("private payment was already used"), { statusCode: 402 });
+      return paidReservationResponse(reservation);
     }
-  }
-  if (!settlement) {
-    const settlementClaim = {
-      claim_started_at: now(),
-      claim_expires_at: new Date(Date.now() + 15000).toISOString(),
-      claim_installation_id: `privatepay-settlement:${paymentId}:${randomUUID()}`,
-    };
-    try {
-      await storage.claim("Payments", paymentId, settlementClaim);
-      paymentClaim = await storage.get("Payments", paymentId);
-    } catch {
-      const current = await storage.get("Payments", paymentId);
-      if (current?.settlement) {
-        settlement = current.settlement;
-        paymentClaim = current;
-      } else {
-        return { job_id: jobId, status: "pending", message: "private payment settlement is already in progress; do not submit another payment", retryAfterSeconds: 2 };
-      }
-    }
-  }
-  if (!settlement) {
+    paymentClaim = reservation.payment;
+    job = reservation.job;
     try {
       settlement = await privatePayFacilitatorRequest(config, "settle", facilitatorPayload);
       if (settlement.status === "pending") {
-        await storage.put("Payments", paymentId, { ...paymentClaim, state: "settlement_pending", claim_expires_at: new Date(0).toISOString(), retry_after_seconds: settlement.retry_after_seconds || 2, updated_at: now() });
+        const pending = await transitionPaidJob(storage, {
+          payment: paymentClaim,
+          job,
+          paymentState: "settlement_pending",
+          jobStatus: "awaiting_payment",
+          paymentFields: { retry_after_seconds: settlement.retry_after_seconds || 2 },
+        });
+        paymentClaim = pending.payment;
+        job = pending.job;
         return { job_id: jobId, status: "pending", retryAfterSeconds: settlement.retry_after_seconds || 2 };
       }
       if (settlement.success !== true)
@@ -4919,31 +5131,46 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
         settlement,
       });
       settlement = { ...settlement, onchain_verification: onchainVerification };
-      await storage.put("Payments", paymentId, { ...paymentClaim, state: "settled", settlement, updated_at: now() });
+      const settled = await transitionPaidJob(storage, {
+        payment: paymentClaim,
+        job,
+        paymentState: "settled",
+        jobStatus: "awaiting_payment",
+        paymentFields: { settlement, settled_at: now() },
+        jobFields: { privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee },
+      });
+      paymentClaim = settled.payment;
+      job = settled.job;
     } catch (error) {
-      await storage.put("Payments", paymentId, { ...paymentClaim, state: "settlement_failed", settlement_error: String(error.message || error).slice(0, 240), updated_at: now() });
+      await markPaidJobRecovery(storage, {
+        payment: paymentClaim,
+        job,
+        reason: "privatepay_settlement_unconfirmed",
+        error,
+      });
       throw Object.assign(new Error("PrivatePAY settlement was not confirmed by the facilitator"), { statusCode: 503, code: "PRIVATEPAY_SETTLEMENT_UNCONFIRMED" });
     }
   }
-  const executionClaim = {
-    claim_started_at: now(),
-    claim_expires_at: new Date(Date.now() + 300000).toISOString(),
-    claim_installation_id: `privatepay-execution:${paymentId}:${randomUUID()}`,
-  };
-  let claimedJob;
+  if (!settlement || paymentClaim?.state !== "settled")
+    return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment settlement record is incomplete; no automatic replay will occur", retryAfterSeconds: 30 };
+  let executionTransition;
   try {
-    claimedJob = await storage.claim("Jobs", job.id, executionClaim);
+    executionTransition = await transitionPaidJob(storage, {
+      payment: paymentClaim,
+      job,
+      paymentState: "execution_started",
+      jobStatus: "running",
+      paymentFields: { execution_started_at: now() },
+      jobFields: { execution_started_at: now(), privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee },
+    });
   } catch {
     const current = await storage.get("Jobs", job.id);
     if (current?.status === "completed" && current.receipt_id)
       return completeJob(current, current.result, null);
-    return { job_id: jobId, status: "pending", message: "private payment execution is already in progress; do not submit another payment", retryAfterSeconds: 3 };
+    return paidReservationResponse({ payment: await storage.get("Payments", paymentId), job: current });
   }
-  const executionJob = { ...job, ...claimedJob, privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee };
-  executionJob.status = "running";
-  executionJob.execution_started_at = now();
-  executionJob.privatepay_execution_claim = executionClaim.claim_installation_id;
-  await storage.put("Jobs", job.id, executionJob);
+  paymentClaim = executionTransition.payment;
+  const executionJob = executionTransition.job;
   try {
     const executionInput = executionJob.execution_input || body.input || {};
     if (digest(executionInput) !== executionJob.input_hash)
@@ -4973,12 +5200,11 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
       pdao_fee: pdaoFee,
     }, execution.telemetry);
   } catch (error) {
-    await storage.put("Jobs", job.id, {
-      ...executionJob,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "private_payment_settled_before_service_execution",
-      recovery_error: String(error.message || error).slice(0, 240),
+    await markPaidJobRecovery(storage, {
+      payment: paymentClaim,
+      job: executionJob,
+      reason: "private_payment_settled_before_service_execution",
+      error,
     });
     return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment was settled but service execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
   }
@@ -4997,30 +5223,9 @@ function normalizeBatchItems(items) {
   });
 }
 
-async function createBatchJob(items) {
-  const normalized = normalizeBatchItems(items);
-  const paidItems = normalized.filter((item) => item.price > 0);
-  const total = Number(paidItems.reduce((sum, item) => sum + item.price, 0).toFixed(6));
-  const id = `batch_${randomUUID()}`;
-  const job = {
-    id,
-    kind: "batch",
-    service_id: "batch",
-    input_hash: digest(normalized.map(({ service_id, input_hash }) => ({ service_id, input_hash }))),
-    execution_input: { items: normalized.map(({ service_id, input }) => ({ service_id, input })) },
-    status: total > 0 ? "awaiting_payment" : "running",
-    created_at: now(),
-    expires_at: new Date(Date.now() + 1800000).toISOString(),
-    batch_items: normalized.map(({ service_id, input_hash, price }) => ({ service_id, input_hash, price })),
-  };
-  const storage = await store();
-  await storage.put("Jobs", id, job, true);
-  if (!total) return completeBatchJob(job, await executeBatchItems(job), null);
-  const quote = await makeBatchQuote(job, normalized, total);
-  job.quote_id = quote.quote_id;
-  await storage.put("Jobs", id, job);
-  const paymentIntent = {
-    jobId: id,
+function batchPaymentIntent(job, quote) {
+  return {
+    jobId: job.id,
     status: "awaiting_payment",
     kind: "batch",
     items: quote.items,
@@ -5036,17 +5241,68 @@ async function createBatchJob(items) {
     expiresAt: quote.expires_at,
     quoteId: quote.quote_id,
   };
-  const error = Object.assign(new Error("payment required"), { statusCode: 402, payment_intent: paymentIntent });
+}
+
+async function createBatchJob(items, idempotencyKey = "") {
+  const normalized = normalizeBatchItems(items);
+  const paidItems = normalized.filter((item) => item.price > 0);
+  const total = Number(paidItems.reduce((sum, item) => sum + item.price, 0).toFixed(6));
+  const requestedKey = total > 0 ? String(idempotencyKey || "").trim() : "";
+  if (requestedKey && !privatePayIdempotencyKeyPattern.test(requestedKey)) {
+    throw Object.assign(new Error("Idempotency-Key must be a UUIDv4"), {
+      statusCode: 400,
+      code: "JOB_INVALID_IDEMPOTENCY_KEY",
+    });
+  }
+  const idempotencyFingerprint = requestedKey ? batchIdempotencyFingerprint(normalized) : "";
+  const id = requestedKey ? batchJobIdempotencyId(requestedKey) : `batch_${randomUUID()}`;
+  const storage = await store();
+  if (requestedKey) {
+    const existing = await storage.get("Jobs", id);
+    if (existing) return replayDirectJob(existing, idempotencyFingerprint, BATCH_DIRECT_IDEMPOTENCY_SCOPE);
+  }
+  const job = {
+    id,
+    kind: "batch",
+    service_id: "batch",
+    input_hash: digest(normalized.map(({ service_id, input_hash }) => ({ service_id, input_hash }))),
+    execution_input: { items: normalized.map(({ service_id, input }) => ({ service_id, input })) },
+    status: total > 0 ? "awaiting_payment" : "running",
+    payment_mode: "direct",
+    created_at: now(),
+    expires_at: new Date(Date.now() + 1800000).toISOString(),
+    batch_items: normalized.map(({ service_id, input_hash, price }) => ({ service_id, input_hash, price })),
+    ...(requestedKey ? {
+      direct_idempotency_version: 1,
+      direct_idempotency_scope: BATCH_DIRECT_IDEMPOTENCY_SCOPE,
+      direct_idempotency_fingerprint: idempotencyFingerprint,
+    } : {}),
+  };
+  if (!total) {
+    await storage.put("Jobs", id, job, true);
+    return completeBatchJob(job, await executeBatchItems(job), null);
+  }
+  const quote = await makeBatchQuote(job, normalized, total, requestedKey ? `q_${id.slice(6)}` : "");
+  job.quote_id = quote.quote_id;
+  try {
+    await storage.putJobAndQuote(job, quote);
+  } catch (error) {
+    if (!requestedKey) throw error;
+    const existing = await storage.get("Jobs", id);
+    if (!existing) throw error;
+    return replayDirectJob(existing, idempotencyFingerprint, BATCH_DIRECT_IDEMPOTENCY_SCOPE);
+  }
+  const error = Object.assign(new Error("payment required"), { statusCode: 402, payment_intent: batchPaymentIntent(job, quote) });
   throw error;
 }
 
-async function makeBatchQuote(job, items, total) {
+async function makeBatchQuote(job, items, total, quoteId = "") {
   const ata = await treasuryTokenAccount(config);
   const account = await readRpc(config, "getAccountInfo", [ata, { commitment: "finalized", encoding: "base64" }]);
   const expiresAt = new Date(Date.now() + 1800000);
   const quote = {
     created_at: now(),
-    quote_id: `q_${randomUUID()}`,
+    quote_id: quoteId || `q_${randomUUID()}`,
     job_id: job.id,
     service_id: "batch",
     kind: "batch",
@@ -5069,7 +5325,6 @@ async function makeBatchQuote(job, items, total) {
     payment_required: true,
     ata_required: !account.result?.value,
   };
-  await (await store()).put("Quotes", quote.quote_id, quote, true);
   return quote;
 }
 
@@ -5100,12 +5355,12 @@ function productBatchItems(product, input = {}) {
   throw Object.assign(new Error("unknown product"), { statusCode: 404 });
 }
 
-async function createProductQuote(productId, body = {}) {
+async function createProductQuote(productId, body = {}, idempotencyKey = "") {
   const product = productById(productId);
   if (!product) throw Object.assign(new Error("unknown product"), { statusCode: 404 });
   const items = productBatchItems(product, body.input || {});
   try {
-    return await createBatchJob(items);
+    return await createBatchJob(items, idempotencyKey);
   } catch (error) {
     if (error.statusCode === 402 && error.payment_intent) {
       error.payment_intent = { ...error.payment_intent, product_id: product.id, product_name: product.name, product_price: product.price };
@@ -5161,8 +5416,8 @@ async function completeJob(job, result, payment, telemetry = {}) {
     result,
   });
   const providerProvenance = [
-    { provider: "aws-lambda", role: "job-execution" },
-    { provider: config.allowTestStorage ? "memory" : "aws-dynamodb", role: "job-persistence" },
+    { provider: config.storageProvider === "firestore" ? "gcp-cloud-run" : "aws-lambda", role: "job-execution" },
+    { provider: config.allowTestStorage ? "memory" : config.storageProvider === "firestore" ? "firestore" : "aws-dynamodb", role: "job-persistence" },
     ...(result?.provider_source ? [{ provider: result.provider_source, role: "chain-evidence" }] : []),
     ...(result?.provider_class ? [{ provider: result.provider_class, role: "chain-evidence" }] : []),
     ...(persistence.persisted ? [{ provider: "mongodb", role: "evidence-history" }] : []),
@@ -5254,14 +5509,22 @@ async function completeJob(job, result, payment, telemetry = {}) {
   receipt.public_url = `https://${config.domain}/receipts/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.verification_url = `https://${config.domain}/verify/receipt/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.job_url = `https://${config.domain}/jobs/${encodeURIComponent(job.id)}`;
-  await (await store()).put("Receipts", receipt.receipt_id, receipt, true);
-  await recordRevenue(job, payment);
-  job.status = "completed";
-  job.result = enrichedResult;
-  job.receipt_id = receipt.receipt_id;
-  job.completed_at = receipt.completed_at;
-  await (await store()).put("Jobs", job.id, job);
-  return { job_id: job.id, status: job.status, result: enrichedResult, receipt: publicPrivatePayReceipt(receipt) };
+  const completedJob = {
+    ...job,
+    status: "completed",
+    result: enrichedResult,
+    receipt_id: receipt.receipt_id,
+    completed_at: receipt.completed_at,
+  };
+  const revenue = await revenueRecordForJob(completedJob, payment, receipt.completed_at);
+  if (job.payment_id) {
+    const finalized = await finalizePaidExecution(storage, { job, result: enrichedResult, receipt, revenue });
+    return { job_id: finalized.job.id, status: finalized.job.status, result: finalized.job.result, receipt: publicPrivatePayReceipt(finalized.receipt) };
+  }
+  await storage.put("Receipts", receipt.receipt_id, receipt, true);
+  await persistRevenueRecord(storage, revenue);
+  await storage.put("Jobs", completedJob.id, completedJob);
+  return { job_id: completedJob.id, status: completedJob.status, result: enrichedResult, receipt: publicPrivatePayReceipt(receipt) };
 }
 
 async function submitPayment(jobId, body) {
@@ -5281,6 +5544,8 @@ async function submitPayment(jobId, body) {
       retryAfterSeconds: 30,
     };
   }
+  if (job.status === "running")
+    return { job_id: jobId, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
   if (job.status !== "awaiting_payment")
     throw new Error("job is not awaiting payment");
   if (body.input !== undefined && digest(body.input) !== job.input_hash)
@@ -5315,78 +5580,48 @@ async function submitPayment(jobId, body) {
     throw new Error("quote expired before the on-chain payment");
 
   const paymentId = `payment_${body.signature}`;
-  const existingPayment = await storage.get("Payments", paymentId);
-  if (existingPayment && existingPayment.job_id !== jobId)
-    throw Object.assign(new Error("payment signature was already used"), {
-      statusCode: 402,
+  const reservation = await reservePaidJob(storage, {
+    job,
+    paymentId,
+    paymentMode: "direct",
+    paymentState: "execution_started",
+    jobStatus: "running",
+    payment: { signature: body.signature, currency: quote.currency, amount: quote.amount },
+    jobFields: { execution_started_at: now() },
+  });
+  if (!reservation.owned) {
+    if (reservation.payment && reservation.payment.job_id !== jobId)
+      throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
+    return paidReservationResponse(reservation);
+  }
+  const executionJob = reservation.job;
+  const executionInput = executionJob.execution_input || body.input || {};
+  if (executionJob.kind !== "batch" && digest(executionInput) !== executionJob.input_hash) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: executionJob,
+      reason: "quoted_input_unavailable_after_atomic_payment_reservation",
+      error: new Error("quoted job input is unavailable or changed"),
     });
-  let paymentClaim = existingPayment;
-  let claimedByThisInvocation = false;
-  if (!existingPayment) {
-    const candidate = {
-      id: paymentId,
-      signature: body.signature,
-      job_id: jobId,
-      consumed_at: now(),
-    };
-    try {
-      await storage.put("Payments", paymentId, candidate, true);
-      paymentClaim = candidate;
-      claimedByThisInvocation = true;
-    } catch (error) {
-      paymentClaim = await storage.get("Payments", paymentId);
-      if (!paymentClaim) throw error;
-      if (paymentClaim.job_id !== jobId)
-        throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-    }
-  }
-
-  const currentJob = await storage.get("Jobs", jobId);
-  if (currentJob?.status === "completed" && currentJob.receipt_id)
-    return completeJob(currentJob, currentJob.result, null);
-  if (!claimedByThisInvocation && paymentClaim) {
-    // Never replay an external service from a stale payment claim. The
-    // provider may have completed the side effect before Lambda crashed, so
-    // a buyer retry must remain non-executing.
-    const recoveryJob = {
-      ...job,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "payment_claim_exists_without_a_completed_receipt",
-      updated_at: now(),
-    };
-    await storage.put("Jobs", job.id, recoveryJob);
-    return {
-      job_id: jobId,
-      status: "recovery_required",
-      recovery_required: true,
-      message: "payment was accepted but execution requires recovery; the service will not be replayed automatically",
-      retryAfterSeconds: 30,
-    };
-  }
-  job.execution_started_at = now();
-  await storage.put("Jobs", job.id, job);
-  const executionInput = job.execution_input || body.input || {};
-  if (job.kind !== "batch" && digest(executionInput) !== job.input_hash)
     throw Object.assign(new Error("quoted job input is unavailable or changed"), { statusCode: 400 });
-  if (job.kind === "batch") {
+  }
+  if (executionJob.kind === "batch") {
     try {
-      const execution = await executeBatchItems(job);
-      return completeBatchJob(job, execution, {
+      const execution = await executeBatchItems(executionJob);
+      return completeBatchJob(executionJob, execution, {
         signature: body.signature,
         currency: quote.currency,
         amount: quote.amount,
       });
     } catch (error) {
-      await storage.put("Jobs", job.id, {
-        ...job,
-        status: "recovery_required",
-        recovery_required_at: now(),
-        recovery_reason: "batch_execution_failed_after_payment_claim",
-        recovery_error: String(error.message || error).slice(0, 240),
+      await markPaidJobRecovery(storage, {
+        payment: reservation.payment,
+        job: executionJob,
+        reason: "batch_execution_failed_after_atomic_payment_reservation",
+        error,
       });
       return {
-        job_id: job.id,
+        job_id: executionJob.id,
         status: "recovery_required",
         recovery_required: true,
         message: "payment was accepted but one or more batch services require manual recovery; no automatic replay will occur",
@@ -5394,12 +5629,22 @@ async function submitPayment(jobId, body) {
       };
     }
   }
-  const execution = await executeMeasuredService(job.service_id, executionInput);
-  return completeJob(job, execution.result, {
-    signature: body.signature,
-    currency: quote.currency,
-    amount: quote.amount,
-  }, execution.telemetry);
+  try {
+    const execution = await executeMeasuredService(executionJob.service_id, executionInput);
+    return completeJob(executionJob, execution.result, {
+      signature: body.signature,
+      currency: quote.currency,
+      amount: quote.amount,
+    }, execution.telemetry);
+  } catch (error) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: executionJob,
+      reason: "service_execution_failed_after_atomic_payment_reservation",
+      error,
+    });
+    return { job_id: executionJob.id, status: "recovery_required", recovery_required: true, message: "payment was accepted but service execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
+  }
 }
 
 async function register(body) {
@@ -6388,7 +6633,7 @@ async function handle(e) {
     return json({ products: PRODUCTS.map(publicProduct), marketplace_packaging: publicMarketplacePackaging(), payment: { network: "solana-mainnet-beta", asset: "USDC", quote_first: true } });
   const productQuoteRoute = path.match(/^\/api\/products\/([^/]+)\/quote$/);
   if (method === "POST" && productQuoteRoute)
-    return json(await createProductQuote(decodeURIComponent(productQuoteRoute[1]), body));
+    return json(await createProductQuote(decodeURIComponent(productQuoteRoute[1]), body, requestHeader(e, "idempotency-key")));
   if (method === "GET" && path === "/api/pricing")
     return json({
       network: "solana:mainnet-beta",
@@ -6415,7 +6660,7 @@ async function handle(e) {
   if (method === "GET" && path === "/api/integrations")
     return json({
       integrations: integrationDirectory(),
-      provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)],
+      provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)],
       disclosure: "PrivateDAO's accepted ecosystem programs are disclosed in the integration records; program participation is not the same as product endorsement, certification or directory placement.",
     });
   if (method === "GET" && path === "/api/logistics/capabilities")
@@ -6909,7 +7154,7 @@ async function handle(e) {
   if (method === "POST" && path === "/api/privatepay/x402/settle")
     return json(publicPrivatePayFacilitatorResult("settle", await privatePayFacilitatorRequest(config, "settle", body), body.paymentPayload?.accepted?.extra?.request_id || body.paymentRequirements?.extra?.request_id));
   if (method === "GET" && path === "/api/providers/status")
-    return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
+    return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
   if (method === "GET" && path === "/api/acquisition") {
     const referral = e.queryStringParameters?.ref || null;
     trackFunnel("acquisition_manifest_view", { source: referral || "direct" });
@@ -7076,7 +7321,7 @@ async function handle(e) {
   if (method === "POST" && path === "/api/jobs")
     return json(await createJob(body.service_id, body.input || {}, false, "USDC", requestMetadata(e), body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key")));
   if (method === "POST" && path === "/api/checkout/batch")
-    return json(await createBatchJob(body.items));
+    return json(await createBatchJob(body.items, requestHeader(e, "idempotency-key")));
   if (method === "POST" && path === "/api/external/jobs")
     return json(await createExternalJob(body.service_id, body.input || {}, body.pdao_access || body.token_holder_access || null, body.payment_mode || "direct", body.payer || body.wallet || "", requestHeader(e, "idempotency-key"), body.expected_terms_hash || ""), 201);
   const externalPayment = path.match(/^\/api\/external\/jobs\/([^/]+)\/payment$/);
@@ -7744,7 +7989,7 @@ async function mcp(request, privatePayOnly = false) {
         const agents = (await activeRegistryAgents()).filter((agent) => { const haystack = JSON.stringify(agent).toLowerCase(); const chains = (agent.networks || []).map(normalizeNetworkId); return (!query || haystack.includes(query)) && (!capabilities.length || capabilities.every((cap) => haystack.includes(cap))) && (!network || !chains.length || chains.includes(network)); }).slice(0, Math.min(Number(a.limit || 20), 100)).map(publicRegistryAgent);
         result = { query: a.query || null, capabilities, matches: serviceMatches.map((id) => serviceManifest(serviceById(id))).filter(Boolean), agents, first_party: firstParty };
       }
-      else if (name === "get_provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Integration metadata is provided for planning and does not itself create a commercial order." };
+      else if (name === "get_provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Integration metadata is provided for planning and does not itself create a commercial order." };
       else if (name === "verify_receipt") {
         if (a.receipt_id) result = publicPrivatePayReceipt(await (await store()).get("Receipts", a.receipt_id));
         else if (a.receipt) result = await executeService("receipt.verify", a);
@@ -7774,7 +8019,7 @@ async function mcp(request, privatePayOnly = false) {
         const ids = serviceRecommendation(a.task);
         result = { task: a.task, matches: (ids.length ? ids : SERVICES.map((service) => service.id)).map((id) => serviceManifest(serviceById(id))), note: ids.length ? "Matches are ranked by task keywords; inspect each input schema before requesting." : "No direct keyword match; review the full catalog before choosing." };
       }
-      else if (name === "provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Tested client interoperability and program participation do not imply official partnership, certification or directory placement." };
+      else if (name === "provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Tested client interoperability and program participation do not imply official partnership, certification or directory placement." };
       else if (name === "payment_guide") result = {
         free: "POST /api/jobs with verify.basic or another free service; receive the result and receipt immediately.",
         paid: ["POST /api/jobs", "expect HTTP 402", "read payment_intent exactly", "choose direct finalized USDC or PrivatePAY x402 when offered", "send or authorize only the exact quoted payment", "POST /api/jobs/{jobId}/payment with the finalized signature or follow the PrivatePAY x402 challenge", "GET /api/jobs/{jobId}", "GET /api/receipts/{receiptId}"],

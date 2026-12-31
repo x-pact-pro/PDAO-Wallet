@@ -23,9 +23,9 @@
   "overrides": {
     "serialize-javascript": "7.1.5",
     "tmp": "0.2.7",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "mocha": {
-      "glob": "14.0.9"
+      "glob": "15.0.20"
     },
     "cookie": "0.7.2",
     "diff": "8.0.3",

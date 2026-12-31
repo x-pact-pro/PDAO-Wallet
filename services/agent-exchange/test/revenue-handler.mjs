@@ -120,6 +120,50 @@ test("paid first-party execution writes exact revenue once and exposes totals on
   }
 });
 
+test("an ambiguous atomic payment reservation acknowledgement executes only for its original claim", async () => {
+  class CommitThenThrowReservationStore extends MemoryStore {
+    reserveCalls = 0;
+    async reservePaymentForJob(input) {
+      this.reserveCalls += 1;
+      await super.reservePaymentForJob(input);
+      throw new Error("simulated reservation acknowledgement loss");
+    }
+  }
+  const storage = new CommitThenThrowReservationStore();
+  resetForTests({ storage });
+  const originalFetch = globalThis.fetch;
+  let intent;
+  let paymentReads = 0;
+  globalThis.fetch = async (_url, options = {}) => {
+    const payload = JSON.parse(options.body || "{}");
+    let result;
+    if (payload.method === "getAccountInfo") result = { value: intent ? { data: { parsed: { info: { mint: intent.mint, owner: intent.treasuryOwner } } } } : null };
+    else if (payload.method === "getTransaction") {
+      paymentReads += 1;
+      result = { slot: 43, blockTime: Math.floor(Date.now() / 1000), meta: { err: null, fee: 5000 },
+        transaction: { message: { instructions: [
+          { program: "spl-memo", parsed: intent.paymentReference },
+          { program: "spl-token", parsed: { type: "transferChecked", info: { mint: intent.mint,
+            destination: intent.treasuryTokenAccount, tokenAmount: { amount: intent.amountBaseUnits } } } },
+        ] } } };
+    } else throw new Error(`Unexpected fixture RPC: ${payload.method}`);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const created = await request("/api/jobs", "POST", { service_id: "agent.match", input: { capabilities: ["chains"], network: "solana-mainnet-beta" } });
+    assert.equal(created.statusCode, 402, created.body);
+    intent = JSON.parse(created.body).payment_intent;
+    const paid = await request(`/api/jobs/${intent.jobId}/payment`, "POST", { signature: "6".repeat(88) });
+    assert.equal(paid.statusCode, 200, paid.body);
+    assert.equal(JSON.parse(paid.body).status, "completed");
+    assert.equal(storage.reserveCalls, 1);
+    assert.equal(paymentReads, 1);
+    assert.equal((await storage.list("Payments")).length, 1);
+    assert.equal((await storage.list("Revenue")).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 test("a free execution and legacy reconciliation add no synthetic collected revenue", async () => {
   const oldAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
   process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = "revenue-test-admin";

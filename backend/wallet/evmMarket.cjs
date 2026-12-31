@@ -2,6 +2,7 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { getAlchemyApiKey } = require('./providerSecrets.cjs')
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
 const { PDAO_SWAP_OFFER_ENDS_AT, pdaoLifiSpotFeeBpsAt } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
@@ -64,7 +65,6 @@ function exactDecimalFraction(value) {
     : { numerator: digits * 10n ** BigInt(-places), denominator: 1n }
 }
 
-let secretsClient
 let lifiSecretCache
 let lifiSecretLoad
 let lifiChainCache
@@ -313,27 +313,26 @@ async function alchemyForRequest() {
   try { return await getAlchemyApiKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
 }
 async function lifiApiKey() {
-  const arn = process.env.LIFI_API_SECRET_ARN || ''
-  if (!SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
-  if (lifiSecretCache?.arn === arn && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
-  if (lifiSecretLoad?.arn === arn) return lifiSecretLoad.promise
-  const promise = readLifiApiKey(arn)
-  lifiSecretLoad = { arn, promise }
+  const reference = process.env.PDAO_SECRET_BACKEND === 'google'
+    ? process.env.LIFI_API_SECRET_ID || ''
+    : process.env.LIFI_API_SECRET_ARN || ''
+  if (process.env.PDAO_SECRET_BACKEND === 'google'
+    ? !validSecretReference(reference)
+    : !SECRET.test(reference)) throw Object.assign(Error(), { configurationFailure: true })
+  if (lifiSecretCache?.arn === reference && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
+  if (lifiSecretLoad?.arn === reference) return lifiSecretLoad.promise
+  const promise = readLifiApiKey(reference)
+  lifiSecretLoad = { arn: reference, promise }
   try { return await promise }
   catch { throw Object.assign(Error(), { configurationFailure: true }) }
   finally { if (lifiSecretLoad?.promise === promise) lifiSecretLoad = undefined }
 }
-async function readLifiApiKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secretsClient ??= new SecretsManagerClient({})
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
+async function readLifiApiKey(reference) {
   let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  try { values = JSON.parse(await getSecretString(reference, { timeoutMs: 3000 })) } catch { throw Error() }
   if (!exactFields(values, ['LIFI_API_KEY']) || typeof values.LIFI_API_KEY !== 'string' ||
       !LIFI_API_KEY.test(values.LIFI_API_KEY)) throw Error()
-  lifiSecretCache = { arn, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }
+  lifiSecretCache = { arn: reference, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }
   return values.LIFI_API_KEY
 }
 
@@ -934,7 +933,9 @@ async function solanaAssets(body, reply) {
     // Alchemy remains authoritative for the owner inventory, mint, amount and
     // token program. Jupiter only fills missing descriptive metadata by exact
     // mint, and a provider failure never changes the balance response.
-    if (process.env.JUPITER_API_SECRET_ARN) {
+    if (process.env.PDAO_SECRET_BACKEND === 'google'
+      ? process.env.JUPITER_API_SECRET_ID
+      : process.env.JUPITER_API_SECRET_ARN) {
       const missingMetadata = assets
         .filter(asset => !asset.name || !asset.symbol || !asset.imageUrl)
         .slice(0, 100)

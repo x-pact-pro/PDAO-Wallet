@@ -1,0 +1,30 @@
+steps:
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet/firestore-dynamodb.test.cjs", "infra/gcp-shadow/source-snapshots/wallet-api/backend/wallet/coinbaseConfig.test.cjs"]
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: npx
+    args: ["vitest", "run", "backend/wallet/evmMarket.test.mjs", "backend/wallet/jupiterApi.test.mjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "backend/wallet/evmMarket.cjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "backend/wallet/jupiterApi.cjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "backend/wallet/coinbaseOAuth.cjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "infra/gcp-shadow/wallet-api/wallet-cutover-probe.cjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/wallet-api/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

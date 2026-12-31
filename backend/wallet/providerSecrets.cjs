@@ -1,5 +1,7 @@
 'use strict'
 
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
+
 // One wallet-owned Alchemy credential serves the EVM and Solana read paths.
 // Keep the old variable name as a compatibility fallback during deployment.
 const ARN = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:(?:privatedao|pdao)\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$|^arn:aws:secretsmanager:us-east-1:\d{12}:secret:pdao\/agent-exchange\/solana-rpc-[A-Za-z0-9]{6}$/
@@ -12,25 +14,22 @@ const FIELDS = [
   'AGENT_GATEWAY_SOLANA_WS_PRIMARY',
 ]
 
-let client
 let cached
 let loading
 
 function secretArn() {
-  const arn = process.env.ALCHEMY_RPC_SECRET_ARN || process.env.JUPITER_TRADE_RPC_SECRET_ARN || ''
-  if (!ARN.test(arn)) throw Error('Alchemy secret is not configured')
+  const google = process.env.PDAO_SECRET_BACKEND === 'google'
+  const arn = google
+    ? process.env.ALCHEMY_RPC_SECRET_ID || process.env.JUPITER_TRADE_RPC_SECRET_ID || ''
+    : process.env.ALCHEMY_RPC_SECRET_ARN || process.env.JUPITER_TRADE_RPC_SECRET_ARN || ''
+  if (google ? !validSecretReference(arn) : !ARN.test(arn)) throw Error('Alchemy secret is not configured')
   return arn
 }
 
 async function loadAlchemyKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  client ??= new SecretsManagerClient({})
-  const response = await client.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
-
   let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error('Alchemy secret is invalid') }
+  try { values = JSON.parse(await getSecretString(arn, { timeoutMs: 3000 })) }
+  catch { throw Error('Alchemy secret is invalid') }
   if (!values || typeof values !== 'object' || Array.isArray(values) ||
       Object.keys(values).some(key => !FIELDS.includes(key)) ||
       typeof values.ALCHEMY_API_KEY !== 'string' || !API_KEY.test(values.ALCHEMY_API_KEY)) {
