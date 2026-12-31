@@ -164,7 +164,6 @@ test("an ambiguous atomic payment reservation acknowledgement executes only for 
     globalThis.fetch = originalFetch;
   }
 });
-
 test("a free execution and legacy reconciliation add no synthetic collected revenue", async () => {
   const oldAdmin = process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN;
   process.env.AGENT_EXCHANGE_TEST_ADMIN_TOKEN = "revenue-test-admin";

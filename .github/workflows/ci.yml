@@ -74,10 +74,13 @@ jobs:
         run: |
           npm run typecheck
           npm run lint
+      - name: Install isolated treasury backend test dependencies
+        run: npm ci --prefix services/agent-exchange --ignore-scripts --no-audit --no-fund
       - name: Wallet boundary checks
         run: |
           npm test
           node --test scripts/release-version.test.mjs
+          node --test scripts/test-treasury-executor.mjs scripts/test-jupiter-pump-volume.mjs scripts/test-treasury-integration.mjs
           node --test scripts/publish-chrome-store.test.mjs
           python3 scripts/test-release-store-gates.py
           python3 scripts/test-package-chrome-store.py

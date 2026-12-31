@@ -432,8 +432,13 @@ describe('WalletConnect EVM Mainnet signer', () => {
       const storage: NativePendingStorage = {
         getItem: key => local.get(key) ?? null, setItem: (key, value) => { local.set(key, value) }, removeItem: key => { local.delete(key) },
       }
-      const outside = vi.fn<typeof fetch>(async () => { throw new Error('Unexpected network access') })
-      const rpc = createNativeRpc({ solana: ['https://sol.invalid'], evm: ['https://eth.invalid'] }, outside)
+      const nativeRpc = vi.fn<typeof fetch>(async (_endpoint, init) => {
+        const request = JSON.parse(String(init?.body)) as { id: number; method: string }
+        const results: Record<string, string> = { eth_chainId: '0x1', eth_estimateGas: '0x5209' }
+        if (!Object.hasOwn(results, request.method)) throw new Error(`Unexpected native RPC: ${request.method}`)
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: results[request.method] }))
+      })
+      const rpc = createNativeRpc({ solana: ['https://sol.invalid'], evm: ['https://eth.invalid'] }, nativeRpc)
       const externalEvm = (method: string, params: unknown[]) => handle.option.provider.request({ method, params })
       const review = await prepareNativeReview(rpc, nativeIntent('fixture', 'evm', account, recipient, '0.000000000000000001'), externalEvm)
       const response = deferred<string>()
@@ -456,7 +461,7 @@ describe('WalletConnect EVM Mainnet signer', () => {
       if (mode === 'lost') expect(readNativePending(storage)).toMatchObject({ id: original.id, reference: null, acknowledged: false })
       if (mode === 'declined') expect(readNativePending(storage)).toBeNull()
       expect(f.client.request).toHaveBeenCalledOnce()
-      expect(outside).not.toHaveBeenCalled()
+      expect(nativeRpc.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).method)).toContain('eth_estimateGas')
       expect(sign).not.toHaveBeenCalled()
       await handle.close()
     },

@@ -63,16 +63,18 @@ jobs:
           CANDIDATE_TAG="g${SOURCE_SHA:0:10}"
           gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
             --service-account="$RUNTIME_SERVICE_ACCOUNT" --revision-suffix="r${GITHUB_RUN_ID: -10}" \
-            --tag="$CANDIDATE_TAG" --no-traffic --no-allow-unauthenticated --quiet
+            --tag="$CANDIDATE_TAG" --no-traffic --no-allow-unauthenticated \
+            --min=0 --max=3 --cpu=1 --memory=512Mi --quiet
           echo "CANDIDATE_TAG=$CANDIDATE_TAG" >> "$GITHUB_ENV"
       - name: Verify readiness, zero traffic, and health
         run: |
           set -euo pipefail
           SERVICE_JSON="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)"
-          REVISION="$(jq -r '.status.latestCreatedRevisionName' <<< "$SERVICE_JSON")"
+          REVISION="$(jq -r --arg tag "$CANDIDATE_TAG" '.status.traffic[] | select(.tag == $tag) | .revisionName' <<< "$SERVICE_JSON")"
           URL="$(jq -r --arg tag "$CANDIDATE_TAG" '.status.traffic[] | select(.tag == $tag) | .url' <<< "$SERVICE_JSON")"
+          BASE_URL="$(jq -r '.status.url' <<< "$SERVICE_JSON")"
           PERCENT="$(jq -r --arg revision "$REVISION" '[.status.traffic[] | select(.revisionName == $revision) | (.percent // 0)] | add // 0' <<< "$SERVICE_JSON")"
-          test -n "$REVISION" && test -n "$URL" && test "$PERCENT" = "0"
-          TOKEN="$(gcloud auth print-identity-token)"
+          test -n "$REVISION" && test -n "$URL" && test -n "$BASE_URL" && test "$PERCENT" = "0"
+          TOKEN="$(gcloud auth print-identity-token --audiences="$BASE_URL")"
           test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/health")" = "200"
           printf '### Web candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"

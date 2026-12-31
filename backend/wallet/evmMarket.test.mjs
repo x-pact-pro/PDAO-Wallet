@@ -507,6 +507,23 @@ describe('Wallet EVM market and LI.FI backend', () => {
     }))
   }
 
+  it('accepts the verified PDAO/LIFI split alongside a separate route-provider fee', async () => {
+    const row = quoteResponse()
+    row.estimate.feeCosts.push({
+      name: 'LayerSwap fee',
+      amount: '393000000000000',
+      token: { chainId: 1, address: sourceToken },
+      percentage: '0.0004',
+      included: true,
+    })
+    const result = await requestBoundaryQuote(row)
+    expect(result.statusCode, result.body).toBe(200)
+    const quote = JSON.parse(result.body).quote
+    expect(quote.estimate.feeCosts).toHaveLength(2)
+    expect(quote.estimate.feeCosts[0].feeSplit.integratorFee).toBe('2500000000000000')
+    expect(quote.estimate.feeCosts[1].name).toBe('LayerSwap fee')
+  })
+
   it.each([
     ['zero output', row => { row.estimate.toAmount = '0'; row.estimate.toAmountMin = '0' }],
     ['numeric output instead of exact base-unit text', row => { row.estimate.toAmount = 1000 }],

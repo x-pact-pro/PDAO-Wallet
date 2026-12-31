@@ -21,6 +21,12 @@ for (const filename of ['manifest.json', 'open-wallet.js', 'auth-callback.js']) 
   await copyFile(new URL(`../platforms/firefox/${filename}`, import.meta.url), new URL(filename, output))
 }
 const firefoxManifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'))
+// Share the reviewed provider and approval implementation with Chrome.
+// Firefox runs it as an event-page module instead of a service worker.
+for (const filename of ['dapp-protocol.mjs', 'dapp-provider-content.js', 'dapp-provider-main.js']) {
+  await copyFile(new URL(`../platforms/chrome/${filename}`, import.meta.url), new URL(filename, output))
+}
+await copyFile(new URL('../platforms/chrome/open-wallet.js', import.meta.url), new URL('dapp-background.mjs', output))
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 firefoxManifest.version = process.env.PDAO_RELEASE_VERSION || packageJson.version
 await writeFile(new URL('manifest.json', output), `${JSON.stringify(firefoxManifest, null, 2)}\n`)

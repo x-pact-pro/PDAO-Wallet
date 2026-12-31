@@ -22,6 +22,13 @@
 .dapp-approval-facts code,.dapp-approval-review code{color:#e3c7ce;font:10px/1.5 var(--mono);text-align:right;overflow-wrap:anywhere}
 .dapp-approval-review h4{margin:0;color:#f1e9f1;font-size:11px;font-weight:550}
 .dapp-approval-review>p{margin:0;color:#a99fac;font-size:10px;line-height:1.6}
+.dapp-typed-data-danger{padding:9px 10px;border:1px solid rgba(255,135,152,.24);border-radius:8px;background:rgba(200,40,62,.1);color:#ffc0c8!important}
+.dapp-typed-data-fields{display:grid;gap:7px;padding:9px 10px;border:1px solid rgba(246,239,248,.08);border-radius:8px;background:rgba(0,0,0,.16)}
+.dapp-typed-data-fields>div{display:grid;grid-template-columns:minmax(115px,.8fr) minmax(0,1.2fr);gap:10px;align-items:start;font-size:9px}
+.dapp-typed-data-fields span{color:#b9aebc;overflow-wrap:anywhere}
+.dapp-typed-data-fields code{color:#f0d7dc;font:9px/1.55 var(--mono);text-align:right;overflow-wrap:anywhere}
+.dapp-typed-data-warnings{display:grid;gap:5px;margin:0;padding:9px 10px 9px 24px;border:1px solid rgba(246,239,248,.08);border-radius:8px;color:#d1c0cf;font-size:9px;line-height:1.55}
+.dapp-typed-data-warnings li::marker{color:#e3a0ac}
 .dapp-approval-message{max-height:180px;margin:0;padding:10px;overflow:auto;border-radius:8px;background:#0b090e;color:#e7dce8;font:10px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .dapp-approval-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:9px;margin-top:15px}
 .dapp-approval-error,.dapp-approval-status{margin:12px 0 0;padding:10px 12px;border:1px solid rgba(251,113,133,.2);border-radius:9px;background:rgba(123,44,60,.12);color:#ffb4bf;font-size:10px;line-height:1.6;overflow-wrap:anywhere}
@@ -37,4 +44,4 @@
 .dapp-approval-check input{flex:none;margin-top:2px;accent-color:#d53d54}
 .native-dapp-note{display:flex;align-items:flex-start;gap:7px;margin:14px 2px 0;color:#8f8492;font-size:9px;line-height:1.6}
 .native-dapp-note svg{flex:none;margin-top:1px}
-@media(max-width:560px){.native-dapp-workspace{padding:14px;border-radius:15px}.native-dapp-address-entry{grid-template-columns:1fr}.native-dapp-address-entry .button-primary{width:100%}.dapp-approval-facts>div,.dapp-approval-review>div{grid-template-columns:1fr;gap:4px}.dapp-approval-facts b,.dapp-approval-review b,.dapp-approval-facts code,.dapp-approval-review code{text-align:left}.dapp-approval-actions>*{flex:1}.native-dapp-active{align-items:flex-start;flex-direction:column}}
+@media(max-width:560px){.native-dapp-workspace{padding:14px;border-radius:15px}.native-dapp-address-entry{grid-template-columns:1fr}.native-dapp-address-entry .button-primary{width:100%}.dapp-approval-facts>div,.dapp-approval-review>div,.dapp-typed-data-fields>div{grid-template-columns:1fr;gap:4px}.dapp-approval-facts b,.dapp-approval-review b,.dapp-approval-facts code,.dapp-approval-review code,.dapp-typed-data-fields code{text-align:left}.dapp-approval-actions>*{flex:1}.native-dapp-active{align-items:flex-start;flex-direction:column}}

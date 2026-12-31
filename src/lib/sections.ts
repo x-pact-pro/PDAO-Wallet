@@ -1,9 +1,16 @@
 const sections = [
-  'overview', 'markets', 'trade', 'alpha', 'exchange', 'wallet',
+  'overview', 'markets', 'prediction-launchpad', 'trade', 'alpha', 'exchange', 'wallet',
   'bots', 'payments', 'cards', 'identity', 'settings', 'help', 'ask',
 ] as const
 
 export type Section = typeof sections[number]
+
+/** Resolve the public, first-party permalink for the prediction-market launchpad. */
+export function routeHashFromLocation(pathname: string, hash: string): string {
+  if (hash) return hash
+  const path = pathname.replace(/\/+$/, '') || '/'
+  return path === '/prediction-markets' ? '#prediction-launchpad' : ''
+}
 
 const aliases = new Map<string, Section>([
   ['trading-bots', 'bots'], ['agent-exchange', 'exchange'],

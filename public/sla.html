@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#130e11" />
+    <meta name="description" content="Service availability objectives, support response targets, and service scope for PDAO Wallet." />
+    <link rel="canonical" href="https://pdaowallet.com/sla" />
+    <link rel="stylesheet" href="./legal.css" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Service Level Agreement · PDAO Wallet</title>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="./"><img src="./assets/pdao-mark.png" width="34" height="34" alt="" /><b>PDAO Wallet</b></a>
+      <div class="eyebrow">PDAO WALLET · SERVICE COMMITMENTS</div>
+      <h1>Service Level Agreement</h1>
+      <time datetime="2026-12-29">Effective date: 29 December 2026</time>
+      <p class="intro">This agreement describes the availability objective and support response targets for PDAO-operated online services. It gives users and business customers a clear view of how we handle service interruptions.</p>
+
+      <div class="callout"><b>Monthly availability objective: 99%.</b> This is an operational target for the covered hosted services, measured per calendar month. It is not a guarantee that every feature, network, or transaction will be continuously available.</div>
+
+      <article>
+        <h2>1. Covered services</h2>
+        <p>This agreement covers the production websites and hosted API endpoints that PrivateDAO operates for PDAO Wallet, including the public services on <a href="https://pdaowallet.com">pdaowallet.com</a>, <a href="https://privatedao.org">privatedao.org</a>, and <a href="https://agents.pdaowallet.com">agents.pdaowallet.com</a>. It applies to those hosted services only while they are operated by PrivateDAO.</p>
+        <p>It does not cover downloadable wallet software after installation, services operated by independent providers, external dApps, or software and infrastructure operated by a user or another organization. A separate written agreement signed by PrivateDAO may define a different scope for a named business customer.</p>
+      </article>
+
+      <article>
+        <h2>2. Availability measurement</h2>
+        <p>Monthly availability is calculated as: (total minutes in the calendar month minus qualifying outage minutes) divided by total minutes in that month, multiplied by 100. We use service monitoring and operational records to determine whether a qualifying outage occurred.</p>
+        <p>A qualifying outage is an unplanned interruption that makes the core public function of a covered production website or API unavailable to users generally for at least five consecutive minutes. Partial degradation, an issue affecting an individual device or connection, or failure of an external dependency is not a qualifying outage under this measure.</p>
+      </article>
+
+      <article>
+        <h2>3. Maintenance and excluded events</h2>
+        <p>Planned maintenance is excluded from outage minutes. When practicable, we will provide advance notice through the relevant website or service. Emergency work required for security, stability, or recovery may be performed without advance notice.</p>
+        <p>Availability excludes interruptions caused by public blockchain networks, consensus or RPC providers, congestion, reorganizations or finality delays; third-party wallets, identity, payment, data, storage, or market providers; internet providers, user devices, or browsers; user configuration; external attacks and necessary mitigations; and events outside our reasonable control.</p>
+      </article>
+
+      <article>
+        <h2>4. Support response targets</h2>
+        <p>Send service reports to <a href="mailto:support@privatedao.org">support@privatedao.org</a> or use the <a href="./support">support page</a>. Include the affected service, the time and time zone, what you were doing, and any public error reference. Never include a recovery phrase, private key, password, one-time code, or signing secret.</p>
+        <ul>
+          <li><b>Priority 1:</b> broad outage of a covered service or a suspected active security incident — acknowledgement target within one business day.</li>
+          <li><b>Priority 2:</b> a major feature is unavailable or materially degraded for multiple users — acknowledgement target within two business days.</li>
+          <li><b>General request:</b> other questions and reports — acknowledgement target within five business days.</li>
+        </ul>
+        <p>Business days are Monday through Friday, excluding public holidays observed by the support team. These are acknowledgement targets, not guaranteed resolution times. Support is not represented as a 24-hour emergency response service.</p>
+      </article>
+
+      <article>
+        <h2>5. Wallet and transaction boundaries</h2>
+        <p>PDAO Wallet is self-custody software. This service level does not make PrivateDAO the custodian of wallet assets or keys, and does not promise recovery of keys, reversal or confirmation of blockchain transactions, execution at a quoted price, market liquidity, or availability of a blockchain or third-party provider. Users remain in control of transaction approvals and should review transaction details before signing.</p>
+      </article>
+
+      <article>
+        <h2>6. Service credits</h2>
+        <p>For the public PDAO Wallet services, downtime does not by itself create an entitlement to a refund, service credit, token, or other compensation. Any service credits or remedies for a business customer apply only if expressly stated in a separate written agreement signed by PrivateDAO.</p>
+      </article>
+
+      <article>
+        <h2>7. Updates and contact</h2>
+        <p>We may update this agreement as services and operating practices change. The effective date above identifies the current version. For questions about this agreement, contact <a href="mailto:support@privatedao.org">support@privatedao.org</a>.</p>
+      </article>
+
+      <footer>PDAO Wallet · <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> · <a href="./support">Support</a></footer>
+    </main>
+  </body>
+</html>

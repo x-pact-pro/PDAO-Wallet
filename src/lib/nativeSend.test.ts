@@ -335,6 +335,41 @@ describe('native send submission and recovery', () => {
     expect(eth.calls('eth_sendRawTransaction')).toHaveLength(0)
   })
 
+  it('re-simulates EVM transactions against current state before signing and refuses a failed or over-limit result', async () => {
+    const overLimit = fixtures()
+    let estimateCount = 0
+    overLimit.entries.eth_estimateGas = () => ++estimateCount === 1 ? '0x5209' : '0x7000'
+    const overLimitOptions = submission(overLimit.rpc, await prepareNativeReview(overLimit.rpc, evmIntent('0.1', '0x12345678')))
+    await expect(submitNativeTransfer(overLimitOptions)).rejects.toThrow('no longer fits the reviewed gas limit')
+    expect(overLimitOptions.sign).not.toHaveBeenCalled()
+    expect(overLimit.calls('eth_sendRawTransaction')).toHaveLength(0)
+
+    const reverted = fixtures()
+    let revertEstimateCount = 0
+    reverted.entries.eth_estimateGas = () => {
+      if (++revertEstimateCount === 1) return '0x5209'
+      throw new Error('execution reverted')
+    }
+    const revertedOptions = submission(reverted.rpc, await prepareNativeReview(reverted.rpc, evmIntent('0.1', '0x12345678')))
+    await expect(submitNativeTransfer(revertedOptions)).rejects.toThrow('could not be simulated successfully')
+    expect(revertedOptions.sign).not.toHaveBeenCalled()
+    expect(reverted.calls('eth_sendRawTransaction')).toHaveLength(0)
+  })
+
+  it('re-simulates once more after signing and never broadcasts if execution changes', async () => {
+    const f = fixtures()
+    let estimateCount = 0
+    f.entries.eth_estimateGas = () => {
+      if (++estimateCount <= 2) return '0x5209'
+      throw new Error('execution reverted after signing')
+    }
+    const options = submission(f.rpc, await prepareNativeReview(f.rpc, evmIntent('0.1', '0x12345678')))
+    await expect(submitNativeTransfer(options)).rejects.toThrow('could not be simulated successfully')
+    expect(options.sign).toHaveBeenCalledTimes(1)
+    expect(f.calls('eth_sendRawTransaction')).toHaveLength(0)
+    expect(readNativePending(options.storage)).toBeNull()
+  })
+
   it('checks again after a signature-only prompt before committing or submitting', async () => {
     const { rpc, calls } = fixtures()
     const options = submission(rpc, await prepareNativeReview(rpc, solIntent()), signature)

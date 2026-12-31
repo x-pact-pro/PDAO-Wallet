@@ -17,6 +17,7 @@ import {
   type LifiEvmToken,
 } from './lib/lifiEvm'
 import { authorizeWalletConnectTransaction, isWalletConnectSigner } from './lib/walletConnectSigner'
+import { PDAO_SWAP_OFFER_END_AT } from './lib/pdaoSwapFeePolicy'
 import { LocalWalletSetup } from './LocalWalletSetup'
 import {
   evmFeeRpcFields, evmFeeTransactionFields, maxEvmFeePerGas, reviewEvmFees, type EvmFeeReview,
@@ -398,6 +399,8 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     setBusy(true)
     setError('')
     try {
+      if (quote.pdaoChristmasOfferApplied && Date.now() >= PDAO_SWAP_OFFER_END_AT)
+        throw new Error('The Christmas offer has ended. Review a fresh route with the current PDAO fee before approving.')
       await assertWalletNetwork(selected, fromChain, readAlchemy)
       const spender = getAddress(quote.estimate.approvalAddress)
       const data = erc20.encodeFunctionData('approve', [spender, BigInt(fromAmount)])
@@ -490,6 +493,8 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
     setError('')
     try {
       if (needsApproval) throw new Error('Approve the exact token amount first, then review a fresh quote.')
+      if (quote.pdaoChristmasOfferApplied && Date.now() >= PDAO_SWAP_OFFER_END_AT)
+        throw new Error('The Christmas offer has ended. Review a fresh route with the current PDAO fee before signing.')
       await assertWalletNetwork(selected, fromChain, readAlchemy)
       const route = await requestLifiEvmQuote({
         fromChainId, toChainId, fromToken: fromToken!, toToken: toToken!, fromAmount, owner: selected.address,
@@ -497,7 +502,7 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         trustedExecutionTargets: [fromChain.diamondAddress],
         trustedApprovalSpenders: [fromChain.diamondAddress, fromChain.permit2, fromChain.permit2Proxy].filter((value): value is string => !!value),
       }, { getToken: options => getAccessTokenSilently(options) })
-      if (route.estimate.toAmountMin !== quote.estimate.toAmountMin ||
+      if (route.pdaoFeeBps !== quote.pdaoFeeBps || route.estimate.toAmountMin !== quote.estimate.toAmountMin ||
           route.transactionRequest?.to?.toLowerCase() !== quote.transactionRequest?.to?.toLowerCase() ||
           route.transactionRequest?.data !== quote.transactionRequest?.data) {
         setQuote(route)
@@ -741,7 +746,8 @@ export default function LifiEvmDesk({ initialPair, connectedWallets, onOpenWalle
         <dt>Route</dt><dd>{quote.tool}</dd>
         <dt>Maximum network fee</dt><dd>{sourceGasFee || '—'} {fromChain?.nativeToken.symbol}</dd>
         <dt>Estimated network fees</dt><dd>{quote.estimate.gasCosts?.map(cost => `${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'See maximum network fee'}</dd>
-        <dt>Service fees</dt><dd>{quote.estimate.feeCosts?.map(cost => `${cost.name}: ${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'None listed'}</dd>
+        <dt>PDAO platform fee</dt><dd>{quote.pdaoFeeBps === 0 ? '0% · Christmas offer' : `${(((quote.pdaoFeeBps ?? 25) / 100)).toFixed(2)}%`}</dd>
+        <dt>Provider fees</dt><dd>{quote.estimate.feeCosts?.map(cost => `${cost.name}: ${cost.amountUSD ? `$${cost.amountUSD}` : `${feeAmount(cost.amount, cost.token)} ${cost.token.symbol}`}`).join(' · ') || 'None listed'}</dd>
       </dl>
       {fromToken.address.toLowerCase() !== ZeroAddress.toLowerCase() && <p>Token approval is limited to the quoted amount and spender.</p>}
       {needsApproval && !approvalHash

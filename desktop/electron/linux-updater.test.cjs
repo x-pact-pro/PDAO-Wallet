@@ -16,10 +16,12 @@ function runtime(overrides = {}) {
   const menuTemplates = []
   const windows = [{}]
   const dialogs = []
+  const dialogResponse = overrides.dialogResponse ?? 0
   const dialog = {
     async showMessageBox(...args) {
-      dialogs.push(args.at(-1))
-      return { response: 0 }
+      const options = args.at(-1)
+      dialogs.push(options)
+      return { response: typeof dialogResponse === 'function' ? dialogResponse(options) : dialogResponse }
     },
   }
   const shell = { async openExternal(url) { opened.push(url) } }
@@ -56,6 +58,41 @@ async function flush() {
 }
 
 describe('Linux desktop updater policy', () => {
+  it('runs the installed menu action and reports the current version', async () => {
+    const state = runtime()
+    let checks = 0
+    state.updater.checkForUpdates = async () => { checks += 1; return { isUpdateAvailable: false } }
+    state.Menu.menu[0].submenu[0].click()
+    await flush()
+    assert.equal(checks, 1)
+    assert.equal(state.dialogs.at(-1).message, 'You are using the latest version.')
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('reports a failed manual check from the installed menu without downloading', async () => {
+    const state = runtime()
+    state.updater.checkForUpdates = async () => { throw new Error('offline') }
+    state.Menu.menu[0].submenu[0].click()
+    await flush()
+    assert.equal(state.dialogs.at(-1).message, 'Update check could not be completed.')
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('reports the result when a manual click joins the scheduled check', async () => {
+    const state = runtime()
+    let complete
+    let checks = 0
+    state.updater.checkForUpdates = () => { checks += 1; return new Promise(resolve => { complete = resolve }) }
+    state.scheduled[0].callback()
+    state.Menu.menu[0].submenu[0].click()
+    complete({ isUpdateAvailable: false })
+    await flush()
+    assert.equal(checks, 1)
+    assert.equal(state.dialogs.at(-1)?.message, 'You are using the latest version.')
+  })
+
   it('enables automatic updates only for packaged Linux AppImages', () => {
     assert.equal(isAppImageRuntime({ platform: 'linux', isPackaged: true, appImagePath: '/opt/wallet.AppImage' }), true)
     assert.equal(isAppImageRuntime({ platform: 'linux', isPackaged: false, appImagePath: '/opt/wallet.AppImage' }), false)
@@ -88,6 +125,31 @@ describe('Linux desktop updater policy', () => {
     assert.equal(state.installs(), 1)
     assert.equal(verificationCalls[1].signatureRecord.signature, 'signed-record')
     assert.equal(state.dialogs.length, 2)
+  })
+
+  it('does not download an update when the user chooses Later', async () => {
+    const state = runtime({ dialogResponse: options => options.buttons?.[0] === 'Download update' ? 1 : 0 })
+    state.updater.emit('update-available', { version: '0.1.4-beta.1' })
+    await flush()
+    assert.equal(state.downloads(), 0)
+    assert.equal(state.installs(), 0)
+  })
+
+  it('refuses installation if the downloaded AppImage changes after the first signature check', async () => {
+    const verificationCalls = []
+    const state = runtime({ verifyUpdate: async args => {
+      verificationCalls.push(args)
+      return verificationCalls.length === 1
+        ? { sha512: 'signed-digest', size: 42, signatureRecord: { signature: 'signed-record' } }
+        : { sha512: 'changed-digest', size: 42, signatureRecord: { signature: 'changed-record' } }
+    } })
+    state.updater.emit('update-downloaded', {
+      version: '0.1.4-beta.1', downloadedFile: '/tmp/PDAO-Wallet-Linux-0.1.4-beta.1-x64.AppImage',
+    })
+    await flush()
+    assert.equal(verificationCalls.length, 2)
+    assert.equal(state.installs(), 0)
+    assert.match(state.dialogs.at(-1).title, /not installed/)
   })
 
   it('never installs an AppImage when signature verification fails', async () => {

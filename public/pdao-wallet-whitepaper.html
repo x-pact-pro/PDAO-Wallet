@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#130e11">
+    <meta name="robots" content="index,follow,max-image-preview:large">
+    <title>PDAO Wallet &amp; PDAO Utility Token Whitepaper</title>
+    <meta name="description" content="The PDAO Wallet whitepaper: practical Solana payment utility, eligible-fee treasury settlement, and clearly defined holder offers.">
+    <link rel="canonical" href="https://pdaowallet.com/pdao-wallet-whitepaper.html">
+    <link rel="alternate" type="text/plain" title="PDAO Wallet product guide" href="https://pdaowallet.com/llms.txt">
+    <link rel="alternate" type="application/json" title="PDAO Wallet structured product guide" href="https://pdaowallet.com/llms.json">
+    <link rel="stylesheet" href="./legal.css">
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="PDAO Wallet">
+    <meta property="og:url" content="https://pdaowallet.com/pdao-wallet-whitepaper.html">
+    <meta property="og:title" content="PDAO Wallet &amp; PDAO Utility Token Whitepaper">
+    <meta property="og:description" content="Explore PDAO’s optional payment use, on-chain settlement of eligible platform earnings, and published holder offers.">
+    <meta property="og:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg">
+    <meta property="og:image:alt" content="PDAO Wallet — self-custody and PDAO product utility">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="PDAO Wallet &amp; PDAO Utility Token Whitepaper">
+    <meta name="twitter:description" content="PDAO Wallet utility: supported payments, eligible-fee treasury settlement, and published holder offers.">
+    <meta name="twitter:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg">
+    <script type="application/ld+json">{
+      "@context": "https://schema.org",
+      "@type": "Article",
+      "headline": "PDAO Wallet & PDAO Utility Token Whitepaper",
+      "datePublished": "2026-12-20",
+      "dateModified": "2026-12-29",
+      "inLanguage": "en",
+      "mainEntityOfPage": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
+      "author": {"@type": "Organization", "name": "PDAO Wallet"},
+      "publisher": {"@type": "Organization", "name": "PDAO Wallet", "url": "https://pdaowallet.com/"},
+      "about": {"@type": "Thing", "name": "PDAO utility in PDAO Wallet"},
+      "description": "How PDAO is designed to connect wallet activity, project revenue, supported payments and periodic holder offers."
+    }</script>
+    <style>
+      .paper-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin:2rem 0 2.4rem; }
+      .paper-top .eyebrow { margin:0 0 .45rem; }
+      .paper-top h1 { max-width:18ch; }
+      .paper-actions { display:flex; flex-wrap:wrap; gap:.55rem; }
+      .paper-actions a,.paper-actions button { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:.55rem .85rem; border:1px solid #70404b; border-radius:999px; background:#351820; color:#fff; font:600 .83rem/1.2 system-ui,sans-serif; text-decoration:none; cursor:pointer; }
+      .paper-actions a.secondary,.paper-actions button.secondary { border-color:var(--line); background:var(--panel); color:var(--highlight); }
+      .paper-meta { color:var(--muted); font:.76rem/1.5 var(--mono); }
+      .whitepaper { max-width:72ch; }
+      .whitepaper h2 { margin:2rem 0 .75rem; padding-top:1.1rem; border-top:1px solid var(--line); font-size:1.65rem; }
+      .whitepaper h3 { margin:1.45rem 0 .55rem; color:var(--highlight); font-size:1.05rem; }
+      .whitepaper strong { color:var(--text); }
+      .whitepaper code { overflow-wrap:anywhere; color:#ffd8df; }
+      .whitepaper li { margin:.4rem 0; }
+      .paper-notice { margin:1.2rem 0; padding:1rem 1.1rem; border:1px solid #67404a; border-radius:12px; background:linear-gradient(130deg,#27151b,#1a1518); color:var(--text); }
+      .paper-notice p { margin:.35rem 0; }
+      .share-hint { flex-basis:100%; margin:0; color:var(--muted); font-size:.8rem; }
+      @media(max-width:620px){.paper-top{align-items:flex-start}.paper-actions{width:100%}.paper-actions a,.paper-actions button{flex:1}}
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="./"><img src="./assets/pdao-mark.png" width="36" height="36" alt=""><b>PDAO Wallet</b></a>
+      <header class="paper-top">
+        <div><p class="eyebrow">PDAO WALLET · PRODUCT WHITEPAPER</p><h1>The utility model behind PDAO Wallet</h1></div>
+        <nav class="paper-actions" aria-label="Share this whitepaper">
+          <a href="https://twitter.com/intent/tweet?text=PDAO%20Wallet%20%26%20PDAO%20Utility%20Token%20Whitepaper&amp;url=https://pdaowallet.com/pdao-wallet-whitepaper.html" target="_blank" rel="noopener noreferrer">Share on X</a>
+          <a class="secondary" href="https://t.me/share/url?url=https://pdaowallet.com/pdao-wallet-whitepaper.html&amp;text=PDAO%20Wallet%20%26%20PDAO%20Utility%20Token%20Whitepaper" target="_blank" rel="noopener noreferrer">Share on Telegram</a>
+          <button class="secondary" id="copy-link" type="button">Copy share link</button>
+          <p class="share-hint" id="copy-status" aria-live="polite">Share the canonical page: <a href="https://pdaowallet.com/pdao-wallet-whitepaper.html">https://pdaowallet.com/pdao-wallet-whitepaper.html</a></p>
+        </nav>
+      </header>
+      <div class="paper-notice"><p>PDAO brings practical payment utility to the PDAO Wallet experience and connects eligible platform earnings to a clear, on-chain treasury model.</p></div>
+      <article class="whitepaper">
+        <h2>Built for everyday wallet utility</h2>
+        <p>PDAO is an optional payment asset in supported direct Solana payments. Choose the recipient and amount, review the platform fee and estimated network cost, then approve the transaction in your wallet. The person or business you pay can receive PDAO directly.</p>
+        <p>PDAO Wallet remains useful across its supported assets and networks; PDAO adds a shared utility layer for customers who choose it.</p>
+        <h2>A treasury model connected to real services</h2>
+        <p>PDAO Wallet’s treasury model is designed to convert eligible platform fees and commissions from supported services into PDAO after settlement, then direct the resulting tokens to the team and development treasury. Customer deposits, merchant proceeds, network fees and provider charges are kept separate from eligible platform earnings.</p>
+        <h3>How settlement works</h3>
+        <p>When an eligible service fee is earned in USDC, the model records that fee, exchanges the eligible amount for PDAO on-chain, and records the confirmed token amount before treasury delivery. Fees already earned in PDAO can move directly through the settlement record.</p>
+        <h2>Current rollout</h2>
+        <p>Solana conversion currently runs in operator-reviewed batches. This gives the treasury a verifiable settlement path today while broader automated conversion across supported services and networks is rolled out.</p>
+        <h2>Offers for PDAO holders</h2>
+        <p>Eligible holders may receive offers such as service access, credits, early access or discounts. Each offer publishes its covered service, eligibility, duration, availability and terms.</p>
+        <h2>A utility-first design</h2>
+        <p>PDAO is designed around use inside the PDAO Wallet ecosystem: supported payments, a treasury asset for eligible service earnings, and clearly scoped service offers. Each user can review the asset, amount, recipient and costs before signing.</p>
+      </article>
+      <footer><a href="./">PDAO Wallet</a> · <a href="./pdao-token.html">PDAO utility</a> · <a href="./llms.txt">AI product guide</a> · <a href="./llms.json">Structured guide</a></footer>
+    </main>
+    <script>
+      const copyButton = document.getElementById('copy-link');
+      const copyStatus = document.getElementById('copy-status');
+      copyButton.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(location.href.split('#')[0]);
+          copyStatus.textContent = 'Share link copied.';
+        } catch {
+          copyStatus.textContent = 'Copy this link: ' + location.href.split('#')[0];
+        }
+      });
+    </script>
+  </body>
+</html>

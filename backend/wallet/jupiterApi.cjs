@@ -50,9 +50,9 @@ function orderQuery(value, { build, now = Date.now() }) {
   if (build) {
     const christmasOffer = params.get('pdaoChristmasOffer')
     if (christmasOffer !== null && christmasOffer !== '1') return false
+    const expectedFee = christmasOffer === '1' && isPdaoChristmasSwapOfferActive(now) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
     const validFee = christmasOffer === '1'
-      ? platformFeeBps === String(isPdaoChristmasSwapOfferActive(now) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS) &&
-        (platformFeeBps === '0' ? feeAccount === null : PUBKEY.test(feeAccount ?? ''))
+      ? platformFeeBps === String(expectedFee) && (expectedFee === 0 ? feeAccount === null : PUBKEY.test(feeAccount ?? ''))
       : platformFeeBps === String(PDAO_JUPITER_STANDARD_FEE_BPS) && PUBKEY.test(feeAccount ?? '')
     if (percentile === null || slippage === null || !validFee) return false
   }
@@ -198,8 +198,7 @@ async function lookupTokenMetadata(mints) {
 async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnonymous = false, db }) {
   const body = loadBody(event)
   const feePolicyCapturedAt = Date.now()
-  const buildParams = body?.action === 'build' && typeof body.query === 'string'
-    ? new URLSearchParams(body.query) : null
+  const buildParams = body?.action === 'build' && typeof body.query === 'string' ? new URLSearchParams(body.query) : null
   if (buildParams?.get('pdaoChristmasOffer') === '1') {
     const expectedFeeBps = isPdaoChristmasSwapOfferActive(feePolicyCapturedAt) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
     if (buildParams.get('platformFeeBps') !== String(expectedFeeBps))
@@ -249,6 +248,14 @@ async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnon
     url = `https://api.jup.ag/swap/v2/${path}?${body.query}`
     headers = { accept: 'application/json', 'x-api-key': key }
   }
+  if (body.action === 'build') {
+    const currentBuildParams = new URLSearchParams(body.query)
+    if (currentBuildParams.get('pdaoChristmasOffer') === '1') {
+      const expectedFeeBps = isPdaoChristmasSwapOfferActive(Date.now()) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
+      if (currentBuildParams.get('platformFeeBps') !== String(expectedFeeBps))
+        return reply(409, { error: 'jupiter_fee_policy_refresh_quote', platformFeeBps: expectedFeeBps })
+    }
+  }
   let upstream
   try { upstream = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(15_000), redirect: 'manual', credentials: 'omit' }) }
   catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'jupiter_swap_provider_unavailable' }) }
@@ -271,12 +278,6 @@ async function proxy(event, { issuer, identityIssuer, audience, reply, allowAnon
         return reply(200, result)
       }
       catch { return reply(502, { error: 'token_metadata_provider_unavailable' }) }
-    }
-    const currentBuildParams = body.action === 'build' ? new URLSearchParams(body.query) : null
-    if (currentBuildParams?.get('pdaoChristmasOffer') === '1') {
-      const expectedFeeBps = isPdaoChristmasSwapOfferActive(Date.now()) ? 0 : PDAO_JUPITER_STANDARD_FEE_BPS
-      if (currentBuildParams.get('platformFeeBps') !== String(expectedFeeBps))
-        return reply(409, { error: 'jupiter_fee_policy_refresh_quote', platformFeeBps: expectedFeeBps })
     }
     return { ...reply(upstream.status, null), body: responseBody }
   } catch { return reply(502, { error: tokenAction ? 'token_metadata_provider_unavailable' : 'jupiter_swap_provider_unavailable' }) }

@@ -13,13 +13,32 @@ so the required hosted location is:
 https://pdaowallet.com/.well-known/assetlinks.json
 ```
 
-The hosted file returned HTTP 404 on 2026-12-17. No verified Solana dApp Store
-release-signer fingerprint is available in this workspace. The new identity
-origin therefore still needs a Digital Asset Links statement for the exact
-Solana dApp Store signing certificate before MWA identity verification can be
-considered complete. Do not substitute the Play upload key or a different
-store's signer. Creating a local JSON file does not verify an installed app's
-identity.
+The hosted file still returned HTTP 404 on both apex and www on 2026-12-21.
+The reviewed signed APKs now establish the release certificates, so the source
+contains `public/.well-known/assetlinks.json`. Vite copies this public metadata
+into the web output before the existing CI inventory and packaging steps. The
+optional emitter below can append separately reviewed future certificates; it
+does not remove the checked-in statement when its variables are unset.
+
+The two certificates are for direct APK distribution with package `com.pdaowallet`:
+
+| Channel | Verified APK 1.0.911 SHA-256 | Certificate SHA-256 |
+| --- | --- | --- |
+| Solana dApp Store | `451ee15350cadf0b2ec766e3f13cae2b9d550628e191c3e37de9ab4d83ca838e` | `BD2AB32BD8BD00414D8D31CCB141E722C8C5886457A6C48EFBED9E54200707BB` |
+| AppGallery | `bd695f77a6eb97969ddb14384dafe2f028072bff8b9d49f9a3d4d9f53a01f2e8` | `6B54FE00D26E79B41384D650F98E52C2ABBAEB65F2212EC9A801F998AD41366A` |
+
+Both APK signatures were verified with Android SDK `apksigner`; all nonsignature
+payload entries match CI source `d0fbea620ec56d6d3195091822636d15fe0fc82b`, client
+release run `50748901156`. Each certificate also matches its previous 1.0.887
+channel APK. AppGallery's certificate is included because it signs that directly
+distributed APK, not because it is also used as a Play upload key. A distinct
+Google Play app-signing certificate has not been verified or added.
+
+The source statement alone does not prove hosted availability or a wallet's
+authorization decision. Verify HTTP 200/application-json/no redirect at the
+native identity origin after deployment and test MWA authorization on a device.
+This fixes the hosted identity association; it does not change Auth0 callbacks,
+native intent filters, Descope, or any transaction approval rules.
 
 ## Explicit release metadata
 

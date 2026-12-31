@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 Allow: /llms.txt
 Allow: /llms.json
+
+Sitemap: https://pdaowallet.com/sitemap.xml

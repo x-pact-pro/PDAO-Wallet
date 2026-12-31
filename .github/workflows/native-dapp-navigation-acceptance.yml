@@ -1,0 +1,124 @@
+name: Android dApp document lifecycle acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/native-dapp-document-lifetime-2026-12-21]
+    paths:
+      - .github/workflows/native-dapp-navigation-acceptance.yml
+      - android/app/src/main/java/com/pdaowallet/NativeDappBrowser.java
+      - android/app/src/main/assets/pdao-dapp-provider.js
+      - android/app/src/androidTest/java/com/pdaowallet/NativeDappNavigationTest.java
+      - scripts/native-dapp-navigation-acceptance.py
+
+permissions:
+  contents: read
+
+jobs:
+  document-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare build and emulator tools
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo rm -rf -- /usr/share/dotnet
+          fi
+          python3 -m pip install --disable-pip-version-check -r requirements-client-assets.txt
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          python3 scripts/accept-android-sdk-licenses.py --sdkmanager "$sdkmanager" --sdk-root "$ANDROID_HOME"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'emulator' 'system-images;android-35;default;x86_64'
+          npm ci --no-audit --no-fund
+          node --test scripts/test-native-dapp-reply.mjs
+          node scripts/test-dapp-provider.mjs
+          npm run android:sync
+      - name: Build baseline and repaired instrumentation packages
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pdao-native/evidence" "$RUNNER_TEMP/pdao-native/baseline" "$RUNNER_TEMP/pdao-native/fixed"
+          baseline=1bb94e78062896ed2fc4bb7e512621f443842c17
+          for file in android/app/src/main/java/com/pdaowallet/NativeDappBrowser.java android/app/src/main/assets/pdao-dapp-provider.js; do
+            git show "$baseline:$file" > "$file"
+          done
+          ./android/gradlew -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pdao-native/baseline/app.apk"
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/pdao-native/baseline/test.apk"
+          for file in android/app/src/main/java/com/pdaowallet/NativeDappBrowser.java android/app/src/main/assets/pdao-dapp-provider.js; do
+            git show "$GITHUB_SHA:$file" > "$file"
+          done
+          ./android/gradlew -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pdao-native/fixed/app.apk"
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/pdao-native/fixed/test.apk"
+      - name: Prepare disposable AVD
+        run: |
+          set -euo pipefail
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pdao-native/user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name pdao-native --package 'system-images;android-35;default;x86_64' --device pixel_5 --path "$ANDROID_AVD_HOME/pdao-native.avd"
+          sed -i -E '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$ANDROID_AVD_HOME/pdao-native.avd/config.ini"
+          printf '\ndisk.dataPartition.size=2G\n' >> "$ANDROID_AVD_HOME/pdao-native.avd/config.ini"
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Exercise real WebView bridge with no network egress
+        run: |
+          set -euo pipefail
+          sudo ip netns add pdao-native
+          trap 'sudo ip netns delete pdao-native' EXIT
+          sudo ip -n pdao-native link set lo up
+          sudo ip -n pdao-native link add pdao-local type dummy
+          sudo ip -n pdao-native -6 addr add fd42:7064:616f::1/128 dev pdao-local
+          sudo ip -n pdao-native link set pdao-local up
+          cat > "$RUNNER_TEMP/pdao-native/run.sh" <<'SH'
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd pdao-native -port 5554 -no-window -no-snapshot \
+            -no-boot-anim -no-audio -gpu swiftshader -accel on -cores 4 -memory 4096 \
+            > "$RUNNER_TEMP/pdao-native/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; adb kill-server' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            kill -0 "$emulator_pid"
+            (( SECONDS < deadline )) || { echo 'Emulator boot timed out'; exit 1; }
+            sleep 2
+          done
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell svc power stayon true
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 scripts/native-dapp-navigation-acceptance.py "$RUNNER_TEMP/pdao-native"
+          SH
+          sudo ip netns exec pdao-native runuser -u "$(id -un)" -- \
+            env "PATH=$ANDROID_HOME/platform-tools:$PATH" "ANDROID_HOME=$ANDROID_HOME" \
+            "RUNNER_TEMP=$RUNNER_TEMP" "GITHUB_SHA=$GITHUB_SHA" \
+            "ANDROID_USER_HOME=$RUNNER_TEMP/pdao-native/user" "ANDROID_AVD_HOME=$RUNNER_TEMP/pdao-native/user/avd" \
+            bash -euo pipefail "$RUNNER_TEMP/pdao-native/run.sh"
+      - name: Retain scoped baseline and repaired evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdao-native-document-lifecycle-${{ github.sha }}
+          path: ${{ runner.temp }}/pdao-native/evidence/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,9 +1,12 @@
 import { PublicKey, TransactionInstruction } from '@solana/web3.js'
 import { CLASSIC_TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from './swapMint.ts'
+import { PDAO_JUPITER_STANDARD_FEE_BPS, pdaoJupiterSpotFeeBpsAt } from './pdaoSwapFeePolicy.ts'
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112'
 
-export const PDAO_JUPITER_FEE_BPS = 50
+/** The normal fee resumes automatically when the Christmas offer expires. */
+export const PDAO_JUPITER_FEE_BPS = PDAO_JUPITER_STANDARD_FEE_BPS
+export { pdaoJupiterSpotFeeBpsAt }
 export const PDAO_SOLANA_TREASURY = '2BJ4ezxqV9YJXc38D9duKBkdn4su4jE1beKUHwH663sL'
 
 export const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'

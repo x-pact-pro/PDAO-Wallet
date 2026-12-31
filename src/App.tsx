@@ -48,7 +48,7 @@ import { PUMP_AMM_DEX_LABEL, pumpAmmInRoutePlan, UnsupportedJupiterRouteShape } 
 import { createJupiterApi, JUPITER_AUTH_REQUIRED } from './lib/jupiterApi'
 import { createJupiterTradeRpc } from './lib/jupiterTradeRpc'
 import { buildJupiterSwapTransaction } from './lib/jupiterBuild'
-import { PDAO_JUPITER_FEE_BPS, pdaoJupiterFeeAccount } from './lib/jupiterPlatformFee'
+import { pdaoJupiterFeeAccount, pdaoJupiterSpotFeeBpsAt } from './lib/jupiterPlatformFee'
 import { CLASSIC_TOKEN_PROGRAM } from './lib/swapMint'
 import { describeInspectedQuote, quoteReviewQuestion, type ReviewedVoiceQuote } from './lib/reviewedVoiceQuote'
 import { tradePriceSummary } from './lib/executionPrice'
@@ -79,9 +79,10 @@ import { ChromeWalletApiAccess } from './platform/ChromeAskAccess'
 import { checkChromeAskAccess, isChromeAskPage } from './platform/chromeAskPermission'
 import { ResearchControls, SourceLinks, readResearchSources, type ResearchSource } from './ResearchControls'
 import { DIRECT_VOICE_LANGUAGES } from './lib/directVoiceSession'
-import { sectionFromHash, type Section } from './lib/sections'
+import { routeHashFromLocation, sectionFromHash, type Section } from './lib/sections'
 import { SettingsPage } from './SettingsPage'
 import { HelpCenter } from './HelpCenter'
+import { ChristmasSwapOffer } from './ChristmasSwapOffer'
 import { WalletConnectDappAccess } from './WalletConnectDappAccess'
 import { readWalletConnectRedirectUri, readWalletEntry } from './lib/walletEntry'
 import type { NativeSendDraft } from './lib/nativeSend'
@@ -139,6 +140,7 @@ type WalletConnectionAttempts = Partial<Record<string, WalletConnectionAttempt>>
 const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAvatar; group?: string }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
   { id: 'markets', label: 'Markets', icon: Activity },
+  { id: 'prediction-launchpad', label: 'Prediction Launchpad', icon: Sparkles, group: 'Launchpad' },
   { id: 'trade', label: 'Trade', icon: ArrowLeftRight },
   { id: 'alpha', label: 'Alpha', icon: Radar, group: 'Discover' },
   { id: 'exchange', label: 'Marketplaces', icon: Compass },
@@ -151,9 +153,13 @@ const navItems: { id: Section; label: string; icon: LucideIcon | typeof AgentAva
   { id: 'help', label: 'Help & support', icon: LifeBuoy },
   { id: 'ask', label: 'PDAO Agent', icon: AgentAvatar },
 ]
+const primaryNavIds = new Set<Section>(['overview', 'trade', 'wallet', 'payments', 'markets'])
+const primaryNavItems = navItems.filter(item => primaryNavIds.has(item.id))
+const moreNavItems = navItems.filter(item => !primaryNavIds.has(item.id))
 const sectionMeta: Record<Section, { eyebrow: string; title: string; subtitle: string }> = {
   overview: { eyebrow: 'YOUR WALLET', title: 'Your wallet, at a glance.', subtitle: 'Balances, markets and recent activity in one clear view.' },
   markets: { eyebrow: 'MARKET INTELLIGENCE', title: 'The market, in focus.', subtitle: 'Live prices and movement, with the signal in view.' },
+  'prediction-launchpad': { eyebrow: 'PDAO PREDICTION MARKETS', title: 'A market for your community.', subtitle: 'Shape a question, set access and payout terms, then invite your audience to take part.' },
   trade: { eyebrow: '', title: 'Swap', subtitle: '' },
   alpha: { eyebrow: 'DISCOVERY', title: 'Find the signal.', subtitle: 'Explore momentum, liquidity and emerging on-chain activity.' },
   exchange: { eyebrow: 'PDAO MARKETPLACES', title: 'Explore services and tools.', subtitle: 'Browse inspection, research and information services. AI trading bots are in Bots; human trading and swaps are in Trade.' },
@@ -206,7 +212,7 @@ function App() {
     try { return { uri: readWalletConnectRedirectUri(window.location.pathname, window.location.search), error: '' } }
     catch (reason) { return { uri: undefined, error: reason instanceof Error ? reason.message : 'The WalletConnect link is invalid.' } }
   })
-  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : window.location.hash)
+  const [routeHash, setRouteHash] = useState(() => walletConnectRedirect.uri ? '#wallet' : routeHashFromLocation(window.location.pathname, window.location.hash))
   const section = sectionFromHash(routeHash)
   useLayoutEffect(() => {
     document.getElementById('main-content')?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
@@ -221,7 +227,7 @@ function App() {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}#wallet`)
   }, [walletConnectRedirect.uri])
   const invalidEntry = entry?.kind === 'invalid'
-  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && !window.location.hash.startsWith('#help'))
+  const [welcome, setWelcome] = useState(() => !walletConnectRedirect.uri && !sessionStorage.getItem('pdao-entered') && !browserWalletImportIntent && window.location.pathname.replace(/\/+$/, '') !== '/prediction-markets' && !window.location.hash.startsWith('#help'))
   const [openOnDeviceTools, setOpenOnDeviceTools] = useState(false)
   const welcomeWalletAction = useRef<'create' | 'restore' | null>(null)
   const [openPrivateBalance, setOpenPrivateBalance] = useState(false)
@@ -518,7 +524,7 @@ function App() {
   }, [isAuthenticated])
   useLayoutEffect(() => {
     const followLocation = () => {
-      const hash = window.location.hash
+      const hash = routeHashFromLocation(window.location.pathname, window.location.hash)
       setRouteHash(hash)
       if (hash.startsWith('#trade?')) {
         tradeWalletReturnDraft = undefined
@@ -535,8 +541,9 @@ function App() {
       setMobileNav(false)
     }
     window.addEventListener('hashchange', followLocation)
+    window.addEventListener('popstate', followLocation)
     followLocation()
-    return () => window.removeEventListener('hashchange', followLocation)
+    return () => { window.removeEventListener('hashchange', followLocation); window.removeEventListener('popstate', followLocation) }
   }, [])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => {
@@ -620,7 +627,14 @@ function App() {
   const currentMeta = sectionMeta[section]
 
   const changeSection = (id: Section) => {
-    if (window.location.hash !== `#${id}`) window.location.hash = id
+    const onPredictionPermalink = window.location.pathname.replace(/\/+$/, '') === '/prediction-markets'
+    if (id === 'prediction-launchpad') {
+      if (!onPredictionPermalink) window.history.pushState(window.history.state, '', '/prediction-markets')
+    } else if (onPredictionPermalink) {
+      window.history.pushState(window.history.state, '', `/#${id}`)
+    } else if (window.location.hash !== `#${id}`) {
+      window.location.hash = id
+    }
     setRouteHash(`#${id}`)
     setAskOpen(false)
     setMenuOpen(false)
@@ -767,6 +781,14 @@ function App() {
     localStorage.setItem('pdao-sidebar-collapsed', String(next))
     return next
   })
+  const renderNavigationItem = (item: (typeof navItems)[number], showGroup = true) => <div key={item.id}>
+    {showGroup && item.group && <span className="nav-group">{item.group}</span>}
+    <button className={`nav-link ${section === item.id ? 'active' : ''}`} aria-label={item.label} aria-current={section === item.id ? 'page' : undefined} title={sidebarCollapsed ? item.label : undefined} onClick={() => {
+      changeSection(item.id)
+      if (mobileNav) window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
+    }}><span className="nav-glyph"><item.icon size={18} strokeWidth={1.75} /></span><span>{item.label}</span></button>
+  </div>
+  const moreNavigationActive = moreNavItems.some(item => item.id === section)
 
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
     onPointerMove={trackSpatialPointer} onPointerOut={resetSpatialPointer}
@@ -789,14 +811,16 @@ function App() {
       <div className="sidebar-brand"><BrandLockup size={39} detail="Wallet" /><button ref={navigationClose} className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18} /></button></div>
       <div className="workspace-select"><span className="workspace-avatar" aria-hidden="true"><Layers size={17} /></span><span className="workspace-label"><b>Personal workspace</b><small>Self-custody account</small></span></div>
       <nav className="primary-nav" aria-label="Main navigation">
-        {navItems.map((item, index) => <div key={item.id}>
-          {item.group && <span className="nav-group">{item.group}</span>}
-          <button className={`nav-link ${section === item.id ? 'active' : ''}`} aria-label={item.label} aria-current={section === item.id ? 'page' : undefined} title={sidebarCollapsed ? item.label : undefined} onClick={() => {
-            changeSection(item.id)
-            if (mobileNav) window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
-          }}><span className="nav-glyph"><item.icon size={18} strokeWidth={1.75} /></span><span>{item.label}</span></button>
-          {index === 0 && <div className="nav-divider" />}
-        </div>)}
+        <span className="nav-group">Everyday</span>
+        {primaryNavItems.map(item => renderNavigationItem(item, false))}
+        <details className="nav-more" open={moreNavigationActive || undefined}>
+          <summary className={`nav-more-trigger ${moreNavigationActive ? 'active' : ''}`} aria-label="More services" title={sidebarCollapsed ? 'More services' : undefined}>
+            <span className="nav-glyph"><Network size={18} strokeWidth={1.75} /></span>
+            <span className="nav-more-label">More services</span>
+            <ChevronDown className="nav-more-chevron" size={15} aria-hidden="true" />
+          </summary>
+          <div className="nav-more-items">{moreNavItems.map(item => renderNavigationItem(item))}</div>
+        </details>
       </nav>
       <div className="sidebar-bottom"><div className="privacy-card"><span className="privacy-emblem"><Fingerprint size={25} /></span><div><b>Private by design</b><p>Your assets. Your decisions.</p></div><ArrowUpRight size={16} /></div><button type="button" className="help-link ecosystem-help" aria-controls="ecosystem-resources" onClick={() => {
         if (mobileNav) closeNavigation()
@@ -825,6 +849,7 @@ function App() {
           else { changeSection('wallet'); setToast('Connect any available wallet directly. An account sign-in is not required.') }
         }}><span className="account-dot" aria-hidden="true">{isAuthenticated && user?.name ? user.name.slice(0, 1) : <UserRound size={15} />}</span><span>{authLoading ? 'Loading…' : isAuthenticated ? (user?.name ?? 'Account') : 'Sign in'}</span></button></div>
       </header>
+      <ChristmasSwapOffer />
       {section !== 'overview' && section !== 'ask' && section !== 'trade' && section !== 'payments' && <MarketTicker prices={prices} state={priceState} refresh={refreshPrices} />}
       <div className={`content-wrap${section === 'trade' ? ' swap-workspace' : ''}${section === 'payments' ? ' payments-workspace' : ''}`}>
         <WalletConnectDappAccess visible={section === 'wallet'} projectId={window.PDAO_CONFIG.walletConnect?.projectId}
@@ -843,6 +868,7 @@ function App() {
           }
         }} refresh={refreshPrices} marketWatchlist={marketWatchlist} refreshNonce={portfolioRefreshNonce} />}
         {section === 'markets' && <Markets prices={prices} state={priceState} refresh={refreshPrices} marketWatchlist={marketWatchlist} onOpenRoutedSwap={openRoutedSwap} />}
+        {section === 'prediction-launchpad' && <PredictionRoomsPreview />}
         {invalidEntry && <section className="card-surface">
           <p role="alert" className="form-error">{entry.reason}</p>
           <button type="button" className="button-secondary" onClick={() => changeSection(section)}>
@@ -1002,6 +1028,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
         <img src={`${import.meta.env.BASE_URL}assets/solana-dapp-store-badge-white.svg`} alt="Get it on the Solana dApp Store" />
       </a>
     </header>
+    <ChristmasSwapOffer />
     <section className="pdao-entry-grid" aria-labelledby="wallet-entry-title">
       <div className="pdao-entry-copy">
         <span className="pdao-entry-eyebrow">SELF-CUSTODY · PDAO UTILITY BUILT IN</span>
@@ -1027,6 +1054,7 @@ function Welcome({ onEnter, onGoogle, onCreateWallet, onRestoreWallet, onConnect
           <button className="pdao-entry-payment-cta" type="button" onClick={onExplorePayments}>Open direct Solana payment <ArrowRight size={14} aria-hidden="true" /></button>
           <p className="pdao-entry-holder-note">PDAO has a practical transactional role in the product, while remaining optional alongside SOL, USDC and USDT. Eligible holders may separately qualify for first-party service credits and discounts under the published balance-history rules and exclusions.</p>
           <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-token.html`}>How PDAO works in the wallet <ArrowUpRight size={13} aria-hidden="true" /></a>
+          <a className="pdao-entry-utility-link" href={`${import.meta.env.BASE_URL}pdao-wallet-whitepaper.html`}>Read the PDAO utility whitepaper <ArrowUpRight size={13} aria-hidden="true" /></a>
           <a className="pdao-entry-utility-link" href="https://agents.pdaowallet.com/holder-benefits" target="_blank" rel="noopener noreferrer">View PDAO holder benefits <ArrowUpRight size={13} aria-hidden="true" /></a>
         </section>
         <section className="pdao-entry-download" aria-labelledby="pdao-entry-download-title">
@@ -1364,7 +1392,7 @@ function Markets({ prices, state, refresh, marketWatchlist, onOpenRoutedSwap }: 
   const filtered = prices.filter(coin => `${coin.name} ${coin.symbol}`.toLowerCase().includes(search.toLowerCase()))
   const sortValue = (coin: Market) => !freshMarketTime(coin.statsAt) ? -Infinity : mode === 'Top volume' ? coin.volume ?? -Infinity : coin.change === null ? -Infinity : Math.abs(coin.change)
   const visible = mode === 'Watchlist' ? filtered.filter(coin => watchlist.includes(coin.id)) : [...filtered].sort((a, b) => sortValue(b) - sortValue(a))
-  return <><TokenDiscovery onOpenRoutedSwap={onOpenRoutedSwap} /><PredictionRoomsPreview /><NetworkHealth /><section className="data-page card-surface">
+  return <><TokenDiscovery onOpenRoutedSwap={onOpenRoutedSwap} /><NetworkHealth /><section className="data-page card-surface">
     <div className="data-toolbar"><div className="market-tabs">{(['Trending','Top volume','Watchlist'] as const).map(tab => <button key={tab} className={mode === tab ? 'tab-active' : ''} onClick={() => setMode(tab)}>{tab}</button>)}</div><label className="search-field"><Search size={16} /><input value={search} onChange={e => setSearch(e.target.value)} aria-label="Filter market prices" placeholder="Filter market prices" /><kbd>/</kbd></label></div>
     <div className="data-table market-table" aria-busy={state === 'loading'}><div className="table-head"><span>ASSET</span><span>7D TREND</span><span>USD PRICE</span><span>24H</span><span>24H VOLUME</span><span /></div>
       {visible.map((coin, index) => {
@@ -1752,16 +1780,18 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       if (alternate) {
         if (alternate.params !== identity) throw new Error('The swap changed. Review the new selection.')
       }
-      const feeAccount = await pdaoJupiterFeeAccount(outputMint, outputTokenMeta?.program ?? CLASSIC_TOKEN_PROGRAM)
+      const requestedAt = Date.now()
+      const feeTokenProgram = outputTokenMeta?.program ?? CLASSIC_TOKEN_PROGRAM
+      const platformFeeBps = pdaoJupiterSpotFeeBpsAt(requestedAt)
+      const feeAccount = platformFeeBps > 0 ? await pdaoJupiterFeeAccount(outputMint, feeTokenProgram) : undefined
       const prepared = await prepareAdaptiveJupiterBuild({ api: tradeApi, signal, inputMint, outputMint, units,
-        payer: payerAddress, feeAccount: feeAccount.address, mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate),
-        pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
+        payer: payerAddress, feeAccount: feeAccount?.address, feeTokenProgram, requestedAt, christmasOffer: true,
+        mode: slippageMode, manualSlippageBps: slippageBps, excludePumpAmm: Boolean(alternate), pumpAmmDexLabel: PUMP_AMM_DEX_LABEL })
       const effectiveSlippageBps = prepared.slippageBps
       const selection = { payer: payerAddress, inputMint, outputMint, inputAmount: BigInt(units), slippageBps: effectiveSlippageBps,
         inputToken: inputTokenMeta, outputToken: outputTokenMeta, inputLabel: from, outputLabel: to }
-      const body = await buildJupiterSwapTransaction(prepared.providerBody, selection, connection)
-      const requestedAt = prepared.requestedAt
-      const quote = readJupiterIntent(body, selection, requestedAt)
+      const body = await buildJupiterSwapTransaction(prepared.providerBody, selection, connection, prepared.platformFeeBps)
+      const quote = readJupiterIntent(body, selection, prepared.requestedAt, prepared.platformFeeBps)
       const usesPump = pumpAmmInRoutePlan(body)
       if (alternate && usesPump !== false) throw new Error('The swap route did not exclude Pump AMM.')
       if (alternate && (quote.platformFeeBps !== alternate.platformFeeBps ||
@@ -1936,8 +1966,8 @@ export function Trade({ prices, priceState, connectedWallets, onNavigate, onToas
       <dl>
         <dt>You pay</dt><dd>{reviewedSwap.quote.inputAmount} {from}</dd>
         <dt>Minimum received</dt><dd>{reviewedSwap.quote.minimumOutput} {to}</dd>
-        <dt>PDAO fee</dt><dd>{(PDAO_JUPITER_FEE_BPS / 100).toFixed(2)}% · {order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : to}</dd>
-        {Number(reviewedSwap.quote.rentCeilingSol) > 0 && <><dt>First-time account setup</dt><dd>Up to {reviewedSwap.quote.rentCeilingSol} SOL, paid by this wallet. This may include PDAO's fee account.</dd></>}
+        <dt>PDAO platform fee</dt><dd>{order.platformFeeBps === 0 ? '0% · Christmas offer' : `${(order.platformFeeBps / 100).toFixed(2)}% · ${order.feeMint === SOL_MINT ? 'SOL' : order.feeMint === USDC_MINT ? 'USDC' : to}`}</dd>
+        {Number(reviewedSwap.quote.rentCeilingSol) > 0 && <><dt>First-time account setup</dt><dd>Up to {reviewedSwap.quote.rentCeilingSol} SOL, paid by this wallet. This may include required token-account setup.</dd></>}
         <dt>Estimated network fee</dt><dd>Up to {reviewedSwap.quote.networkFeeCeilingSol} SOL</dd>
       </dl>
       <details className="routed-trade-help"><summary>Advanced details</summary>

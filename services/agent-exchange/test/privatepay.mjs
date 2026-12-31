@@ -193,6 +193,29 @@ test("MagicBlock merchant checkout follows the official payments contract", asyn
   assert.doesNotMatch(JSON.stringify(result), /merchant-api-key-fixture|payer/);
 });
 
+test("MagicBlock checkout trims payer before its delegation preflight", async () => {
+  const calls = [];
+  await assert.rejects(
+    createPrivatePayCheckout(magicBlockCheckoutConfig(), {
+      payer: ` ${TEST_PAYER} `,
+      amount_base_units: "1000",
+      resource: "https://agents.example/api/service/verify",
+      external_reference: "job_fixture_trimmed_payer",
+    }, async (url) => {
+      const target = String(url);
+      calls.push(target);
+      if (target.includes("/v1/spl/balance?")) {
+        assert.equal(new URL(target).searchParams.get("address"), TEST_PAYER);
+        return response(200, { delegation: { status: "undelegated" } });
+      }
+      throw new Error("provider checkout must not be reached after an undelegated payer");
+    }, { preflightPayerDelegation: true }),
+    (error) => error.code === "PRIVATEPAY_PAYER_DELEGATION_REQUIRED" && error.statusCode === 422,
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /\/v1\/spl\/balance\?/);
+});
+
 test("MagicBlock checkout writes the Quotes table's id partition key", async () => {
   const originalTable = process.env.AGENT_EXCHANGE_QUOTES_TABLE;
   const originalSend = DynamoDBClient.prototype.send;
@@ -430,7 +453,7 @@ test("MagicBlock facilitator exposes 202 verify and settle as pending", async ()
 test("MagicBlock merchant checkout never calls the provider while its explicit gate is off", async () => {
   let called = false;
   await assert.rejects(
-    createPrivatePayCheckout(magicBlockCheckoutConfig({ privatePayMerchantCheckoutEnabled: false }), { payer: TEST_PAYER, amount_base_units: "1000", resource: "api://service", external_reference: "job_fixture_2" }, async () => { called = true; }),
+    createPrivatePayCheckout(magicBlockCheckoutConfig({ privatePayMerchantCheckoutEnabled: false }), { payer: TEST_PAYER, amount_base_units: "1000", resource: "https://agents.example/api/service", external_reference: "job_fixture_2" }, async () => { called = true; }, { preflightPayerDelegation: true }),
     (error) => error.code === "PRIVATEPAY_CHECKOUT_DISABLED" && error.statusCode === 503,
   );
   assert.equal(called, false);

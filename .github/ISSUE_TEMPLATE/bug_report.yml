@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a reproducible wallet or application defect
+labels:
+  - bug
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Describe the defect and the expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Submit ...
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Environment
+      description: Platform, browser/app version, wallet, and network.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Evidence
+      description: Screenshots or logs with private keys and secrets redacted.

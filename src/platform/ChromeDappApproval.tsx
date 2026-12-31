@@ -14,6 +14,7 @@ import { createJupiterTradeRpc } from '../lib/jupiterTradeRpc'
 import { ChromeWalletApiAccess } from './ChromeAskAccess'
 import { evmFeeTransactionFields } from '../lib/evmFees'
 import { isRpcTokenRequester } from '../../platforms/chrome/dapp-protocol.mjs'
+import { extensionBackgroundUrl } from './extensionDappTarget'
 import {
   isWalletSessionUnlocked, listWallets, signNativeEvmTransaction, signPreparedSolanaTransaction, signSolanaMessage,
   type PreparedSolanaTransaction, type WalletRecord,
@@ -91,10 +92,13 @@ export function ChromeDappApproval() {
   ), [getAccessTokenSilently])
 
   useEffect(() => {
-    const serviceWorkerUrl = chrome.runtime.getURL('open-wallet.js')
+    const backgroundUrl = extensionBackgroundUrl(window.location.protocol).catch(() => undefined)
     const listener = (message: { type?: string }, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => {
-      if (message?.type !== 'PDAO_DAPP_GET_RPC_TOKEN' || !isRpcTokenRequester(sender, chrome.runtime.id, serviceWorkerUrl)) return
-      void getAccessTokenSilently({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+      if (message?.type !== 'PDAO_DAPP_GET_RPC_TOKEN') return
+      void backgroundUrl.then(url => {
+        if (!url || !isRpcTokenRequester(sender, chrome.runtime.id, url)) throw new Error('Untrusted background request')
+        return getAccessTokenSilently({ authorizationParams: { audience: BILLING_API_AUDIENCE } })
+      })
         .then((token) => sendResponse(typeof token === 'string' ? { ok: true, token } : { ok: false }))
         .catch(() => sendResponse({ ok: false }))
       return true

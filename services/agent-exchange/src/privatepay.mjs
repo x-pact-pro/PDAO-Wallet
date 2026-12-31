@@ -867,7 +867,7 @@ export async function checkPrivatePayPayerDelegation(config, payer, fetchImpl = 
   }
 }
 
-export async function createPrivatePayCheckout(config, input = {}, fetchImpl = fetch) {
+export async function createPrivatePayCheckout(config, input = {}, fetchImpl = fetch, options = {}) {
   assertMerchantCheckoutReady(config);
   const payer = String(input.payer || "").trim();
   if (!SOLANA_ADDRESS.test(payer))
@@ -897,6 +897,8 @@ export async function createPrivatePayCheckout(config, input = {}, fetchImpl = f
   if (!Number.isFinite(expiresInSeconds))
     throw Object.assign(new Error("expires_in_seconds must be a finite number"), { statusCode: 400, code: "PRIVATEPAY_INVALID_EXPIRY" });
   const amount = amountBaseUnits(input);
+  if (options.preflightPayerDelegation === true)
+    await checkPrivatePayPayerDelegation(config, payer, fetchImpl);
   const body = {
     amount,
     cluster: MAGICBLOCK_PRIVATE_CLUSTER,

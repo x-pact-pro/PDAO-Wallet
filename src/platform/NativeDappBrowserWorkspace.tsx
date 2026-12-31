@@ -13,7 +13,10 @@ import {
   isWalletSessionUnlocked, listWallets, signNativeEvmMessage, signNativeEvmTransaction,
   signNativeEvmTypedData, signPreparedSolanaTransaction, signSolanaMessage, type PreparedSolanaTransaction, type WalletRecord,
 } from '../lib/walletVault'
-import { inspectSolanaDappTransaction, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { inspectSolanaDappTransaction, refreshSolanaDappTransactionReview, resolveSolanaDappTokenTransfers, simulateSolanaDappTransaction, solanaDappLookupTableAddresses, solanaDappReviewMatchesTransaction, type SolanaDappTransactionReview } from './solanaDappTransaction'
+import { parseWalletConnectSolanaMessage, verifyWalletConnectSolanaSignedTransaction } from '../lib/walletConnectSolana'
+import bs58 from 'bs58'
+import { reviewDappMessage, signReviewedEvmMessage, signReviewedSolanaMessage } from '../lib/dappMessageReview'
 import { inspectEvmDappCall } from './evmDappTransaction'
 import { inspectEvmTypedDataRequest } from './evmTypedDataReview'
 import { nativeDappBrowser, nativeDappEvmNetworks, nativeDappNetworkFromChainId, validDappBrowserUrl, type NativeDappRequest } from './nativeDappBrowser'
@@ -37,16 +40,7 @@ function base64ToBytes(value: string) {
   const binary = atob(value)
   return Uint8Array.from(binary, character => character.charCodeAt(0))
 }
-function readableMessage(value: string, encoding: 'hex' | 'base64') {
-  try {
-    const bytes = encoding === 'hex'
-      ? Uint8Array.from(value.slice(2).match(/.{2}/g) ?? [], byte => Number.parseInt(byte, 16))
-      : base64ToBytes(value)
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    if (/^[\p{L}\p{N}\p{P}\p{Z}\p{S}\r\n\t]*$/u.test(text)) return text.slice(0, 800)
-  } catch { /* render opaque bytes below */ }
-  return `${encoding === 'hex' ? value : `Base64 · ${value}`.slice(0, 800)}`
-}
+
 function requestData(item: NativeDappRequest, index = 0): Record<string, unknown> | undefined {
   const value = item.params[index]
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -103,6 +97,11 @@ export function NativeDappBrowserWorkspace() {
     ? evmWallets.find(wallet => wallet.evmAddress.toLowerCase() === String(requestData(item)?.from).toLowerCase())
     : evmWallets.find(wallet => wallet.id === walletId)
   const selectedSolanaWallet = solanaWallets.find(wallet => wallet.id === solanaWalletId)
+  const requestedSolanaTransaction = item ? requestData(item)?.transaction : undefined
+  const requestedSolanaAccount = item ? requestData(item)?.account : undefined
+  const solanaReviewMatchesRequest = Boolean(solanaReview && typeof requestedSolanaTransaction === 'string' &&
+    requestedSolanaAccount === selectedSolanaWallet?.solanaAddress && selectedSolanaWallet?.solanaAddress &&
+    solanaDappReviewMatchesTransaction(solanaReview, requestedSolanaTransaction, selectedSolanaWallet.solanaAddress))
   const network = item?.method === 'eth_sendTransaction'
     ? nativeDappNetworkFromChainId(requestData(item)?.chainId) ?? networks.find(entry => entry.chainId === networkId)
     : item?.method === 'wallet_switchEthereumChain'
@@ -169,7 +168,8 @@ export function NativeDappBrowserWorkspace() {
           if (!value || value.key.toBase58() !== address) throw new Error('A transaction address table is unavailable. Ask the website for a fresh transaction.')
           return value
         }))
-        const details = inspectSolanaDappTransaction(payload.transaction as string, payload.account as string, tables)
+        const decoded = inspectSolanaDappTransaction(payload.transaction as string, payload.account as string, tables)
+        const details = await resolveSolanaDappTokenTransfers(decoded, connection)
         isLiveRequest(item.id, pendingIds)
         if (active) setSolanaReview(details)
       } catch (reason) {
@@ -177,7 +177,7 @@ export function NativeDappBrowserWorkspace() {
       } finally { if (active) setSolanaReviewLoading(false) }
     })()
     return () => { active = false }
-  }, [item?.id, solanaReviewAttempt, solanaConnection])
+  }, [item?.id, requestedSolanaTransaction, requestedSolanaAccount, solanaReviewAttempt, solanaConnection])
 
   async function respond(options: Parameters<typeof nativeDappBrowser.respond>[0]) {
     await nativeDappBrowser.respond(options)
@@ -267,20 +267,21 @@ export function NativeDappBrowserWorkspace() {
       if (!sameNativeIntent(review.intent, currentIntent)) throw new Error('The website changed this transaction. Review the updated request before approving.')
       if (call?.requiresAcknowledgement && !acknowledgedEvmCall) throw new Error('Review and acknowledge the contract action before signing.')
       const transfer = reviewedEvmTransfer(review)
-      const { gas, nonce, chainId, type, ...transactionFields } = transfer
-      const signingTransfer = {
-        ...transactionFields,
-        gasLimit: BigInt(gas),
-        nonce: Number(BigInt(nonce)),
-        chainId: BigInt(chainId),
-        type: type === '0x2' ? 2 as const : 0 as const,
-      }
-      const wire = await signNativeEvmTransaction(selectedWallet, passphrase || undefined, signingTransfer)
-      const reference = reviewedEvmReference(review, wire)
       const sent = await submitNativeTransfer({
         rpc, review, storage: window.localStorage,
         async assertCurrent() { isLiveRequest(item.id, pendingIds) },
-        async sign() { return { wire, reference } },
+        async sign() {
+          const { gas, nonce, chainId, type, ...transactionFields } = transfer
+          const signingTransfer = {
+            ...transactionFields,
+            gasLimit: BigInt(gas),
+            nonce: Number(BigInt(nonce)),
+            chainId: BigInt(chainId),
+            type: type === '0x2' ? 2 as const : 0 as const,
+          }
+          const wire = await signNativeEvmTransaction(selectedWallet, passphrase || undefined, signingTransfer)
+          return { wire, reference: reviewedEvmReference(review, wire) }
+        },
         onPending() {},
       })
       if (!sent.reference || !sent.acknowledged) throw new Error('The network response is uncertain. Check the pending transfer in PDAO before retrying.')
@@ -294,11 +295,15 @@ export function NativeDappBrowserWorkspace() {
     if (!item || item.method !== 'personal_sign' || !selectedWallet || busy) return
     setBusy(true); setError('')
     try {
-      const payload = personalSignData(item, selectedWallet.evmAddress)
-      if (!payload) throw new Error('The message or selected account is invalid.')
-      const bytes = Uint8Array.from(payload.message.slice(2).match(/.{2}/g) ?? [], byte => Number.parseInt(byte, 16))
-      isLiveRequest(item.id, pendingIds)
-      const signature = await signNativeEvmMessage(selectedWallet, passphrase || undefined, bytes)
+      if (!personalMessageReview) throw new Error('The message or selected account is invalid.')
+      const assertActive = () => {
+        isLiveRequest(item.id, pendingIds)
+        if (personalSignData(item, selectedWallet.evmAddress)?.message.toLowerCase() !== personalMessageReview.hex) {
+          throw new Error('The website message changed. Review it again before signing.')
+        }
+      }
+      const signature = await signReviewedEvmMessage(personalMessageReview, selectedWallet.evmAddress, assertActive,
+        bytes => signNativeEvmMessage(selectedWallet, passphrase || undefined, bytes))
       await respond({ id: item.id, result: signature })
       setNotice('Message signed for this website. No transaction was sent.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'PDAO could not sign this message.') }
@@ -310,11 +315,17 @@ export function NativeDappBrowserWorkspace() {
     setBusy(true); setError(''); setNotice('Validating the signature request…')
     try {
       isLiveRequest(item.id, pendingIds)
-      const typed = inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId)
+      const typed = typedDataReview
+      if (!typed || typed.signerMismatch.length > 0 || inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
+        throw new Error('The signature request changed. Review the current message before approving.')
+      }
       const signature = await signNativeEvmTypedData(
         selectedWallet, passphrase || undefined, typed.domain, typed.types, typed.message,
       )
       isLiveRequest(item.id, pendingIds)
+      if (inspectEvmTypedDataRequest(item.params, selectedWallet.evmAddress, network.chainId).digest !== typed.digest) {
+        throw new Error('The signature request changed while signing. Review the current message before approving.')
+      }
       const recovered = verifyTypedData(typed.domain, typed.types, typed.message, signature)
       if (recovered.toLowerCase() !== selectedWallet.evmAddress.toLowerCase()) throw new Error('The signature did not match the selected PDAO account.')
       await respond({ id: item.id, result: signature })
@@ -330,34 +341,51 @@ export function NativeDappBrowserWorkspace() {
       if (typeof payload?.account !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress || typeof payload.message !== 'string') { setError('The account or message does not match this PDAO wallet.'); return }
       setBusy(true); setError('')
       try {
-        isLiveRequest(item.id, pendingIds)
-        const message = base64ToBytes(payload.message)
-        if (message.length > 16_384) throw new Error('This message is too long to review safely.')
-        const signature = await signSolanaMessage(selectedSolanaWallet, passphrase || undefined, message, selectedSolanaWallet.solanaAddress)
-        await respond({ id: item.id, result: { signature: bytesToBase64(signature) } })
-        signature.fill(0)
+        const reviewedMessage = solanaMessageReview
+        if (!reviewedMessage) throw new Error('Review the current Solana message before signing.')
+        const assertActive = () => {
+          isLiveRequest(item.id, pendingIds)
+          const current = requestData(item)
+          if (current?.account !== selectedSolanaWallet.solanaAddress || typeof current?.message !== 'string' ||
+            reviewDappMessage(base64ToBytes(current.message)).hex !== reviewedMessage.hex) {
+            throw new Error('The website message changed. Review it again before signing.')
+          }
+        }
+        const signature = await signReviewedSolanaMessage(reviewedMessage, selectedSolanaWallet.solanaAddress, assertActive,
+          bytes => signSolanaMessage(selectedSolanaWallet, passphrase || undefined, bytes, selectedSolanaWallet.solanaAddress))
+        try { await respond({ id: item.id, result: { signature: bytesToBase64(signature) } }) }
+        finally { signature.fill(0) }
         setNotice('Message signed for this website. No transaction was sent.')
       } catch (reason) { setError(reason instanceof Error ? reason.message : 'PDAO could not sign this message.') }
       finally { setBusy(false) }
       return
     }
     if (item.method !== 'pdao_solana_sign_transaction' && item.method !== 'pdao_solana_sign_and_send_transaction') return
-    if (typeof payload?.transaction !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress || !solanaReview) return
+    if (typeof payload?.transaction !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress || !solanaReview || !solanaReviewMatchesRequest) return
     if (payload.chain !== 'solana:mainnet') { setError('PDAO only signs Solana Mainnet requests in this browser.'); return }
     if (solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram) return
     setBusy(true); setError(''); setNotice('Reviewing one final time before signing…')
+    const transaction = payload.transaction
     try {
       isLiveRequest(item.id, pendingIds)
+      const refreshed = await refreshSolanaDappTransactionReview(solanaReview, transaction, selectedSolanaWallet.solanaAddress, solanaConnection)
+      if (refreshed.detailsChanged) {
+        setSolanaReview(refreshed.review)
+        setAcknowledgedUnknownProgram(false)
+        throw new Error('A Solana token account changed while this request was open. Review the updated recipient details before signing.')
+      }
+      if (await solanaConnection.getGenesisHash() !== SOLANA_MAINNET_GENESIS_HASH) throw new Error('This wallet is not connected to Solana Mainnet.')
       const prepared: PreparedSolanaTransaction = {
-        transactionBase64: payload.transaction,
+        transactionBase64: transaction,
         version: solanaReview.version === 0 ? 'v0' : 'legacy',
         requiredSigners: solanaReview.requiredSigners,
       }
       setNotice('Checking this transaction with Solana before asking for a signature…')
-      await simulateSolanaDappTransaction(payload.transaction, solanaConnection)
+      await simulateSolanaDappTransaction(transaction, solanaConnection, { minContextSlot: refreshed.review.tokenAccountsContextSlot })
       isLiveRequest(item.id, pendingIds)
       const signed = await signPreparedSolanaTransaction(selectedSolanaWallet, passphrase || undefined, prepared, selectedSolanaWallet.solanaAddress)
       isLiveRequest(item.id, pendingIds)
+      verifyWalletConnectSolanaSignedTransaction(transaction, signed, selectedSolanaWallet.solanaAddress, item.method === 'pdao_solana_sign_and_send_transaction')
       if (item.method === 'pdao_solana_sign_transaction') {
         await respond({ id: item.id, result: { signedTransaction: signed } })
         setNotice('Signed transaction returned to the website. PDAO did not submit it.')
@@ -368,6 +396,7 @@ export function NativeDappBrowserWorkspace() {
         isLiveRequest(item.id, pendingIds)
         const signature = await connection.sendRawTransaction(base64ToBytes(signed), {
           skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 2n,
+          minContextSlot: refreshed.review.tokenAccountsContextSlot === undefined ? undefined : BigInt(refreshed.review.tokenAccountsContextSlot),
         })
         try {
           await respond({ id: item.id, result: { signature } })
@@ -424,9 +453,22 @@ export function NativeDappBrowserWorkspace() {
     try {
       if (!network) throw new Error('Choose a supported network before reviewing this signature.')
       typedDataReview = inspectEvmTypedDataRequest(item.params, selectedWallet?.evmAddress, network.chainId)
+      if (typedDataReview.signerMismatch.length > 0) typedDataInvalid = true
     } catch { typedDataInvalid = true }
   }
   const personalPayload = item?.method === 'personal_sign' && selectedWallet ? personalSignData(item, selectedWallet.evmAddress) : undefined
+  const personalMessageReview = personalPayload
+    ? reviewDappMessage(Uint8Array.from(personalPayload.message.slice(2).match(/.{2}/g) ?? [], byte => Number.parseInt(byte, 16))) : undefined
+  let solanaMessageReview: ReturnType<typeof reviewDappMessage> | undefined
+  if (item?.method === 'pdao_solana_sign_message' && selectedSolanaWallet) {
+    try {
+      const payload = requestData(item)
+      if (typeof payload?.message !== 'string' || payload.account !== selectedSolanaWallet.solanaAddress) throw new Error('Invalid message')
+      const bytes = base64ToBytes(payload.message)
+      const parsed = parseWalletConnectSolanaMessage({ pubkey: payload.account, message: bs58.encode(bytes) }, selectedSolanaWallet.solanaAddress)
+      solanaMessageReview = reviewDappMessage(parsed.message)
+    } catch { /* Invalid and transaction-shaped messages cannot be approved. */ }
+  }
 
   return <section className="native-dapp-workspace dapp-approval-page" aria-label="In-app Web3 browser">
     <header><span className="dapp-approval-mark"><Globe2 size={20} /></span><div><p>PRIVATE WEB3 BROWSER</p><h2>Browse dApps in PDAO</h2></div></header>
@@ -473,7 +515,7 @@ export function NativeDappBrowserWorkspace() {
         </div>
       </>}
       {item.method === 'personal_sign' && <>
-        <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{personalPayload ? readableMessage(personalPayload.message, 'hex') : 'Invalid or unsupported message.'}</pre><p>Only this message is signed. PDAO will not submit a transaction.</p></div>
+        <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{personalPayload ? personalMessageReview?.preview : 'Invalid or unsupported message.'}</pre><p>Only this message is signed. PDAO will not submit a transaction.</p></div>
         {selectedWallet && !isUnlocked && <label>Wallet passphrase<input type="password" autoComplete="current-password" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>}
       </>}
       {item.method === 'eth_signTypedData_v4' && <>
@@ -483,6 +525,10 @@ export function NativeDappBrowserWorkspace() {
             <div><span>Action type</span><b>{typedDataReview.primaryType}</b></div>
             <div><span>Network</span><b>{network?.label ?? 'Unsupported network'}{typedDataReview.chainId !== undefined && ` · ${typedDataReview.chainId}`}</b></div>
             {typedDataReview.verifyingContract && <div><span>Contract</span><code>{typedDataReview.verifyingContract}</code></div>}
+            {typedDataReview.signerMismatch.length > 0 && <p className="dapp-typed-data-danger" role="alert">The signed account field does not match the selected PDAO wallet ({typedDataReview.signerMismatch.join(', ')}). Signing is disabled.</p>}
+            {typedDataReview.potentialAuthorization && <p className="dapp-typed-data-danger">Permission signature: check the spender and raw amount carefully. Token decimals are not inferred here.</p>}
+            {typedDataReview.reviewFields.length > 0 && <div className="dapp-typed-data-fields" aria-label="Important signed fields">{typedDataReview.reviewFields.map(field => <div key={field.path}><span>{field.label} · {field.path}</span><code>{field.value}</code></div>)}</div>}
+            {typedDataReview.warnings.length > 0 && <ul className="dapp-typed-data-warnings" aria-label="Signature safety notes">{typedDataReview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
             <details><summary>Review all signature fields</summary><pre className="dapp-approval-message">{typedDataReview.payloadJson}</pre></details>
             <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedEvmCall} onChange={event => setAcknowledgedEvmCall(event.target.checked)} disabled={busy} /><span>I reviewed these fields and understand this signature can authorize an action without a transaction.</span></label>
           </> : <p className="dapp-approval-error" role="alert">This typed signature does not match the selected account or network.</p>}
@@ -492,8 +538,8 @@ export function NativeDappBrowserWorkspace() {
       </>}
       {isSolanaRequest && item.method !== 'pdao_solana_connect' && <>
         <div className="dapp-approval-facts"><div><span>Network</span><b>Solana Mainnet</b></div><div><span>Wallet</span><code>{selectedSolanaWallet ? displayAddress(selectedSolanaWallet.solanaAddress) : 'Choose a Solana wallet'}</code></div><div><span>Action</span><b>{item.method === 'pdao_solana_sign_message' ? 'Sign message' : item.method === 'pdao_solana_sign_and_send_transaction' ? 'Review and send transaction' : 'Sign transaction'}</b></div></div>
-        {item.method === 'pdao_solana_sign_message' && typeof requestData(item)?.message === 'string' && <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{readableMessage(String(requestData(item)!.message), 'base64')}</pre><p>Never sign a message containing recovery words or private keys.</p></div>}
-        {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && solanaReview && <div className="dapp-approval-review"><h4>Transaction requested by this site</h4><div><span>Fee payer</span><code>{solanaReview.feePayer}</code></div><ol className="dapp-solana-instructions">{solanaReview.instructions.map((instruction, index) => <li key={`${instruction.programId}:${index}`}><b>{index + 1}. {instruction.summary}</b><span>{instruction.programName}</span><details><summary>Transaction details</summary><p>Program · <code>{instruction.programId}</code></p><p>Accounts · {instruction.accounts.length}</p><ul>{instruction.accounts.map((account, accountIndex) => <li key={`${account}:${accountIndex}`}><code>{account}</code></li>)}</ul><p>Instruction data · <code>{instruction.dataHex || '(empty)'}</code></p></details></li>)}</ol>
+        {item.method === 'pdao_solana_sign_message' && typeof requestData(item)?.message === 'string' && <div className="dapp-approval-review"><h4>Message requested by this site</h4><pre className="dapp-approval-message">{solanaMessageReview?.preview ?? 'This message cannot be approved. Ask the app to send transactions through its transaction request method.'}</pre><p>Never sign a message containing recovery words or private keys.</p></div>}
+        {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && solanaReview && solanaReviewMatchesRequest && <div className="dapp-approval-review"><h4>Transaction requested by this site</h4><div><span>Fee payer</span><code>{solanaReview.feePayer}</code></div><ol className="dapp-solana-instructions">{solanaReview.instructions.map((instruction, index) => <li key={`${instruction.programId}:${index}`}><b>{index + 1}. {instruction.summary}</b><span>{instruction.programName}</span><details><summary>Transaction details</summary><p>Program · <code>{instruction.programId}</code></p><p>Accounts · {instruction.accounts.length}</p><ul>{instruction.accounts.map((account, accountIndex) => <li key={`${account}:${accountIndex}`}><code>{account}</code></li>)}</ul><p>Instruction data · <code>{instruction.dataHex || '(empty)'}</code></p></details></li>)}</ol>
           {solanaReview.instructions.some(instruction => instruction.requiresAttention) && <label className="dapp-approval-check"><input type="checkbox" checked={acknowledgedUnknownProgram} onChange={event => setAcknowledgedUnknownProgram(event.target.checked)} disabled={busy} /><span>I understand PDAO cannot fully explain every part of this transaction and still want to sign it.</span></label>}
           <p>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'PDAO will submit this reviewed transaction after you approve.' : 'The signed transaction is returned to the website. PDAO does not submit it.'}</p></div>}
         {(item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && !solanaReview && <button className="button-secondary" type="button" onClick={() => { setError(''); setSolanaReviewAttempt(value => value + 1) }} disabled={busy || solanaReviewLoading}>{solanaReviewLoading ? 'Loading transaction details…' : 'Load transaction details'}</button>}
@@ -507,7 +553,7 @@ export function NativeDappBrowserWorkspace() {
         {item.method === 'eth_sendTransaction' && (review ? <button className="button-primary" type="button" onClick={() => void approveEvmTransaction()} disabled={busy || !selectedWallet || !isUnlocked && !passphrase || evmCallInvalid || Boolean(evmCallReview?.requiresAcknowledgement && !acknowledgedEvmCall)}>Approve and send</button> : <button className="button-primary" type="button" onClick={() => void prepareEvmTransaction()} disabled={busy || !selectedWallet || !network || evmCallInvalid}>Review transaction</button>)}
         {item.method === 'personal_sign' && <button className="button-primary" type="button" onClick={() => void approvePersonalSign()} disabled={busy || !selectedWallet || !personalPayload || !isUnlocked && !passphrase}>Sign message</button>}
         {item.method === 'eth_signTypedData_v4' && <button className="button-primary" type="button" onClick={() => void approveTypedData()} disabled={busy || !selectedWallet || !typedDataReview || typedDataInvalid || !acknowledgedEvmCall || !isUnlocked && !passphrase}>Review and sign</button>}
-        {isSolanaRequest && item.method !== 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaSignature()} disabled={busy || !selectedSolanaWallet || !isUnlocked && !passphrase || (item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && (!solanaReview || solanaReviewLoading || solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram)}>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'Approve and send' : 'Sign and return'}</button>}
+        {isSolanaRequest && item.method !== 'pdao_solana_connect' && <button className="button-primary" type="button" onClick={() => void approveSolanaSignature()} disabled={busy || !selectedSolanaWallet || !isUnlocked && !passphrase || (item.method === 'pdao_solana_sign_message' && !solanaMessageReview) || (item.method === 'pdao_solana_sign_transaction' || item.method === 'pdao_solana_sign_and_send_transaction') && (!solanaReview || !solanaReviewMatchesRequest || solanaReviewLoading || solanaReview.instructions.some(instruction => instruction.requiresAttention) && !acknowledgedUnknownProgram)}>{item.method === 'pdao_solana_sign_and_send_transaction' ? 'Approve and send' : 'Sign and return'}</button>}
       </div>
       {error && <p className="dapp-approval-error" role="alert">{error}</p>}
     </div>}

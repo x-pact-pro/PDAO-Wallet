@@ -14,8 +14,8 @@ Resources:
     Properties:
       RoleName: PDAOWalletAmplifyRelease
       Path: /github-actions/
-      Description: Deploys verified PDAO Wallet main commits to the Virginia Amplify production app and uses the source app for rollback builds.
-      MaxSessionDuration: 3600
+      Description: Deploys verified PDAO Wallet CI artifacts and restores retained domain artifacts in Virginia.
+      MaxSessionDuration: 7200
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -32,21 +32,21 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: ReleaseConnectedWalletApp
-                Effect: Allow
-                Action:
-                  - amplify:StartJob
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
-              - Sid: ReadConnectedWalletReleaseJobs
-                Effect: Allow
-                Action:
-                  - amplify:GetJob
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
-              - Sid: ListConnectedWalletReleaseHistory
+              - Sid: ListWalletDomainReleaseHistory
                 Effect: Allow
                 Action:
                   - amplify:ListJobs
-                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d1yr54h1b2l04l/branches/main/jobs/*
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/jobs/*
+              - Sid: ReadWalletDomainAppHeaders
+                Effect: Allow
+                Action:
+                  - amplify:GetApp
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r
+              - Sid: StopWalletDomainDeploymentBeforeRollback
+                Effect: Allow
+                Action:
+                  - amplify:StopJob
+                Resource: arn:aws:amplify:us-east-1:535182441609:apps/d2iwf2bo6lci0r/branches/main/jobs/*
               - Sid: CreateVerifiedDeploymentForWalletDomainApp
                 Effect: Allow
                 Action:

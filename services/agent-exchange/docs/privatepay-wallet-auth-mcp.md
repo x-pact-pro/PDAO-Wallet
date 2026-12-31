@@ -2,9 +2,9 @@
 
 ## Remote MCP endpoint
 
-`https://agents.privatedao.org/mcp/privatepay`
+`https://agents.pdaowallet.com/mcp/privatepay`
 
-Transport: Streamable HTTP (JSON-RPC 2.0 POST). This endpoint lists only the `privatepay_*` tools, separate from the full Agent Exchange catalog at `https://agents.privatedao.org/mcp`.
+Transport: Streamable HTTP (JSON-RPC 2.0 POST). This endpoint lists only the `privatepay_*` tools, separate from the full Agent Exchange catalog at `https://agents.pdaowallet.com/mcp`.
 
 Configure a remote MCP client with:
 
@@ -12,7 +12,7 @@ Configure a remote MCP client with:
 {
   "mcpServers": {
     "privatepay-x402": {
-      "url": "https://agents.privatedao.org/mcp/privatepay"
+      "url": "https://agents.pdaowallet.com/mcp/privatepay"
     }
   }
 }

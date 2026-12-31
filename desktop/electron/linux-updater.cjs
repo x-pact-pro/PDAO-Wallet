@@ -35,7 +35,7 @@ function configureLinuxUpdater({
   const appImage = isAppImageRuntime({ platform, isPackaged: app.isPackaged, appImagePath })
   if (appImage && publicKey.includes('REPLACE_WITH_')) throw new Error('The signed Linux AppImage update key is not configured.')
   const releaseMenuItem = appImage
-    ? { label: 'Check for Updates…', click: () => { void checkManually() } }
+    ? { label: 'Check for Updates…', click: () => { void checkForUpdates({ manual: true }) } }
     : { label: 'Get the latest Linux release…', click: () => { void shell.openExternal(RELEASES_URL) } }
   const appMenu = Menu.buildFromTemplate([{
     label: 'PDAO Wallet',
@@ -53,17 +53,19 @@ function configureLinuxUpdater({
   activeUpdater.disableDifferentialDownload = true
 
   let checkPromise = null
+  let manualCheckRequested = false
   let downloadPromptOpen = false
   let downloadInProgress = false
   let verifiedUpdate = null
   let latestAvailable = null
 
   async function checkForUpdates({ manual = false } = {}) {
+    manualCheckRequested ||= manual
     if (checkPromise) return checkPromise
     checkPromise = (async () => {
       try {
         const result = await activeUpdater.checkForUpdates()
-        if (manual && result && !result.isUpdateAvailable) {
+        if (manualCheckRequested && result && !result.isUpdateAvailable) {
           await showDialog(dialog, BrowserWindow, {
             type: 'info', title: 'PDAO Wallet', message: 'You are using the latest version.',
             detail: `Installed version: ${app.getVersion()}.`, buttons: ['OK'], defaultId: 0,
@@ -71,7 +73,7 @@ function configureLinuxUpdater({
         }
         return result
       } catch {
-        if (manual) {
+        if (manualCheckRequested) {
           await showDialog(dialog, BrowserWindow, {
             type: 'warning', title: 'PDAO Wallet', message: 'Update check could not be completed.',
             detail: 'Check your internet connection and try again.', buttons: ['OK'], defaultId: 0,
@@ -79,6 +81,7 @@ function configureLinuxUpdater({
         }
         return null
       } finally {
+        manualCheckRequested = false
         checkPromise = null
       }
     })()

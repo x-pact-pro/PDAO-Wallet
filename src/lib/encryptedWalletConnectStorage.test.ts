@@ -1,8 +1,16 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Wallet } from 'ethers'
 import type { IKeyValueStorage } from '@walletconnect/keyvaluestorage'
 import { createEncryptedWalletConnectStorage } from './encryptedWalletConnectStorage'
-import { isWalletSessionUnlocked, lockWalletSession, unlockWallet, type EncryptedWalletSessionValue, type WalletRecord } from './walletVault'
+import {
+  decryptWalletSessionValue,
+  encryptWalletSessionValue,
+  isWalletSessionUnlocked,
+  lockWalletSession,
+  unlockWallet,
+  type EncryptedWalletSessionValue,
+  type WalletRecord,
+} from './walletVault'
 
 class MemoryStorage implements IKeyValueStorage {
   readonly values = new Map<string, unknown>()
@@ -34,6 +42,11 @@ async function unlockedWallet(id: string): Promise<WalletRecord> {
   await unlockWallet(record, passphrase)
   return record
 }
+
+afterEach(() => {
+  lockWalletSession()
+  vi.restoreAllMocks()
+})
 
 describe('encrypted WalletConnect storage', () => {
   it('persists only authenticated ciphertext and restores values after a fresh adapter is created', async () => {
@@ -88,6 +101,33 @@ describe('encrypted WalletConnect storage', () => {
     await expect(firstStorage.getEntries()).rejects.toThrow('Unlock this wallet')
     expect(backend.values.size).toBe(2)
     await expect(secondStorage.getItem('session')).resolves.toEqual({ owner: second.id })
+  })
+
+  it.each(['lock', 'unlock-again'] as const)('handles %s while connection decryption is in flight', async action => {
+    const wallet = await unlockedWallet('wallet-lock-during-restore')
+    const storageKey = 'pdao.walletkit.test.session'
+    const encrypted = await encryptWalletSessionValue(wallet.id, storageKey, { topic: 'must-not-restore-after-lock' })
+
+    let releaseDecrypt!: () => void
+    let decryptStarted!: () => void
+    const decryptGate = new Promise<void>(resolve => { releaseDecrypt = resolve })
+    const started = new Promise<void>(resolve => { decryptStarted = resolve })
+    const originalDecrypt = crypto.subtle.decrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (algorithm, key, data) => {
+      const plaintext = await originalDecrypt(algorithm, key, data)
+      decryptStarted()
+      await decryptGate
+      return plaintext
+    })
+
+    const pending = decryptWalletSessionValue(wallet.id, storageKey, encrypted)
+    await started
+    if (action === 'lock') lockWalletSession(wallet.id)
+    else await unlockWallet(wallet, 'test-only-wallet-passphrase')
+    releaseDecrypt()
+
+    if (action === 'lock') await expect(pending).rejects.toThrow(/locked/i)
+    else await expect(pending).resolves.toEqual({ topic: 'must-not-restore-after-lock' })
   })
 
   it('removes an unreadable session record without blocking healthy connections', async () => {
