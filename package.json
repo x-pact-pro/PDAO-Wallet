@@ -55,7 +55,7 @@
     "@wallet-standard/app": "^1.1.1",
     "@wallet-standard/base": "^1.1.1",
     "@wallet-standard/features": "^1.1.1",
-    "@walletconnect/core": "^2.26.1",
+    "@walletconnect/core": "^2.26.2",
     "@walletconnect/keyvaluestorage": "^1.1.1",
     "@walletconnect/pay": "1.1.1",
     "@walletconnect/safe-json": "^1.0.2",
