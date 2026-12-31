@@ -57,6 +57,7 @@ import { configuredQuestIds, createQuestlineClient, participationMessage, readQu
 import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
 import { persistPrivatePayCheckoutPaid, persistPrivatePayCheckoutPending, persistPrivatePayCheckoutState, readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
 import { createPublicTradeApi } from "./public-trade.mjs";
+import { authorizeRstDistribution, createRstDistributionPreview, prepareRstDistributionSettlement } from "./rst-distribution.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -1137,6 +1138,10 @@ function openapi() {
     "/api/integrations": { get: { operationId: "integrations" } },
     "/api/questline/{questId}/status": { get: { operationId: "questlinePullStatus", summary: "Read Questline completion", description: "Read-only MagicBlock Pull validation. Returns a JSON boolean and never exposes job IDs, payment details, credentials, or wallet private data.", parameters: [{ name: "questId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }, { name: "user", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "JSON boolean: true only for a validated or completed Questline record" }, "400": { description: "Invalid Solana wallet" }, "404": { description: "Quest is not configured" } } } },
     "/api/privatepay/status": { get: { operationId: "privatePayStatus", summary: "Read PrivatePAY readiness", description: "Read-only, fail-closed status for the Solana Mainnet PrivatePAY x402 rail, MagicBlock private settlement, PDAO entry rule, fees, and privacy boundary.", responses: { "200": { description: "Current readiness and privacy status", content: { "application/json": { schema: privatePayResponse } } } } } },
+    "/api/rst/distributions/status": { get: { operationId: "rstDistributionStatus", summary: "Read RST distribution capability", description: "Reports the live RST rule, wallet-authorisation and PrivatePAY settlement boundary without moving funds.", responses: { "200": { description: "RST adapter capability" } } } },
+    "/api/rst/distributions/preview": { post: { operationId: "rstDistributionPreview", summary: "Calculate and review an RST distribution", description: "Validate an RST v1 USDC distribution, calculate conserved recipient amounts and return the exact short-lived message the payer may authorise.", responses: { "200": { description: "Deterministic RST execution plan and signing challenge" }, "422": { description: "Rule or conservation check rejected" } } } },
+    "/api/rst/distributions/authorize": { post: { operationId: "rstDistributionAuthorize", summary: "Authorise an exact RST distribution", description: "Verify the payer's detached Ed25519 signature over the exact RST rule hash, execution-plan hash, nonce and expiry, then issue an RST authorisation receipt. This route never moves funds.", responses: { "201": { description: "Verified RST authorisation receipt" }, "401": { description: "Signature rejected" }, "409": { description: "Challenge expired or changed" } } } },
+    "/api/rst/distributions/prepare": { post: { operationId: "rstDistributionPrepare", summary: "Prepare RST PrivatePAY settlement", description: "Requires a stored RST authorisation and fails closed when the current official PrivatePAY provider contract cannot express the requested settlement shape.", responses: { "200": { description: "Provider-backed unsigned settlement operation" }, "422": { description: "Atomic multi-recipient provider contract unavailable" } } } },
     "/api/privatepay/x402/status": { get: { operationId: "privatePayCheckoutStatus", summary: "Read a payer-authorized PrivatePAY checkout status", description: "Read the Exchange-owned checkout record using a recent detached Solana wallet message signature. This endpoint never contacts a payment provider or changes payment state.", parameters: [{ name: "request_id", in: "query", required: true, schema: { type: "string", pattern: "^pp_[a-f0-9]{32}$" } }, { name: "payment_id", in: "query", required: true, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } }, { name: "Authorization", in: "header", required: true, schema: { type: "string", description: "PrivatePAY-Status payer.timestamp.base64Ed25519Signature" } }], responses: { "200": { description: "Matching checkout state and receipt reference" }, "202": { description: "Checkout is still pending" }, "401": { description: "Payer signature is invalid or stale" }, "404": { description: "Checkout does not match the signed payer and request" } } } },
     "/api/privatepay/private-auth-challenge": { get: { operationId: "privatePayWalletChallenge", summary: "Request signed MagicBlock wallet authorization", description: "Return a fresh Mainnet Private TEE challenge for the supplied public wallet. The wallet signs locally; no transaction or payment is authorized.", parameters: [{ name: "wallet", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "Wallet-bound challenge and message" } } } },
     "/api/privatepay/private-balance": { post: { operationId: "privatePayPrivateBalance", summary: "Read wallet-authorized shielded USDC", description: "Exchange the signed MagicBlock challenge for a short-lived provider login inside the backend, then read the exact Mainnet private balance. No bearer token is returned or stored. Payments require a separate wallet transaction signature.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { wallet: { type: "string" }, challenge: { type: "string" }, signature: { type: "string", description: "Base64 Ed25519 wallet signature" } }, required: ["wallet", "challenge", "signature"], additionalProperties: false } } } }, responses: { "200": { description: "Authenticated shielded USDC amount" }, "422": { description: "MagicBlock rejected the private-account balance query; reconcile existing delegation" } } } },
@@ -3323,7 +3328,7 @@ function errorResponse(error) {
   const status = Number.isFinite(rawStatus) && rawStatus > 0 ? rawStatus : upstreamFailure ? 502 : 400;
   const message = publicErrorMessage(error);
   const privatePayCode = /^PRIVATEPAY_[A-Z0-9_]+$/.test(String(error?.code || ""));
-  const publicCode = privatePayCode || /^TREASURY_[A-Z_]{1,80}$/.test(String(error?.code || "")) || [
+  const publicCode = privatePayCode || /^RST_[A-Z0-9_]{1,80}$/.test(String(error?.code || "")) || /^TREASURY_[A-Z_]{1,80}$/.test(String(error?.code || "")) || [
     "JOB_CREATE_CONFLICT",
     "JOB_INVALID_IDEMPOTENCY_KEY",
     "JOB_IDEMPOTENCY_PAYER_REQUIRED",
@@ -7158,6 +7163,47 @@ async function handle(e) {
     return json(publicPrivatePayFacilitatorResult("verify", await privatePayFacilitatorRequest(config, "verify", body), body.paymentPayload?.accepted?.extra?.request_id || body.paymentRequirements?.extra?.request_id));
   if (method === "POST" && path === "/api/privatepay/x402/settle")
     return json(publicPrivatePayFacilitatorResult("settle", await privatePayFacilitatorRequest(config, "settle", body), body.paymentPayload?.accepted?.extra?.request_id || body.paymentRequirements?.extra?.request_id));
+  if (method === "GET" && path === "/api/rst/distributions/status")
+    return json({
+      protocol: "RST", version: "1.0", operation: "distribution", network: "solana-mainnet-beta", asset: config.usdcMint,
+      rule_calculation: "live", wallet_authorisation: "live", receipt: "live",
+      settlement: { provider: "PDAO_PrivatePay", atomic_multi_recipient: false, status: "awaiting_provider_batch_contract" },
+      routes: { preview: "/api/rst/distributions/preview", authorize: "/api/rst/distributions/authorize", prepare: "/api/rst/distributions/prepare" },
+    });
+  if (method === "POST" && path === "/api/rst/distributions/preview") {
+    const preview = createRstDistributionPreview(body.rule ?? body, { origin: `https://${config.domain}` });
+    const challengeRecord = { id: `rst_challenge_${preview.challenge.nonce}`, kind: "rst_distribution_challenge", ...preview.challenge, used: false };
+    await (await store()).put("Registry", challengeRecord.id, challengeRecord, true);
+    return json(preview);
+  }
+  if (method === "POST" && path === "/api/rst/distributions/authorize") {
+    const storage = await store();
+    const challengeId = `rst_challenge_${String(body.challenge?.nonce || "")}`;
+    const stored = await storage.get("Registry", challengeId);
+    if (!stored || stored.kind !== "rst_distribution_challenge")
+      throw Object.assign(new Error("The RST challenge is unavailable. Review the rule again."), { code: "RST_CHALLENGE_NOT_FOUND", statusCode: 404 });
+    const publicChallenge = Object.fromEntries(["version", "origin", "payer", "rule_hash", "plan_hash", "nonce", "issued_at", "expires_at"].map(key => [key, stored[key]]));
+    const authorization = authorizeRstDistribution(body, publicChallenge);
+    if (stored.used) {
+      const existing = stored.authorization_id ? await storage.get("Registry", stored.authorization_id) : null;
+      if (existing?.authorization_hash === authorization.authorization_hash) return json(existing, 200);
+      throw Object.assign(new Error("The RST challenge was already consumed."), { code: "RST_CHALLENGE_CONSUMED", statusCode: 409 });
+    }
+    const record = { id: authorization.authorization_id, kind: "rst_distribution_authorisation", ...authorization };
+    try {
+      await storage.put("Registry", record.id, record, true);
+      await storage.put("Registry", challengeId, { ...stored, used: true, used_at: now(), authorization_id: record.id });
+      return json(authorization, 201);
+    } catch (error) {
+      const existing = await storage.get("Registry", record.id);
+      if (existing?.authorization_hash === authorization.authorization_hash) return json(existing, 200);
+      throw error;
+    }
+  }
+  if (method === "POST" && path === "/api/rst/distributions/prepare") {
+    const authorization = await (await store()).get("Registry", String(body.authorization_id || ""));
+    return json(prepareRstDistributionSettlement(authorization));
+  }
   if (method === "GET" && path === "/api/providers/status")
     return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
   if (method === "GET" && path === "/api/acquisition") {

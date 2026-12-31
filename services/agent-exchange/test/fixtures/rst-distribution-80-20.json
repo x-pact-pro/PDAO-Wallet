@@ -1,0 +1,47 @@
+{
+  "version": "1.0",
+  "protocol": "RST",
+  "operation": "distribution",
+  "asset": {
+    "chain": "solana",
+    "standard": "SPL",
+    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  },
+  "payer": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+  "input": {
+    "amount": "100000000"
+  },
+  "recipients": [
+    {
+      "id": "recipient_1",
+      "address": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5",
+      "allocation": {
+        "operator": "scale",
+        "value": 8000
+      }
+    },
+    {
+      "id": "recipient_2",
+      "address": "k7FaK87WHM3bYStWEuL3T4W8oC8PjxiFUtVPjTLsyoN",
+      "allocation": {
+        "operator": "complement"
+      }
+    }
+  ],
+  "constraints": {
+    "conservation": true,
+    "reject_overflow": true,
+    "reject_invalid_recipients": true,
+    "minimum_total_allocation": 10000
+  },
+  "settlement": {
+    "provider": "PDAO_PrivatePay",
+    "mode": "private",
+    "atomic": true
+  },
+  "authorisation": {
+    "required": true,
+    "signer": "PDAO_WALLET"
+  }
+}
+
