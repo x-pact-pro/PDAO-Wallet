@@ -437,6 +437,9 @@ test("PrivatePAY pending settlement is never resubmitted and a second signature 
     }, { "Idempotency-Key": "550e8400-e29b-41d4-a716-446655440012" });
     assert.equal(created.statusCode, 402, created.body);
     const challenge = JSON.parse(created.body);
+    const checkoutReference = await storage.get("Quotes", checkoutPaymentId);
+    assert.equal(checkoutReference.id, checkoutPaymentId);
+    assert.equal(checkoutReference.quoteId, checkoutPaymentId);
     const paymentSignature = encodePaymentSignatureHeader({
       x402Version: 2,
       resource: challenge.payment_required.resource,
