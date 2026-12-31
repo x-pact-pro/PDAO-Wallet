@@ -1,17 +1,14 @@
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { Firestore } from '@google-cloud/firestore';
 import { trustedGatewayClientIp } from './trusted-client-ip.mjs';
 
 const require = createRequire(import.meta.url);
 const { handler } = require('../../backend/wallet/handler.cjs');
 const { FirestoreDynamoClient } = require('./wallet/firestore-dynamodb.cjs');
 const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-const databaseId = process.env.PDAO_WALLET_FIRESTORE_DATABASE || 'pdao-wallet-shadow';
 if (process.env.PDAO_STORAGE_BACKEND !== 'firestore' || !projectId) throw new Error('Wallet shadow storage is not configured');
 const storage = new FirestoreDynamoClient({
-  firestore: new Firestore({ projectId, databaseId }),
   readOnly: process.env.PDAO_API_SHADOW_READ_ONLY === 'true',
 });
 const issuers = [...new Set([process.env.AUTH_ISSUER || '', ...(process.env.AUTH_ISSUER_ALIASES || '').split(',')]
