@@ -2,7 +2,7 @@
 const { DynamoDBClient, PutItemCommand, GetItemCommand } = require('@aws-sdk/client-dynamodb')
 const { createHash } = require('node:crypto')
 const { principalFromVerifiedAuthorizer, unconfiguredBillingStatus } = require('../billing/contract.cjs')
-const db = new DynamoDBClient({})
+const defaultDb = new DynamoDBClient({})
 const TABLE = process.env.TABLE_NAME
 const AUDIT_ENABLED = process.env.PDAO_AUDIT_ENABLED !== 'false'
 function audit(action, outcome, sub) {
@@ -60,30 +60,31 @@ function validEncryptedRecord(record, vaultId, sub) {
   if (typeof record.id !== 'string' || record.id.length > 100) return false
   return JSON.stringify(record).length <= 120000
 }
-exports.handler = async event => {
+exports.handler = async (event, runtime = {}) => {
+  const db = runtime?.db || defaultDb
   const method = event?.requestContext?.http?.method || event?.httpMethod
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
     if (method === 'POST' && path === '/v1/trade/solana-rpc') {
       const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
-      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, db })
     }
     if (method === 'POST' && path === '/v1/trade/solana-rpc/public') {
       const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
-      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true })
+      return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true, db })
     }
     if (method === 'POST' && path === '/v1/trade/evm-rpc') {
       const { evmTradeRpc } = require('./evmTradeRpc.cjs')
-      return await evmTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+      return await evmTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, db })
     }
     if (method === 'POST' && path === '/v1/trade/jupiter') {
       const { proxy } = require('./jupiterApi.cjs')
-      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, db })
     }
     if (method === 'POST' && path === '/v1/trade/jupiter/public') {
       const { proxy } = require('./jupiterApi.cjs')
-      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true })
+      return await proxy(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, allowAnonymous: true, db })
     }
     if ((method === 'GET' && path === '/v1/market/networks') ||
         (method === 'POST' && [
@@ -91,7 +92,7 @@ exports.handler = async event => {
           '/v1/trade/lifi/quote', '/v1/trade/lifi/status',
         ].includes(path))) {
       const { evmMarket } = require('./evmMarket.cjs')
-      return await evmMarket(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply })
+      return await evmMarket(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, db })
     }
     if (method === 'POST' && path.startsWith('/v1/spr/')) {
       const { sprRead } = require('./sprGateway.cjs')
@@ -161,11 +162,13 @@ exports.handler = async event => {
           Key: { pk: { S: legacyVaultKey(vaultId) } }, ConsistentRead: true }))
         if (legacy.Item?.record?.S && legacy.Item?.ownerSub?.S === sub) {
           const migrated = { ...legacy.Item, pk: { S: key }, migratedAt: { S: new Date().toISOString() } }
-          try {
-            await db.send(new PutItemCommand({ TableName: TABLE, Item: migrated,
-              ConditionExpression: 'attribute_not_exists(pk)' }))
-          } catch (error) {
-            if (error?.name !== 'ConditionalCheckFailedException') throw error
+          if (process.env.PDAO_API_SHADOW_READ_ONLY !== 'true') {
+            try {
+              await db.send(new PutItemCommand({ TableName: TABLE, Item: migrated,
+                ConditionExpression: 'attribute_not_exists(pk)' }))
+            } catch (error) {
+              if (error?.name !== 'ConditionalCheckFailedException') throw error
+            }
           }
           found = { Item: migrated }
         }

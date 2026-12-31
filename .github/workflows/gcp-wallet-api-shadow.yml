@@ -69,6 +69,7 @@ jobs:
             --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
             --service-account="$RUNTIME_SERVICE_ACCOUNT" \
             --revision-suffix="$REVISION_SUFFIX" --tag="$CANDIDATE_TAG" \
+            --update-env-vars="AUTH_ISSUER=https://auth.pdaowallet.com/,AUTH_AUDIENCE=https://wallet.privatedao.org/api,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,PDAO_WALLET_FIRESTORE_DATABASE=pdao-wallet-shadow,PDAO_STORAGE_BACKEND=firestore,PDAO_SECRET_BACKEND=google,PDAO_API_SHADOW_READ_ONLY=true,TABLE_NAME=pdao-wallet-beta,JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME=pdao-wallet-beta-public-trade-limits,ALCHEMY_RPC_SECRET_ID=pdao-wallet-alchemy-rpc,JUPITER_API_SECRET_ID=pdao-wallet-jupiter-api,LIFI_API_SECRET_ID=pdao-wallet-lifi-api-key,HELIUS_SPR_SECRET_ID=pdao-wallet-helius-spr,PDAO_WALLET_API_ORIGIN=https://unified-pdao-gateway-a5j8coow.uc.gateway.dev" \
             --no-traffic --no-allow-unauthenticated --quiet
           echo "CANDIDATE_TAG=$CANDIDATE_TAG" >> "$GITHUB_ENV"
 

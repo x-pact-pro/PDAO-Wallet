@@ -2,6 +2,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Firestore } from '@google-cloud/firestore';
+import { trustedGatewayClientIp } from './trusted-client-ip.mjs';
 
 const require = createRequire(import.meta.url);
 const { handler } = require('../../backend/wallet/handler.cjs');
@@ -146,7 +147,7 @@ const server = http.createServer(async (req, res) => {
     isBase64Encoded: false,
     requestContext: {
       domainName: publicApiHostname,
-      http: { method, sourceIp: '' },
+      http: { method, sourceIp: trustedGatewayClientIp(req.headers['x-forwarded-for']) },
       ...(claims ? { authorizer: { jwt: { claims } } } : {}),
     },
   };
