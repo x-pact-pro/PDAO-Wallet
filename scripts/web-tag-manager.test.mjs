@@ -26,6 +26,11 @@ test('removes GTM markers from extension, Android, and other non-web builds', ()
   assert.doesNotMatch(packagedClient, /GTM-P4TPG9R3|googletagmanager|PDAO_WEB_GTM_/)
 })
 
+test('leaves marker-free non-web HTML fixtures unchanged', () => {
+  const fixture = '<!doctype html><title>Wallet fixture</title>'
+  assert.equal(transformWebTagManagerHtml(fixture, false), fixture)
+})
+
 test('the build plugin is opt-in to the explicit web surface', () => {
   assert.equal(webTagManagerPlugin(false).transformIndexHtml(source).includes(GOOGLE_TAG_MANAGER_CONTAINER_ID), false)
   assert.equal(webTagManagerPlugin(true).transformIndexHtml(source).includes(GOOGLE_TAG_MANAGER_CONTAINER_ID), true)

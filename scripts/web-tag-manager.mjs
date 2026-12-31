@@ -25,6 +25,14 @@ function replaceExactlyOnce(html, marker, replacement) {
 }
 
 export function transformWebTagManagerHtml(html, enabled) {
+  const hasHeadMarker = html.includes(HEAD_MARKER)
+  const hasBodyMarker = html.includes(BODY_MARKER)
+
+  // Focused tests and non-web package builds may provide a minimal HTML
+  // entry. They are outside the web surface and must not inherit GTM or
+  // require the production web template markers.
+  if (!enabled && !hasHeadMarker && !hasBodyMarker) return html
+
   const headReplacement = enabled ? HEAD_SNIPPET : ''
   const bodyReplacement = enabled ? BODY_SNIPPET : ''
   return replaceExactlyOnce(
