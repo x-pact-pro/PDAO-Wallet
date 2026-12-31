@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import { localVoiceDevPlugin } from './scripts/voice-local-dev.ts'
 import { voiceReleaseConfigPlugin } from './scripts/voice-release-config.ts'
+import { walletApiReleaseConfigPlugin } from './scripts/wallet-api-release-config.mjs'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -20,7 +21,8 @@ export default defineConfig({
     ],
   },
   plugins: [react(), localVoiceDevPlugin(process.env.PDAO_VOICE_LOCAL_DEV === '1'),
-    voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN), {
+    voiceReleaseConfigPlugin(process.env.PDAO_VOICE_RELEASE_ORIGIN),
+    walletApiReleaseConfigPlugin(process.env.PDAO_WALLET_API_RELEASE_ORIGIN), {
       name: 'spr-hosted-bootstrap',
       apply: 'build',
       transform(code, id) {

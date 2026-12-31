@@ -1,6 +1,7 @@
 import { validateExchangeImport, type ImportedExchangeRecord } from './exchangeAccountImport'
+import { WALLET_API_ORIGIN } from './walletApiOrigin'
 
-export const EXCHANGE_ACCOUNT_API = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
+export const EXCHANGE_ACCOUNT_API = WALLET_API_ORIGIN
 export const EXCHANGE_ACCOUNT_AUDIENCE = 'https://wallet.privatedao.org/api'
 export const COINBASE_NATIVE_RETURN = 'com.pdaowallet://auth.pdaowallet.com/capacitor/com.pdaowallet/callback'
 export const COINBASE_CHROME_RETURN = 'https://abaojepdpaahppmjjiaclbpldkccpide.chromiumapp.org/coinbase-import'

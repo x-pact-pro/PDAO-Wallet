@@ -1,7 +1,8 @@
 /// <reference types="chrome" />
 
-const walletApiOrigin = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
-const gatewayPermission = { origins: [`${walletApiOrigin}/*`] }
+import { WALLET_API_ORIGIN } from '../lib/walletApiOrigin'
+
+const gatewayPermission = { origins: [`${WALLET_API_ORIGIN}/*`] }
 
 type Permissions = Pick<typeof chrome.permissions, 'contains' | 'request'>
 
@@ -24,6 +25,6 @@ export function requestChromeAskAccess(permissions = askPermissions()) {
 }
 
 export async function checkChromeAskAccess(apiOrigin: string, permissions = askPermissions()) {
-  if (apiOrigin !== walletApiOrigin) throw new Error('The wallet API address does not match this extension release.')
+  if (apiOrigin !== WALLET_API_ORIGIN) throw new Error('The wallet API address does not match this extension release.')
   if (!await hasChromeAskAccess(permissions)) throw new Error('Allow Wallet API access from the banner at the top of this extension, then try again.')
 }

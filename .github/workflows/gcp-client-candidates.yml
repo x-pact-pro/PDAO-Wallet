@@ -1,0 +1,152 @@
+name: PDAO Wallet GCP client candidates
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gcp-client-candidates.yml'
+      - 'android/**'
+      - 'platforms/chrome/**'
+      - 'platforms/firefox/**'
+      - 'public/pdao-config.js'
+      - 'scripts/build-chrome.mjs'
+      - 'scripts/build-firefox.mjs'
+      - 'scripts/wallet-api-release-config.*'
+      - 'scripts/test-wallet-api-release-config.mjs'
+      - 'src/**'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdao-gcp-client-candidates-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PDAO_WALLET_API_RELEASE_ORIGIN: https://unified-pdao-gateway-a5j8coow.uc.gateway.dev
+
+jobs:
+  web-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit
+      - run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
+      - name: Verify source and candidate overlay
+        run: |
+          npm run typecheck
+          node scripts/test-wallet-api-release-config.mjs
+          npx vitest run src/lib/walletApiOrigin.test.ts src/lib/assistantBilling.test.ts src/lib/exchangeAccountClient.test.ts
+      - name: Build private GCP web candidate
+        run: npm run build
+      - name: Prove emitted endpoint and read-only transport flags
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const vm = require('node:vm')
+          const sandbox = { window: {} }
+          vm.runInNewContext(fs.readFileSync('dist/pdao-config.js', 'utf8'), sandbox)
+          const api = sandbox.window.PDAO_CONFIG.walletApi
+          if (api.origin !== process.env.PDAO_WALLET_API_RELEASE_ORIGIN) throw Error('GCP Wallet API origin was not emitted')
+          for (const key of ['alchemyEvmTradeRpc', 'jupiterTradeRpc', 'jupiterTradeRpcPublic', 'jupiterApi', 'jupiterApiPublic']) {
+            if (api[key] !== false) throw Error(`${key} must be false in the read-only candidate`)
+          }
+          NODE
+      - name: Probe public GCP Gateway without credentials
+        run: |
+          set -euo pipefail
+          test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o "$RUNNER_TEMP/health.json" -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/health")" = 200
+          test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/billing/status")" = 401
+          test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/cards/early-access")" = 401
+          test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/vaults/not-a-real-vault")" = 401
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdao-gcp-web-candidate-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  android-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit
+      - run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
+      - name: Build shared Android GCP QA candidate
+        run: |
+          npm run android:sync
+          ./android/gradlew -p android --no-daemon :app:assembleDebug
+          python3 scripts/android_web_assets.py android/app/build/outputs/apk/debug/app-debug.apk com.pdaowallet dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdao-gcp-android-qa-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  firefox-edge-candidates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit
+      - run: python -m pip install --disable-pip-version-check -r requirements-client-assets.txt
+      - name: Build Firefox and Edge sideload candidates
+        run: |
+          npm run build:firefox
+          npm run build:chrome
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const expected = `${process.env.PDAO_WALLET_API_RELEASE_ORIGIN}/*`
+          const firefox = JSON.parse(fs.readFileSync('dist-firefox/manifest.json'))
+          const edge = JSON.parse(fs.readFileSync('dist-chrome/manifest.json'))
+          if (!firefox.host_permissions.includes(expected)) throw Error('Firefox candidate lacks GCP Gateway permission')
+          if (!edge.optional_host_permissions.includes(expected)) throw Error('Edge candidate lacks optional GCP Gateway permission')
+          NODE
+          (cd dist-firefox && zip -qr ../pdao-wallet-gcp-firefox.zip .)
+          (cd dist-chrome && zip -qr ../pdao-wallet-gcp-edge-sideload.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdao-gcp-firefox-edge-${{ github.sha }}
+          path: |
+            pdao-wallet-gcp-firefox.zip
+            pdao-wallet-gcp-edge-sideload.zip
+          if-no-files-found: error
+          retention-days: 14

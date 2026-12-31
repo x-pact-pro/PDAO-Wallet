@@ -1,6 +1,8 @@
 /** Published account reads only. The simulation harness is never a browser dependency. */
+import { WALLET_API_ORIGIN } from './walletApiOrigin'
+
 export const BILLING_API_AUDIENCE = 'https://wallet.privatedao.org/api'
-export const BILLING_API_ORIGIN = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
+export const BILLING_API_ORIGIN = WALLET_API_ORIGIN
 
 export type PublishedBillingStatus = {
   schemaVersion: 1

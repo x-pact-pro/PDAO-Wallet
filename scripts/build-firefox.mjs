@@ -2,6 +2,7 @@ import { build } from 'vite'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { assertProviderConformance } from './provider-conformance-gate.mjs'
+import { GCP_WALLET_API_RELEASE_ORIGIN, validateWalletApiReleaseOrigin } from './wallet-api-release-config.mjs'
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const output = new URL('../dist-firefox/', import.meta.url)
@@ -29,6 +30,10 @@ for (const filename of ['dapp-protocol.mjs', 'dapp-provider-content.js', 'dapp-p
 await copyFile(new URL('../platforms/chrome/open-wallet.js', import.meta.url), new URL('dapp-background.mjs', output))
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 firefoxManifest.version = process.env.PDAO_RELEASE_VERSION || packageJson.version
+if (validateWalletApiReleaseOrigin(process.env.PDAO_WALLET_API_RELEASE_ORIGIN)) {
+  const permission = `${GCP_WALLET_API_RELEASE_ORIGIN}/*`
+  if (!firefoxManifest.host_permissions.includes(permission)) firefoxManifest.host_permissions.push(permission)
+}
 await writeFile(new URL('manifest.json', output), `${JSON.stringify(firefoxManifest, null, 2)}\n`)
 const icons = new URL('icons/', output)
 await mkdir(icons, { recursive: true })
