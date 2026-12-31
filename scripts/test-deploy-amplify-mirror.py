@@ -55,6 +55,15 @@ SPEC.loader.exec_module(DEPLOY)
 class AmplifyReleaseProvenanceTests(unittest.TestCase):
     def test_production_headers_are_applied_from_the_verified_source_config(self):
         expected_headers, serialized = DEPLOY.production_custom_headers(Path("customHttp.yml"))
+        self.assertEqual(
+            expected_headers[0],
+            {
+                "pattern": "api/supply/*.txt",
+                "headers": [
+                    {"key": "Content-Type", "value": "text/plain; charset=utf-8"},
+                ],
+            },
+        )
         self.assertTrue(serialized.lstrip().startswith("customHeaders:"))
         with patch.object(
             DEPLOY.amplify,
@@ -65,6 +74,22 @@ class AmplifyReleaseProvenanceTests(unittest.TestCase):
 
         update_app.assert_called_once_with(appId=DEPLOY.DOMAIN_APP, customHeaders=serialized)
         self.assertEqual(DEPLOY.yaml.safe_load(serialized)["customHeaders"], expected_headers)
+
+    def test_production_headers_require_utf8_plain_text_for_supply_files(self):
+        config = """\
+customHeaders:
+  - pattern: '**/*'
+    headers:
+      - key: 'X-Frame-Options'
+        value: 'SAMEORIGIN'
+      - key: 'Content-Security-Policy'
+        value: "frame-ancestors 'self'"
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "customHttp.yml"
+            path.write_text(config, encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "supply endpoints"):
+                DEPLOY.production_custom_headers(path)
 
     def test_production_header_apply_rejects_amplify_response_without_saved_settings(self):
         with patch.object(DEPLOY.amplify, "update_app", return_value={"app": {}}):
