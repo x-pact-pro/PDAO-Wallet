@@ -2,6 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { trustedGatewayClientIp } from './trusted-client-ip.mjs'
 
+test('prefers the client IP injected by the trusted production load balancer', () => {
+  assert.equal(trustedGatewayClientIp(
+    '203.0.113.77,196.128.231.79,136.124.33.177',
+    'for="203.0.113.77";proto=https,for="196.128.231.79";proto=https',
+    '198.51.100.42',
+  ), '198.51.100.42')
+  assert.equal(trustedGatewayClientIp(undefined, undefined, '203.0.113.7:443'), '')
+  assert.equal(trustedGatewayClientIp(undefined, undefined, 'not-an-ip'), '')
+})
+
 test('uses the caller appended immediately before the Google frontend hop', () => {
   assert.equal(trustedGatewayClientIp('196.128.231.79,136.124.33.177'), '196.128.231.79')
   assert.equal(trustedGatewayClientIp('203.0.113.77,196.128.231.79,136.124.33.177'), '196.128.231.79')

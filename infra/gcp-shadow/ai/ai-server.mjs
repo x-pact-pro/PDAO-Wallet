@@ -119,7 +119,9 @@ const server = http.createServer(async (req, res) => {
   const claims = pathname === '/v1/ai/analysis'
     ? await verifiedClaims(req.headers['x-forwarded-authorization']) : null
   const sourceIp = pathname === '/v1/ai/ask'
-    ? trustedGatewayClientIp(req.headers['x-forwarded-for'], req.headers.forwarded) : ''
+    ? trustedGatewayClientIp(
+      req.headers['x-forwarded-for'], req.headers.forwarded, req.headers['x-pdao-client-ip'],
+    ) : ''
   const event = {
     rawPath: pathname,
     path: pathname,

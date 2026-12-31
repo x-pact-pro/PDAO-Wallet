@@ -9,6 +9,19 @@ Production services are in `project-52027130-6ebb-40a9-b1a`, region
 `136.82.122.252` and Google-managed TLS for `pdaowallet.com` and
 `*.pdaowallet.com`.
 
+The API backend service injects the caller address at the trusted edge so
+anonymous AI and public Solana RPC quotas do not depend on ambiguous forwarded
+header chains:
+
+```bash
+gcloud compute backend-services update pdao-wallet-api-backend \
+  --project=project-52027130-6ebb-40a9-b1a --global \
+  --custom-request-header='X-PDAO-Client-IP:{client_ip_address}'
+```
+
+Cloud Run remains IAM-protected; the application accepts this edge-generated
+header only after the load balancer and API Gateway path.
+
 ## DNS rollback
 
 AWS remains intact during the observation window. Restore the exact retained
