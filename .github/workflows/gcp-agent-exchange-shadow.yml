@@ -61,7 +61,10 @@ jobs:
           CANDIDATE_TAG="g${SOURCE_SHA:0:10}"
           gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
             --service-account="$RUNTIME_SERVICE_ACCOUNT" --revision-suffix="r${GITHUB_RUN_ID: -10}" \
-            --tag="$CANDIDATE_TAG" --no-traffic --no-allow-unauthenticated --quiet
+            --tag="$CANDIDATE_TAG" --no-traffic --no-allow-unauthenticated \
+            --update-env-vars="AGENT_DOMAIN=agents.pdaowallet.com,AGENT_EXCHANGE_STORAGE_PROVIDER=firestore,AGENT_EXCHANGE_FIRESTORE_PROJECT_ID=$PROJECT_ID,AGENT_EXCHANGE_FIRESTORE_DATABASE=pdao-wallet-shadow,AGENT_EXCHANGE_FIRESTORE_COLLECTION=agentExchangeItems,AGENT_EXCHANGE_SHADOW_READ_ONLY=true,AGENT_EXCHANGE_TELEMETRY_DISABLED=true,AGENT_EXCHANGE_TRUST_PROXY_HEADERS=false,AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT=20,BEDROCK_ENABLED=false,PDAO_GEMINI_ENABLED=true,PDAO_AI_GEMINI_MODEL_ID=gemini-3.1-flash-lite,PDAO_AI_GEMINI_TIMEOUT_MS=20000" \
+            --update-secrets="AGENT_EXCHANGE_SOLANA_RPC_SECRET=pdao-agent-exchange-solana-rpc:latest,AGENT_EXCHANGE_ADMIN_SECRET=pdao-agent-exchange-admin:latest,AGENT_EXCHANGE_GITHUB_SECRET=pdao-agent-exchange-github:latest,AGENT_EXCHANGE_MONGODB_SECRET=pdao-agent-exchange-mongodb:latest,AGENT_EXCHANGE_PAYOUT_SECRET=pdao-agent-exchange-payout:latest,AGENT_EXCHANGE_PRIVATEPAY_SECRET=pdao-agent-exchange-privatepay:latest,PDAO_AI_GEMINI_API_KEY=pdao-wallet-gemini-api-key:latest" \
+            --quiet
           echo "CANDIDATE_TAG=$CANDIDATE_TAG" >> "$GITHUB_ENV"
       - name: Mint a short-lived candidate probe identity token
         id: probe-auth
