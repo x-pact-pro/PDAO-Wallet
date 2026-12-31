@@ -195,7 +195,7 @@ jobs:
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;35.0.0"
       - name: Set up Gradle wrapper caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Set up Python for the canonical artwork generator
         uses: actions/setup-python@v5
         with:
@@ -285,7 +285,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Gradle wrapper caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Set up Python for the canonical artwork generator
         uses: actions/setup-python@v5
         with:
