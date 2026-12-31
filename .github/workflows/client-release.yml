@@ -192,7 +192,7 @@ jobs:
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'build-tools;35.0.0'
       - name: Download the verified source-matched client bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-client-release
@@ -295,7 +295,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - name: Download the verified release bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-client-release
@@ -357,7 +357,7 @@ jobs:
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
         run: node scripts/amo-profile-check.mjs
       - name: Download the verified Firefox package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-client-release
@@ -412,7 +412,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Download the verified Chrome package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-client-release
