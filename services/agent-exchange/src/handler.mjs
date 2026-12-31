@@ -732,7 +732,7 @@ async function githubInstallationSetup(e) {
   return completeGithubInstallation(storage, stateRecord, installationId);
 }
 function trackFunnel(event, details = {}) {
-  if (details.synthetic) return;
+  if (!config.telemetryEnabled || details.synthetic) return;
   const item = {
     id: `evt_${randomUUID()}`,
     event,

@@ -118,6 +118,7 @@ export function getConfig(env = process.env) {
     telegramNotifications: bool(env.PDAO_TELEGRAM_NOTIFICATIONS_ENABLED),
     discordNotifications: bool(env.PDAO_DISCORD_NOTIFICATIONS_ENABLED),
     storageProvider: String(env.AGENT_EXCHANGE_STORAGE_PROVIDER || "dynamodb").toLowerCase(),
+    telemetryEnabled: !bool(env.AGENT_EXCHANGE_TELEMETRY_DISABLED),
     firestoreProjectId: env.AGENT_EXCHANGE_FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT || "",
     firestoreDatabaseId: env.AGENT_EXCHANGE_FIRESTORE_DATABASE || "pdao-wallet-shadow",
     firestoreCollection: env.AGENT_EXCHANGE_FIRESTORE_COLLECTION || "agentExchangeItems",
