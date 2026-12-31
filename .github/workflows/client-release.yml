@@ -124,7 +124,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Retain the verified bundle for platform publishing
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-client-release-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-client-release/
@@ -265,7 +265,7 @@ jobs:
           (cd "$output" && sha256sum "$apk_name" "$aab_name" source-release-manifest.json release-manifest.json > SHA256SUMS)
           cat "$output/release-manifest.json"
       - name: Retain the signed AppGallery candidate for manual submission
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-appgallery-signed-${{ needs.prepare.outputs.release_version }}-${{ github.event.workflow_run.head_sha }}
           path: ${{ runner.temp }}/pdao-appgallery-signed/
@@ -383,7 +383,7 @@ jobs:
             echo 'The signed source-matched extension package was submitted to Mozilla AMO; store review controls availability to users.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain the Mozilla-signed extension
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-firefox-signed-${{ needs.prepare.outputs.release_version }}
           path: ${{ runner.temp }}/firefox-signed/*.xpi

@@ -72,7 +72,7 @@ jobs:
           test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/billing/status")" = 401
           test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/cards/early-access")" = 401
           test "$(curl --retry 3 --retry-all-errors --max-time 20 -sS -o /dev/null -w '%{http_code}' "$PDAO_WALLET_API_RELEASE_ORIGIN/v1/vaults/not-a-real-vault")" = 401
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pdao-gcp-web-candidate-${{ github.sha }}
           path: dist/
@@ -105,7 +105,7 @@ jobs:
           npm run android:sync
           ./android/gradlew -p android --no-daemon :app:assembleDebug
           python3 scripts/android_web_assets.py android/app/build/outputs/apk/debug/app-debug.apk com.pdaowallet dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pdao-gcp-android-qa-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -142,7 +142,7 @@ jobs:
           NODE
           (cd dist-firefox && zip -qr ../pdao-wallet-gcp-firefox.zip .)
           (cd dist-chrome && zip -qr ../pdao-wallet-gcp-edge-sideload.zip .)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pdao-gcp-firefox-edge-${{ github.sha }}
           path: |

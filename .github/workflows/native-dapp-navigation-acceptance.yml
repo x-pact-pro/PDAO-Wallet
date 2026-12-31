@@ -116,7 +116,7 @@ jobs:
             bash -euo pipefail "$RUNNER_TEMP/pdao-native/run.sh"
       - name: Retain scoped baseline and repaired evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-native-document-lifecycle-${{ github.sha }}
           path: ${{ runner.temp }}/pdao-native/evidence/

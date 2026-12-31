@@ -87,7 +87,7 @@ jobs:
             "$RUNNER_TEMP/pdao-linux-acceptance"
       - name: Retain Linux runtime acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-linux-runtime-${{ github.sha }}
           path: |
@@ -95,7 +95,7 @@ jobs:
             ${{ runner.temp }}/pdao-linux-acceptance/*.png
           if-no-files-found: warn
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pdao-wallet-linux-${{ steps.version.outputs.version }}
           path: |

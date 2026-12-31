@@ -243,7 +243,7 @@ jobs:
         # storage is unavailable.
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-wallet-release-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/pdao-first/
@@ -326,7 +326,7 @@ jobs:
       - name: Upload package-verified debug APK to private Actions
         id: upload_review_apk
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdao-wallet-android-test-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
