@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { ArrowRight, Check } from 'lucide-react'
+import { WALLET_API_ORIGIN } from './lib/walletApiOrigin'
 import './CardEarlyAccess.css'
 
 export const CARD_API_AUDIENCE = 'https://wallet.privatedao.org/api'
-const walletApiOrigin = 'https://rhp4rjefsk.execute-api.us-east-1.amazonaws.com'
 
 type Enrollment = 'loading' | 'available' | 'joining' | 'enrolled' | 'authorize' | 'error'
 
@@ -15,10 +15,10 @@ export function CardEarlyAccess({ signIn, authEnabled }: { signIn: () => void; a
   const request = useRef<AbortController | null>(null)
 
   async function readEnrollment(method: 'GET' | 'POST', signal: AbortSignal) {
-    if (window.PDAO_CONFIG.walletApi.origin !== walletApiOrigin) throw new Error('Unknown wallet API')
+    if (window.PDAO_CONFIG.walletApi.origin !== WALLET_API_ORIGIN) throw new Error('Unknown wallet API')
     const token = await getAccessTokenSilently({ authorizationParams: { audience: CARD_API_AUDIENCE } })
     signal.throwIfAborted()
-    const response = await fetch(`${walletApiOrigin}/v1/cards/early-access`, {
+    const response = await fetch(`${WALLET_API_ORIGIN}/v1/cards/early-access`, {
       method, signal, cache: 'no-store', redirect: 'error',
       headers: { accept: 'application/json', authorization: `Bearer ${token}` },
     })
