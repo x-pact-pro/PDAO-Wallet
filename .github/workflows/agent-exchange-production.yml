@@ -47,7 +47,7 @@ jobs:
       should_deploy: ${{ steps.changes.outputs.should_deploy }}
     steps:
       - name: Checkout immutable main revision
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || 'main' }}
@@ -177,7 +177,7 @@ jobs:
       ROLE_ARN: ${{ vars.AGENT_EXCHANGE_AWS_ROLE_ARN }}
     steps:
       - name: Checkout gated revision
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.deploy_sha }}
       - name: Set deployment paths

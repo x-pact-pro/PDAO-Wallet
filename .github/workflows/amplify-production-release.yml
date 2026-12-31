@@ -85,7 +85,7 @@ jobs:
           PY
 
       - name: Check out the exact verified main commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
@@ -136,7 +136,7 @@ jobs:
     timeout-minutes: 130
     steps:
       - name: Check out the exact verified main commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         timeout-minutes: 5
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
