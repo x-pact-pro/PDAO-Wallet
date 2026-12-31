@@ -140,6 +140,16 @@ const server = http.createServer(async (req, res) => {
   delete headers.authorization;
   delete headers['x-forwarded-authorization'];
   if (typeof clientAuthorization === 'string') headers.authorization = clientAuthorization;
+  const sourceIp = trustedGatewayClientIp(
+    req.headers['x-forwarded-for'], req.headers.forwarded, req.headers['x-pdao-client-ip'],
+  );
+  if (pathname === '/v1/trade/solana-rpc/public' && !sourceIp) {
+    console.warn('PDAO_PUBLIC_TRADE_CLIENT_IP_UNAVAILABLE', {
+      edgeHeaderPresent: typeof req.headers['x-pdao-client-ip'] === 'string',
+      forwardedPresent: typeof req.headers.forwarded === 'string',
+      xForwardedForPresent: typeof req.headers['x-forwarded-for'] === 'string',
+    });
+  }
   const event = {
     rawPath: pathname,
     path: pathname,
@@ -152,9 +162,7 @@ const server = http.createServer(async (req, res) => {
       domainName: publicApiHostname,
       http: {
         method,
-        sourceIp: trustedGatewayClientIp(
-          req.headers['x-forwarded-for'], req.headers.forwarded, req.headers['x-pdao-client-ip'],
-        ),
+        sourceIp,
       },
       ...(claims ? { authorizer: { jwt: { claims } } } : {}),
     },
