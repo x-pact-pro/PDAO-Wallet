@@ -2,6 +2,8 @@
 
 const { principalFromVerifiedAuthorizer } = require('../billing/contract.cjs')
 const { getAlchemyApiKey } = require('./providerSecrets.cjs')
+const { getSecretString, validSecretReference } = require('./secretStore.cjs')
+const { PDAO_SWAP_OFFER_ENDS_AT, pdaoLifiSpotFeeBpsAt } = require('./pdaoSwapFeePolicy.cjs')
 
 const SECRET = /^arn:aws:secretsmanager:us-east-1:\d{12}:secret:privatedao\/wallet\/[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$/
 const LIFI_API_KEY = /^[\x21-\x7e]{8,512}$/
@@ -45,7 +47,24 @@ const LIFI_INTEGRATOR = 'pdao-wallet'
 const LIFI_INTEGRATOR_FEE = '0.0025'
 const SLIPPAGE_SCALE = 1_000_000n
 
-let secretsClient
+const UINT256_MAX = (1n << 256n) - 1n
+function positiveBaseUnits(value) {
+  return typeof value === 'string' && UINT.test(value) && value !== '0' && BigInt(value) <= UINT256_MAX
+}
+function exactDecimalFraction(value) {
+  if (typeof value !== 'string' || value.length > 128) return null
+  const parts = /^(0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d{1,3}))?$/.exec(value)
+  if (!parts) return null
+  const exponent = Number(parts[3] ?? 0)
+  if (Math.abs(exponent) > 256) return null
+  const fraction = parts[2] ?? ''
+  const places = fraction.length - exponent
+  const digits = BigInt(parts[1] + fraction)
+  return places >= 0
+    ? { numerator: digits, denominator: 10n ** BigInt(places) }
+    : { numerator: digits * 10n ** BigInt(-places), denominator: 1n }
+}
+
 let lifiSecretCache
 let lifiSecretLoad
 let lifiChainCache
@@ -294,27 +313,26 @@ async function alchemyForRequest() {
   try { return await getAlchemyApiKey() } catch { throw Object.assign(Error(), { configurationFailure: true }) }
 }
 async function lifiApiKey() {
-  const arn = process.env.LIFI_API_SECRET_ARN || ''
-  if (!SECRET.test(arn)) throw Object.assign(Error(), { configurationFailure: true })
-  if (lifiSecretCache?.arn === arn && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
-  if (lifiSecretLoad?.arn === arn) return lifiSecretLoad.promise
-  const promise = readLifiApiKey(arn)
-  lifiSecretLoad = { arn, promise }
+  const reference = process.env.PDAO_SECRET_BACKEND === 'google'
+    ? process.env.LIFI_API_SECRET_ID || ''
+    : process.env.LIFI_API_SECRET_ARN || ''
+  if (process.env.PDAO_SECRET_BACKEND === 'google'
+    ? !validSecretReference(reference)
+    : !SECRET.test(reference)) throw Object.assign(Error(), { configurationFailure: true })
+  if (lifiSecretCache?.arn === reference && lifiSecretCache.until > Date.now()) return lifiSecretCache.key
+  if (lifiSecretLoad?.arn === reference) return lifiSecretLoad.promise
+  const promise = readLifiApiKey(reference)
+  lifiSecretLoad = { arn: reference, promise }
   try { return await promise }
   catch { throw Object.assign(Error(), { configurationFailure: true }) }
   finally { if (lifiSecretLoad?.promise === promise) lifiSecretLoad = undefined }
 }
-async function readLifiApiKey(arn) {
-  const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
-  secretsClient ??= new SecretsManagerClient({})
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: arn }), {
-    abortSignal: AbortSignal.timeout(3000),
-  })
+async function readLifiApiKey(reference) {
   let values
-  try { values = JSON.parse(response.SecretString) } catch { throw Error() }
+  try { values = JSON.parse(await getSecretString(reference, { timeoutMs: 3000 })) } catch { throw Error() }
   if (!exactFields(values, ['LIFI_API_KEY']) || typeof values.LIFI_API_KEY !== 'string' ||
       !LIFI_API_KEY.test(values.LIFI_API_KEY)) throw Error()
-  lifiSecretCache = { arn, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }
+  lifiSecretCache = { arn: reference, key: values.LIFI_API_KEY, until: Date.now() + 60_000 }
   return values.LIFI_API_KEY
 }
 
@@ -392,8 +410,8 @@ function validRequestQuote(body) {
       !validChainId(body.fromChainId) || !validChainId(body.toChainId) ||
       !validAddress(body.fromToken) || !validAddress(body.toToken) ||
       !validAddress(body.fromAddress) || !validAddress(body.toAddress) ||
-      (body.fromAmount !== undefined && (typeof body.fromAmount !== 'string' || !UINT.test(body.fromAmount) || body.fromAmount === '0')) ||
-      (body.toAmount !== undefined && (typeof body.toAmount !== 'string' || !UINT.test(body.toAmount) || body.toAmount === '0')) ||
+      (body.fromAmount !== undefined && !positiveBaseUnits(body.fromAmount)) ||
+      (body.toAmount !== undefined && !positiveBaseUnits(body.toAmount)) ||
       (body.fromAmount === undefined) === (body.toAmount === undefined) ||
       (body.slippage !== undefined && (!Number.isFinite(body.slippage) || body.slippage < 0.0001 || body.slippage > 0.05))) return false
   return true
@@ -405,16 +423,51 @@ function slippageParts(value) {
   if (Math.abs(slippage - scaled / Number(SLIPPAGE_SCALE)) > 1e-12) return null
   return { value: slippage, scaled: BigInt(scaled) }
 }
-function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
-  if (!Array.isArray(estimate?.feeCosts) || estimate.feeCosts.length > 32) return false
+function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress, expectedFeeBps) {
+  if (!positiveBaseUnits(estimate?.fromAmount) || ![0, 25].includes(expectedFeeBps)) return false
+  if (expectedFeeBps === 0) {
+    if (estimate.feeCosts !== undefined && (!Array.isArray(estimate.feeCosts) || estimate.feeCosts.length > 32)) return false
+    const fees = estimate.feeCosts ?? []
+    if (fees.some(cost => !isObject(cost))) return false
+    // Confirm no fee split in the route still assigns anything to PDAO.
+    for (const cost of fees) {
+      if (cost.feeSplit === undefined) continue
+      const split = cost.feeSplit
+      if (!isObject(split) || typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee) ||
+          BigInt(split.integratorFee) > 0n || !Array.isArray(split.recipients) || split.recipients.length > 8) return false
+      if (split.recipients.some(recipient => isObject(recipient) && recipient.name === LIFI_INTEGRATOR &&
+          recipient.type === 'FIXED' && typeof recipient.fee === 'string' && UINT.test(recipient.fee) &&
+          BigInt(recipient.fee) > 0n)) return false
+    }
+    const fixedFees = fees.filter(cost => cost.name === 'LIFI Fixed Fee')
+    if (fixedFees.length === 0) return true
+    if (fixedFees.length !== 1) return false
+    // LI.FI may still charge its own fixed provider fee during the offer. Keep
+    // it visible only when the response proves the entire amount goes to LI.FI.
+    const cost = fixedFees[0]
+    const percentage = exactDecimalFraction(cost.percentage)
+    const split = cost.feeSplit
+    if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
+        !sameAddress(cost.token.address, fromTokenAddress) || !positiveBaseUnits(cost.amount) ||
+        BigInt(cost.amount) > BigInt(estimate.fromAmount) || !percentage || !isObject(split) ||
+        split.lifiFee !== cost.amount || split.integratorFee !== '0' || split.recipients.length !== 1) return false
+    const providerRecipient = split.recipients[0]
+    if (!isObject(providerRecipient) || providerRecipient.name !== 'lifi' || providerRecipient.type !== 'FIXED' ||
+        providerRecipient.fee !== split.lifiFee) return false
+    const difference = percentage.numerator * BigInt(estimate.fromAmount) -
+      BigInt(cost.amount) * percentage.denominator
+    const distance = difference < 0n ? -difference : difference
+    return distance * 100_000_000n <= BigInt(estimate.fromAmount) * percentage.denominator
+  }
+  if (!Array.isArray(estimate.feeCosts) || estimate.feeCosts.length > 32) return false
   const fixedFees = estimate.feeCosts.filter(cost => isObject(cost) && cost.name === 'LIFI Fixed Fee')
   if (fixedFees.length !== 1) return false
   const cost = fixedFees[0]
+  const percentage = exactDecimalFraction(cost.percentage)
   if (cost.included !== true || !isObject(cost.token) || cost.token.chainId !== fromChainId ||
       !sameAddress(cost.token.address, fromTokenAddress) ||
-      typeof cost.amount !== 'string' || !UINT.test(cost.amount) || BigInt(cost.amount) <= 0n ||
-      typeof cost.percentage !== 'string' || !DECIMAL_PRICE.test(cost.percentage) ||
-      !Number.isFinite(Number(cost.percentage))) return false
+      !positiveBaseUnits(cost.amount) || BigInt(cost.amount) > BigInt(estimate.fromAmount) ||
+      !percentage) return false
 
   // Some LI.FI routes report the PDAO fee together with LI.FI's share in one
   // fixed-fee row. Validate the split recipient and exact 25 bps PDAO portion;
@@ -424,17 +477,27 @@ function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
     if (!isObject(split) || !Array.isArray(split.recipients) || split.recipients.length > 8 ||
         typeof split.lifiFee !== 'string' || !UINT.test(split.lifiFee) ||
         typeof split.integratorFee !== 'string' || !UINT.test(split.integratorFee)) return false
-    const expectedFee = BigInt(estimate.fromAmount) * 25n / 10_000n
+    const feeNumerator = BigInt(estimate.fromAmount) * BigInt(expectedFeeBps)
+    const expectedFee = feeNumerator / 10_000n
+    const roundedUpFee = (feeNumerator + 9_999n) / 10_000n
     const actualFee = BigInt(split.integratorFee)
     const integratorRecipients = split.recipients.filter(recipient =>
       isObject(recipient) && recipient.name === LIFI_INTEGRATOR && recipient.type === 'FIXED' &&
       typeof recipient.fee === 'string' && UINT.test(recipient.fee))
-    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== expectedFee + 1n) ||
-        integratorRecipients.length !== 1 || BigInt(integratorRecipients[0].fee) !== actualFee ||
+    const lifiRecipients = split.recipients.filter(recipient =>
+      isObject(recipient) && recipient.name === 'lifi' && recipient.type === 'FIXED' &&
+      typeof recipient.fee === 'string' && UINT.test(recipient.fee))
+    if (actualFee <= 0n || (actualFee !== expectedFee && actualFee !== roundedUpFee) ||
+        split.recipients.length !== 2 || integratorRecipients.length !== 1 ||
+        BigInt(integratorRecipients[0].fee) !== actualFee || lifiRecipients.length !== 1 ||
+        BigInt(lifiRecipients[0].fee) !== BigInt(split.lifiFee) ||
         BigInt(cost.amount) !== BigInt(split.lifiFee) + actualFee) return false
-    const combinedPercentage = Number(cost.amount) / Number(estimate.fromAmount)
-    if (!Number.isFinite(combinedPercentage) || Math.abs(Number(cost.percentage) - combinedPercentage) > 1e-8)
-      return false
+    // Preserve the provider's existing 1e-8 percentage tolerance, using exact
+    // base-unit and decimal arithmetic even above Number.MAX_SAFE_INTEGER.
+    const difference = percentage.numerator * BigInt(estimate.fromAmount) -
+      BigInt(cost.amount) * percentage.denominator
+    const distance = difference < 0n ? -difference : difference
+    if (distance * 100_000_000n > BigInt(estimate.fromAmount) * percentage.denominator) return false
     return true
   }
 
@@ -442,19 +505,19 @@ function hasConfiguredIntegratorFee(estimate, fromChainId, fromTokenAddress) {
   // the recipient. Do not present LI.FI's provider fee as PDAO revenue.
   return false
 }
-function validQuote(value, body, fromChain, fromToken, toToken) {
+function validQuote(value, body, fromChain, fromToken, toToken, expectedFeeBps) {
   const action = value?.action
   const estimate = value?.estimate
   const tx = value?.transactionRequest
   const slippage = slippageParts(body.slippage)
   if (!isObject(action) || !isObject(estimate) || !isObject(tx) ||
-      !slippage || !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken) ||
+      !slippage || !positiveBaseUnits(action.fromAmount) || !positiveBaseUnits(estimate.fromAmount) ||
+      !positiveBaseUnits(estimate.toAmount) || !positiveBaseUnits(estimate.toAmountMin) ||
+      !hasConfiguredIntegratorFee(estimate, body.fromChainId, body.fromToken, expectedFeeBps) ||
       action.fromChainId !== body.fromChainId || action.toChainId !== body.toChainId ||
       action.fromToken?.chainId !== body.fromChainId || !sameAddress(action.fromToken?.address, body.fromToken) ||
       action.toToken?.chainId !== body.toChainId || !sameAddress(action.toToken?.address, body.toToken) ||
       !sameAddress(action.fromAddress, body.fromAddress) || !sameAddress(action.toAddress, body.toAddress) ||
-      !UINT.test(String(action.fromAmount)) || !UINT.test(String(estimate.fromAmount)) ||
-      !UINT.test(String(estimate.toAmount)) || !UINT.test(String(estimate.toAmountMin)) ||
       action.fromAmount !== estimate.fromAmount ||
       (body.fromAmount !== undefined && (action.fromAmount !== body.fromAmount || estimate.fromAmount !== body.fromAmount)) ||
       (body.toAmount !== undefined && action.toAmount !== body.toAmount) ||
@@ -498,6 +561,8 @@ function pickQuote(value, fromToken, toToken) {
 async function quote(event, reply) {
   const body = bodyOf(event)
   if (!validRequestQuote(body)) return reply(400, { error: 'lifi_quote_invalid_request' })
+  const feePolicyCapturedAt = Date.now()
+  const pdaoFeeBps = pdaoLifiSpotFeeBpsAt(feePolicyCapturedAt, body.fromChainId === body.toChainId)
   try {
     const apiKey = await lifiApiKey()
     const [fromChain, toChain] = await Promise.all([
@@ -514,13 +579,12 @@ async function quote(event, reply) {
       toToken: body.toToken,
       fromAddress: body.fromAddress,
       toAddress: body.toAddress,
-      // Request the configured 25 bps PDAO share explicitly. LI.FI's own
-      // provider fee is reported separately in feeCosts and remains visible
-      // to the user in the quote review.
+      // `fee` is omitted during the eligible same-network offer. The normal
+      // integrator fee resumes automatically at the offer's Cairo midnight.
       integrator: LIFI_INTEGRATOR,
-      fee: LIFI_INTEGRATOR_FEE,
       slippage: String(body.slippage ?? 0.005),
     }
+    if (pdaoFeeBps > 0) params.fee = LIFI_INTEGRATOR_FEE
     if (body.fromAmount !== undefined) params.fromAmount = body.fromAmount
     else params.toAmount = body.toAmount
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
@@ -529,8 +593,12 @@ async function quote(event, reply) {
       limit: 512 * 1024,
       timeout: 12_000,
     })
-    if (!validQuote(value, body, fromChain, fromToken, toToken))
+    if (!validQuote(value, body, fromChain, fromToken, toToken, pdaoFeeBps))
       return reply(502, { error: 'lifi_quote_validation_failed' })
+    // Never return a zero-fee route if network/provider latency crossed the
+    // promotion boundary while it was being prepared.
+    if (pdaoFeeBps === 0 && pdaoLifiSpotFeeBpsAt(Date.now(), true) !== 0)
+      return reply(409, { error: 'lifi_offer_expired_refresh_quote' })
     const result = pickQuote(value, fromToken, toToken)
     if (JSON.stringify(result).length > 400_000) return reply(502, { error: 'lifi_quote_unavailable' })
     return reply(200, {
@@ -538,6 +606,12 @@ async function quote(event, reply) {
       preparedForUserSigning: true,
       simulationRequired: true,
       quote: result,
+      pdaoFeePolicy: {
+        platformFeeBps: pdaoFeeBps,
+        christmasOfferApplied: pdaoFeeBps === 0,
+        capturedAt: new Date(feePolicyCapturedAt).toISOString(),
+        promotionEndsAt: PDAO_SWAP_OFFER_ENDS_AT,
+      },
       capturedAt: new Date().toISOString(),
     })
   } catch (error) {

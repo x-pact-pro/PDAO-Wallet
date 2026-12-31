@@ -1,0 +1,15 @@
+steps:
+  - name: node:24.23.0-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "services/agent-exchange", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24.23.0-slim
+    entrypoint: npm
+    args: ["test", "--prefix", "services/agent-exchange"]
+  - name: node:24.23.0-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp-shadow/agent-exchange/server.test.mjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/agent-exchange/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

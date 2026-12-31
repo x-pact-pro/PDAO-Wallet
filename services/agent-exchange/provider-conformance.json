@@ -57,6 +57,13 @@
       "officialContract": "https://solana.com/docs"
     },
     {
+      "id": "jupiter",
+      "publisher": "Jupiter",
+      "officialMcp": "mcp__jupiter",
+      "officialContract": "https://dev.jup.ag/api-reference/swap/order",
+      "mcpGap": "The official MCP exposes Swap V2 order/execute schemas, but not the binary instruction IDL. Treasury receipt verification uses the existing Wallet Core ExactIn layout references. The owner-local command reuses Core pre-signing inspection and simulation, and follows order/sign/execute with durable original-byte recovery. Pump AMM empty-account cleanup is opt-in for the owner command and checked against the publisher IDL at pump-fun/pump-public-docs commit e244b35ba70864c029411e81ed1bbd4dee4d2926. See docs/treasury-execution-review.md."
+    },
+    {
       "id": "robinhood-chain",
       "publisher": "Robinhood",
       "officialDocs": "https://docs.robinhood.com/chain/",

@@ -31,6 +31,7 @@ import {
 import { intelProviderStatus, runIntelInference } from "./intel.mjs";
 import { ibmProviderStatus, runWatsonxInference } from "./ibm.mjs";
 import { bedrockProviderStatus, runBedrockInference } from "./bedrock.mjs";
+import { geminiProviderStatus, runGeminiInference } from "./gemini.mjs";
 import { githubProviderStatus, repositoryEvidence } from "./github.mjs";
 import { applyGithubMarketplacePurchase, githubAppConfigured, githubGetInstallation, githubInstallationRepositories, githubRepositoryContext, mergeGithubInstallationRepositories, publicGithubInstallationRecord, verifyGithubWebhook } from "./github-app.mjs";
 import { mongoProviderStatus, persistEvidence } from "./mongodb.mjs";
@@ -41,6 +42,12 @@ import { PRODUCTS, productById, publicProduct } from "./products.mjs";
 import { publicMarketplacePackaging, SAAS_MODULES, ENTERPRISE_SUITE } from "./saas-modules.mjs";
 import { calculatePdaoSellerListingBenefit, issuePdaoChallenge, publicPdaoBenefitPolicy, pdaoPromotionStatus, consumePdaoBenefit, runPdaoHolderBalanceSnapshots, verifyPdaoHolderAccess, PDAO_SELLER_SERVICE_ID, PDAO_TOKEN_MINT, PDAO_DEVELOPER_ALLOCATION, PDAO_DEVELOPER_LOCK_UNTIL, PDAO_DEVELOPER_LOCK_CONTRACT } from "./pdao-entitlement.mjs";
 import { runScheduledSellerSettlements } from "./settlement.mjs";
+import { buildRevenueRecord, persistRevenueRecord, summarizeRevenueAccounting } from "./revenue.mjs";
+import { reserveTreasuryConversion } from "./treasury-conversion.mjs";
+import { reconcileLegacyTreasuryRevenue } from "./treasury-reconciliation.mjs";
+import { readTreasuryStatus } from "./treasury-status.mjs";
+import { finalizeTreasuryExecution, prepareTreasuryExecution, recordSignedTreasuryExecution } from "./treasury-execution.mjs";
+import { readTreasuryFunding } from "./treasury-funding.mjs";
 import { HandshakeReplayCache, readSealReputation, sealkeeperFailure } from "./sealkeeper.mjs";
 import { checkPrivatePayPayerDelegation, readPrivatePayPayerDelegationState, requestPrivatePayWalletChallenge, readAuthenticatedPrivatePayBalance, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePayRequiredHeader, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayRail, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge, verifyPrivatePayMainnetSettlement, verifyPrivatePayPdaoFee, PRIVATEPAY_SERVICE_ID } from "./privatepay.mjs";
 import { authorizePrivatePayAutopilotOperation, cancelPrivatePayAutopilotOperation, completePrivatePayAutopilotOperation, createPrivatePayAutopilotChallenge, createPrivatePayAutopilotOperationChallenge, createPrivatePayAutopilotPolicy, publicPrivatePayAutopilotStatus, revokePrivatePayAutopilotPolicy, validatePrivatePayAutopilotOperation } from "./privatepay-autopilot.mjs";
@@ -426,6 +433,50 @@ async function externalServiceManifests() {
   })));
 }
 
+function decimalToAtomicUnits(value, decimals, label) {
+  if (typeof value !== "string" && typeof value !== "number") throw new Error(`${label} is invalid`);
+  if (typeof value === "number" && !Number.isFinite(value)) throw new Error(`${label} is invalid`);
+  if (decimals === 0 && typeof value === "number" && !Number.isSafeInteger(value)) throw new Error(`${label} must be an exact integer string`);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+  if (!match) throw new Error(`${label} is invalid`);
+  const whole = BigInt(match[1]);
+  const rawFraction = match[2] || "";
+  const excess = rawFraction.slice(decimals);
+  if (excess && /[1-9]/.test(excess)) throw new Error(`${label} has excess decimal precision`);
+  const fraction = rawFraction.slice(0, decimals).padEnd(decimals, "0");
+  return whole * 10n ** BigInt(decimals) + BigInt(fraction || "0");
+}
+
+function atomicUnitsToDecimal(amount, decimals) {
+  const units = BigInt(amount);
+  const scale = 10n ** BigInt(decimals);
+  const whole = units / scale;
+  const fraction = (units % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+function multiplyAtomicByDecimal(amount, multiplier, multiplierDecimals) {
+  const scale = 10n ** BigInt(multiplierDecimals);
+  return (BigInt(amount) * BigInt(multiplier) + scale / 2n) / scale;
+}
+
+function atomicFeeByBps(amount, bps) {
+  const rate = Number(bps);
+  if (!Number.isSafeInteger(rate) || rate < 0 || rate > 10000) throw new Error("fee basis points are invalid");
+  return (BigInt(amount) * BigInt(rate) + 5000n) / 10000n;
+}
+
+function privatePayCommercialFeeBaseUnits(subtotal, discountBps = 0) {
+  const feeRate = Number(config.privatePayFeeBps);
+  const discount = Number(discountBps);
+  if (!Number.isSafeInteger(feeRate) || feeRate < 0 || feeRate > 10000 ||
+      !Number.isSafeInteger(discount) || discount < 0 || discount > 10000) throw new Error("PrivatePAY fee policy is invalid");
+  const minimum = decimalToAtomicUnits(config.privatePayMinimumFeeUsd, 6, "PrivatePAY minimum fee");
+  const percentageFee = atomicFeeByBps(subtotal, feeRate);
+  const beforeDiscount = percentageFee > minimum ? percentageFee : minimum;
+  return (beforeDiscount * BigInt(10000 - discount) + 5000n) / 10000n;
+}
+
 async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
   const normalizedPaymentMode = String(paymentMode || "direct").trim().toLowerCase();
   if (!["direct", "privatepay"].includes(normalizedPaymentMode))
@@ -441,12 +492,24 @@ async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
     throw Object.assign(new Error("seller payout must be configured separately from the collection treasury"), { statusCode: 409 });
 
   const policy = await marketplacePolicy();
-  const grossAmount = Number((service.price * config.priceMultiplier).toFixed(6));
-  const platformFee = Number(((grossAmount * policy.platform_fee_bps) / 10000).toFixed(6));
-  const processingFee = Number(((grossAmount * policy.processing_fee_bps) / 10000).toFixed(6));
-  const privatePayFee = normalizedPaymentMode === "privatepay" ? privatePayCommercialFee(grossAmount) : 0;
-  const totalAmount = Number((grossAmount + platformFee + processingFee + privatePayFee).toFixed(6));
-  const baseUnits = (amount) => String(Math.round(amount * 1e6));
+  const grossBaseUnits = multiplyAtomicByDecimal(
+    decimalToAtomicUnits(service.price, 6, "seller service price"),
+    decimalToAtomicUnits(config.priceMultiplier, 12, "seller price multiplier"),
+    12,
+  );
+  const platformFeeBaseUnits = atomicFeeByBps(grossBaseUnits, policy.platform_fee_bps);
+  const processingFeeBaseUnits = atomicFeeByBps(grossBaseUnits, policy.processing_fee_bps);
+  const privatePayFeeBaseUnits = normalizedPaymentMode === "privatepay"
+    ? privatePayCommercialFeeBaseUnits(grossBaseUnits)
+    : 0n;
+  const totalBaseUnits = grossBaseUnits + platformFeeBaseUnits + processingFeeBaseUnits + privatePayFeeBaseUnits;
+  if (grossBaseUnits <= 0n || totalBaseUnits > ((1n << 64n) - 1n))
+    throw Object.assign(new Error("seller checkout amount is outside the supported USDC range"), { statusCode: 400 });
+  const grossAmount = Number(atomicUnitsToDecimal(grossBaseUnits, 6));
+  const platformFee = Number(atomicUnitsToDecimal(platformFeeBaseUnits, 6));
+  const processingFee = Number(atomicUnitsToDecimal(processingFeeBaseUnits, 6));
+  const privatePayFee = Number(atomicUnitsToDecimal(privatePayFeeBaseUnits, 6));
+  const totalAmount = Number(atomicUnitsToDecimal(totalBaseUnits, 6));
   const ata = await treasuryTokenAccount(config);
   const serviceLink = `https://${config.domain}/api/registry/services/${encodeURIComponent(service.id)}`;
   const terms = {
@@ -460,17 +523,20 @@ async function externalSellerOfferSnapshot(service, paymentMode = "direct") {
     seller: { agent_id: service.seller_agent_id, payout_address: payout.address },
     treasury: { owner: config.treasury, token_account: ata },
     pricing: {
-      seller_base_units: baseUnits(grossAmount),
-      platform_fee_base_units: baseUnits(platformFee),
-      processing_fee_base_units: baseUnits(processingFee),
-      privatepay_fee_base_units: baseUnits(privatePayFee),
-      total_base_units: baseUnits(totalAmount),
+      seller_base_units: grossBaseUnits.toString(),
+      platform_fee_base_units: platformFeeBaseUnits.toString(),
+      processing_fee_base_units: processingFeeBaseUnits.toString(),
+      privatepay_fee_base_units: privatePayFeeBaseUnits.toString(),
+      total_base_units: totalBaseUnits.toString(),
     },
     checkout: { method: "POST", path: "/api/external/jobs", payment_mode: normalizedPaymentMode },
     input_schema: service.input_schema && typeof service.input_schema === "object" ? service.input_schema : { type: "object" },
   };
   const offer = { ...terms, terms_hash: digest(terms) };
-  return { service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer };
+  return {
+    service, registryAgent, payout, policy, grossAmount, platformFee, processingFee, privatePayFee, totalAmount, ata, offer,
+    grossBaseUnits, platformFeeBaseUnits, processingFeeBaseUnits, privatePayFeeBaseUnits, totalBaseUnits,
+  };
 }
 function redirect(location) {
   return { statusCode: 302, headers: { location, "cache-control": "no-store", "access-control-allow-origin": config.corsOrigin }, body: "" };
@@ -1668,7 +1734,7 @@ function validateServiceInput(serviceId, input = {}) {
     if (input.handshake && (!input.nonce || !input.aud)) throw new Error("nonce and aud are required with a handshake");
     return;
   }
-  if (serviceId === "intelligence.synthesize" && !config.intelInferenceUrl && ibmProviderStatus(config).status !== "configured" && bedrockProviderStatus(config).status !== "configured") {
+  if (serviceId === "intelligence.synthesize" && !config.intelInferenceUrl && ibmProviderStatus(config).status !== "configured" && geminiProviderStatus(config).status !== "configured" && bedrockProviderStatus(config).status !== "configured") {
     throw Object.assign(new Error("No inference provider is configured"), { statusCode: 503 });
   }
   if (serviceId === "github.repository") {
@@ -3203,7 +3269,7 @@ async function revenueSummary() {
     { jobs: 0, grossAmount: 0, protocolFee: 0, byAsset: {} },
   );
   const assets = Object.keys(summary.byAsset);
-  return { ...summary, asset: assets.length === 1 ? assets[0] : "MULTI" };
+  return { ...summary, asset: assets.length === 1 ? assets[0] : "MULTI", accounting: summarizeRevenueAccounting(entries) };
 }
 async function telemetrySummary() {
   const events = await (await store()).list("Telemetry");
@@ -3222,79 +3288,18 @@ async function telemetrySummary() {
     lastEventAt: events.map((event) => event.createdAt).sort().at(-1) || null,
   };
 }
-async function treasuryStatus() {
-  const ata = await treasuryTokenAccount(config);
-  const [native, token, activity] = await Promise.all([
-    readRpc(config, "getBalance", [config.treasury]),
-    readRpc(config, "getTokenAccountBalance", [ata]).catch(() => ({
-      result: { value: null },
-    })),
-    readRpc(config, "getSignaturesForAddress", [ata, { limit: 10 }]),
-  ]);
-  return {
-    network: "solana:mainnet-beta",
-    owner: config.treasury,
-    usdcMint: config.usdcMint,
-    usdcAta: ata,
-    solLamports: native.result?.value || 0,
-    usdc: token.result?.value || null,
-    usdcStatus: token.result?.value ? "ready" : "ATA_NOT_INITIALIZED",
-    recentSignatures: (activity.result || []).map((item) => ({
-      signature: item.signature,
-      slot: item.slot,
-      status: item.err ? "failed" : "confirmed",
-      blockTime: item.blockTime || null,
-    })),
-    notifications: {
-      telegram: config.telegramNotifications ? "configured" : "disabled",
-      discord: config.discordNotifications ? "configured" : "disabled",
-      custody: "receive-only",
-    },
-    observedAt: now(),
-  };
+async function revenueRecordForJob(job, payment, timestamp = now()) {
+  const storage = await store();
+  const quote = job.quote_id ? await storage.get("Quotes", job.quote_id) : null;
+  return buildRevenueRecord({
+    job, payment, quote, policy: await marketplacePolicy(),
+    treasury: config.treasury, usdcMint: config.usdcMint, timestamp,
+  });
 }
 async function recordRevenue(job, payment) {
-  const quote = job.quote_id ? await (await store()).get("Quotes", job.quote_id) : null;
-  const grossAmount = Number(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? 0);
-  const policy = await marketplacePolicy();
-  const firstParty = !job?.seller_agent_id;
-  const feeBps = firstParty ? 0 : Number(job.platform_fee_bps ?? policy.platform_fee_bps);
-  const protocolFee = Number(
-    quote?.platform_fee_amount ?? ((grossAmount * feeBps) / 10000).toFixed(6),
-  );
-  const processingFeeBps = Number(quote?.processing_fee_bps ?? policy.processing_fee_bps ?? 0);
-  const processingFee = Number(quote?.processing_fee_amount ?? ((grossAmount * processingFeeBps) / 10000).toFixed(6));
-  const privatePayFee = Number(quote?.privatepay_fee_amount ?? 0);
-  await (
-    await store()
-  ).put(
-    "Revenue",
-    `rev_${job.id}`,
-    {
-      id: `rev_${job.id}`,
-      jobId: job.id,
-      service: job.service_id,
-      revenueClass: firstParty ? "first_party_service" : "external_seller_service",
-      seller_agent_id: job.seller_agent_id || null,
-      grossAmount,
-      providerAmount: grossAmount,
-      protocolFee,
-      platformFeeAmount: protocolFee,
-      feeBps,
-      processingFeeAmount: processingFee,
-      processingFeeBps,
-      privatePayFeeAmount: privatePayFee,
-      privatePayFeeBps: Number(quote?.privatepay_fee_bps ?? 0),
-      treasuryRevenueAmount: Number((protocolFee + privatePayFee).toFixed(6)),
-      buyerAmount: Number(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount),
-      networkFeeLamports: Number(payment?.feeLamports || 0),
-      networkFeePolicy: payment?.payment_mode === "privatepay" ? "private_rail_fee_payer_not_public" : "payer_direct",
-      asset: payment?.currency || "USDC",
-      paymentSignature: payment?.signature || null,
-      timestamp: now(),
-    },
-    true,
-  );
+  const storage = await store();
+  const record = await revenueRecordForJob(job, payment);
+  await persistRevenueRecord(storage, record);
 }
 const upstreamFailurePattern = /(?:DynamoDB storage unavailable|DynamoDB|provided key element|ValidationException|Solana RPC|Jupiter quote HTTP|market data HTTP|IBM watsonx HTTP|Intel inference HTTP|GitHub (?:API returned|repository API) HTTP|RPC is not configured|fetch failed)/i;
 function publicErrorMessage(error) {
@@ -3309,7 +3314,7 @@ function errorResponse(error) {
   const status = Number.isFinite(rawStatus) && rawStatus > 0 ? rawStatus : upstreamFailure ? 502 : 400;
   const message = publicErrorMessage(error);
   const privatePayCode = /^PRIVATEPAY_[A-Z0-9_]+$/.test(String(error?.code || ""));
-  const publicCode = privatePayCode || [
+  const publicCode = privatePayCode || /^TREASURY_[A-Z_]{1,80}$/.test(String(error?.code || "")) || [
     "JOB_CREATE_CONFLICT",
     "JOB_INVALID_IDEMPOTENCY_KEY",
     "JOB_IDEMPOTENCY_PAYER_REQUIRED",
@@ -3404,20 +3409,20 @@ function publicJobStatus(job) {
 }
 
 function privatePayCommercialFee(amount, discountBps = 0) {
-  const subtotal = Math.max(0, Number(amount) || 0);
+  const subtotal = decimalToAtomicUnits(amount, 6, "PrivatePAY subtotal");
   if (!subtotal) return 0;
-  const bps = Math.min(10000, Math.max(0, Number(discountBps) || 0));
-  const baseFee = Math.max(config.privatePayMinimumFeeUsd, subtotal * config.privatePayFeeBps / 10000);
-  return Number((baseFee * (1 - bps / 10000)).toFixed(6));
+  return Number(atomicUnitsToDecimal(privatePayCommercialFeeBaseUnits(subtotal, discountBps), 6));
 }
 
 function privatePayBuyerPricing(job, quote, privatePayment, { seller = false, payer = "" } = {}) {
   const accepted = privatePayment?.requirements?.accepts?.[0];
-  const toBaseUnits = (value) => String(Math.round(Number(value || 0) * 1e6));
-  const serviceSubtotal = toBaseUnits(quote.gross_amount);
-  const platformFee = toBaseUnits(quote.platform_fee_amount);
-  const processingFee = toBaseUnits(quote.processing_fee_amount);
-  const privatePayFee = toBaseUnits(quote.privatepay_fee_amount);
+  const toBaseUnits = (exact, display, label) => String(exact != null
+    ? decimalToAtomicUnits(exact, 0, label)
+    : decimalToAtomicUnits(display ?? 0, 6, label));
+  const serviceSubtotal = toBaseUnits(quote.gross_amount_base_units, quote.gross_amount, "quoted service subtotal");
+  const platformFee = toBaseUnits(quote.platform_fee_base_units, quote.platform_fee_amount, "quoted platform fee");
+  const processingFee = toBaseUnits(quote.processing_fee_base_units, quote.processing_fee_amount, "quoted processing fee");
+  const privatePayFee = toBaseUnits(quote.privatepay_fee_base_units, quote.privatepay_fee_amount, "quoted PrivatePAY fee");
   const total = String(quote.amountAtomic);
   const summed = BigInt(serviceSubtotal) + BigInt(platformFee) + BigInt(processingFee) + BigInt(privatePayFee);
   if (!accepted || summed !== BigInt(total) || !privatePayment.request_id || !privatePayment.checkout_id)
@@ -3640,7 +3645,7 @@ async function replayKeyedPrivatePayJob(job, fingerprint, external = false) {
   throw privatePayCheckoutPendingError(job);
 }
 
-async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", targetNetwork = null, paymentMode = "direct") {
+async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", targetNetwork = null, paymentMode = "direct", options = {}) {
   const service = serviceById(serviceId);
   if (!service) throw new Error("unknown service");
   const amount = admin && currency === "SOL"
@@ -3667,7 +3672,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
   const expiresAt = new Date(Date.now() + (admin ? 3600000 : 1800000));
   const quote = {
     created_at: now(),
-    quote_id: `q_${randomUUID()}`,
+    quote_id: options.quoteId || `q_${randomUUID()}`,
     job_id: jobId,
     service_id: serviceId,
     amount: buyerAmount,
@@ -3701,7 +3706,7 @@ async function makeQuote(serviceId, jobId, admin = false, currency = "USDC", tar
     privateDaoFeeBaseUnits: String(Math.round(privatePayFeeAmount * 1e6)),
     totalBaseUnits: String(quote.amountAtomic),
   });
-  await (await store()).put("Quotes", quote.quote_id, quote, true);
+  if (options.persist !== false) await (await store()).put("Quotes", quote.quote_id, quote, true);
   return quote;
 }
 
@@ -3777,6 +3782,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     payment_network: "solana-mainnet-beta",
     payment_asset: service.asset,
     target_network: normalizeNetworkId(service.network),
+    ...(normalizedPaymentMode === "privatepay" ? { privatepay_payer: payingWallet } : {}),
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}),
     ...(requestedKey && normalizedPaymentMode === "direct" ? {
       direct_idempotency_version: 1,
@@ -3787,7 +3793,6 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
       privatepay_idempotency_version: 1,
       privatepay_idempotency_scope: idempotencyScope,
       privatepay_idempotency_fingerprint: idempotencyFingerprint,
-      privatepay_payer: payingWallet,
       privatepay_create_started_at: now(),
       privatepay_status: "preparing",
     } : {}),
@@ -3806,23 +3811,24 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     }
     return completeExternalJob(job, await invokeMcpAgent(await storage.get("Registry", service.seller_agent_id), service.tool, input), null);
   }
-  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig } = offerSnapshot;
+  const { grossAmount, policy, platformFee, processingFee, privatePayFee, totalAmount, ata, payout: sellerPayoutConfig,
+    grossBaseUnits, platformFeeBaseUnits, processingFeeBaseUnits, privatePayFeeBaseUnits, totalBaseUnits } = offerSnapshot;
   // The provider price is paid to the provider. Marketplace and route fees
   // are added to the buyer total instead of silently reducing payout.
   const sellerNet = grossAmount;
-  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: Math.round(totalAmount * 1e6), gross_amount: grossAmount, platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
+  const quote = { created_at: now(), quote_id: requestedKey ? `q_${id.slice(4)}` : `q_${randomUUID()}`, job_id: id, service_id: service.id, external: true, seller_agent_id: service.seller_agent_id, seller_service_id: service.service_id, seller_tool: service.tool, amount: totalAmount, amountAtomic: totalBaseUnits.toString(), gross_amount: grossAmount, gross_amount_base_units: grossBaseUnits.toString(), platform_fee_bps: policy.platform_fee_bps, platform_fee_amount: platformFee, platform_fee_base_units: platformFeeBaseUnits.toString(), processing_fee_bps: policy.processing_fee_bps, processing_fee_amount: processingFee, processing_fee_base_units: processingFeeBaseUnits.toString(), privatepay_fee_bps: normalizedPaymentMode === "privatepay" ? config.privatePayFeeBps : 0, privatepay_fee_amount: privatePayFee, privatepay_fee_base_units: privatePayFeeBaseUnits.toString(), network_fee_policy: "payer_direct", protocol_fee: platformFee, seller_net_amount: sellerNet, seller_net_amount_base_units: grossBaseUnits.toString(), seller_amount: sellerNet, currency: service.asset, network: "solana-mainnet-beta", target_network: service.network, mint: config.usdcMint, treasuryOwner: config.treasury, treasuryTokenAccount: ata, recipient: config.treasury, paymentReference: `PDAOJOB:${id}`, expires_at: new Date(Date.now() + 1800000).toISOString(), payment_required: true, seller_payout: sellerPayoutConfig,
     ...(submittedTermsHash ? { expected_terms_hash: submittedTermsHash, expected_payer: payingWallet } : {}) };
   quote.settlement_route = normalizedPaymentMode === "privatepay" ? "privatepay-x402" : "solana-direct";
   quote.magicblock_fee_amount = 0;
   quote.magicblock_fee_status = "not_applicable";
   quote.commerce_pricing = commercePricingForExistingQuote({
-    serviceAmountBaseUnits: String(Math.round(grossAmount * 1e6)),
+    serviceAmountBaseUnits: grossBaseUnits.toString(),
     privateDaoFeeBps: quote.privatepay_fee_bps,
-    privateDaoFeeFloorBaseUnits: String(Math.round(config.privatePayMinimumFeeUsd * 1e6)),
-    privateDaoFeeBaseUnits: String(Math.round(privatePayFee * 1e6)),
-    platformFeeBaseUnits: String(Math.round(platformFee * 1e6)),
-    processingFeeBaseUnits: String(Math.round(processingFee * 1e6)),
-    totalBaseUnits: String(quote.amountAtomic),
+    privateDaoFeeFloorBaseUnits: decimalToAtomicUnits(config.privatePayMinimumFeeUsd, 6, "PrivatePAY minimum fee").toString(),
+    privateDaoFeeBaseUnits: privatePayFeeBaseUnits.toString(),
+    platformFeeBaseUnits: platformFeeBaseUnits.toString(),
+    processingFeeBaseUnits: processingFeeBaseUnits.toString(),
+    totalBaseUnits: totalBaseUnits.toString(),
   });
   job.platform_fee_bps = policy.platform_fee_bps;
   job.quote_id = quote.quote_id;
@@ -3893,6 +3899,188 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
   }
   return { job_id: id, status: "awaiting_payment", seller: { agent_id: service.seller_agent_id, name: service.provider }, payment_intent: externalDirectPaymentIntent(job, quote) };
 }
+
+const paidJournalJobSnapshot = job => ({
+  id: job.id,
+  status: job.status,
+  quote_id: job.quote_id,
+  input_hash: job.input_hash,
+  payment_mode: job.payment_mode || "direct",
+  ...(job.payment_id ? { payment_id: job.payment_id } : {}),
+  ...(job.execution_id ? { execution_id: job.execution_id } : {}),
+  ...(job.execution_claim_id ? { execution_claim_id: job.execution_claim_id } : {}),
+});
+
+function paidJournalIdentity(job, paymentId, paymentMode) {
+  const executionId = `execution_${digest({
+    job_id: job.id,
+    quote_id: job.quote_id,
+    input_hash: job.input_hash,
+    payment_id: paymentId,
+    payment_mode: paymentMode,
+  }).slice(0, 40)}`;
+  return {
+    executionId,
+    bindingDigest: digest({
+      job_id: job.id,
+      quote_id: job.quote_id,
+      input_hash: job.input_hash,
+      payment_id: paymentId,
+      payment_mode: paymentMode,
+      execution_id: executionId,
+    }),
+  };
+}
+
+async function reservePaidJob(storage, { job, paymentId, paymentMode = "direct", paymentState, jobStatus, payment = {}, jobFields = {} }) {
+  const claimInstallationId = randomUUID();
+  const { executionId, bindingDigest } = paidJournalIdentity(job, paymentId, paymentMode);
+  const expectedJob = paidJournalJobSnapshot(job);
+  const paymentRecord = {
+    id: paymentId,
+    job_id: job.id,
+    quote_id: job.quote_id,
+    input_hash: job.input_hash,
+    payment_mode: paymentMode,
+    state: paymentState,
+    binding_digest: bindingDigest,
+    execution_id: executionId,
+    claim_installation_id: claimInstallationId,
+    replay_policy: "never_automatic",
+    consumed_at: now(),
+    ...payment,
+  };
+  const nextJob = {
+    ...job,
+    ...jobFields,
+    status: jobStatus,
+    payment_mode: paymentMode,
+    payment_id: paymentId,
+    execution_id: executionId,
+    execution_claim_id: claimInstallationId,
+    payment_phase: paymentState,
+    updated_at: now(),
+  };
+  try {
+    const reserved = await storage.reservePaymentForJob({
+      payment: paymentRecord,
+      expectedJob,
+      nextJob,
+      transactionToken: randomUUID(),
+    });
+    return { owned: true, ...reserved };
+  } catch (error) {
+    const [currentPayment, currentJob] = await Promise.all([
+      storage.get("Payments", paymentId),
+      storage.get("Jobs", job.id),
+    ]);
+    const acknowledged = currentPayment?.claim_installation_id === claimInstallationId &&
+      currentPayment?.execution_id === executionId && currentJob?.payment_id === paymentId &&
+      currentJob?.execution_id === executionId && currentJob?.execution_claim_id === claimInstallationId;
+    if (acknowledged) return { owned: true, payment: currentPayment, job: currentJob, ambiguous_acknowledgement: true };
+    return { owned: false, payment: currentPayment, job: currentJob, error };
+  }
+}
+
+async function transitionPaidJob(storage, { payment, job, paymentState, jobStatus, paymentFields = {}, jobFields = {} }) {
+  const expectedPayment = structuredClone(payment);
+  const expectedJob = paidJournalJobSnapshot(job);
+  const nextPayment = { ...payment, ...paymentFields, state: paymentState, updated_at: now() };
+  const nextJob = { ...job, ...jobFields, status: jobStatus, payment_phase: paymentState, updated_at: now() };
+  return storage.transitionPaymentJob({
+    expectedPayment,
+    nextPayment,
+    expectedJob,
+    nextJob,
+    transactionToken: randomUUID(),
+  });
+}
+
+async function finalizePaidExecution(storage, { job, result, receipt, revenue, settlement = null }) {
+  if (!job.payment_id) throw new TypeError("paid execution job is missing its payment journal binding");
+  const payment = await storage.get("Payments", job.payment_id);
+  if (!payment) throw new Error("paid execution payment journal is unavailable");
+  const expectedJob = paidJournalJobSnapshot(job);
+  const completedAt = receipt.completed_at;
+  const nextPayment = {
+    ...payment,
+    state: "completed",
+    receipt_id: receipt.receipt_id,
+    completed_at: completedAt,
+    updated_at: completedAt,
+  };
+  const nextJob = {
+    ...job,
+    status: "completed",
+    result,
+    receipt_id: receipt.receipt_id,
+    completed_at: completedAt,
+    payment_phase: "completed",
+    updated_at: completedAt,
+  };
+  try {
+    return await storage.finalizePaidJob({
+      expectedPayment: payment,
+      nextPayment,
+      expectedJob,
+      nextJob,
+      receipt,
+      revenue,
+      ...(settlement ? { settlement } : {}),
+      transactionToken: randomUUID(),
+    });
+  } catch (error) {
+    const [currentPayment, currentJob, currentReceipt, currentRevenue, currentSettlement] = await Promise.all([
+      storage.get("Payments", payment.id),
+      storage.get("Jobs", job.id),
+      storage.get("Receipts", receipt.receipt_id),
+      storage.get("Revenue", revenue.id),
+      settlement ? storage.get("Registry", settlement.id) : null,
+    ]);
+    const acknowledged = currentPayment?.state === "completed" &&
+      currentPayment?.receipt_id === receipt.receipt_id && currentJob?.status === "completed" &&
+      currentJob?.receipt_id === receipt.receipt_id && currentReceipt?.job_id === job.id &&
+      currentRevenue?.jobId === job.id && (!settlement || currentSettlement?.job_id === job.id);
+    if (acknowledged) return {
+      payment: currentPayment,
+      job: currentJob,
+      receipt: currentReceipt,
+      revenue: currentRevenue,
+      ...(settlement ? { settlement: currentSettlement } : {}),
+      ambiguous_acknowledgement: true,
+    };
+    throw error;
+  }
+}
+
+async function markPaidJobRecovery(storage, { payment, job, reason, error }) {
+  const recovery = {
+    recovery_required_at: now(),
+    recovery_reason: reason,
+    recovery_error: String(error?.message || error || reason).slice(0, 240),
+  };
+  try {
+    return await transitionPaidJob(storage, {
+      payment,
+      job,
+      paymentState: "recovery_required",
+      jobStatus: "recovery_required",
+      paymentFields: recovery,
+      jobFields: recovery,
+    });
+  } catch {
+    return null;
+  }
+}
+
+const paidReservationResponse = reservation => {
+  if (reservation.job?.status === "completed" && reservation.job.receipt_id)
+    return { job_id: reservation.job.id, status: "completed", receipt_id: reservation.job.receipt_id, result: reservation.job.result };
+  if (reservation.job?.status === "running")
+    return { job_id: reservation.job.id, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
+  return { job_id: reservation.job?.id, status: "recovery_required", recovery_required: true, message: "payment was accepted but execution ownership could not be recovered safely; no automatic replay will occur", retryAfterSeconds: 30 };
+};
+
 async function completeExternalJob(job, execution, payment) {
   const storage = await store();
   if (job.status === "completed" && job.receipt_id) return { job_id: job.id, status: job.status, result: job.result, receipt: publicPrivatePayReceipt(await storage.get("Receipts", job.receipt_id)) };
@@ -3903,27 +4091,59 @@ async function completeExternalJob(job, execution, payment) {
   // PrivatePAY deliberately redacts the public amount, so seller accounting
   // must use the internal quote-bound amount when the public payment amount is
   // zero.
-  const grossAmount = Number(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? 0);
-  const platformFee = Number(quote?.platform_fee_amount ?? ((grossAmount * feeBps) / 10000).toFixed(6));
+  const grossAmountBaseUnits = quote?.gross_amount_base_units != null
+    ? decimalToAtomicUnits(quote.gross_amount_base_units, 0, "quoted gross base units")
+    : decimalToAtomicUnits(quote?.gross_amount ?? payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? 0, 6, "gross amount");
+  const grossAmount = Number(atomicUnitsToDecimal(grossAmountBaseUnits, 6));
+  const platformFeeBaseUnits = quote?.platform_fee_base_units != null
+    ? decimalToAtomicUnits(quote.platform_fee_base_units, 0, "quoted platform fee base units")
+    : atomicFeeByBps(grossAmountBaseUnits, feeBps);
+  const platformFee = Number(atomicUnitsToDecimal(platformFeeBaseUnits, 6));
   const processingFeeBps = Number(quote?.processing_fee_bps ?? policy.processing_fee_bps ?? 0);
-  const processingFee = Number(quote?.processing_fee_amount ?? ((grossAmount * processingFeeBps) / 10000).toFixed(6));
-  const privatePayFee = Number(quote?.privatepay_fee_amount ?? 0);
+  const processingFeeBaseUnits = quote?.processing_fee_base_units != null
+    ? decimalToAtomicUnits(quote.processing_fee_base_units, 0, "quoted processing fee base units")
+    : atomicFeeByBps(grossAmountBaseUnits, processingFeeBps);
+  const processingFee = Number(atomicUnitsToDecimal(processingFeeBaseUnits, 6));
+  const privatePayFeeBaseUnits = quote?.privatepay_fee_base_units != null
+    ? decimalToAtomicUnits(quote.privatepay_fee_base_units, 0, "quoted PrivatePAY fee base units")
+    : decimalToAtomicUnits(quote?.privatepay_fee_amount ?? 0, 6, "PrivatePAY fee");
+  const privatePayFee = Number(atomicUnitsToDecimal(privatePayFeeBaseUnits, 6));
   // Seller quotes are gross provider prices; buyer-paid fees do not reduce
   // the provider payout.
-  const sellerNet = grossAmount;
+  const sellerNetBaseUnits = quote?.seller_net_amount_base_units != null
+    ? decimalToAtomicUnits(quote.seller_net_amount_base_units, 0, "quoted seller net base units")
+    : grossAmountBaseUnits;
+  const sellerNet = Number(atomicUnitsToDecimal(sellerNetBaseUnits, 6));
+  const buyerAmountBaseUnits = quote?.amountAtomic != null
+    ? decimalToAtomicUnits(quote.amountAtomic, 0, "quoted buyer amount base units")
+    : decimalToAtomicUnits(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount, 6, "buyer amount");
+  const buyerAmount = Number(atomicUnitsToDecimal(buyerAmountBaseUnits, 6));
   const privatePayment = payment?.payment_mode === "privatepay";
   const persistence = await persistEvidence(config, { job_id: job.id, service: job.service_id, input_hash: job.input_hash, completed_at: now(), result });
-  const settlement = { id: `seller_settlement_${job.id}`, kind: "seller_settlement", job_id: job.id, seller_agent_id: job.seller_agent_id, gross_amount: grossAmount, buyer_amount: Number(payment?.accounting_amount ?? payment?.amount ?? quote?.amount ?? grossAmount), platform_fee_amount: platformFee, platform_fee_bps: feeBps, processing_fee_amount: processingFee, processing_fee_bps: processingFee, privatepay_fee_amount: privatePayFee, privatepay_fee_bps: Number(quote?.privatepay_fee_bps ?? 0), network_fee_lamports: Number(payment?.feeLamports || 0), network_fee_policy: privatePayment ? "private_rail_fee_payer_not_public" : "payer_direct", protocol_fee: platformFee, treasury_revenue_amount: Number((platformFee + privatePayFee).toFixed(6)), seller_net_amount: sellerNet, seller_amount: sellerNet, asset: payment?.currency || job.payment_asset, payout: (await storage.get("Registry", job.seller_agent_id))?.payout || null, status: "payable_pending_scheduled_settlement", created_at: now() };
-  await storage.put("Registry", settlement.id, settlement, true);
+  const settlement = { id: `seller_settlement_${job.id}`, kind: "seller_settlement", job_id: job.id, seller_agent_id: job.seller_agent_id, gross_amount: grossAmount, gross_amount_base_units: grossAmountBaseUnits.toString(), buyer_amount: buyerAmount, buyer_amount_base_units: buyerAmountBaseUnits.toString(), platform_fee_amount: platformFee, platform_fee_base_units: platformFeeBaseUnits.toString(), platform_fee_bps: feeBps, processing_fee_amount: processingFee, processing_fee_base_units: processingFeeBaseUnits.toString(), processing_fee_bps: processingFeeBps, privatepay_fee_amount: privatePayFee, privatepay_fee_base_units: privatePayFeeBaseUnits.toString(), privatepay_fee_bps: Number(quote?.privatepay_fee_bps ?? 0), network_fee_lamports: Number(payment?.feeLamports || 0), network_fee_policy: privatePayment ? "private_rail_fee_payer_not_public" : "payer_direct", protocol_fee: platformFee, treasury_revenue_amount: Number(atomicUnitsToDecimal(platformFeeBaseUnits + privatePayFeeBaseUnits, 6)), treasury_revenue_base_units: (platformFeeBaseUnits + privatePayFeeBaseUnits).toString(), seller_net_amount: sellerNet, seller_net_amount_base_units: sellerNetBaseUnits.toString(), seller_amount: sellerNet, asset: payment?.currency || job.payment_asset, payout: (await storage.get("Registry", job.seller_agent_id))?.payout || null, status: "payable_pending_scheduled_settlement", created_at: now() };
   const receipt = { receipt_id: receiptId({ job_id: job.id, service: job.service_id, result_hash: digest(result) }), job_id: job.id, service: job.service_id, payment_mode: privatePayment ? "privatepay" : "direct", input_hash: job.input_hash, result_hash: digest(result), evidence_hash: digest(result), payment_signature: privatePayment ? null : payment?.signature || null, amount: privatePayment ? 0 : payment?.amount || 0, gross_amount: privatePayment ? 0 : grossAmount, buyer_amount: privatePayment ? 0 : settlement.buyer_amount, platform_fee_amount: privatePayment ? 0 : platformFee, platform_fee_bps: feeBps, processing_fee_amount: privatePayment ? 0 : processingFee, processing_fee_bps: processingFeeBps, network_fee_lamports: privatePayment ? 0 : settlement.network_fee_lamports, network_fee_policy: settlement.network_fee_policy, seller_net_amount: privatePayment ? null : sellerNet, asset: privatePayment ? null : payment?.currency || null, treasury: config.treasury, network: "solana-mainnet-beta", target_network: job.target_network || null, seller_agent_id: job.seller_agent_id, seller_service_id: job.seller_service_id, ...(privatePayment ? {} : { seller_settlement: { id: settlement.id, gross_amount: settlement.gross_amount, buyer_amount: settlement.buyer_amount, protocol_fee: settlement.protocol_fee, platform_fee_amount: settlement.platform_fee_amount, platform_fee_bps: settlement.platform_fee_bps, processing_fee_amount: settlement.processing_fee_amount, processing_fee_bps: settlement.processing_fee_bps, network_fee_lamports: settlement.network_fee_lamports, seller_net_amount: settlement.seller_net_amount, seller_amount: settlement.seller_amount, status: settlement.status } }), evidence_persistence: persistence.status, status: "VERIFIED", created_at: job.created_at, completed_at: now(), ...(job.pdao_entitlement ? { access_method: "pdao_holder_rewards", access_wallet: job.pdao_entitlement.wallet, access_token_mint: job.pdao_entitlement.token_mint, access_threshold_usd: job.pdao_entitlement.threshold_usd, access_verified_at: job.pdao_entitlement.verified_at, access_active_until: job.pdao_entitlement.active_until } : {}) };
+  if (!privatePayment && receipt.seller_settlement) Object.assign(receipt.seller_settlement, {
+    gross_amount_base_units: settlement.gross_amount_base_units,
+    buyer_amount_base_units: settlement.buyer_amount_base_units,
+    platform_fee_base_units: settlement.platform_fee_base_units,
+    processing_fee_base_units: settlement.processing_fee_base_units,
+    treasury_revenue_base_units: settlement.treasury_revenue_base_units,
+    seller_net_amount_base_units: settlement.seller_net_amount_base_units,
+  });
   if (privatePayment) receipt.privatepay_pdao_fee = payment?.pdao_fee || job.privatepay_pdao_fee || null;
   receipt.public_url = `https://${config.domain}/receipts/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.verification_url = `https://${config.domain}/verify/receipt/${encodeURIComponent(receipt.receipt_id)}`;
+  const completedJob = { ...job, status: "completed", result, receipt_id: receipt.receipt_id, completed_at: receipt.completed_at };
+  const revenue = await revenueRecordForJob(completedJob, payment, receipt.completed_at);
+  if (job.payment_id) {
+    const finalized = await finalizePaidExecution(storage, { job, result, receipt, revenue, settlement });
+    return { job_id: finalized.job.id, status: finalized.job.status, result: finalized.job.result, receipt: publicPrivatePayReceipt(finalized.receipt) };
+  }
+  await storage.put("Registry", settlement.id, settlement, true);
   await storage.put("Receipts", receipt.receipt_id, receipt, true);
-  job.status = "completed"; job.result = result; job.receipt_id = receipt.receipt_id; job.completed_at = receipt.completed_at;
-  await storage.put("Jobs", job.id, job);
-  await recordRevenue(job, payment);
-  return { job_id: job.id, status: job.status, result, receipt: publicPrivatePayReceipt(receipt) };
+  await storage.put("Jobs", completedJob.id, completedJob);
+  await persistRevenueRecord(storage, revenue);
+  return { job_id: completedJob.id, status: completedJob.status, result, receipt: publicPrivatePayReceipt(receipt) };
 }
 async function submitExternalPayment(jobId, body) {
   const storage = await store();
@@ -3939,6 +4159,10 @@ async function submitExternalPayment(jobId, body) {
       retryAfterSeconds: 30,
     };
   }
+  if (job.status === "running")
+    return { job_id: jobId, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
+  if (job.status !== "awaiting_payment")
+    throw Object.assign(new Error("external job is not awaiting payment"), { statusCode: 409 });
   const quote = (await storage.list("Quotes")).find((item) => item.job_id === jobId && item.external);
   if (!quote) throw new Error("external quote not found");
   if (!Number.isFinite(Date.parse(quote.expires_at)) || Date.parse(quote.expires_at) <= Date.now())
@@ -3948,51 +4172,34 @@ async function submitExternalPayment(jobId, body) {
   if (!payment.ok) throw Object.assign(new Error(payment.reason), { statusCode: 402, payment_intent: { jobId, quoteId: quote.quote_id, status: "awaiting_payment" } });
   if (!paymentWithinQuote(payment, quote)) throw Object.assign(new Error("external payment quote expired before on-chain payment"), { statusCode: 402 });
   const claimId = `payment_${body.signature}`;
-  let claim = await storage.get("Payments", claimId);
-  if (claim && claim.job_id !== jobId) throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-  let claimedByThisInvocation = false;
-  if (!claim) {
-    const candidate = { id: claimId, signature: body.signature, job_id: jobId, consumed_at: now() };
-    try {
-      await storage.put("Payments", claimId, candidate, true);
-      claimedByThisInvocation = true;
-    } catch (error) {
-      let raced = await storage.get("Payments", claimId);
-      if (!raced) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        raced = await storage.get("Payments", claimId);
-      }
-      if (!raced) throw Object.assign(new Error("payment claim could not be resolved after a concurrent request"), { statusCode: 409 });
-      if (raced.job_id !== jobId) throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-      claim = raced;
-    }
-  }
-  if (!claimedByThisInvocation && claim) {
-    // Never replay an external MCP call from a stale payment claim. The
-    // provider may have completed the side effect before Lambda crashed, so
-    // a buyer retry must remain non-executing.
-    const recoveryJob = {
-      ...job,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "payment_claim_exists_without_a_completed_receipt",
-      updated_at: now(),
-    };
-    await storage.put("Jobs", job.id, recoveryJob);
-    return {
-      job_id: jobId,
-      status: "recovery_required",
-      recovery_required: true,
-      message: "payment was accepted but execution requires recovery; the external service will not be replayed automatically",
-      retryAfterSeconds: 30,
-    };
+  const reservation = await reservePaidJob(storage, {
+    job,
+    paymentId: claimId,
+    paymentMode: "direct",
+    paymentState: "execution_started",
+    jobStatus: "running",
+    payment: { signature: body.signature, currency: quote.currency, amount: quote.amount },
+    jobFields: { execution_started_at: now() },
+  });
+  if (!reservation.owned) {
+    if (reservation.payment && reservation.payment.job_id !== jobId)
+      throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
+    return paidReservationResponse(reservation);
   }
   const agent = await storage.get("Registry", job.seller_agent_id);
-  if (!activeRegistryAgent(agent)) throw new Error("seller is no longer active");
-  job.execution_started_at = now();
-  await storage.put("Jobs", job.id, job);
-  const execution = await invokeMcpAgent(agent, job.seller_tool, job.execution_input);
-  return completeExternalJob(job, execution, { signature: body.signature, currency: quote.currency, amount: quote.amount });
+  try {
+    if (!activeRegistryAgent(agent)) throw new Error("seller is no longer active");
+    const execution = await invokeMcpAgent(agent, reservation.job.seller_tool, reservation.job.execution_input);
+    return completeExternalJob(reservation.job, execution, { signature: body.signature, currency: quote.currency, amount: quote.amount });
+  } catch (error) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: reservation.job,
+      reason: "external_execution_failed_after_atomic_payment_reservation",
+      error,
+    });
+    return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "payment was accepted but external execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
+  }
 }
 
 async function matchRegisteredAgents(input = {}) {
@@ -4302,6 +4509,13 @@ export async function executeService(id, input) {
         inference = { ...inference, fallback: { provider: "ibm-watsonx", status: "unavailable", reason: error.message } };
       }
     }
+    if (inference.status !== "completed" && geminiProviderStatus(config).status === "configured") {
+      try {
+        inference = await runGeminiInference(config, { evidence: input?.evidence || input, requested_output: input?.requested_output || "structured synthesis" });
+      } catch {
+        inference = { ...inference, fallback: { provider: "google-gemini", status: "unavailable", reason: "GEMINI_UNAVAILABLE" } };
+      }
+    }
     if (inference.status !== "completed" && bedrockProviderStatus(config).status === "configured") {
       try {
         inference = await runBedrockInference(config, { evidence: input?.evidence || input, requested_output: input?.requested_output || "structured synthesis" });
@@ -4443,13 +4657,13 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     status: service.price && !holderAccess ? "awaiting_payment" : "running",
     payment_mode: normalizedPaymentMode,
     queue_class: holderBenefit?.priority_class || "standard",
+    ...(normalizedPaymentMode === "privatepay" ? { privatepay_payer: payingWallet } : {}),
     queue_priority: holderBenefit?.priority_weight || 0,
     created_at: now(),
     expires_at: new Date(Date.now() + 1800000).toISOString(),
     ...(key ? {
       privatepay_idempotency_version: 1,
       privatepay_idempotency_fingerprint: idempotencyFingerprint,
-      privatepay_payer: payingWallet,
       privatepay_create_started_at: now(),
       privatepay_status: "preparing",
     } : {}),
@@ -4461,19 +4675,11 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     ...(persistForPaymentRetry ? { execution_input: input } : {}),
     ...(pdaoEntitlement ? { access_method: "pdao_holder_rewards", pdao_entitlement: { ...pdaoEntitlement, benefit_claim_id: jobId }, pdao_benefit: holderBenefit } : {}),
   };
-  try {
-    await storage.put("Jobs", job.id, job, Boolean(key || directKey));
-  } catch (error) {
-    if (!key && !directKey) throw error;
-    const existing = await storage.get("Jobs", job.id);
-    if (!existing) throw error;
-    return key
-      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
-      : replayDirectJob(existing, directFingerprint, "direct");
-  }
-  trackFunnel("job_created", { service: serviceId, ...metadata });
   if (service.price && !holderAccess) {
-    const quote = await makeQuote(serviceId, job.id, admin, currency, input?.network || null, normalizedPaymentMode);
+    const quote = await makeQuote(serviceId, job.id, admin, currency, input?.network || null, normalizedPaymentMode, {
+      persist: false,
+      ...(key || directKey ? { quoteId: `q_${job.id.slice(4)}` } : {}),
+    });
     if (holderBenefit?.eligible) {
       quote.gross_amount = holderBenefit.charge_usd;
       quote.privatepay_fee_amount = normalizedPaymentMode === "privatepay" && currency === "USDC" ? privatePayCommercialFee(holderBenefit.charge_usd, holderBenefit.privatepay_fee_discount_bps) : 0;
@@ -4493,9 +4699,19 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
         privateDaoFeeBaseUnits: String(Math.round(quote.privatepay_fee_amount * 1e6)),
         totalBaseUnits: String(quote.amountAtomic),
       });
-      await storage.put("Quotes", quote.quote_id, quote);
     }
     job.quote_id = quote.quote_id;
+    try {
+      await storage.putJobAndQuote(job, quote);
+    } catch (error) {
+      if (!key && !directKey) throw error;
+      const existing = await storage.get("Jobs", job.id);
+      if (!existing) throw error;
+      return key
+        ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
+        : replayDirectJob(existing, directFingerprint, "direct");
+    }
+    trackFunnel("job_created", { service: serviceId, ...metadata });
     if (normalizedPaymentMode === "privatepay") {
       if (key) {
         job.privatepay_status = "creating_checkout";
@@ -4509,14 +4725,14 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
           payer: payingWallet,
           amount_base_units: String(quote.amountAtomic),
           pdao_benefits: input.pdao_benefits === true || input.pdaoBenefits === true,
-          onCheckout: key ? async ({ localRequirements, checkout }) => {
+          onCheckout: async ({ localRequirements, checkout }) => {
             job.privatepay_request_id = localRequirements.request_id;
             job.privatepay_local_requirements = localRequirements.requirements;
             job.privatepay_pdao = localRequirements.pdao;
             if (checkout?.payment_id) job.privatepay_checkout_id = checkout.payment_id;
             job.privatepay_status = !checkout ? "creating_checkout" : checkout.status === "pending" ? "pending" : "creating_challenge";
             await storage.put("Jobs", job.id, job);
-          } : undefined,
+          },
         });
       } catch (error) {
         const providerStatus = Number(error?.provider_status);
@@ -4541,7 +4757,6 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
       await storage.put("Jobs", job.id, job);
       throw privatePayRequiredError(job);
     }
-    await storage.put("Jobs", job.id, job);
     const intent = {
       jobId: job.id,
       status: "awaiting_payment",
@@ -4571,6 +4786,17 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
     e.payment_intent = intent;
     throw e;
   }
+  try {
+    await storage.put("Jobs", job.id, job, Boolean(key || directKey));
+  } catch (error) {
+    if (!key && !directKey) throw error;
+    const existing = await storage.get("Jobs", job.id);
+    if (!existing) throw error;
+    return key
+      ? replayKeyedPrivatePayJob(existing, idempotencyFingerprint)
+      : replayDirectJob(existing, directFingerprint, "direct");
+  }
+  trackFunnel("job_created", { service: serviceId, ...metadata });
   job.execution_started_at = now();
   await (await store()).put("Jobs", job.id, job);
   const execution = await executeMeasuredService(serviceId, input);
@@ -4719,17 +4945,34 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     return completeJob(job, job.result, null);
   if (job.status === "recovery_required")
     return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment was accepted but execution requires non-replaying recovery", retryAfterSeconds: 30 };
-  if (job.status === "running" && job.claim_expires_at && Date.parse(job.claim_expires_at) > Date.now())
+  if (job.status === "running")
     return { job_id: jobId, status: "pending", message: "private payment is already executing; do not submit another payment", retryAfterSeconds: 3 };
   if (job.status !== "awaiting_payment")
     throw Object.assign(new Error("job is not awaiting private payment"), { statusCode: 409 });
   if (!job.privatepay_requirements || !job.privatepay_payment_required_header) {
     if (!job.privatepay_checkout_id)
       throw Object.assign(new Error("private payment requirements are unavailable"), { statusCode: 503, code: "PRIVATEPAY_REQUIREMENTS_MISSING" });
+    // A deferred challenge is not yet trusted. Legacy pending jobs may lack
+    // the original payer/terms; a fresh provider response cannot replace them.
+    if (!job.privatepay_local_requirements || !job.privatepay_payer) {
+      throw Object.assign(new Error("The original checkout is missing its saved payment terms. Recover this job before submitting payment."), {
+        statusCode: 409,
+        code: "PRIVATEPAY_CHECKOUT_RECOVERY_REQUIRED",
+        job_id: job.id,
+      });
+    }
     const challenge = await requestPrivatePayCheckoutChallenge(config, { payment_id: job.privatepay_checkout_id });
     if (challenge.status === "pending")
       return { job_id: jobId, status: "pending", payment_id: job.privatepay_checkout_id, request_id: job.privatepay_request_id, quote: { quote_id: job.quote_id, ...(job.privatepay_buyer_pricing ? { buyer_pricing: job.privatepay_buyer_pricing } : {}) }, retryAfterSeconds: challenge.retry_after_seconds || 2 };
     const providerRequirements = decodePrivatePayRequiredHeader(challenge.payment_required_header);
+    const mismatch = privatePayCheckoutMismatchFields(providerRequirements, job.privatepay_local_requirements, job.privatepay_checkout_id, job.privatepay_payer);
+    if (mismatch.length) {
+      throw Object.assign(new Error("MagicBlock returned a different challenge for the original checkout"), {
+        statusCode: 503,
+        code: "PRIVATEPAY_PROVIDER_QUOTE_MISMATCH",
+        diagnostic_fields: mismatch,
+      });
+    }
     job = {
       ...job,
       privatepay_status: "payment_required",
@@ -4752,6 +4995,29 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
     throw required;
   }
   const payer = String(body.payer || body.wallet || "").trim();
+  const paymentPayload = decodePrivatePaySignature(signatureHeader);
+  const signedRequirements = {
+    resource: paymentPayload?.resource,
+    accepts: paymentPayload?.accepted ? [paymentPayload.accepted] : [],
+  };
+  // Older unkeyed jobs stored the validated provider challenge instead of the
+  // additional local snapshot. Recover from server-held terms, never caller input.
+  const storedRequirements = job.privatepay_local_requirements || job.privatepay_requirements;
+  const storedPayer = job.privatepay_payer || job.privatepay_buyer_pricing?.payer
+    || job.privatepay_requirements?.accepts?.[0]?.extra?.payer;
+  const checkoutMismatch = privatePayCheckoutMismatchFields(
+    signedRequirements,
+    storedRequirements,
+    job.privatepay_checkout_id,
+    storedPayer,
+  );
+  if (!storedPayer || !storedRequirements || (payer && payer !== storedPayer) || checkoutMismatch.length) {
+    throw Object.assign(new Error("PrivatePAY signed terms do not match this job's stored payer and checkout"), {
+      statusCode: 409,
+      code: "PRIVATEPAY_CHECKOUT_BINDING_MISMATCH",
+      diagnostic_fields: [...checkoutMismatch, ...(payer && payer !== storedPayer ? ["request_payer"] : [])],
+    });
+  }
   const pdaoFeeSignature = body.pdao_fee_signature || event.headers?.["X-PrivatePAY-PDAO-Fee-Signature"] || event.headers?.["x-privatepay-pdao-fee-signature"];
   const pdaoFee = job.privatepay_pdao?.selected !== true
     ? { required: false, status: "disabled_by_configuration" }
@@ -4762,21 +5028,26 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
       amount_base_units: job.privatepay_requirements.accepts?.[0]?.amount,
       request_id: job.privatepay_request_id,
     });
-  const paymentPayload = decodePrivatePaySignature(signatureHeader);
   const facilitatorPayload = {
     x402Version: 2,
     paymentPayload,
     paymentRequirements: job.privatepay_requirements.accepts[0],
   };
   const paymentId = `privatepay_${digest({ jobId, signatureHeader })}`;
-  const existingPayment = await storage.get("Payments", paymentId);
+  let existingPayment = await storage.get("Payments", paymentId);
   if (existingPayment && existingPayment.job_id !== jobId)
     throw Object.assign(new Error("private payment was already used"), { statusCode: 402 });
   if (existingPayment) {
     const current = await storage.get("Jobs", jobId);
     if (current?.status === "completed" && current.receipt_id)
       return completeJob(current, current.result, null);
-    if (!["settling", "settlement_pending", "settled"].includes(existingPayment.state))
+    if (existingPayment.state === "settlement_pending")
+      return { job_id: jobId, status: "pending", message: "private payment settlement is pending provider reconciliation; it will not be submitted again", retryAfterSeconds: existingPayment.retry_after_seconds || 3 };
+    if (existingPayment.state === "settlement_started")
+      return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment settlement acknowledgement is unresolved; it will not be submitted again automatically", retryAfterSeconds: 30 };
+    if (existingPayment.state === "execution_started")
+      return paidReservationResponse({ payment: existingPayment, job: current });
+    if (existingPayment.state !== "settled")
       return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment claim already exists; execution requires non-replaying recovery", retryAfterSeconds: 30 };
   }
   let paymentClaim = existingPayment;
@@ -4791,52 +5062,40 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
         code: "PRIVATEPAY_PAYMENT_INVALID",
       });
     }
-    paymentClaim = {
-    id: paymentId,
-    job_id: jobId,
-    payment_mode: "privatepay",
-    request_id: job.privatepay_request_id,
-    payment_digest: digest(signatureHeader),
-    payer,
-    pdao_fee: pdaoFee,
-    state: "settling",
-    consumed_at: now(),
-    };
-    try {
-      await storage.put("Payments", paymentId, paymentClaim, true);
-    } catch (error) {
-      const claimed = await storage.get("Payments", paymentId);
-      if (!claimed) throw error;
-      if (claimed.job_id !== jobId || !["settling", "settlement_pending", "settled"].includes(claimed.state))
-        return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment claim already exists; execution requires non-replaying recovery", retryAfterSeconds: 30 };
-      paymentClaim = claimed;
-      settlement = claimed.settlement || null;
+    const reservation = await reservePaidJob(storage, {
+      job,
+      paymentId,
+      paymentMode: "privatepay",
+      paymentState: "settlement_started",
+      jobStatus: "awaiting_payment",
+      payment: {
+        request_id: job.privatepay_request_id,
+        payment_digest: digest(signatureHeader),
+        payer,
+        pdao_fee: pdaoFee,
+        settlement_started_at: now(),
+      },
+      jobFields: { privatepay_pdao_fee: pdaoFee },
+    });
+    if (!reservation.owned) {
+      if (reservation.payment && reservation.payment.job_id !== jobId)
+        throw Object.assign(new Error("private payment was already used"), { statusCode: 402 });
+      return paidReservationResponse(reservation);
     }
-  }
-  if (!settlement) {
-    const settlementClaim = {
-      claim_started_at: now(),
-      claim_expires_at: new Date(Date.now() + 15000).toISOString(),
-      claim_installation_id: `privatepay-settlement:${paymentId}:${randomUUID()}`,
-    };
-    try {
-      await storage.claim("Payments", paymentId, settlementClaim);
-      paymentClaim = await storage.get("Payments", paymentId);
-    } catch {
-      const current = await storage.get("Payments", paymentId);
-      if (current?.settlement) {
-        settlement = current.settlement;
-        paymentClaim = current;
-      } else {
-        return { job_id: jobId, status: "pending", message: "private payment settlement is already in progress; do not submit another payment", retryAfterSeconds: 2 };
-      }
-    }
-  }
-  if (!settlement) {
+    paymentClaim = reservation.payment;
+    job = reservation.job;
     try {
       settlement = await privatePayFacilitatorRequest(config, "settle", facilitatorPayload);
       if (settlement.status === "pending") {
-        await storage.put("Payments", paymentId, { ...paymentClaim, state: "settlement_pending", claim_expires_at: new Date(0).toISOString(), retry_after_seconds: settlement.retry_after_seconds || 2, updated_at: now() });
+        const pending = await transitionPaidJob(storage, {
+          payment: paymentClaim,
+          job,
+          paymentState: "settlement_pending",
+          jobStatus: "awaiting_payment",
+          paymentFields: { retry_after_seconds: settlement.retry_after_seconds || 2 },
+        });
+        paymentClaim = pending.payment;
+        job = pending.job;
         return { job_id: jobId, status: "pending", retryAfterSeconds: settlement.retry_after_seconds || 2 };
       }
       if (settlement.success !== true)
@@ -4847,31 +5106,46 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
         settlement,
       });
       settlement = { ...settlement, onchain_verification: onchainVerification };
-      await storage.put("Payments", paymentId, { ...paymentClaim, state: "settled", settlement, updated_at: now() });
+      const settled = await transitionPaidJob(storage, {
+        payment: paymentClaim,
+        job,
+        paymentState: "settled",
+        jobStatus: "awaiting_payment",
+        paymentFields: { settlement, settled_at: now() },
+        jobFields: { privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee },
+      });
+      paymentClaim = settled.payment;
+      job = settled.job;
     } catch (error) {
-      await storage.put("Payments", paymentId, { ...paymentClaim, state: "settlement_failed", settlement_error: String(error.message || error).slice(0, 240), updated_at: now() });
+      await markPaidJobRecovery(storage, {
+        payment: paymentClaim,
+        job,
+        reason: "privatepay_settlement_unconfirmed",
+        error,
+      });
       throw Object.assign(new Error("PrivatePAY settlement was not confirmed by the facilitator"), { statusCode: 503, code: "PRIVATEPAY_SETTLEMENT_UNCONFIRMED" });
     }
   }
-  const executionClaim = {
-    claim_started_at: now(),
-    claim_expires_at: new Date(Date.now() + 300000).toISOString(),
-    claim_installation_id: `privatepay-execution:${paymentId}:${randomUUID()}`,
-  };
-  let claimedJob;
+  if (!settlement || paymentClaim?.state !== "settled")
+    return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment settlement record is incomplete; no automatic replay will occur", retryAfterSeconds: 30 };
+  let executionTransition;
   try {
-    claimedJob = await storage.claim("Jobs", job.id, executionClaim);
+    executionTransition = await transitionPaidJob(storage, {
+      payment: paymentClaim,
+      job,
+      paymentState: "execution_started",
+      jobStatus: "running",
+      paymentFields: { execution_started_at: now() },
+      jobFields: { execution_started_at: now(), privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee },
+    });
   } catch {
     const current = await storage.get("Jobs", job.id);
     if (current?.status === "completed" && current.receipt_id)
       return completeJob(current, current.result, null);
-    return { job_id: jobId, status: "pending", message: "private payment execution is already in progress; do not submit another payment", retryAfterSeconds: 3 };
+    return paidReservationResponse({ payment: await storage.get("Payments", paymentId), job: current });
   }
-  const executionJob = { ...job, ...claimedJob, privatepay_settlement: settlement, privatepay_pdao_fee: pdaoFee };
-  executionJob.status = "running";
-  executionJob.execution_started_at = now();
-  executionJob.privatepay_execution_claim = executionClaim.claim_installation_id;
-  await storage.put("Jobs", job.id, executionJob);
+  paymentClaim = executionTransition.payment;
+  const executionJob = executionTransition.job;
   try {
     const executionInput = executionJob.execution_input || body.input || {};
     if (digest(executionInput) !== executionJob.input_hash)
@@ -4901,12 +5175,11 @@ async function submitPrivatePayPayment(jobId, event, body = {}) {
       pdao_fee: pdaoFee,
     }, execution.telemetry);
   } catch (error) {
-    await storage.put("Jobs", job.id, {
-      ...executionJob,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "private_payment_settled_before_service_execution",
-      recovery_error: String(error.message || error).slice(0, 240),
+    await markPaidJobRecovery(storage, {
+      payment: paymentClaim,
+      job: executionJob,
+      reason: "private_payment_settled_before_service_execution",
+      error,
     });
     return { job_id: jobId, status: "recovery_required", recovery_required: true, message: "private payment was settled but service execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
   }
@@ -4937,6 +5210,7 @@ async function createBatchJob(items) {
     input_hash: digest(normalized.map(({ service_id, input_hash }) => ({ service_id, input_hash }))),
     execution_input: { items: normalized.map(({ service_id, input }) => ({ service_id, input })) },
     status: total > 0 ? "awaiting_payment" : "running",
+    payment_mode: "direct",
     created_at: now(),
     expires_at: new Date(Date.now() + 1800000).toISOString(),
     batch_items: normalized.map(({ service_id, input_hash, price }) => ({ service_id, input_hash, price })),
@@ -5089,8 +5363,8 @@ async function completeJob(job, result, payment, telemetry = {}) {
     result,
   });
   const providerProvenance = [
-    { provider: "aws-lambda", role: "job-execution" },
-    { provider: config.allowTestStorage ? "memory" : "aws-dynamodb", role: "job-persistence" },
+    { provider: config.storageProvider === "firestore" ? "gcp-cloud-run" : "aws-lambda", role: "job-execution" },
+    { provider: config.allowTestStorage ? "memory" : config.storageProvider === "firestore" ? "firestore" : "aws-dynamodb", role: "job-persistence" },
     ...(result?.provider_source ? [{ provider: result.provider_source, role: "chain-evidence" }] : []),
     ...(result?.provider_class ? [{ provider: result.provider_class, role: "chain-evidence" }] : []),
     ...(persistence.persisted ? [{ provider: "mongodb", role: "evidence-history" }] : []),
@@ -5182,14 +5456,22 @@ async function completeJob(job, result, payment, telemetry = {}) {
   receipt.public_url = `https://${config.domain}/receipts/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.verification_url = `https://${config.domain}/verify/receipt/${encodeURIComponent(receipt.receipt_id)}`;
   receipt.job_url = `https://${config.domain}/jobs/${encodeURIComponent(job.id)}`;
-  await (await store()).put("Receipts", receipt.receipt_id, receipt, true);
-  await recordRevenue(job, payment);
-  job.status = "completed";
-  job.result = enrichedResult;
-  job.receipt_id = receipt.receipt_id;
-  job.completed_at = receipt.completed_at;
-  await (await store()).put("Jobs", job.id, job);
-  return { job_id: job.id, status: job.status, result: enrichedResult, receipt: publicPrivatePayReceipt(receipt) };
+  const completedJob = {
+    ...job,
+    status: "completed",
+    result: enrichedResult,
+    receipt_id: receipt.receipt_id,
+    completed_at: receipt.completed_at,
+  };
+  const revenue = await revenueRecordForJob(completedJob, payment, receipt.completed_at);
+  if (job.payment_id) {
+    const finalized = await finalizePaidExecution(storage, { job, result: enrichedResult, receipt, revenue });
+    return { job_id: finalized.job.id, status: finalized.job.status, result: finalized.job.result, receipt: publicPrivatePayReceipt(finalized.receipt) };
+  }
+  await storage.put("Receipts", receipt.receipt_id, receipt, true);
+  await persistRevenueRecord(storage, revenue);
+  await storage.put("Jobs", completedJob.id, completedJob);
+  return { job_id: completedJob.id, status: completedJob.status, result: enrichedResult, receipt: publicPrivatePayReceipt(receipt) };
 }
 
 async function submitPayment(jobId, body) {
@@ -5209,6 +5491,8 @@ async function submitPayment(jobId, body) {
       retryAfterSeconds: 30,
     };
   }
+  if (job.status === "running")
+    return { job_id: jobId, status: "pending", message: "paid execution is already in progress; it will not be replayed", retryAfterSeconds: 3 };
   if (job.status !== "awaiting_payment")
     throw new Error("job is not awaiting payment");
   if (body.input !== undefined && digest(body.input) !== job.input_hash)
@@ -5243,78 +5527,48 @@ async function submitPayment(jobId, body) {
     throw new Error("quote expired before the on-chain payment");
 
   const paymentId = `payment_${body.signature}`;
-  const existingPayment = await storage.get("Payments", paymentId);
-  if (existingPayment && existingPayment.job_id !== jobId)
-    throw Object.assign(new Error("payment signature was already used"), {
-      statusCode: 402,
+  const reservation = await reservePaidJob(storage, {
+    job,
+    paymentId,
+    paymentMode: "direct",
+    paymentState: "execution_started",
+    jobStatus: "running",
+    payment: { signature: body.signature, currency: quote.currency, amount: quote.amount },
+    jobFields: { execution_started_at: now() },
+  });
+  if (!reservation.owned) {
+    if (reservation.payment && reservation.payment.job_id !== jobId)
+      throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
+    return paidReservationResponse(reservation);
+  }
+  const executionJob = reservation.job;
+  const executionInput = executionJob.execution_input || body.input || {};
+  if (executionJob.kind !== "batch" && digest(executionInput) !== executionJob.input_hash) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: executionJob,
+      reason: "quoted_input_unavailable_after_atomic_payment_reservation",
+      error: new Error("quoted job input is unavailable or changed"),
     });
-  let paymentClaim = existingPayment;
-  let claimedByThisInvocation = false;
-  if (!existingPayment) {
-    const candidate = {
-      id: paymentId,
-      signature: body.signature,
-      job_id: jobId,
-      consumed_at: now(),
-    };
-    try {
-      await storage.put("Payments", paymentId, candidate, true);
-      paymentClaim = candidate;
-      claimedByThisInvocation = true;
-    } catch (error) {
-      paymentClaim = await storage.get("Payments", paymentId);
-      if (!paymentClaim) throw error;
-      if (paymentClaim.job_id !== jobId)
-        throw Object.assign(new Error("payment signature was already used"), { statusCode: 402 });
-    }
-  }
-
-  const currentJob = await storage.get("Jobs", jobId);
-  if (currentJob?.status === "completed" && currentJob.receipt_id)
-    return completeJob(currentJob, currentJob.result, null);
-  if (!claimedByThisInvocation && paymentClaim) {
-    // Never replay an external service from a stale payment claim. The
-    // provider may have completed the side effect before Lambda crashed, so
-    // a buyer retry must remain non-executing.
-    const recoveryJob = {
-      ...job,
-      status: "recovery_required",
-      recovery_required_at: now(),
-      recovery_reason: "payment_claim_exists_without_a_completed_receipt",
-      updated_at: now(),
-    };
-    await storage.put("Jobs", job.id, recoveryJob);
-    return {
-      job_id: jobId,
-      status: "recovery_required",
-      recovery_required: true,
-      message: "payment was accepted but execution requires recovery; the service will not be replayed automatically",
-      retryAfterSeconds: 30,
-    };
-  }
-  job.execution_started_at = now();
-  await storage.put("Jobs", job.id, job);
-  const executionInput = job.execution_input || body.input || {};
-  if (job.kind !== "batch" && digest(executionInput) !== job.input_hash)
     throw Object.assign(new Error("quoted job input is unavailable or changed"), { statusCode: 400 });
-  if (job.kind === "batch") {
+  }
+  if (executionJob.kind === "batch") {
     try {
-      const execution = await executeBatchItems(job);
-      return completeBatchJob(job, execution, {
+      const execution = await executeBatchItems(executionJob);
+      return completeBatchJob(executionJob, execution, {
         signature: body.signature,
         currency: quote.currency,
         amount: quote.amount,
       });
     } catch (error) {
-      await storage.put("Jobs", job.id, {
-        ...job,
-        status: "recovery_required",
-        recovery_required_at: now(),
-        recovery_reason: "batch_execution_failed_after_payment_claim",
-        recovery_error: String(error.message || error).slice(0, 240),
+      await markPaidJobRecovery(storage, {
+        payment: reservation.payment,
+        job: executionJob,
+        reason: "batch_execution_failed_after_atomic_payment_reservation",
+        error,
       });
       return {
-        job_id: job.id,
+        job_id: executionJob.id,
         status: "recovery_required",
         recovery_required: true,
         message: "payment was accepted but one or more batch services require manual recovery; no automatic replay will occur",
@@ -5322,12 +5576,22 @@ async function submitPayment(jobId, body) {
       };
     }
   }
-  const execution = await executeMeasuredService(job.service_id, executionInput);
-  return completeJob(job, execution.result, {
-    signature: body.signature,
-    currency: quote.currency,
-    amount: quote.amount,
-  }, execution.telemetry);
+  try {
+    const execution = await executeMeasuredService(executionJob.service_id, executionInput);
+    return completeJob(executionJob, execution.result, {
+      signature: body.signature,
+      currency: quote.currency,
+      amount: quote.amount,
+    }, execution.telemetry);
+  } catch (error) {
+    await markPaidJobRecovery(storage, {
+      payment: reservation.payment,
+      job: executionJob,
+      reason: "service_execution_failed_after_atomic_payment_reservation",
+      error,
+    });
+    return { job_id: executionJob.id, status: "recovery_required", recovery_required: true, message: "payment was accepted but service execution requires manual recovery; no automatic replay will occur", retryAfterSeconds: 30 };
+  }
 }
 
 async function register(body) {
@@ -6343,7 +6607,7 @@ async function handle(e) {
   if (method === "GET" && path === "/api/integrations")
     return json({
       integrations: integrationDirectory(),
-      provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)],
+      provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)],
       disclosure: "PrivateDAO's accepted ecosystem programs are disclosed in the integration records; program participation is not the same as product endorsement, certification or directory placement.",
     });
   if (method === "GET" && path === "/api/logistics/capabilities")
@@ -6837,7 +7101,7 @@ async function handle(e) {
   if (method === "POST" && path === "/api/privatepay/x402/settle")
     return json(publicPrivatePayFacilitatorResult("settle", await privatePayFacilitatorRequest(config, "settle", body), body.paymentPayload?.accepted?.extra?.request_id || body.paymentRequirements?.extra?.request_id));
   if (method === "GET" && path === "/api/providers/status")
-    return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
+    return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
   if (method === "GET" && path === "/api/acquisition") {
     const referral = e.queryStringParameters?.ref || null;
     trackFunnel("acquisition_manifest_view", { source: referral || "direct" });
@@ -6942,7 +7206,32 @@ async function handle(e) {
   }
   if (method === "GET" && path === "/api/treasury/status") {
     if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
-    return json(await treasuryStatus());
+    return json(await readTreasuryStatus(config));
+  }
+  if (method === "POST" && path === "/api/treasury/conversions") {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const result = await reserveTreasuryConversion({ storage: await store(), config, verifyPayment, body });
+    return json(result, result.replay ? 200 : 201);
+  }
+  if (method === "POST" && ["/api/treasury/revenue/reconcile", "/api/treasury/revenue/preview"].includes(path)) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const result = await reconcileLegacyTreasuryRevenue({ storage: await store(), config, verifyPayment, body,
+      commit: path.endsWith("/reconcile") });
+    return json(result, result.replay || result.preview ? 200 : 201);
+  }
+  const treasuryConversion = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})$/);
+  const treasuryExecution = path.match(/^\/api\/treasury\/conversions\/(treasury_conversion_[a-f0-9]{64})\/(prepare|signed|finalize|funding)$/);
+  if (method === "POST" && treasuryExecution) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const operation = { funding: readTreasuryFunding, prepare: prepareTreasuryExecution, signed: recordSignedTreasuryExecution,
+      finalize: finalizeTreasuryExecution }[treasuryExecution[2]];
+    const result = await operation({ storage: await store(), config, verifyPayment, id: treasuryExecution[1], body });
+    return json(result, treasuryExecution[2] === "funding" || result.replay ? 200 : 201);
+  }
+  if (method === "GET" && treasuryConversion) {
+    if (!adminTokenAuthorized(e)) return json({ error: "not_found" }, 404);
+    const batch = await (await store()).get("Registry", treasuryConversion[1]);
+    return batch?.kind === "treasury_conversion_batch" ? json({ batch }) : json({ error: "not_found" }, 404);
   }
   const payPage = path.match(/^\/pay\/([^/]+)$/);
   if (method === "GET" && payPage) return { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }, body: injectLanguageWidget(paymentPage(decodeURIComponent(payPage[1]))) };
@@ -7647,7 +7936,7 @@ async function mcp(request, privatePayOnly = false) {
         const agents = (await activeRegistryAgents()).filter((agent) => { const haystack = JSON.stringify(agent).toLowerCase(); const chains = (agent.networks || []).map(normalizeNetworkId); return (!query || haystack.includes(query)) && (!capabilities.length || capabilities.every((cap) => haystack.includes(cap))) && (!network || !chains.length || chains.includes(network)); }).slice(0, Math.min(Number(a.limit || 20), 100)).map(publicRegistryAgent);
         result = { query: a.query || null, capabilities, matches: serviceMatches.map((id) => serviceManifest(serviceById(id))).filter(Boolean), agents, first_party: firstParty };
       }
-      else if (name === "get_provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Integration metadata is provided for planning and does not itself create a commercial order." };
+      else if (name === "get_provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Integration metadata is provided for planning and does not itself create a commercial order." };
       else if (name === "verify_receipt") {
         if (a.receipt_id) result = publicPrivatePayReceipt(await (await store()).get("Receipts", a.receipt_id));
         else if (a.receipt) result = await executeService("receipt.verify", a);
@@ -7677,7 +7966,7 @@ async function mcp(request, privatePayOnly = false) {
         const ids = serviceRecommendation(a.task);
         result = { task: a.task, matches: (ids.length ? ids : SERVICES.map((service) => service.id)).map((id) => serviceManifest(serviceById(id))), note: ids.length ? "Matches are ranked by task keywords; inspect each input schema before requesting." : "No direct keyword match; review the full catalog before choosing." };
       }
-      else if (name === "provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Tested client interoperability and program participation do not imply official partnership, certification or directory placement." };
+      else if (name === "provider_integrations") result = { integrations: integrationDirectory(), provider_status: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), githubProviderStatus(config)], disclosure: "Tested client interoperability and program participation do not imply official partnership, certification or directory placement." };
       else if (name === "payment_guide") result = {
         free: "POST /api/jobs with verify.basic or another free service; receive the result and receipt immediately.",
         paid: ["POST /api/jobs", "expect HTTP 402", "read payment_intent exactly", "choose direct finalized USDC or PrivatePAY x402 when offered", "send or authorize only the exact quoted payment", "POST /api/jobs/{jobId}/payment with the finalized signature or follow the PrivatePAY x402 challenge", "GET /api/jobs/{jobId}", "GET /api/receipts/{receiptId}"],

@@ -16,6 +16,16 @@ const storage = new FirestoreDynamoClient({
 const issuers = [...new Set([process.env.AUTH_ISSUER || '', ...(process.env.AUTH_ISSUER_ALIASES || '').split(',')]
   .map(value => value.trim().replace(/\/+$/, '')).filter(Boolean))];
 const audience = process.env.AUTH_AUDIENCE || 'https://wallet.privatedao.org/api';
+const configuredPublicOrigin = process.env.PDAO_WALLET_API_ORIGIN || '';
+let publicApiHostname = '';
+try {
+  const publicApiUrl = new URL(configuredPublicOrigin);
+  if (publicApiUrl.protocol !== 'https:' || publicApiUrl.username || publicApiUrl.password ||
+      publicApiUrl.pathname !== '/' || publicApiUrl.search || publicApiUrl.hash) throw new Error('invalid origin');
+  publicApiHostname = publicApiUrl.hostname;
+} catch {
+  throw new Error('Wallet public API origin is not configured');
+}
 const keySets = new Map();
 const MAX_BODY_BYTES = 200_000;
 const CORS_ORIGINS = new Set([
@@ -135,6 +145,7 @@ const server = http.createServer(async (req, res) => {
     body,
     isBase64Encoded: false,
     requestContext: {
+      domainName: publicApiHostname,
       http: { method, sourceIp: '' },
       ...(claims ? { authorizer: { jwt: { claims } } } : {}),
     },

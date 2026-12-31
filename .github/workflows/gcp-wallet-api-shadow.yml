@@ -1,0 +1,91 @@
+name: PDAO Wallet GCP API candidate
+
+on:
+  workflow_run:
+    workflows: ["PDAO Wallet CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pdao-wallet-gcp-api-candidate
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PROJECT_ID: project-52027130-6ebb-40a9-b1a
+      REGION: us-east1
+      SERVICE: pdao-wallet-api-shadow
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUNTIME_SERVICE_ACCOUNT: pdao-wallet-api-shadow-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      BUILD_SERVICE_ACCOUNT: projects/project-52027130-6ebb-40a9-b1a/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/wallet:git-${{ github.event.workflow_run.head_sha }}-${{ github.run_id }}
+    steps:
+      - name: Check out the exact successful CI commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: Prove immutable source selection
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Authenticate to Google Cloud through constrained GitHub OIDC
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-api
+          service_account: pdao-wallet-github-deployer@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Build and test the Wallet API image in Cloud Build
+        run: >-
+          gcloud builds submit https://github.com/x-pact-pro/PDAO-Wallet.git
+          --git-source-revision="$SOURCE_SHA"
+          --project="$PROJECT_ID"
+          --region="$REGION"
+          --service-account="$BUILD_SERVICE_ACCOUNT"
+          --config=infra/gcp-shadow/wallet-api/cloudbuild.yaml
+          --substitutions="_IMAGE=$IMAGE"
+
+      - name: Deploy a zero-traffic private candidate
+        run: |
+          set -euo pipefail
+          CANDIDATE_TAG="g${SOURCE_SHA:0:10}"
+          REVISION_SUFFIX="r${GITHUB_RUN_ID: -10}"
+          gcloud run deploy "$SERVICE" \
+            --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
+            --service-account="$RUNTIME_SERVICE_ACCOUNT" \
+            --revision-suffix="$REVISION_SUFFIX" --tag="$CANDIDATE_TAG" \
+            --no-traffic --no-allow-unauthenticated --quiet
+          echo "CANDIDATE_TAG=$CANDIDATE_TAG" >> "$GITHUB_ENV"
+
+      - name: Verify readiness, zero traffic, health, and write fence
+        run: |
+          set -euo pipefail
+          SERVICE_JSON="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)"
+          REVISION="$(jq -r '.status.latestCreatedRevisionName' <<< "$SERVICE_JSON")"
+          URL="$(jq -r --arg tag "$CANDIDATE_TAG" '.status.traffic[] | select(.tag == $tag) | .url' <<< "$SERVICE_JSON")"
+          PERCENT="$(jq -r --arg revision "$REVISION" '[.status.traffic[] | select(.revisionName == $revision) | (.percent // 0)] | add // 0' <<< "$SERVICE_JSON")"
+          test -n "$REVISION" && test -n "$URL" && test "$PERCENT" = "0"
+          TOKEN="$(gcloud auth print-identity-token)"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/health")" = "200"
+          RESPONSE="$(curl -sS -w $'\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{}' "$URL/v1/exchange/coinbase/launch")"
+          test "${RESPONSE##*$'\n'}" = "409"
+          test "$(jq -r '.error // empty' <<< "${RESPONSE%$'\n'*}")" = "wallet_api_shadow_read_only"
+          printf '### Wallet API candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n- Write fence: `409 wallet_api_shadow_read_only`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"

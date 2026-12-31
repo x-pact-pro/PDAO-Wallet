@@ -1,0 +1,9 @@
+steps:
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "infra/gcp-shadow/header-probe/server.mjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/header-probe/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

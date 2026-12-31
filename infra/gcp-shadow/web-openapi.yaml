@@ -1,0 +1,97 @@
+swagger: '2.0'
+info:
+  title: PDAO Wallet web preview
+  description: Public GCP preview for the private PDAO Wallet storefront during zero-downtime migration.
+  version: 1.0.0
+schemes:
+  - https
+produces:
+  - text/html
+  - text/css
+  - application/javascript
+  - application/json
+  - image/svg+xml
+x-google-backend:
+  address: https://pdao-wallet-web-shadow-zfmwgvwzmq-ue.a.run.app
+  jwt_audience: https://pdao-wallet-web-shadow-zfmwgvwzmq-ue.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+paths:
+  /:
+    get:
+      operationId: getWebRoot
+      security: []
+      responses:
+        '200':
+          description: PDAO Wallet storefront
+  /{p1}:
+    parameters:
+      - name: p1
+        in: path
+        required: true
+        type: string
+    get:
+      operationId: getWebPath1
+      security: []
+      responses:
+        '200':
+          description: PDAO Wallet asset or route
+  /{p1}/{p2}:
+    parameters:
+      - name: p1
+        in: path
+        required: true
+        type: string
+      - name: p2
+        in: path
+        required: true
+        type: string
+    get:
+      operationId: getWebPath2
+      security: []
+      responses:
+        '200':
+          description: PDAO Wallet asset or route
+  /{p1}/{p2}/{p3}:
+    parameters:
+      - name: p1
+        in: path
+        required: true
+        type: string
+      - name: p2
+        in: path
+        required: true
+        type: string
+      - name: p3
+        in: path
+        required: true
+        type: string
+    get:
+      operationId: getWebPath3
+      security: []
+      responses:
+        '200':
+          description: PDAO Wallet asset or route
+  /{p1}/{p2}/{p3}/{p4}:
+    parameters:
+      - name: p1
+        in: path
+        required: true
+        type: string
+      - name: p2
+        in: path
+        required: true
+        type: string
+      - name: p3
+        in: path
+        required: true
+        type: string
+      - name: p4
+        in: path
+        required: true
+        type: string
+    get:
+      operationId: getWebPath4
+      security: []
+      responses:
+        '200':
+          description: PDAO Wallet asset or route

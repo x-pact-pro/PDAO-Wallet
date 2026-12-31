@@ -1,0 +1,32 @@
+steps:
+  - name: node:24.23.0-slim
+    entrypoint: npm
+    args: ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24.23.0-slim
+    entrypoint: npm
+    args: ["run", "provider:gate", "--", "--surface", "web"]
+  - name: node:24.23.0-slim
+    entrypoint: node
+    args: ["scripts/spr-prover/verify.mjs"]
+  - name: python:3.12-slim
+    entrypoint: sh
+    args:
+      - -ceu
+      - python -m pip install --disable-pip-version-check -r requirements-client-assets.txt && python scripts/generate-wallet-icons.py
+  - name: node:24.23.0-slim
+    entrypoint: npx
+    args: ["tsc", "-b", "--pretty", "false"]
+  - name: node:24.23.0-slim
+    entrypoint: npx
+    args: ["vite", "build"]
+  - name: node:24.23.0-slim
+    entrypoint: node
+    args: ["scripts/test-agent-login-discovery.mjs", "--dist"]
+  - name: node:24.23.0-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp-shadow/web/server.test.mjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/web/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

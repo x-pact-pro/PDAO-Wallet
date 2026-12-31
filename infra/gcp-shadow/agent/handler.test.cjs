@@ -2,11 +2,18 @@
 
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
+const { Readable } = require('node:stream')
 const { createHandler, documentId } = require('./handler.cjs')
 
 class FakeCollection {
   constructor(rows) { this.rows = rows; this.filters = []; this.cursor = null; this.pageSize = Infinity }
-  doc(id) { return { get: async () => this.rows.has(id) ? { exists: true, data: () => this.rows.get(id) } : { exists: false } } }
+  doc(id) {
+    return {
+      get: async () => this.rows.has(id) ? { exists: true, data: () => this.rows.get(id) } : { exists: false },
+      set: async value => { this.rows.set(id, structuredClone(value)) },
+      delete: async () => { this.rows.delete(id) },
+    }
+  }
   where(field, op, value) { this.filters.push([field, op, value]); return this }
   orderBy() { return this }
   startAfter(value) { this.cursor = value; return this }
@@ -45,11 +52,15 @@ class FakeFirestore {
   }
 }
 
-function invoke(handler, { method = 'GET', url, headers = {} }) {
+function invoke(handler, { method = 'GET', url, headers = {}, body }) {
   const response = { status: null, headers: {}, body: '' }
   response.writeHead = (status, values) => { response.status = status; response.headers = values }
   response.end = body => { response.body = body || '' }
-  return Promise.resolve(handler({ method, url, headers }, response)).then(() => ({
+  const request = Readable.from(body === undefined ? [] : [body])
+  request.method = method
+  request.url = url
+  request.headers = headers
+  return Promise.resolve(handler(request, response)).then(() => ({
     ...response,
     json: response.body ? JSON.parse(response.body) : null,
   }))
@@ -59,6 +70,8 @@ function setup() {
   const firestore = new FakeFirestore()
   const verifyToken = async token => token === 'valid'
     ? { sub: 'agent-a', azp: 'client-a', exp: 1780000000, scope: 'agent.identity.read bots.config.read' }
+    : token === 'valid-write'
+      ? { sub: 'agent-a', azp: 'client-a', exp: 1780000000, scope: 'agent.identity.read bots.config.read bots.config.write' }
     : token === 'no-read'
       ? { sub: 'agent-a', scope: 'agent.identity.read' }
       : null
@@ -104,10 +117,47 @@ test('settings and JSON files are read only from the verified subject partition'
   assert.equal(wrongOwner.status, 404)
 })
 
-test('rejects writes, invalid file names, and unknown origins', async () => {
+test('matches production write, validation, and delete behavior', async () => {
   const { handler } = setup()
-  const write = await invoke(handler, { method: 'PUT', url: '/v1/bots/alpha/settings', headers: { 'x-forwarded-authorization': 'Bearer valid' } })
-  assert.equal(write.status, 405)
+  const denied = await invoke(handler, {
+    method: 'PUT', url: '/v1/bots/alpha/settings',
+    headers: { 'content-type': 'application/json', 'x-forwarded-authorization': 'Bearer valid' },
+    body: JSON.stringify({ name: 'alpha' }),
+  })
+  assert.equal(denied.status, 403)
+  const saved = await invoke(handler, {
+    method: 'PUT', url: '/v1/bots/alpha/settings',
+    headers: { 'content-type': 'application/json', 'x-forwarded-authorization': 'Bearer valid-write' },
+    body: JSON.stringify({ name: 'alpha', network: 'Solana Mainnet', maxOrder: '10' }),
+  })
+  assert.equal(saved.status, 201)
+  const read = await invoke(handler, { url: '/v1/bots/alpha/settings', headers: { 'x-forwarded-authorization': 'Bearer valid' } })
+  assert.deepEqual(read.json.settings, { name: 'alpha', network: 'Solana Mainnet', maxOrder: '10' })
+  const file = await invoke(handler, {
+    method: 'PUT', url: '/v1/bots/alpha/files/policy.json',
+    headers: { 'content-type': 'application/json', 'x-forwarded-authorization': 'Bearer valid-write' },
+    body: JSON.stringify({ content: { dailyBudget: '25', privacyMode: 'mixed' } }),
+  })
+  assert.equal(file.status, 201)
+  const rejectedSecret = await invoke(handler, {
+    method: 'PUT', url: '/v1/bots/alpha/files/secret.json',
+    headers: { 'content-type': 'application/json', 'x-forwarded-authorization': 'Bearer valid-write' },
+    body: JSON.stringify({ content: { strategy: 'api_key=sk_live_forbidden123' } }),
+  })
+  assert.equal(rejectedSecret.status, 400)
+  const removed = await invoke(handler, {
+    method: 'DELETE', url: '/v1/bots/alpha/settings',
+    headers: { 'x-forwarded-authorization': 'Bearer valid-write' },
+  })
+  assert.equal(removed.status, 204)
+  const missing = await invoke(handler, { url: '/v1/bots/alpha/settings', headers: { 'x-forwarded-authorization': 'Bearer valid' } })
+  assert.equal(missing.status, 404)
+})
+
+test('rejects invalid file names, unsupported methods, and unknown origins', async () => {
+  const { handler } = setup()
+  const unsupported = await invoke(handler, { method: 'POST', url: '/v1/bots/alpha/settings', headers: { 'x-forwarded-authorization': 'Bearer valid' } })
+  assert.equal(unsupported.status, 405)
   const invalidFile = await invoke(handler, { url: '/v1/bots/alpha/files/../secret.json', headers: { 'x-forwarded-authorization': 'Bearer valid' } })
   assert.notEqual(invalidFile.status, 200)
   const secretLikeBotId = await invoke(handler, { url: `/v1/bots/${'1'.repeat(64)}/settings`, headers: { 'x-forwarded-authorization': 'Bearer valid' } })

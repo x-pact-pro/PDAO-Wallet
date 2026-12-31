@@ -1,4 +1,103 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { matchesTreasurySnapshot, treasuryReservationTransaction } from "./treasury-conversion.mjs";
+import { treasuryReconciliationTransaction } from "./treasury-reconciliation.mjs";
+import { treasuryExecutionTransaction } from "./treasury-execution.mjs";
+
+const matchesExpectedFields = (current, expected) => Boolean(current) &&
+  Object.entries(expected || {}).every(([key, value]) => isDeepStrictEqual(current[key], value));
+
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const JOB_JOURNAL_FIELDS = [
+  "status", "payment_id", "execution_id", "execution_claim_id", "payment_phase",
+  "execution_started_at", "privatepay_settlement", "privatepay_pdao_fee", "updated_at",
+  "recovery_required_at", "recovery_reason", "recovery_error", "result", "receipt_id",
+  "completed_at",
+];
+const jobJournalPatch = nextJob => Object.fromEntries(
+  JOB_JOURNAL_FIELDS.filter(key => hasOwn(nextJob, key) && nextJob[key] !== undefined)
+    .map(key => [key, structuredClone(nextJob[key])]),
+);
+const dynamoSetExpression = (patch, prefix = "journal") => {
+  const entries = Object.entries(patch);
+  if (!entries.length) throw new TypeError("paid execution journal patch is empty");
+  const ExpressionAttributeNames = {};
+  const ExpressionAttributeValues = {};
+  const assignments = entries.map(([key, value], index) => {
+    const name = `#${prefix}${index}`;
+    const token = `:${prefix}${index}`;
+    ExpressionAttributeNames[name] = key;
+    ExpressionAttributeValues[token] = value;
+    return `${name} = ${token}`;
+  });
+  return { UpdateExpression: `SET ${assignments.join(", ")}`, ExpressionAttributeNames, ExpressionAttributeValues };
+};
+const requiredString = (value, label) => {
+  if (typeof value !== "string" || !value.length) throw new TypeError(`${label} is required`);
+};
+const validateTransactionToken = token => {
+  if (token !== undefined && !UUID_PATTERN.test(token)) throw new TypeError("transactionToken must be a UUID");
+};
+const validateReservePaymentForJob = ({ payment, expectedJob, nextJob, transactionToken }) => {
+  validateTransactionToken(transactionToken);
+  for (const [value, label] of [
+    [payment?.id, "payment.id"], [payment?.job_id, "payment.job_id"], [payment?.quote_id, "payment.quote_id"],
+    [payment?.input_hash, "payment.input_hash"], [payment?.payment_mode, "payment.payment_mode"],
+    [payment?.state, "payment.state"], [payment?.binding_digest, "payment.binding_digest"],
+    [payment?.execution_id, "payment.execution_id"], [payment?.claim_installation_id, "payment.claim_installation_id"],
+    [expectedJob?.id, "expectedJob.id"], [expectedJob?.status, "expectedJob.status"],
+    [expectedJob?.quote_id, "expectedJob.quote_id"], [expectedJob?.input_hash, "expectedJob.input_hash"],
+    [expectedJob?.payment_mode, "expectedJob.payment_mode"], [nextJob?.id, "nextJob.id"],
+    [nextJob?.status, "nextJob.status"], [nextJob?.payment_id, "nextJob.payment_id"],
+    [nextJob?.execution_id, "nextJob.execution_id"], [nextJob?.execution_claim_id, "nextJob.execution_claim_id"],
+  ]) requiredString(value, label);
+  if (expectedJob.id !== nextJob.id || payment.job_id !== expectedJob.id || payment.id !== nextJob.payment_id ||
+      payment.quote_id !== expectedJob.quote_id || payment.quote_id !== nextJob.quote_id ||
+      payment.input_hash !== expectedJob.input_hash || payment.input_hash !== nextJob.input_hash ||
+      payment.payment_mode !== expectedJob.payment_mode || payment.payment_mode !== nextJob.payment_mode ||
+      payment.execution_id !== nextJob.execution_id || payment.claim_installation_id !== nextJob.execution_claim_id)
+    throw new TypeError("paid execution reservation bindings do not match");
+};
+const validateTransitionPaymentJob = ({ expectedPayment, nextPayment, expectedJob, nextJob, transactionToken }) => {
+  validateTransactionToken(transactionToken);
+  validateReservePaymentForJob({
+    payment: expectedPayment,
+    expectedJob: { ...expectedJob, status: expectedJob.status },
+    nextJob: { ...expectedJob, status: expectedJob.status, payment_id: expectedPayment.id,
+      execution_id: expectedPayment.execution_id, execution_claim_id: expectedPayment.claim_installation_id },
+  });
+  for (const [value, label] of [[nextPayment?.id, "nextPayment.id"], [nextPayment?.state, "nextPayment.state"]])
+    requiredString(value, label);
+  if (nextPayment.id !== expectedPayment.id || nextPayment.job_id !== expectedPayment.job_id ||
+      nextPayment.quote_id !== expectedPayment.quote_id || nextPayment.input_hash !== expectedPayment.input_hash ||
+      nextPayment.payment_mode !== expectedPayment.payment_mode || nextPayment.binding_digest !== expectedPayment.binding_digest ||
+      nextPayment.execution_id !== expectedPayment.execution_id ||
+      nextPayment.claim_installation_id !== expectedPayment.claim_installation_id ||
+      nextJob.id !== expectedJob.id || nextJob.payment_id !== expectedPayment.id ||
+      nextJob.execution_id !== expectedPayment.execution_id ||
+      nextJob.execution_claim_id !== expectedPayment.claim_installation_id ||
+      nextJob.quote_id !== expectedJob.quote_id || nextJob.input_hash !== expectedJob.input_hash ||
+      nextJob.payment_mode !== expectedJob.payment_mode)
+    throw new TypeError("paid execution transition bindings do not match");
+};
+const validateFinalizePaidJob = ({ expectedPayment, nextPayment, expectedJob, nextJob, receipt, revenue, settlement, transactionToken }) => {
+  validateTransitionPaymentJob({ expectedPayment, nextPayment, expectedJob, nextJob, transactionToken });
+  for (const [value, label] of [
+    [receipt?.receipt_id, "receipt.receipt_id"], [receipt?.job_id, "receipt.job_id"],
+    [revenue?.id, "revenue.id"], [revenue?.jobId, "revenue.jobId"],
+    [nextJob?.receipt_id, "nextJob.receipt_id"], [nextJob?.completed_at, "nextJob.completed_at"],
+    [nextPayment?.receipt_id, "nextPayment.receipt_id"], [nextPayment?.completed_at, "nextPayment.completed_at"],
+  ]) requiredString(value, label);
+  if (expectedPayment.state !== "execution_started" || expectedJob.status !== "running" ||
+      nextPayment.state !== "completed" || nextJob.status !== "completed" ||
+      receipt.job_id !== expectedJob.id || revenue.jobId !== expectedJob.id ||
+      receipt.receipt_id !== nextJob.receipt_id || receipt.receipt_id !== nextPayment.receipt_id ||
+      receipt.completed_at !== nextJob.completed_at || receipt.completed_at !== nextPayment.completed_at ||
+      revenue.id !== `rev_${expectedJob.id}` || settlement && settlement.job_id !== expectedJob.id)
+    throw new TypeError("paid execution finalization bindings do not match");
+  if (settlement) requiredString(settlement.id, "settlement.id");
+};
 
 export class MemoryStore {
   constructor() { this.maps = new Map(); this.rateLimits = new Map(); }
@@ -8,7 +107,7 @@ export class MemoryStore {
     if (condition && map.has(key)) throw new Error("conditional write failed");
     map.set(key, structuredClone(value)); return value;
   }
-  async putExternalJobAndQuote(job, quote) {
+  async putJobAndQuote(job, quote) {
     const jobs = this.map("Jobs");
     const quotes = this.map("Quotes");
     if (jobs.has(job.id) || quotes.has(quote.quote_id)) throw new Error("conditional write failed");
@@ -16,7 +115,78 @@ export class MemoryStore {
     quotes.set(quote.quote_id, structuredClone(quote));
     return { job, quote };
   }
+  async putExternalJobAndQuote(job, quote) { return this.putJobAndQuote(job, quote); }
+  async reservePaymentForJob(input) {
+    validateReservePaymentForJob(input);
+    const { payment, expectedJob, nextJob } = input;
+    const payments = this.map("Payments"), jobs = this.map("Jobs");
+    const currentJob = jobs.get(expectedJob.id);
+    if (payments.has(payment.id) || !matchesExpectedFields(currentJob, expectedJob) ||
+        hasOwn(currentJob, "payment_id") || hasOwn(currentJob, "execution_id") || hasOwn(currentJob, "receipt_id"))
+      throw Object.assign(new Error("conditional paid execution reservation failed"), { name: "ConditionalCheckFailedException" });
+    const storedJob = { ...structuredClone(currentJob), ...jobJournalPatch(nextJob) };
+    payments.set(payment.id, structuredClone(payment));
+    jobs.set(expectedJob.id, storedJob);
+    return { payment: structuredClone(payment), job: structuredClone(storedJob) };
+  }
+  async transitionPaymentJob(input) {
+    validateTransitionPaymentJob(input);
+    const { expectedPayment, nextPayment, expectedJob, nextJob } = input;
+    const payments = this.map("Payments"), jobs = this.map("Jobs");
+    if (!matchesExpectedFields(payments.get(expectedPayment.id), expectedPayment) ||
+        !matchesExpectedFields(jobs.get(expectedJob.id), expectedJob))
+      throw Object.assign(new Error("conditional paid execution transition failed"), { name: "ConditionalCheckFailedException" });
+    const storedJob = { ...structuredClone(jobs.get(expectedJob.id)), ...jobJournalPatch(nextJob) };
+    payments.set(nextPayment.id, structuredClone(nextPayment));
+    jobs.set(expectedJob.id, storedJob);
+    return { payment: structuredClone(nextPayment), job: structuredClone(storedJob) };
+  }
+  async finalizePaidJob(input) {
+    validateFinalizePaidJob(input);
+    const { expectedPayment, nextPayment, expectedJob, nextJob, receipt, revenue, settlement } = input;
+    const payments = this.map("Payments"), jobs = this.map("Jobs");
+    const receipts = this.map("Receipts"), revenueRecords = this.map("Revenue"), registry = this.map("Registry");
+    if (!matchesExpectedFields(payments.get(expectedPayment.id), expectedPayment) ||
+        !matchesExpectedFields(jobs.get(expectedJob.id), expectedJob) || receipts.has(receipt.receipt_id) ||
+        revenueRecords.has(revenue.id) || settlement && registry.has(settlement.id))
+      throw Object.assign(new Error("conditional paid execution finalization failed"), { name: "ConditionalCheckFailedException" });
+    const storedJob = { ...structuredClone(jobs.get(expectedJob.id)), ...jobJournalPatch(nextJob) };
+    payments.set(nextPayment.id, structuredClone(nextPayment));
+    jobs.set(expectedJob.id, storedJob);
+    receipts.set(receipt.receipt_id, structuredClone(receipt));
+    revenueRecords.set(revenue.id, structuredClone(revenue));
+    if (settlement) registry.set(settlement.id, structuredClone(settlement));
+    return {
+      payment: structuredClone(nextPayment), job: structuredClone(storedJob),
+      receipt: structuredClone(receipt), revenue: structuredClone(revenue),
+      ...(settlement ? { settlement: structuredClone(settlement) } : {}),
+    };
+  }
   async get(collection, key) { const value = this.map(collection).get(key); return value ? structuredClone(value) : null; }
+  async reserveTreasuryConversion({ batch, checks, claims }) {
+    const registry = this.map("Registry");
+    if ([batch, ...claims].some(item => registry.has(item.id)) ||
+        checks.some(check => !matchesTreasurySnapshot(this.map(check.collection).get(check.id), check.expected)))
+      throw Object.assign(new Error("conditional treasury reservation failed"), { name: "ConditionalCheckFailedException" });
+    // No await between validation and commit: the memory fixture mirrors atomicity.
+    for (const item of [batch, ...claims]) registry.set(item.id, structuredClone(item));
+  }
+  async reconcileTreasuryRevenue({ record, journal, checks, absentIds }) {
+    const registry = this.map("Registry");
+    if (registry.has(journal.id) || absentIds.some(id => registry.has(id)) ||
+        checks.some(check => !matchesTreasurySnapshot(this.map(check.collection).get(check.id), check.expected)))
+      throw Object.assign(new Error("conditional revenue reconciliation failed"), { name: "ConditionalCheckFailedException" });
+    this.map("Revenue").set(record.id, structuredClone(record));
+    registry.set(journal.id, structuredClone(journal));
+  }
+  async transitionTreasuryConversion({ batch, next, claims, checks = [] }) {
+    const registry = this.map("Registry");
+    if (!matchesTreasurySnapshot(registry.get(batch.id), batch) || claims.some(item => registry.has(item.id)) ||
+        checks.some(check => !matchesTreasurySnapshot(this.map(check.collection).get(check.id), check.expected)))
+      throw Object.assign(new Error("conditional treasury execution failed"), { name: "ConditionalCheckFailedException" });
+    registry.set(next.id, structuredClone(next));
+    for (const claim of claims) registry.set(claim.id, structuredClone(claim));
+  }
   async list(collection) { return [...this.map(collection).values()].map((v) => structuredClone(v)); }
   async claim(collection, key, claim) {
     const map = this.map(collection);
@@ -25,6 +195,18 @@ export class MemoryStore {
     const next = { ...(current || {}), ...structuredClone(claim) };
     map.set(key, next);
     return next;
+  }
+  async prepareSellerSettlementBroadcast({ id, claimInstallationId, payout }) {
+    const map = this.map("Registry");
+    const current = map.get(id);
+    const claimExpiresAt = Date.parse(current?.claim_expires_at || "");
+    if (current?.kind !== "seller_settlement" || current.status !== "payable_pending_scheduled_settlement" ||
+        current.claim_installation_id !== claimInstallationId || !Number.isFinite(claimExpiresAt) || claimExpiresAt <= Date.now()) {
+      throw Object.assign(new Error("conditional seller settlement preparation failed"), { name: "ConditionalCheckFailedException" });
+    }
+    const next = { ...current, ...structuredClone(payout), status: "settlement_broadcast_pending" };
+    map.set(id, next);
+    return structuredClone(next);
   }
   async revokePublicTradeMandate({ id, scope, signature, revokedAt }) {
     const map = this.map("Registry");
@@ -164,6 +346,10 @@ export class MemoryStore {
 
 export async function createStore(config) {
   if (config.allowTestStorage || (config.tablePrefix === "memory" && process.env.AGENT_EXCHANGE_TEST_MODE === "true")) return new MemoryStore();
+  if (config.storageProvider === "firestore") {
+    const { createFirestoreStore } = await import("./firestore-storage.mjs");
+    return createFirestoreStore(config);
+  }
   try {
     const [{ DynamoDBClient }, { DynamoDBDocumentClient, PutCommand, GetCommand, ScanCommand, UpdateCommand, TransactWriteCommand }] = await Promise.all([
       import("@aws-sdk/client-dynamodb"), import("@aws-sdk/lib-dynamodb")
@@ -175,7 +361,7 @@ export async function createStore(config) {
         await client.send(new PutCommand({ TableName: table(collection), Item: { id: key, ...value }, ...(condition ? { ConditionExpression: "attribute_not_exists(id)" } : {}) }));
         return value;
       },
-      async putExternalJobAndQuote(job, quote) {
+      async putJobAndQuote(job, quote) {
         await client.send(new TransactWriteCommand({
           TransactItems: [
             { Put: { TableName: table("Jobs"), Item: { id: job.id, ...job }, ConditionExpression: "attribute_not_exists(id)" } },
@@ -184,16 +370,97 @@ export async function createStore(config) {
         }));
         return { job, quote };
       },
+      async putExternalJobAndQuote(job, quote) { return this.putJobAndQuote(job, quote); },
+      async reservePaymentForJob(input) {
+        validateReservePaymentForJob(input);
+        const { payment, expectedJob, nextJob, transactionToken } = input;
+        if (!transactionToken) throw new TypeError("transactionToken is required for DynamoDB paid execution reservation");
+        const update = dynamoSetExpression(jobJournalPatch(nextJob));
+        await client.send(new TransactWriteCommand({
+          ClientRequestToken: transactionToken,
+          TransactItems: [
+            { Put: { TableName: table("Payments"), Item: { id: payment.id, ...payment }, ConditionExpression: "attribute_not_exists(#id)", ExpressionAttributeNames: { "#id": "id" } } },
+            { Update: {
+              TableName: table("Jobs"), Key: { id: expectedJob.id },
+              UpdateExpression: update.UpdateExpression,
+              ConditionExpression: "attribute_exists(#id) AND #status = :status AND #quoteId = :quoteId AND #inputHash = :inputHash AND #paymentMode = :paymentMode AND attribute_not_exists(#paymentId) AND attribute_not_exists(#executionId) AND attribute_not_exists(#receiptId)",
+              ExpressionAttributeNames: { ...update.ExpressionAttributeNames, "#id": "id", "#status": "status", "#quoteId": "quote_id", "#inputHash": "input_hash", "#paymentMode": "payment_mode", "#paymentId": "payment_id", "#executionId": "execution_id", "#receiptId": "receipt_id" },
+              ExpressionAttributeValues: { ...update.ExpressionAttributeValues, ":status": expectedJob.status, ":quoteId": expectedJob.quote_id, ":inputHash": expectedJob.input_hash, ":paymentMode": expectedJob.payment_mode },
+            } },
+          ],
+        }));
+        return { payment, job: { ...expectedJob, ...jobJournalPatch(nextJob) } };
+      },
+      async transitionPaymentJob(input) {
+        validateTransitionPaymentJob(input);
+        const { expectedPayment, nextPayment, expectedJob, nextJob, transactionToken } = input;
+        if (!transactionToken) throw new TypeError("transactionToken is required for DynamoDB paid execution transition");
+        const update = dynamoSetExpression(jobJournalPatch(nextJob));
+        await client.send(new TransactWriteCommand({
+          ClientRequestToken: transactionToken,
+          TransactItems: [
+            { Put: {
+              TableName: table("Payments"), Item: { id: nextPayment.id, ...nextPayment },
+              ConditionExpression: "attribute_exists(#id) AND #jobId = :jobId AND #state = :state AND #quoteId = :quoteId AND #inputHash = :inputHash AND #paymentMode = :paymentMode AND #bindingDigest = :bindingDigest AND #executionId = :executionId AND #claimId = :claimId",
+              ExpressionAttributeNames: { "#id": "id", "#jobId": "job_id", "#state": "state", "#quoteId": "quote_id", "#inputHash": "input_hash", "#paymentMode": "payment_mode", "#bindingDigest": "binding_digest", "#executionId": "execution_id", "#claimId": "claim_installation_id" },
+              ExpressionAttributeValues: { ":jobId": expectedPayment.job_id, ":state": expectedPayment.state, ":quoteId": expectedPayment.quote_id, ":inputHash": expectedPayment.input_hash, ":paymentMode": expectedPayment.payment_mode, ":bindingDigest": expectedPayment.binding_digest, ":executionId": expectedPayment.execution_id, ":claimId": expectedPayment.claim_installation_id },
+            } },
+            { Update: {
+              TableName: table("Jobs"), Key: { id: expectedJob.id },
+              UpdateExpression: update.UpdateExpression,
+              ConditionExpression: "attribute_exists(#id) AND #status = :status AND #quoteId = :quoteId AND #inputHash = :inputHash AND #paymentMode = :paymentMode AND #paymentId = :paymentId AND #executionId = :executionId AND #executionClaimId = :executionClaimId AND attribute_not_exists(#receiptId)",
+              ExpressionAttributeNames: { ...update.ExpressionAttributeNames, "#id": "id", "#status": "status", "#quoteId": "quote_id", "#inputHash": "input_hash", "#paymentMode": "payment_mode", "#paymentId": "payment_id", "#executionId": "execution_id", "#executionClaimId": "execution_claim_id", "#receiptId": "receipt_id" },
+              ExpressionAttributeValues: { ...update.ExpressionAttributeValues, ":status": expectedJob.status, ":quoteId": expectedJob.quote_id, ":inputHash": expectedJob.input_hash, ":paymentMode": expectedJob.payment_mode, ":paymentId": expectedJob.payment_id, ":executionId": expectedJob.execution_id, ":executionClaimId": expectedJob.execution_claim_id },
+            } },
+          ],
+        }));
+        return { payment: nextPayment, job: { ...expectedJob, ...jobJournalPatch(nextJob) } };
+      },
+      async finalizePaidJob(input) {
+        validateFinalizePaidJob(input);
+        const { expectedPayment, nextPayment, expectedJob, nextJob, receipt, revenue, settlement, transactionToken } = input;
+        if (!transactionToken) throw new TypeError("transactionToken is required for DynamoDB paid execution finalization");
+        const update = dynamoSetExpression(jobJournalPatch(nextJob), "final");
+        const items = [
+          { Put: {
+            TableName: table("Payments"), Item: { id: nextPayment.id, ...nextPayment },
+            ConditionExpression: "attribute_exists(#id) AND #jobId = :jobId AND #state = :state AND #quoteId = :quoteId AND #inputHash = :inputHash AND #paymentMode = :paymentMode AND #bindingDigest = :bindingDigest AND #executionId = :executionId AND #claimId = :claimId",
+            ExpressionAttributeNames: { "#id": "id", "#jobId": "job_id", "#state": "state", "#quoteId": "quote_id", "#inputHash": "input_hash", "#paymentMode": "payment_mode", "#bindingDigest": "binding_digest", "#executionId": "execution_id", "#claimId": "claim_installation_id" },
+            ExpressionAttributeValues: { ":jobId": expectedPayment.job_id, ":state": expectedPayment.state, ":quoteId": expectedPayment.quote_id, ":inputHash": expectedPayment.input_hash, ":paymentMode": expectedPayment.payment_mode, ":bindingDigest": expectedPayment.binding_digest, ":executionId": expectedPayment.execution_id, ":claimId": expectedPayment.claim_installation_id },
+          } },
+          { Update: {
+            TableName: table("Jobs"), Key: { id: expectedJob.id }, UpdateExpression: update.UpdateExpression,
+            ConditionExpression: "attribute_exists(#id) AND #status = :status AND #quoteId = :quoteId AND #inputHash = :inputHash AND #paymentMode = :paymentMode AND #paymentId = :paymentId AND #executionId = :executionId AND #executionClaimId = :executionClaimId AND attribute_not_exists(#receiptId)",
+            ExpressionAttributeNames: { ...update.ExpressionAttributeNames, "#id": "id", "#status": "status", "#quoteId": "quote_id", "#inputHash": "input_hash", "#paymentMode": "payment_mode", "#paymentId": "payment_id", "#executionId": "execution_id", "#executionClaimId": "execution_claim_id", "#receiptId": "receipt_id" },
+            ExpressionAttributeValues: { ...update.ExpressionAttributeValues, ":status": expectedJob.status, ":quoteId": expectedJob.quote_id, ":inputHash": expectedJob.input_hash, ":paymentMode": expectedJob.payment_mode, ":paymentId": expectedJob.payment_id, ":executionId": expectedJob.execution_id, ":executionClaimId": expectedJob.execution_claim_id },
+          } },
+          { Put: { TableName: table("Receipts"), Item: { id: receipt.receipt_id, ...receipt }, ConditionExpression: "attribute_not_exists(#id)", ExpressionAttributeNames: { "#id": "id" } } },
+          { Put: { TableName: table("Revenue"), Item: { id: revenue.id, ...revenue }, ConditionExpression: "attribute_not_exists(#id)", ExpressionAttributeNames: { "#id": "id" } } },
+        ];
+        if (settlement) items.push({ Put: { TableName: table("Registry"), Item: { id: settlement.id, ...settlement }, ConditionExpression: "attribute_not_exists(#id)", ExpressionAttributeNames: { "#id": "id" } } });
+        await client.send(new TransactWriteCommand({ ClientRequestToken: transactionToken, TransactItems: items }));
+        return { payment: nextPayment, job: { ...expectedJob, ...jobJournalPatch(nextJob) }, receipt, revenue, ...(settlement ? { settlement } : {}) };
+      },
       async get(collection, key) {
         const result = await client.send(new GetCommand({ TableName: table(collection), Key: { id: key }, ConsistentRead: true }));
         if (!result.Item) return null; return result.Item;
       },
-      async list(collection) {
+      async reserveTreasuryConversion(reservation) {
+        await client.send(new TransactWriteCommand(treasuryReservationTransaction(reservation, table)));
+      },
+      async reconcileTreasuryRevenue(reconciliation) {
+        await client.send(new TransactWriteCommand(treasuryReconciliationTransaction(reconciliation, table)));
+      },
+      async transitionTreasuryConversion(execution) {
+        await client.send(new TransactWriteCommand(treasuryExecutionTransaction(execution, table)));
+      },
+      async list(collection, { consistentRead = false } = {}) {
         const items = [];
         let ExclusiveStartKey;
         do {
           const result = await client.send(new ScanCommand({
             TableName: table(collection),
+            ...(consistentRead ? { ConsistentRead: true } : {}),
             ...(ExclusiveStartKey ? { ExclusiveStartKey } : {}),
           }));
           items.push(...(result.Items || []));
@@ -209,6 +476,29 @@ export async function createStore(config) {
           ConditionExpression: "attribute_not_exists(#claimExpiresAt) OR #claimExpiresAt < :now",
           ExpressionAttributeNames: { "#claimStartedAt": "claim_started_at", "#claimExpiresAt": "claim_expires_at", "#claimInstallationId": "claim_installation_id" },
           ExpressionAttributeValues: { ":claimStartedAt": claim.claim_started_at, ":claimExpiresAt": claim.claim_expires_at, ":claimInstallationId": claim.claim_installation_id, ":now": new Date().toISOString() },
+          ReturnValues: "ALL_NEW",
+        }));
+        return result.Attributes;
+      },
+      async prepareSellerSettlementBroadcast({ id, claimInstallationId, payout }) {
+        const result = await client.send(new UpdateCommand({
+          TableName: table("Registry"),
+          Key: { id },
+          UpdateExpression: "SET #status = :nextStatus, #payoutSignature = :signature, #signedTransaction = :signedTransaction, #lastValidBlockhash = :blockhash, #lastValidBlockHeight = :blockHeight",
+          ConditionExpression: "attribute_exists(#id) AND #kind = :kind AND #status = :expectedStatus AND #claimInstallationId = :claimId AND #claimExpiresAt > :now",
+          ExpressionAttributeNames: {
+            "#id": "id", "#kind": "kind", "#status": "status", "#claimInstallationId": "claim_installation_id",
+            "#claimExpiresAt": "claim_expires_at", "#payoutSignature": "payout_signature",
+            "#signedTransaction": "signed_transaction_base64", "#lastValidBlockhash": "last_valid_blockhash",
+            "#lastValidBlockHeight": "last_valid_block_height",
+          },
+          ExpressionAttributeValues: {
+            ":kind": "seller_settlement", ":expectedStatus": "payable_pending_scheduled_settlement",
+            ":nextStatus": "settlement_broadcast_pending", ":claimId": claimInstallationId,
+            ":now": new Date().toISOString(), ":signature": payout.payout_signature,
+            ":signedTransaction": payout.signed_transaction_base64, ":blockhash": payout.last_valid_blockhash,
+            ":blockHeight": payout.last_valid_block_height,
+          },
           ReturnValues: "ALL_NEW",
         }));
         return result.Attributes;

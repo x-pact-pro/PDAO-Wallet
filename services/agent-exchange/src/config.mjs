@@ -84,6 +84,10 @@ export function getConfig(env = process.env) {
     lifiApiKey: env.PDAO_LIFI_API_KEY || "",
     bedrockEnabled: bool(env.BEDROCK_ENABLED),
     bedrockModel: env.BEDROCK_MODEL_ID || "amazon.nova-micro-v1:0",
+    geminiEnabled: bool(env.PDAO_GEMINI_ENABLED || env.PDAO_AI_USE_GEMINI),
+    geminiApiKey: env.PDAO_AI_GEMINI_API_KEY || env.GEMINI_API_KEY || "",
+    geminiModel: env.PDAO_AI_GEMINI_MODEL_ID || env.PDAO_AI_MODEL_ID || "gemini-3.1-flash-lite",
+    geminiTimeoutMs: boundedNumber(env.PDAO_AI_GEMINI_TIMEOUT_MS || 20000, 20000, 1000, 30000),
     intelInferenceUrl: env.PDAO_INTEL_INFERENCE_URL || "",
     intelOpenvinoModel: env.PDAO_INTEL_OPENVINO_MODEL || "",
     mongoSecretId: env.AGENT_EXCHANGE_MONGODB_SECRET_ID || "",
@@ -113,6 +117,10 @@ export function getConfig(env = process.env) {
     marketDataUrl: env.PDAO_MARKET_DATA_URL || "https://api.dexscreener.com/latest/dex",
     telegramNotifications: bool(env.PDAO_TELEGRAM_NOTIFICATIONS_ENABLED),
     discordNotifications: bool(env.PDAO_DISCORD_NOTIFICATIONS_ENABLED),
+    storageProvider: String(env.AGENT_EXCHANGE_STORAGE_PROVIDER || "dynamodb").toLowerCase(),
+    firestoreProjectId: env.AGENT_EXCHANGE_FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT || "",
+    firestoreDatabaseId: env.AGENT_EXCHANGE_FIRESTORE_DATABASE || "pdao-wallet-shadow",
+    firestoreCollection: env.AGENT_EXCHANGE_FIRESTORE_COLLECTION || "agentExchangeItems",
     tablePrefix: env.AGENT_EXCHANGE_TABLE_PREFIX || "PrivateDAOAgentExchange",
     tables: {
       Quotes: env.AGENT_EXCHANGE_QUOTES_TABLE || "",
@@ -244,11 +252,6 @@ export function getConfig(env = process.env) {
 }
 
 export async function hydrateConfig(config, env = process.env) {
-  if (!env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID && !config.alchemySecretId && !config.mongoSecretId && !config.ibmSecretId && !config.githubSecretId && !config.payoutSecretId && !config.privatePaySecretId && !config.alibabaMarketplaceSecretId && !config.questline.secretId && !env.AGENT_EXCHANGE_ADMIN_SECRET_ID) return config;
-  const [{ SecretsManagerClient, GetSecretValueCommand }] = await Promise.all([
-    import("@aws-sdk/client-secrets-manager"),
-  ]);
-  const client = new SecretsManagerClient({ region: config.region });
   const parseSecret = (secret) => {
     const raw = String(secret || "").trim();
     if (!raw) return {};
@@ -267,9 +270,45 @@ export async function hydrateConfig(config, env = process.env) {
         }).filter(Boolean),
     );
   };
-  const values = env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID
-    ? parseSecret((await client.send(new GetSecretValueCommand({ SecretId: env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID }))).SecretString)
-    : {};
+  const inlineSecretNames = [
+    "AGENT_EXCHANGE_SOLANA_RPC_SECRET",
+    "AGENT_EXCHANGE_ALCHEMY_SECRET",
+    "AGENT_EXCHANGE_ADMIN_SECRET",
+    "AGENT_EXCHANGE_MONGODB_SECRET",
+    "AGENT_EXCHANGE_IBM_SECRET",
+    "AGENT_EXCHANGE_GITHUB_SECRET",
+    "AGENT_EXCHANGE_PAYOUT_SECRET",
+    "AGENT_EXCHANGE_PRIVATEPAY_SECRET",
+    "AGENT_EXCHANGE_ALIBABA_SECRET",
+    "MAGICBLOCK_QUESTLINE_SECRET",
+  ];
+  const awsSecretIdsConfigured = Boolean(
+    env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID ||
+    config.alchemySecretId ||
+    config.mongoSecretId ||
+    config.ibmSecretId ||
+    config.githubSecretId ||
+    config.payoutSecretId ||
+    config.privatePaySecretId ||
+    config.alibabaMarketplaceSecretId ||
+    config.questline.secretId ||
+    env.AGENT_EXCHANGE_ADMIN_SECRET_ID
+  );
+  if (!awsSecretIdsConfigured && !inlineSecretNames.some((name) => env[name])) return config;
+
+  let client = null;
+  let GetSecretValueCommand = null;
+  if (awsSecretIdsConfigured) {
+    const secretsManager = await import("@aws-sdk/client-secrets-manager");
+    client = new secretsManager.SecretsManagerClient({ region: config.region });
+    GetSecretValueCommand = secretsManager.GetSecretValueCommand;
+  }
+
+  const values = env.AGENT_EXCHANGE_SOLANA_RPC_SECRET
+    ? parseSecret(env.AGENT_EXCHANGE_SOLANA_RPC_SECRET)
+    : env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID
+      ? parseSecret((await client.send(new GetSecretValueCommand({ SecretId: env.AGENT_EXCHANGE_SOLANA_RPC_SECRET_ID }))).SecretString)
+      : {};
   applySolanaRpcSecret(config, values);
   if (values.JUPITER_API_KEY) config.jupiterApiKey = values.JUPITER_API_KEY;
   if (values.PDAO_JUPITER_API_KEY) config.jupiterApiKey = values.PDAO_JUPITER_API_KEY;
@@ -279,9 +318,9 @@ export async function hydrateConfig(config, env = process.env) {
     ["arbitrum-mainnet", "PDAO_EVM_ARBITRUM_MAINNET_RPC_URL"],
     ["robinhood-mainnet", "PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL"],
   ]) if (values[key]) config.evmRpcUrls[network] = values[key];
-  if (config.alchemySecretId) {
-    const alchemy = await client.send(new GetSecretValueCommand({ SecretId: config.alchemySecretId }));
-    const alchemyValues = parseSecret(alchemy.SecretString);
+  if (env.AGENT_EXCHANGE_ALCHEMY_SECRET || config.alchemySecretId) {
+    const alchemyRaw = env.AGENT_EXCHANGE_ALCHEMY_SECRET || (await client.send(new GetSecretValueCommand({ SecretId: config.alchemySecretId }))).SecretString;
+    const alchemyValues = parseSecret(alchemyRaw);
     if (alchemyValues.ALCHEMY_API_KEY) {
       config.alchemyApiKey = alchemyValues.ALCHEMY_API_KEY;
       config.rpcPrimary = alchemySolanaRpcUrl(alchemyValues.ALCHEMY_API_KEY);
@@ -293,23 +332,22 @@ export async function hydrateConfig(config, env = process.env) {
       ["robinhood-mainnet", "PDAO_EVM_ROBINHOOD_MAINNET_RPC_URL"],
     ]) if (alchemyValues[key]) config.evmRpcUrls[network] = alchemyValues[key];
   }
-  if (env.AGENT_EXCHANGE_ADMIN_SECRET_ID) {
-    const admin = await client.send(
-      new GetSecretValueCommand({
-        SecretId: env.AGENT_EXCHANGE_ADMIN_SECRET_ID,
-      }),
-    );
-    config.adminSmokeToken = admin.SecretString || "";
+  if (env.AGENT_EXCHANGE_ADMIN_SECRET || env.AGENT_EXCHANGE_ADMIN_SECRET_ID) {
+    const adminRaw = env.AGENT_EXCHANGE_ADMIN_SECRET || (await client.send(
+      new GetSecretValueCommand({ SecretId: env.AGENT_EXCHANGE_ADMIN_SECRET_ID }),
+    )).SecretString || "";
+    const adminValues = parseSecret(adminRaw);
+    config.adminSmokeToken = adminValues.AGENT_EXCHANGE_TEST_ADMIN_TOKEN || adminValues.ADMIN_SMOKE_TOKEN || adminRaw;
   }
   const parseOptional = (secret) => parseSecret(secret);
   const optionalSecrets = [
-    [config.mongoSecretId, (values) => { if (values.MONGODB_URI) config.mongoUri = values.MONGODB_URI; if (values.MONGODB_DATABASE) config.mongoDatabase = values.MONGODB_DATABASE; if (values.MONGODB_COLLECTION) config.mongoCollection = values.MONGODB_COLLECTION; }],
-    [config.ibmSecretId, (values) => { if (values.IBM_WATSONX_API_KEY) config.ibmApiKey = values.IBM_WATSONX_API_KEY; if (values.IBM_WATSONX_URL) config.ibmUrl = values.IBM_WATSONX_URL; if (values.IBM_WATSONX_PROJECT_ID) config.ibmProjectId = values.IBM_WATSONX_PROJECT_ID; if (values.IBM_WATSONX_MODEL_ID) config.ibmModel = values.IBM_WATSONX_MODEL_ID; }],
-    [config.githubSecretId, (values) => { if (values.GITHUB_TOKEN) config.githubToken = values.GITHUB_TOKEN; if (values.GITHUB_REPOSITORY) config.githubRepository = values.GITHUB_REPOSITORY; if (values.GITHUB_APP_ID) config.githubAppId = Number(values.GITHUB_APP_ID); if (values.GITHUB_APP_PRIVATE_KEY) config.githubAppPrivateKey = values.GITHUB_APP_PRIVATE_KEY; if (values.GITHUB_WEBHOOK_SECRET) config.githubWebhookSecret = values.GITHUB_WEBHOOK_SECRET; if (values.GITHUB_APP_SLUG) config.githubAppSlug = values.GITHUB_APP_SLUG; }],
-    [config.payoutSecretId, (values, raw) => { config.payoutSignerSecret = values.SOLANA_PAYOUT_PRIVATE_KEY || values.PAYOUT_SIGNER_PRIVATE_KEY || values.secretKey || values.privateKey || raw || ""; }],
-    [config.privatePaySecretId, (values) => { if (values.PRIVATEPAY_FACILITATOR_API_KEY) config.privatePayFacilitatorApiKey = values.PRIVATEPAY_FACILITATOR_API_KEY; if (values.PRIVATEPAY_MERCHANT_ID) config.privatePayMerchantId = values.PRIVATEPAY_MERCHANT_ID; if (values.PRIVATEPAY_STEALTH_POOL_TOKEN) config.privatePayStealthPoolToken = values.PRIVATEPAY_STEALTH_POOL_TOKEN; }],
-    [config.alibabaMarketplaceSecretId, (values) => { if (values.ALIBABA_MARKETPLACE_SPI_SECRET) config.alibabaMarketplaceSpiSecret = values.ALIBABA_MARKETPLACE_SPI_SECRET; }],
-    [config.questline.secretId, (values) => {
+    [config.mongoSecretId, env.AGENT_EXCHANGE_MONGODB_SECRET, (values) => { if (values.MONGODB_URI) config.mongoUri = values.MONGODB_URI; if (values.MONGODB_DATABASE) config.mongoDatabase = values.MONGODB_DATABASE; if (values.MONGODB_COLLECTION) config.mongoCollection = values.MONGODB_COLLECTION; }],
+    [config.ibmSecretId, env.AGENT_EXCHANGE_IBM_SECRET, (values) => { if (values.IBM_WATSONX_API_KEY) config.ibmApiKey = values.IBM_WATSONX_API_KEY; if (values.IBM_WATSONX_URL) config.ibmUrl = values.IBM_WATSONX_URL; if (values.IBM_WATSONX_PROJECT_ID) config.ibmProjectId = values.IBM_WATSONX_PROJECT_ID; if (values.IBM_WATSONX_MODEL_ID) config.ibmModel = values.IBM_WATSONX_MODEL_ID; }],
+    [config.githubSecretId, env.AGENT_EXCHANGE_GITHUB_SECRET, (values) => { if (values.GITHUB_TOKEN) config.githubToken = values.GITHUB_TOKEN; if (values.GITHUB_REPOSITORY) config.githubRepository = values.GITHUB_REPOSITORY; if (values.GITHUB_APP_ID) config.githubAppId = Number(values.GITHUB_APP_ID); if (values.GITHUB_APP_PRIVATE_KEY) config.githubAppPrivateKey = values.GITHUB_APP_PRIVATE_KEY; if (values.GITHUB_WEBHOOK_SECRET) config.githubWebhookSecret = values.GITHUB_WEBHOOK_SECRET; if (values.GITHUB_APP_SLUG) config.githubAppSlug = values.GITHUB_APP_SLUG; }],
+    [config.payoutSecretId, env.AGENT_EXCHANGE_PAYOUT_SECRET, (values, raw) => { config.payoutSignerSecret = values.SOLANA_PAYOUT_PRIVATE_KEY || values.PAYOUT_SIGNER_PRIVATE_KEY || values.secretKey || values.privateKey || raw || ""; }],
+    [config.privatePaySecretId, env.AGENT_EXCHANGE_PRIVATEPAY_SECRET, (values) => { if (values.PRIVATEPAY_FACILITATOR_API_KEY) config.privatePayFacilitatorApiKey = values.PRIVATEPAY_FACILITATOR_API_KEY; if (values.PRIVATEPAY_MERCHANT_ID) config.privatePayMerchantId = values.PRIVATEPAY_MERCHANT_ID; if (values.PRIVATEPAY_STEALTH_POOL_TOKEN) config.privatePayStealthPoolToken = values.PRIVATEPAY_STEALTH_POOL_TOKEN; }],
+    [config.alibabaMarketplaceSecretId, env.AGENT_EXCHANGE_ALIBABA_SECRET, (values) => { if (values.ALIBABA_MARKETPLACE_SPI_SECRET) config.alibabaMarketplaceSpiSecret = values.ALIBABA_MARKETPLACE_SPI_SECRET; }],
+    [config.questline.secretId, env.MAGICBLOCK_QUESTLINE_SECRET, (values) => {
       if (values.MAGICBLOCK_QUESTLINE_API_KEY || values.QUESTLINE_API_KEY) config.questline.bearerToken = values.MAGICBLOCK_QUESTLINE_API_KEY || values.QUESTLINE_API_KEY;
       if (values.MAGICBLOCK_QUESTLINE_BASE_URL) config.questline.baseUrl = values.MAGICBLOCK_QUESTLINE_BASE_URL;
       if (values.MAGICBLOCK_QUESTLINE_QUEST_ID) config.questline.questId = Number(values.MAGICBLOCK_QUESTLINE_QUEST_ID);
@@ -318,7 +356,8 @@ export async function hydrateConfig(config, env = process.env) {
       if (values.MAGICBLOCK_QUESTLINE_PUSH_ENABLED != null) config.questline.pushEnabled = bool(values.MAGICBLOCK_QUESTLINE_PUSH_ENABLED);
     }],
   ];
-  for (const [secretId, apply] of optionalSecrets) {
+  for (const [secretId, inlineSecret, apply] of optionalSecrets) {
+    if (inlineSecret) apply(parseOptional(inlineSecret), inlineSecret);
     if (!secretId) continue;
     try {
       const optional = await client.send(new GetSecretValueCommand({ SecretId: secretId }));

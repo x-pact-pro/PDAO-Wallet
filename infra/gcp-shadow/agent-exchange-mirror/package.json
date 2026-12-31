@@ -1,0 +1,14 @@
+{
+  "name": "pdao-agent-exchange-ddb-mirror",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test codec.test.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1138.0",
+    "@aws-sdk/util-dynamodb": "^3.996.9",
+    "@google-cloud/firestore": "9.4.1"
+  }
+}

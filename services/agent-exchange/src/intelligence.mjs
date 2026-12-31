@@ -4,6 +4,7 @@ import { mintEvidence, readRpc, simulateSolanaTransaction } from "./solana.mjs";
 import { runIntelInference } from "./intel.mjs";
 import { ibmProviderStatus, runWatsonxInference } from "./ibm.mjs";
 import { bedrockProviderStatus, runBedrockInference } from "./bedrock.mjs";
+import { geminiProviderStatus, runGeminiInference } from "./gemini.mjs";
 import { marketData } from "./market.mjs";
 import { normalizeNetworkId } from "./network-capabilities.mjs";
 
@@ -229,6 +230,13 @@ export async function researchReport(config, input = {}) {
       inference = await runWatsonxInference(config, { facts: subject.facts, signals: anomaly.signals, network: subject.network });
     } catch (error) {
       inference = { ...inference, fallback: { provider: "ibm-watsonx", status: "unavailable", reason: error.message } };
+    }
+  }
+  if (inference.status !== "completed" && geminiProviderStatus(config).status === "configured") {
+    try {
+      inference = await runGeminiInference(config, { facts: subject.facts, signals: anomaly.signals, network: subject.network });
+    } catch {
+      inference = { ...inference, fallback: { provider: "google-gemini", status: "unavailable", reason: "GEMINI_UNAVAILABLE" } };
     }
   }
   if (inference.status !== "completed" && bedrockProviderStatus(config).status === "configured") {

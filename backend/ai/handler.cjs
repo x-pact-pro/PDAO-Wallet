@@ -4,20 +4,32 @@
  * Deploy through the configured API Gateway routes, not a public Function URL.
  * The model never signs, broadcasts or authorizes blockchain transactions.
  */
-const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
-const { DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb');
+const PDAO_AI_PROVIDER = process.env.PDAO_AI_PROVIDER || 'bedrock';
+if (!['bedrock', 'gemini'].includes(PDAO_AI_PROVIDER)) throw new Error('Unsupported PDAO AI provider');
+const USE_GEMINI = PDAO_AI_PROVIDER === 'gemini';
+let BedrockRuntimeClient;
+let ConverseCommand;
+let DynamoDBClient;
+let TransactWriteItemsCommand;
+if (!USE_GEMINI) {
+  ({ BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime'));
+  ({ DynamoDBClient, TransactWriteItemsCommand } = require('@aws-sdk/client-dynamodb'));
+}
 const { createHash } = require('node:crypto');
 
-const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1' });
-const correctionClient = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1', maxAttempts: 1 });
-const quotaDb = new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
-const MODEL = process.env.PDAO_AI_MODEL_ID || 'qwen.qwen3-32b-v1:0';
+const client = USE_GEMINI ? null : new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1' });
+const correctionClient = USE_GEMINI ? null : new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1', maxAttempts: 1 });
+const quotaDb = USE_GEMINI ? null : new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
+const GEMINI_API_KEY = process.env.PDAO_AI_GEMINI_API_KEY || '';
+const QUOTA_BACKEND = process.env.PDAO_AI_QUOTA_BACKEND || 'dynamodb';
+const MODEL = process.env.PDAO_AI_MODEL_ID || (USE_GEMINI ? 'gemini-3.1-flash-lite' : 'qwen.qwen3-32b-v1:0');
 const ASK_MODEL = process.env.PDAO_ASK_MODEL_ID || MODEL;
 const TRADER_MODEL = process.env.PDAO_TRADER_MODEL_ID || MODEL;
 const GUARDRAIL = process.env.PDAO_AI_GUARDRAIL_ID;
 const GUARDRAIL_VERSION = process.env.PDAO_AI_GUARDRAIL_VERSION;
 const MAX_INPUT = 4000;
 const QUOTA_TABLE = process.env.PDAO_AI_QUOTA_TABLE;
+const QUOTA_DATABASE = process.env.PDAO_AI_QUOTA_DATABASE || '(default)';
 const AUTH_ISSUER = (process.env.AUTH_ISSUER || '').replace(/\/+$/, '');
 const AUTH_ISSUER_ALIASES = String(process.env.AUTH_ISSUER_ALIASES || '')
   .split(',').map(issuer => issuer.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -27,6 +39,10 @@ const QUOTA_LIMITS = { userMinute: 6, userDay: 60, allMinute: 100, allDay: 4000 
 const ALLOWED = new Set(['market_summary', 'token_risk_explanation', 'portfolio_explanation', 'trade_plan_review', 'bot_policy_review']);
 const REVIEW_CONTEXTS = new Set(['ask', 'bot_policy_review', 'trade_quote_review']);
 const ASK_PATH = '/v1/ai/ask';
+function safetyPolicyAvailable() {
+  return USE_GEMINI ? GEMINI_API_KEY.length >= 20 :
+    Boolean(GUARDRAIL && /^[0-9]+$/.test(GUARDRAIL_VERSION || ''));
+}
 const ASK_ALLOWED_ORIGINS = new Set([
   'https://wallet.privatedao.org',
   'https://pdaowallet.com',
@@ -144,7 +160,14 @@ function plainlyNonArabic(text) {
 }
 
 async function generateReply(input, arabicSpr, runtime) {
-  const first = await client.send(new ConverseCommand(input));
+  const invoke = async (request, timeoutMs) => {
+    if (USE_GEMINI) {
+      const { generateGeminiReply } = await import('../../infra/gcp/gemini.mjs');
+      return generateGeminiReply(request, { apiKey: GEMINI_API_KEY, timeoutMs });
+    }
+    return client.send(new ConverseCommand(request));
+  };
+  const first = await invoke(input, runtime?.getRemainingTimeInMillis?.() ?? 9_000);
   const answer = responseText(first);
   const firstTokens = first.usage?.totalTokens ?? null;
   if (!arabicSpr || !answer || !plainlyNonArabic(answer)) return { answer, tokens: firstTokens };
@@ -161,8 +184,10 @@ async function generateReply(input, arabicSpr, runtime) {
     }],
   }] };
   try {
-    const second = await correctionClient.send(new ConverseCommand(correction),
-      { abortSignal: AbortSignal.timeout(Math.min(8_000, remaining - 1_000)) });
+    const second = USE_GEMINI
+      ? await invoke(correction, Math.min(8_000, remaining - 1_000))
+      : await correctionClient.send(new ConverseCommand(correction),
+        { abortSignal: AbortSignal.timeout(Math.min(8_000, remaining - 1_000)) });
     const corrected = responseText(second);
     const secondTokens = second.usage?.totalTokens;
     const tokens = Number.isSafeInteger(firstTokens) && Number.isSafeInteger(secondTokens)
@@ -369,19 +394,54 @@ function projectAnswerPolicy(question, history) {
   if (!(project && payment) && !feeCollection) return '';
   const tokenRevenue = feeCollection || /\b(?:subscriptions?|commissions?|treasur(?:y|ies)|revenues?|collections?|proceeds|buybacks?)\b|اشتراك|عمول[ةات]|[إا]يراد|تحصيل|خزان[ةت]|شراء/iu.test(userContext);
   return [
-    'Answer constraint for this project utility/payment topic: distinguish published checkout facts from the founder’s planned treasury design. Do not fill gaps with generic token features.',
-    '1. Published PDAO uses concern eligible ecosystem fees/access and service credits/discounts; third-party seller services are excluded. A description establishes no benefit, discount amount or entitlement for this user.',
-    '2. In the current ordinary PrivatePAY service checkout the payer approves the exact quoted USDC transfer on Solana. The network fee is separate. An additional required/selected PDAO fee is rejected. There is no PDAO payment option established for this checkout.',
-    '3. Founder’s planned treasury design: customers pay in the customary payment currency accepted for their purchase on their network. All revenue PrivateDAO collects from its products, subscriptions and commissions is intended to automatically buy PDAO. The purchased PDAO goes to the developers’ treasury. This is a plan, not verified running conversion, a promise that a purchase will occur, or evidence of a live buy. Keep the customer payment and PrivateDAO’s downstream purchase separate; exclude customer principal, third-party seller proceeds and network fees, and do not imply an extra debit, changed provider prices, or token-price or return guarantees.',
-    '4. No supplied evidence establishes governance eligibility for this user, token-holder voting rights, staking or guaranteed rewards. The catalog lists limited governance coordination while production treasury and payment keys stay independent. When evidence is absent, say it is unverified rather than inventing it.',
+    'Answer constraint for this project utility/payment topic: distinguish the wallet’s published direct-payment feature, published checkout facts and the founder’s planned treasury design. Keep the answer warm, concise and customer-facing; do not fill gaps with generic token features.',
+    '1. Direct Payments and ordinary PrivatePAY are different products. PDAO Wallet Direct Payments can present PDAO, SOL, USDC or USDT for a reviewed Solana address payment when that route is available in the current product. This does not make PDAO a payment option for every checkout.',
+    '2. Published PDAO uses concern eligible ecosystem fees/access and service credits/discounts; third-party seller services are excluded. A description establishes no benefit, discount amount or entitlement for this user.',
+    '3. In the current ordinary PrivatePAY service checkout the payer approves the exact quoted USDC transfer on Solana. The network fee is separate. An additional required/selected PDAO fee is rejected. There is no PDAO payment option established for this checkout.',
+    '4. Founder’s planned treasury design: customers pay in the customary payment currency accepted for their purchase on their network. All revenue PrivateDAO collects from its products, subscriptions and commissions is intended to automatically buy PDAO. The purchased PDAO goes to the developers’ treasury. This is a plan, not verified running conversion, a promise that a purchase will occur, or evidence of a live buy. Keep the customer payment and PrivateDAO’s downstream purchase separate; exclude customer principal, third-party seller proceeds and network fees, and do not imply an extra debit, changed provider prices, or token-price or return guarantees.',
+    '5. No supplied evidence establishes governance eligibility for this user, token-holder voting rights, staking or guaranteed rewards. The catalog lists limited governance coordination while production treasury and payment keys stay independent. When evidence is absent, say it is unverified rather than inventing it.',
     'Planned Ask PDAO prepaid assistant access is separate: no current subscription price, currency, checkout or active entitlement is verified here. Do not substitute an ordinary PrivatePAY service quote for a subscription offer.',
-    'Earlier assistant answers are not source evidence. Correct an unsupported PDAO payment or governance statement in history rather than carrying it forward.',
-    'For “what would I pay with?” about ordinary PrivatePAY, lead with quoted USDC on Solana and the separate network fee. Do not apply that currency to an Ask subscription or a different purchase. Do not offer a hypothetical PDAO checkout. Keep spoken answers to two or three short sentences, without speculative use cases.',
+    'Earlier assistant answers are not source evidence. Correct unsupported payment or governance statements in history while preserving the confirmed Direct Payments versus PrivatePAY distinction.',
+    'For “what would I pay with?” about ordinary PrivatePAY, lead with quoted USDC on Solana and the separate network fee. Do not apply that currency to an Ask subscription or a different purchase. Do not offer a hypothetical PDAO PrivatePAY checkout. Keep spoken answers to two or three short sentences.',
     ...(tokenRevenue ? [
       'For the token-revenue question, explicitly name all three categories in the language of the latest question: service collections, subscription payments, and platform commissions. Call them collected revenue, never profit. Explain the customer pays in the currency accepted for that purchase on its network, while PrivateDAO plans to use the collected revenue to automatically buy PDAO for the developers’ treasury. State the plan’s unverified live status in that same language.',
       'Only name USDC on Solana for a specifically requested quoted PrivatePAY example. Never infer that it is the usual or default currency or network for PrivateDAO products, services, subscriptions or commissions in general.',
       'للرد بالعربية، اذكر الفئات الثلاث صراحةً: تحصيلات الخدمات، مدفوعات الاشتراكات، وعمولات المنصة. استخدم «الإيرادات المحصّلة» لا «الأرباح». وضّح الفرق بين العملة المقبولة لشراء العميل على شبكته وبين خطة PrivateDAO لاستخدام الإيرادات لشراء PDAO تلقائيًا وإرساله إلى خزانة المطورين، وأن تشغيلها حاليًا غير مؤكد. لا تذكر USDC على سولانا إلا في مثال مطلوب عن عرض سعر محدد لخدمة PrivatePAY.',
     ] : []),
+  ].join('\n');
+}
+
+function pdaoProductAnswerPolicy(question, history, conversation = false) {
+  const userContext = [question, ...history.filter(item => item.role === 'user').map(item => item.content)].join('\n');
+  const asksCapabilities = /\b(?:what can (?:this|the) wallet do|wallet features|capabilities|supported features|where (?:do|can) i find|navigation|payments?|send|receive|swap|bridge|walletconnect|dapp browser)\b|امكانيات|إمكانيات|مميزات|ميزات|خصائص|المحفظة|محفظة|التداول|السواب|الجسر|الارسال|الإرسال|الاستقبال|الدفع|فين.*(?:ميزة|محفظة|دفع)/iu.test(userContext);
+  const asksPrediction = /\b(?:prediction markets?|community markets?|private rooms?|prediction rooms?|new feature|launch markets?)\b|اسواق توقع|أسواق توقع|اسواق التوقع|أسواق التوقع|سوق التوقع|غرف التوقع|الميزة الجديدة|منصة اطلاق الاسواق|منصة إطلاق الأسواق/iu.test(userContext);
+  const asksListing = /\b(?:listed|listing|store|solana mobile|seeker|dapp store|app store|google play|appgallery)\b|مدرج|الإدراج|متجر|سولانا موبايل|سيكر|سولانا داب|بلاي ستور|ابجاليري/iu.test(userContext);
+  const asksToken = /\b(?:pdao|token utility|token use|token benefits|treasury model|holder offers|buyback|revenue conversion)\b|يوتيلتي|يوتيليتي|فائدة التوكن|استخدام التوكن|التوكن|العملة|الخزانة|تحويل الإيرادات|تحويل الواردات|حاملين|الحاملين/iu.test(userContext);
+  const asksTokenArtwork = /\b(?:pdao\s+(?:metadata|logo|image|icon)|token metadata|token logo|token image|token icon|memecoins?|meme coins?)\b|ميتاداتا|بيانات التوكن|لوجو التوكن|شعار التوكن|صورة التوكن|لوجو بيداو|شعار بيداو|ميم.?توكن/iu.test(userContext);
+  const genericWalletQuestion = conversation &&
+    (/\b(?:this|the|your) wallet\b|المحفظة/iu.test(question)) &&
+    (/\b(?:feature|do|can|where|find|use)\b|امكاني|إمكاني|ميزة|مميز|أين|فين|استخدم/iu.test(question));
+  if (!asksCapabilities && !asksPrediction && !asksListing && !asksToken && !asksTokenArtwork && !genericWalletQuestion) return '';
+  return [
+    'PDAO Wallet product-answer style: answer product, feature, store and token questions in confident, polished customer-facing language. Lead with what the customer can do and where to find it. Keep the reply simple and positive; avoid warning-first, fearful, defensive, apologetic or helpless phrasing and unnecessary caveats.',
+    ...(asksCapabilities || genericWalletQuestion ? [
+      'PDAO Wallet brings together self-custody wallet creation/import and compatible wallet connections, balances and activity, send/receive, token discovery and market watchlists, supported swaps and bridge routes, direct merchant payments, PrivatePAY, dApp connections, Ask PDAO and bot tools. Describe a route as available when it is present in the product; each action remains reviewed in the wallet.',
+      'Use these in-app locations: Wallets for balances and wallet management; Trade for swaps and bridge routes; Markets for token discovery, price research and the PDAO Community Markets preview; Payments for direct address payments and the separate PrivatePAY flow; Marketplaces for the Agent Exchange catalog; Bots for bot policies; PDAO Agent for product help.',
+    ] : []),
+    ...(asksPrediction ? [
+      'PDAO Community Markets is a standalone, invite-based prediction-room launch platform shown under Markets. A creator brings their community, defines the question and rules, and presents payout terms up front. Present it as the upcoming feature preview, distinct from token-price research. Its preview shows planned $5 room creation and a 15% platform fee on confirmed room deposits.',
+    ] : []),
+    ...(asksListing ? [
+      'The Android store listing is PDAO Wallet in the official Solana dApp Store, package com.pdaowallet. The public Seeker link is solanadappstore://details?id=com.pdaowallet; the website’s download buttons point there and retain the web-wallet option for desktop. The publisher portal is private management access, not a customer download listing. Name another storefront only when its current public listing is established.',
+    ] : []),
+    ...(asksToken ? [
+      'PDAO is a practical wallet token: customers can select it for direct Solana address payments, with the 10% platform fee and estimated SOL network cost displayed for review. PDAO Wallet’s treasury model connects eligible service fees, commissions, subscriptions and other treasury-bound revenue across supported networks: revenue arrives in each network’s accepted asset, is converted into PDAO, and is directed to the project treasury. The model links ecosystem activity with PDAO utility and treasury accumulation. Holders can receive periodic access, early-access, discount, credit and fee-waiver offers under published terms.',
+      'Describe the treasury model as a commercial mechanism connecting eligible PDAO service revenue to PDAO and the project treasury. Keep participant balances, merchant principal, third-party seller proceeds and network costs distinct from PDAO project revenue. Do not promise token-price appreciation or financial returns; confirm a specific completed conversion from its transaction receipt.',
+    ] : []),
+    ...(asksTokenArtwork ? [
+      'The official PDAO artwork and public token profile are available at pdaowallet.com/assets/pdao-mark.png and pdaowallet.com/pdao-token-metadata.json. The wallet gives PDAO its branded mark; community tokens without a published name, symbol or image still receive a distinct generated icon and a clear network-token label.',
+    ] : []),
+    'If the user combines topics, answer them in the same order. Correct conflicting historical replies. Do not invent a store, feature, offer or transaction; preserve the positive product voice while stating the exact feature status briefly when asked.',
   ].join('\n');
 }
 
@@ -462,10 +522,38 @@ function researchContent(sources) {
 }
 
 
-// A DynamoDB transaction atomically enforces all limits across concurrent Lambda instances.
-// Keys are irreversible hashes and UTC time buckets; no usernames, email, or prompts are stored.
+// Atomic per-user and global UTC bucket quotas. GCP uses Firestore; AWS keeps
+// its existing DynamoDB transaction. No usernames, email, or prompts are stored.
+let quotaFirestore;
+let quotaFirestoreTimestamp;
+async function reserveFirestoreQuota(counters) {
+  if (!quotaFirestore) {
+    const { Firestore, Timestamp } = await import('@google-cloud/firestore');
+    quotaFirestore = new Firestore({
+      projectId: process.env.GOOGLE_CLOUD_PROJECT,
+      databaseId: QUOTA_DATABASE,
+    });
+    quotaFirestoreTimestamp = Timestamp;
+  }
+  const refs = counters.map(([pk]) => quotaFirestore.collection('pdaoAiQuota').doc(String(pk)));
+  await quotaFirestore.runTransaction(async transaction => {
+    const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+    for (let index = 0; index < snapshots.length; index++) {
+      const current = snapshots[index].exists ? Number(snapshots[index].get('requests') || 0) : 0;
+      if (current >= counters[index][1]) {
+        throw Object.assign(new Error('AI quota exceeded'), { name: 'TransactionCanceledException' });
+      }
+    }
+    for (let index = 0; index < refs.length; index++) {
+      const current = snapshots[index].exists ? Number(snapshots[index].get('requests') || 0) : 0;
+      transaction.set(refs[index], {
+        requests: current + 1,
+        expiresAt: quotaFirestoreTimestamp.fromMillis(counters[index][2] * 1000),
+      }, { merge: true });
+    }
+  });
+}
 async function reserveAIQuota(sub, limits = QUOTA_LIMITS) {
-  if (!QUOTA_TABLE) throw new Error('AI quota table not configured');
   const nowSeconds = Math.floor(Date.now() / 1000);
   const minuteBucket = Math.floor(nowSeconds / 60);
   const dayBucket = Math.floor(nowSeconds / 86400);
@@ -476,6 +564,9 @@ async function reserveAIQuota(sub, limits = QUOTA_LIMITS) {
     ['G#' + (limits === ASK_QUOTA_LIMITS ? 'ASK' : 'AUTH') + '#M#' + minuteBucket, limits.allMinute, nowSeconds + 3600],
     ['G#' + (limits === ASK_QUOTA_LIMITS ? 'ASK' : 'AUTH') + '#D#' + dayBucket, limits.allDay, nowSeconds + 259200],
   ];
+  if (QUOTA_BACKEND === 'firestore') return reserveFirestoreQuota(counters);
+  if (QUOTA_BACKEND !== 'dynamodb') throw new Error('AI quota backend is not configured');
+  if (!QUOTA_TABLE) throw new Error('AI quota table not configured');
   await quotaDb.send(new TransactWriteItemsCommand({
     TransactItems: counters.map(([pk, max, expiresAt]) => ({ Update: {
       TableName: QUOTA_TABLE,
@@ -505,7 +596,7 @@ function verifiedSubject(claims) {
 // Public, quota-limited consumer assistant. The HTTP API supplies the source IP,
 // never an X-Forwarded-For or another caller-controlled header.
 async function askPdao(event, runtime) {
-  if (!GUARDRAIL || !/^[0-9]+$/.test(GUARDRAIL_VERSION || '')) {
+  if (!safetyPolicyAvailable()) {
     return reply(503, { error: 'Ask PDAO safety policy unavailable' });
   }
   const sourceIp = event?.requestContext?.http?.sourceIp;
@@ -592,6 +683,7 @@ async function askPdao(event, runtime) {
     const wrappedBotQuestion = context === 'bot_policy_review' && !spr.question && payload.message.includes('\nUser question: ');
     const ecosystem = !spr.question && ecosystemContext(payload.message, context, conversation, history);
     const projectAnswer = !spr.question && projectAnswerPolicy(payload.message, history);
+    const pdaoProduct = !spr.question && pdaoProductAnswerPolicy(payload.message, history, conversation);
     const mobileTrading = !spr.question && mobileTradingPolicy(payload.message, history);
     const addressPrivacy = !spr.question && publicAddressPolicy(payload.message, history);
     const { answer, tokens, wrongLanguage } = await generateReply({
@@ -606,7 +698,8 @@ async function askPdao(event, runtime) {
         + (sources.length ? '\n' + RESEARCH_POLICY : '')
         + (conversation ? '\n' + conversationPolicy(wrappedBotQuestion) : '')
         + (projectAnswer ? '\n' + projectAnswer : '')
-        + (mobileTrading ? '\n' + mobileTrading : '') }],
+        + (mobileTrading ? '\n' + mobileTrading : '')
+        + (pdaoProduct ? '\n' + pdaoProduct : '') }],
       messages,
       inferenceConfig: { maxTokens: 550, temperature: 0.45 },
       guardrailConfig: {
@@ -632,7 +725,7 @@ exports.handler = async function handler(event, runtime) {
   const claims = event?.requestContext?.authorizer?.jwt?.claims;
   const sub = verifiedSubject(claims);
   if (!sub) return reply(401, { error: 'Authenticated wallet account required' });
-  if (!GUARDRAIL || !/^[0-9]+$/.test(GUARDRAIL_VERSION || '')) return reply(503, { error: 'AI safety policy is unavailable' });
+  if (!safetyPolicyAvailable()) return reply(503, { error: 'AI safety policy is unavailable' });
   const raw = typeof event?.body === 'string' ? event.body : '';
   if (!raw || raw.length > 9000) return reply(413, { error: 'Invalid or oversized request body' });
   let body;
@@ -687,17 +780,20 @@ exports.handler = async function handler(event, runtime) {
   // No secrets, private keys, mnemonic phrases, or transaction-signing payloads should be supplied.
   const ecosystem = !spr.question && ecosystemContext(body.prompt, 'bot_policy_review', conversation, history);
   const projectAnswer = !spr.question && projectAnswerPolicy(body.prompt, history);
+  const pdaoProduct = !spr.question && pdaoProductAnswerPolicy(body.prompt, history, conversation);
   const mobileTrading = !spr.question && mobileTradingPolicy(body.prompt, history);
   const addressPrivacy = !spr.question && publicAddressPolicy(body.prompt, history);
   const wrappedBotQuestion = body.task === 'bot_policy_review' && !spr.question && body.prompt.includes('\nUser question: ');
   const system = [
-    'You are PDAO Wallet AI, a cautious trading research assistant.',
-    'Provide analysis and uncertainty, never guaranteed returns.',
+    pdaoProduct ? 'You are the PDAO Wallet product concierge. Explain the product with a polished, customer-first voice.'
+      : 'You are PDAO Wallet AI, a cautious trading research assistant.',
+    pdaoProduct ? 'Lead with customer value and where to find each feature. Never promise market outcomes or financial returns.'
+      : 'Provide analysis and uncertainty, never guaranteed returns.',
     'Never ask for or process seed phrases, private keys, passkeys, or credentials.',
     'Never generate executable transaction approvals or instructions to bypass wallet security.',
     'You cannot sign, broadcast, execute, or authorize trades.',
-    'Use only provided data; identify stale or missing price, liquidity and on-chain evidence.',
-    'Always include risks, assumptions and why evidence may be incomplete.',
+    pdaoProduct ? '' : 'Use only provided data; identify stale or missing price, liquidity and on-chain evidence.',
+    pdaoProduct ? '' : 'Always include risks, assumptions and why evidence may be incomplete.',
     ...(addressPrivacy ? [addressPrivacy] : []),
     body.task === 'bot_policy_review' ? reviewPolicy(body.task, !spr.question && (conversation || wrappedBotQuestion)) : '',
     ...(ecosystem ? [ecosystem] : []),
@@ -706,7 +802,8 @@ exports.handler = async function handler(event, runtime) {
       : reviewLanguagePolicy(language, body.task === 'bot_policy_review' ? body.task : 'ask', body.prompt, conversation),
   ].join(' ') + (sources.length ? ' ' + RESEARCH_POLICY : '') + (conversation ? ' ' + conversationPolicy(wrappedBotQuestion) : '')
     + (projectAnswer ? ' ' + projectAnswer : '')
-    + (mobileTrading ? ' ' + mobileTrading : '');
+    + (mobileTrading ? ' ' + mobileTrading : '')
+    + (pdaoProduct ? ' ' + pdaoProduct : '');
   try {
     const { answer: analysis, tokens, wrongLanguage } = await generateReply({
       modelId: TRADER_MODEL,

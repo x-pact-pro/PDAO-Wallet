@@ -1,0 +1,18 @@
+steps:
+  - name: node:24-slim
+    entrypoint: npm
+    args: ["ci", "--prefix", "infra/gcp-shadow/source-snapshots/ai-api/infra/gcp/ai", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--test", "infra/gcp-shadow/source-snapshots/ai-api/infra/gcp/ai/gemini.test.mjs", "infra/gcp-shadow/ai/trusted-client-ip.test.mjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "backend/ai/handler.cjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "infra/gcp-shadow/ai/ai-server.mjs"]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp-shadow/ai/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY
