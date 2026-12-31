@@ -1,7 +1,8 @@
 import { verifyAsync } from '@noble/ed25519'
 import { SolanaSignMessage, type SolanaSignMessageFeature } from '@solana/wallet-standard-features'
 import bs58 from 'bs58'
-import type { ConnectedExternalWallet } from './externalWallets'
+import { signWithExternalSolanaWallet, type ConnectedExternalWallet } from './externalWallets'
+import type { PreparedSolanaTransaction, WalletRecord } from './walletVault'
 import { canonical, decodeBase64, encodeBase64, PRIVATEPAY_ORIGIN, PRIVATEPAY_USDC } from './privatepay'
 
 export type RstDistributionRule = Readonly<{
@@ -13,7 +14,7 @@ export type RstDistributionRule = Readonly<{
     Readonly<{ id: 'recipient_2'; address: string; allocation: Readonly<{ operator: 'complement' }> }>,
   ]
   constraints: Readonly<{ conservation: true; reject_overflow: true; reject_invalid_recipients: true; minimum_total_allocation: 10000 }>
-  settlement: Readonly<{ provider: 'PDAO_PrivatePay'; mode: 'private'; atomic: true }>
+  settlement: Readonly<{ provider: 'PDAO_PrivatePay'; mode: 'public_atomic'; atomic: true }>
   authorisation: Readonly<{ required: true; signer: 'PDAO_WALLET' }>
 }>
 
@@ -26,14 +27,26 @@ export type RstPreview = Readonly<{
     version: '1.0'; protocol: 'RST'; operation: 'distribution'; network: 'solana-mainnet-beta'
     asset: Readonly<{ standard: 'SPL'; mint: string }>; payer: string; input_amount_base_units: string
     recipients: readonly Readonly<{ id: string; address: string; allocation_units: string; amount_base_units: string }>[]
-    settlement: Readonly<{ provider: 'PDAO_PrivatePay'; mode: 'private'; atomic: boolean }>
+    settlement: Readonly<{ provider: 'PDAO_PrivatePay'; mode: 'public_atomic'; atomic: boolean }>
   }>
   challenge: RstChallenge; signing_message_base64: string
-  settlement_capability: Readonly<{ state: 'awaiting_provider_batch_contract' | 'authorization_ready' }>
+  settlement_capability: Readonly<{ state: 'execution_ready' | 'awaiting_private_batch_provider' }>
 }>
 export type RstAuthorization = Readonly<{
-  authorization_id: string; receipt_id: string; rule_hash: string; plan_hash: string; authorization_hash: string
-  status: 'authorised'; execution_reference: null; settlement_status: string; authorised_at: string
+  authorization_id: string; receipt_id: string; rule_hash: string; plan_hash: string; message_hash: string; authorization_hash: string
+  status: 'authorised'; execution_reference: null; settlement_status: string; authorised_at: string; expires_at: string
+  payer: string; signature: string
+}>
+export type RstBatchRequest = Readonly<{
+  authorization_id: string; version: '1'; request_id: string; idempotency_key: string; chain: 'solana'
+  asset: Readonly<{ symbol: 'USDC'; mint: string; decimals: 6 }>; rule_hash: string; execution_plan_hash: string
+  input_amount: string; recipients: readonly Readonly<{ recipient: string; amount: string }>[]; deadline: number
+  authorisation: Readonly<{ signer: string; signature: string; message_hash: string }>
+}>
+export type RstBatch = Readonly<{
+  status: 'signature_required' | 'pending' | 'settled' | 'failed' | 'reconciliation_required'; request_id: string; idempotency_key: string
+  transaction_id?: string; receipt_id: string; message?: string; prepared?: PreparedSolanaTransaction
+  receipt?: Readonly<{ status: 'settled'; transaction_id: string; settled_amount: string; recipients: readonly Readonly<{ recipient: string; amount: string; status: 'settled' }>[] }>
 }>
 
 const route = `${PRIVATEPAY_ORIGIN}/api/rst/distributions`
@@ -83,7 +96,7 @@ export function createRstDistributionRule(payer: string, amount: string, recipie
     input: Object.freeze({ amount: usdcBaseUnits(amount) }),
     recipients: Object.freeze(recipients),
     constraints: Object.freeze({ conservation: true, reject_overflow: true, reject_invalid_recipients: true, minimum_total_allocation: 10000 }),
-    settlement: Object.freeze({ provider: 'PDAO_PrivatePay', mode: 'private', atomic: true }),
+    settlement: Object.freeze({ provider: 'PDAO_PrivatePay', mode: 'public_atomic', atomic: true }),
     authorisation: Object.freeze({ required: true, signer: 'PDAO_WALLET' }),
   })
 }
@@ -140,5 +153,35 @@ export async function signExternalRstPreview(connected: Extract<ConnectedExterna
       result.signatureType && result.signatureType !== 'ed25519') throw new Error('The wallet returned a different RST message or signature format.')
   if (!await verifyAsync(result.signature, message, bs58.decode(payer), { zip215: false })) throw new Error('The wallet signature does not match the reviewed payer.')
   return result.signature.slice()
+}
+
+export function createRstBatchRequest(preview: RstPreview, authorization: RstAuthorization, ids: { requestId: string; idempotencyKey: string }): RstBatchRequest {
+  const deadline = Math.floor(Date.parse(authorization.expires_at) / 1000) - 1
+  if (!Number.isSafeInteger(deadline) || deadline <= Math.floor(Date.now() / 1000)) throw new Error('The RST authorisation expired. Review and authorise the rule again.')
+  return Object.freeze({
+    authorization_id: authorization.authorization_id, version: '1', request_id: ids.requestId, idempotency_key: ids.idempotencyKey, chain: 'solana',
+    asset: Object.freeze({ symbol: 'USDC', mint: preview.plan.asset.mint, decimals: 6 as const }),
+    rule_hash: authorization.rule_hash, execution_plan_hash: authorization.plan_hash,
+    input_amount: preview.plan.input_amount_base_units,
+    recipients: Object.freeze(preview.plan.recipients.map(recipient => Object.freeze({ recipient: recipient.address, amount: recipient.amount_base_units }))),
+    deadline,
+    authorisation: Object.freeze({ signer: preview.plan.payer, signature: authorization.signature, message_hash: authorization.message_hash }),
+  })
+}
+
+export async function executeRstBatch(requestValue: RstBatchRequest, signedTransaction: string | undefined, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<RstBatch> {
+  const value = await request('execute-batch', { ...requestValue, ...(signedTransaction ? { signed_transaction_base64: signedTransaction } : {}) }, signal, fetchImpl)
+  if (!['signature_required', 'pending', 'settled', 'failed', 'reconciliation_required'].includes(String(value.status)) || value.request_id !== requestValue.request_id || value.idempotency_key !== requestValue.idempotency_key) {
+    throw new Error('Agent Exchange returned a batch for different RST terms.')
+  }
+  return value as unknown as RstBatch
+}
+
+export async function signRstBatch(local: WalletRecord | undefined, external: Extract<ConnectedExternalWallet, { chain: 'solana' }> | undefined,
+  passphrase: string | undefined, batch: RstBatch): Promise<string> {
+  if (!batch.prepared) throw new Error('The provider did not return a signable atomic batch.')
+  if (local) return (await import('./walletVault')).signPreparedSolanaTransaction(local, passphrase, batch.prepared, local.solanaAddress || '')
+  if (external) return signWithExternalSolanaWallet(external, batch.prepared)
+  throw new Error('Connect the authorised Solana payer to sign the atomic batch.')
 }
 

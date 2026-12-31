@@ -24,13 +24,13 @@ function exactObject(value, keys, label) {
   return value;
 }
 
-function canonicalJson(value) {
+export function canonicalRstJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  if (Array.isArray(value)) return `[${value.map(canonicalRstJson).join(",")}]`;
+  return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalRstJson(value[key])}`).join(",")}}`;
 }
 
-function sha256(value) {
+export function rstSha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -105,8 +105,8 @@ export function validateRstDistributionRule(value) {
     fail("RST_UNSUPPORTED_CONSTRAINTS", "RST v1 requires conservation, overflow and recipient validation with 10,000 allocation units.");
   }
   const settlement = exactObject(rule.settlement, ["provider", "mode", "atomic"], "settlement");
-  if (settlement.provider !== "PDAO_PrivatePay" || settlement.mode !== "private" || typeof settlement.atomic !== "boolean") {
-    fail("RST_UNSUPPORTED_SETTLEMENT", "RST v1 requires the PDAO_PrivatePay private settlement contract.");
+  if (settlement.provider !== "PDAO_PrivatePay" || !["private", "public_atomic"].includes(settlement.mode) || settlement.atomic !== true) {
+    fail("RST_UNSUPPORTED_SETTLEMENT", "RST v1 requires an atomic PDAO_PrivatePay settlement mode.");
   }
   const authorisation = exactObject(rule.authorisation, ["required", "signer"], "authorisation");
   if (authorisation.required !== true || authorisation.signer !== "PDAO_WALLET") {
@@ -121,7 +121,7 @@ export function validateRstDistributionRule(value) {
   if (planRecipients.reduce((total, recipient) => total + BigInt(recipient.amount_base_units), 0n) !== amount) {
     fail("RST_CONSERVATION_FAILED", "The calculated distribution does not conserve the input amount.", 422);
   }
-  return Object.freeze({ rule, payer, mint, amount: amount.toString(), recipients: Object.freeze(planRecipients), atomic: settlement.atomic });
+  return Object.freeze({ rule, payer, mint, amount: amount.toString(), recipients: Object.freeze(planRecipients), atomic: settlement.atomic, settlementMode: settlement.mode });
 }
 
 export function rstAuthorizationMessage(challenge) {
@@ -141,25 +141,26 @@ export function createRstDistributionPreview(ruleValue, { origin, now = Date.now
   if (typeof origin !== "string" || !/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)) fail("RST_INVALID_ORIGIN", "A trusted HTTPS origin is required.");
   if (!/^[a-f0-9]{32}$/.test(nonce)) fail("RST_INVALID_NONCE", "The RST challenge nonce is invalid.");
   const checked = validateRstDistributionRule(ruleValue);
-  const canonicalRule = canonicalJson(checked.rule);
+  const canonicalRule = canonicalRstJson(checked.rule);
   const plan = Object.freeze({
     version: "1.0", protocol: "RST", operation: "distribution", network: "solana-mainnet-beta",
     asset: Object.freeze({ standard: "SPL", mint: checked.mint }), payer: checked.payer,
     input_amount_base_units: checked.amount, recipients: checked.recipients,
-    settlement: Object.freeze({ provider: "PDAO_PrivatePay", mode: "private", atomic: checked.atomic }),
+    settlement: Object.freeze({ provider: "PDAO_PrivatePay", mode: checked.settlementMode, atomic: checked.atomic }),
   });
   const issuedAt = new Date(now).toISOString();
   const expiresAt = new Date(now + CHALLENGE_TTL_SECONDS * 1000).toISOString();
   const challenge = Object.freeze({
-    version: 1, origin, payer: checked.payer, rule_hash: sha256(canonicalRule), plan_hash: sha256(canonicalJson(plan)),
+    version: 1, origin, payer: checked.payer, rule_hash: rstSha256(canonicalRule), plan_hash: rstSha256(canonicalRstJson(plan)),
     nonce, issued_at: issuedAt, expires_at: expiresAt,
   });
   return Object.freeze({
     status: "review_required", rule: checked.rule, plan, challenge,
     signing_message_base64: rstAuthorizationMessage(challenge).toString("base64"),
     settlement_capability: Object.freeze({
-      provider: "PDAO_PrivatePay", atomic_multi_recipient: false,
-      state: checked.atomic && checked.recipients.length > 1 ? "awaiting_provider_batch_contract" : "authorization_ready",
+      provider: "PDAO_PrivatePay", atomic_multi_recipient: checked.settlementMode === "public_atomic",
+      privacy: checked.settlementMode === "private" ? "provider_required" : "public_solana",
+      state: checked.settlementMode === "public_atomic" ? "execution_ready" : "awaiting_private_batch_provider",
     }),
   });
 }
@@ -173,7 +174,7 @@ function canonicalBase64(value, label) {
 
 export function authorizeRstDistribution({ rule, challenge, signature }, storedChallenge, now = Date.now()) {
   const preview = createRstDistributionPreview(rule, { origin: challenge?.origin, now: Date.parse(challenge?.issued_at), nonce: challenge?.nonce });
-  if (canonicalJson(preview.challenge) !== canonicalJson(challenge) || canonicalJson(storedChallenge) !== canonicalJson(challenge)) {
+  if (canonicalRstJson(preview.challenge) !== canonicalRstJson(challenge) || canonicalRstJson(storedChallenge) !== canonicalRstJson(challenge)) {
     fail("RST_CHALLENGE_MISMATCH", "The signed RST challenge does not match the reviewed rule.", 409);
   }
   const issuedAt = Date.parse(challenge.issued_at), expiresAt = Date.parse(challenge.expires_at);
@@ -181,15 +182,17 @@ export function authorizeRstDistribution({ rule, challenge, signature }, storedC
     fail("RST_CHALLENGE_EXPIRED", "The RST authorisation challenge expired. Review the rule again.", 409);
   }
   const signatureBytes = canonicalBase64(signature, "signature");
-  if (signatureBytes.length !== nacl.sign.signatureLength || !nacl.sign.detached.verify(rstAuthorizationMessage(challenge), signatureBytes, bs58.decode(challenge.payer))) {
+  const signingMessage = rstAuthorizationMessage(challenge);
+  if (signatureBytes.length !== nacl.sign.signatureLength || !nacl.sign.detached.verify(signingMessage, signatureBytes, bs58.decode(challenge.payer))) {
     fail("RST_SIGNATURE_INVALID", "The wallet signature does not authorise this RST rule.", 401);
   }
-  const authorizationHash = sha256(canonicalJson({ challenge, signature }));
+  const authorizationHash = rstSha256(canonicalRstJson({ challenge, signature }));
   return Object.freeze({
     authorization_id: `rst_auth_${authorizationHash.slice(0, 32)}`,
     receipt_id: `rst_receipt_${authorizationHash.slice(0, 32)}`,
     protocol: "RST", version: "1.0", operation: "distribution", payer: challenge.payer,
-    rule_hash: challenge.rule_hash, plan_hash: challenge.plan_hash, authorization_hash: authorizationHash,
+    rule_hash: challenge.rule_hash, plan_hash: challenge.plan_hash,
+    message_hash: rstSha256(signingMessage), authorization_hash: authorizationHash,
     signature, authorised_at: new Date(now).toISOString(), expires_at: challenge.expires_at,
     plan: preview.plan, status: "authorised", execution_reference: null,
     settlement_status: preview.settlement_capability.state,
@@ -198,6 +201,15 @@ export function authorizeRstDistribution({ rule, challenge, signature }, storedC
 
 export function prepareRstDistributionSettlement(authorization) {
   if (!authorization || authorization.status !== "authorised") fail("RST_AUTHORISATION_REQUIRED", "A verified RST wallet authorisation is required.", 401);
+  if (authorization.plan?.settlement?.mode === "public_atomic") {
+    return Object.freeze({
+      status: "execute_batch_required",
+      execution_mode: "public_atomic",
+      privacy: "public_solana",
+      route: "/api/rst/distributions/execute-batch",
+      authorization_id: authorization.authorization_id,
+    });
+  }
   if (authorization.plan?.settlement?.atomic === true && authorization.plan?.recipients?.length > 1) {
     fail("RST_ATOMIC_PROVIDER_UNAVAILABLE", "The current PrivatePAY provider contract does not expose atomic multi-recipient settlement.", 422);
   }

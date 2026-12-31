@@ -36,7 +36,7 @@
   },
   "settlement": {
     "provider": "PDAO_PrivatePay",
-    "mode": "private",
+    "mode": "public_atomic",
     "atomic": true
   },
   "authorisation": {

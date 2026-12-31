@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Network, Split } from 'lucide-react'
 import type { ConnectedExternalWallet } from './lib/externalWallets'
-import { authorizeRstDistribution, createRstDistributionRule, previewRstDistribution, signExternalRstPreview, type RstAuthorization, type RstPreview } from './lib/rstDistribution'
+import { authorizeRstDistribution, createRstBatchRequest, createRstDistributionRule, executeRstBatch, previewRstDistribution, signExternalRstPreview, signRstBatch, type RstAuthorization, type RstBatch, type RstBatchRequest, type RstPreview } from './lib/rstDistribution'
 import type { WalletRecord } from './lib/walletVault'
 import { useWalletSessionUnlocked } from './useWalletSessionUnlocked'
 import './RstDistribution.css'
@@ -22,14 +22,16 @@ export default function RstDistribution({ payer, localPayer, externalPayer, onOp
   const [passphrase, setPassphrase] = useState('')
   const [preview, setPreview] = useState<RstPreview>()
   const [receipt, setReceipt] = useState<RstAuthorization>()
-  const [busy, setBusy] = useState<'review' | 'sign'>()
+  const [batchRequest, setBatchRequest] = useState<RstBatchRequest>()
+  const [batch, setBatch] = useState<RstBatch>()
+  const [busy, setBusy] = useState<'review' | 'sign' | 'execute'>()
   const [error, setError] = useState('')
   const pending = useRef<AbortController | undefined>(undefined)
   const localUnlocked = useWalletSessionUnlocked(localPayer?.id)
 
   useEffect(() => {
     pending.current?.abort(); pending.current = undefined
-    setPreview(undefined); setReceipt(undefined); setPassphrase(''); setError('')
+    setPreview(undefined); setReceipt(undefined); setBatchRequest(undefined); setBatch(undefined); setPassphrase(''); setError('')
   }, [payer, localPayer?.id, externalPayer?.id])
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -63,10 +65,33 @@ export default function RstDistribution({ payer, localPayer, externalPayer, onOp
       controller.signal.throwIfAborted()
       const authorised = await authorizeRstDistribution(reviewed, signature, controller.signal)
       if (!controller.signal.aborted) {
-        setReceipt(authorised); setPassphrase(''); onToast('RST distribution authorised and receipt created.')
+        setReceipt(authorised); setBatchRequest(createRstBatchRequest(reviewed, authorised, { requestId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID() })); onToast('RST distribution authorised. Atomic batch is ready for final wallet approval.')
       }
     } catch (value) {
       if (!controller.signal.aborted) setError(value instanceof Error ? value.message : 'The RST authorisation could not be completed.')
+    } finally {
+      if (pending.current === controller) pending.current = undefined
+      setBusy(undefined)
+    }
+  }
+
+  async function execute() {
+    if (!preview || !receipt || !batchRequest || busy) return
+    const controller = new AbortController(); pending.current = controller; setBusy('execute'); setError('')
+    try {
+      const prepared = await executeRstBatch(batchRequest, undefined, controller.signal)
+      if (prepared.status !== 'signature_required') { setBatch(prepared); return }
+      const signed = await signRstBatch(localPayer, externalPayer, localUnlocked ? undefined : passphrase || undefined, prepared)
+      controller.signal.throwIfAborted()
+      let current = await executeRstBatch(batchRequest, signed, controller.signal)
+      setBatch(current)
+      for (let attempt = 0; attempt < 12 && current.status === 'pending'; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 3000)); controller.signal.throwIfAborted()
+        current = await executeRstBatch(batchRequest, undefined, controller.signal); setBatch(current)
+      }
+      if (current.status === 'settled') { setPassphrase(''); onToast('RST atomic batch settled and independently verified.') }
+    } catch (value) {
+      if (!controller.signal.aborted) setError(value instanceof Error ? value.message : 'The RST atomic batch could not be completed.')
     } finally {
       if (pending.current === controller) pending.current = undefined
       setBusy(undefined)
@@ -92,7 +117,10 @@ export default function RstDistribution({ payer, localPayer, externalPayer, onOp
         {!receipt && <div className="rst-actions"><button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => setPreview(undefined)}>Edit rule</button>
           <button type="button" className="button-primary" disabled={Boolean(busy) || Boolean(localPayer && !localUnlocked && !passphrase)} onClick={() => void sign()}>{busy === 'sign' ? 'Authorising…' : 'Authorise exact rule'}</button></div>}
       </div>}
-      {receipt && <div className="rst-receipt" role="status"><CheckCircle2 size={20} /><div><b>RST authorisation receipt ready</b><p>{receipt.receipt_id}</p><small>Exact rule and execution plan verified. Atomic PrivatePAY batch activation is pending the provider’s multi-recipient contract.</small></div></div>}
+      {receipt && <div className="rst-receipt" role="status"><CheckCircle2 size={20} /><div><b>RST authorisation receipt ready</b><p>{receipt.receipt_id}</p><small>The public Solana batch uses one atomic transaction. Private mode remains unavailable until an official Mainnet private batch provider is active.</small></div></div>}
+      {receipt && !batch?.receipt && <button type="button" className="button-primary" disabled={Boolean(busy) || Boolean(localPayer && !localUnlocked && !passphrase)} onClick={() => void execute()}>{busy === 'execute' ? 'Settling atomic batch…' : batch?.status === 'pending' ? 'Reconcile settlement' : 'Sign & execute atomic batch'}</button>}
+      {batch?.status === 'pending' && <p className="form-notice" role="status">Transaction saved and pending reconciliation. Do not submit another payment.{batch.transaction_id ? ` ${batch.transaction_id}` : ''}</p>}
+      {batch?.receipt && <div className="rst-receipt" role="status"><CheckCircle2 size={20} /><div><b>Both recipient payouts settled</b><p>{batch.receipt.transaction_id}</p><small>One atomic transaction · {usdc(batch.receipt.settled_amount)} USDC · receipt {batch.receipt_id}</small></div></div>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </>}
   </section>
