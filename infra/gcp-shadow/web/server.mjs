@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import http from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -13,10 +13,25 @@ const CONTENT_TYPES = Object.freeze({
   '.map': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.webp': 'image/webp',
+  '.xml': 'application/xml; charset=utf-8',
 })
+
+const REWRITES = Object.freeze({
+  '/community': '/community.html',
+  '/sla': '/sla.html',
+  '/support': '/support.html',
+  '/whitepaper': '/pdao-wallet-whitepaper.html',
+  '/.well-known/oauth-protected-resource': '/.well-known/oauth-protected-resource.json',
+})
+
+const EXACT_PLAIN_TEXT = new Set([
+  '/api/supply/circulating.txt',
+  '/api/supply/total.txt',
+])
 
 function responseHeaders(filePath) {
   const basename = filePath.split('/').at(-1)
@@ -75,7 +90,8 @@ export function createServer(rootDirectory = resolve('dist')) {
       return response.end()
     }
 
-    const requested = resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`)
+    const servedPath = REWRITES[pathname] || pathname
+    const requested = resolve(root, `.${servedPath === '/' ? '/index.html' : servedPath}`)
     if (requested !== root && !requested.startsWith(rootPrefix)) {
       response.writeHead(400, { 'cache-control': 'no-store' })
       return response.end()
@@ -90,6 +106,10 @@ export function createServer(rootDirectory = resolve('dist')) {
 
     response.writeHead(200, responseHeaders(filePath))
     if (method === 'HEAD') return response.end()
+    if (EXACT_PLAIN_TEXT.has(pathname)) {
+      const body = (await readFile(filePath, 'utf8')).trimEnd()
+      return response.end(body)
+    }
     createReadStream(filePath).on('error', () => response.destroy()).pipe(response)
   })
 }

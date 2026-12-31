@@ -1,0 +1,85 @@
+swagger: '2.0'
+info:
+  title: PDAO Agent Exchange API Gateway
+  description: Production-compatible GCP gateway preserving the public Agent Exchange path surface.
+  version: 1.0.0
+schemes:
+  - https
+consumes:
+  - application/json
+produces:
+  - application/json
+  - text/html
+  - text/plain
+x-google-backend:
+  address: https://pdao-wallet-agent-exchange-shadow-zfmwgvwzmq-ue.a.run.app
+  jwt_audience: https://pdao-wallet-agent-exchange-shadow-zfmwgvwzmq-ue.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+paths:
+  /:
+    get:
+      operationId: getAgentExchangeRoot
+      security: []
+      responses:
+        '200':
+          description: Agent Exchange landing page
+    head:
+      operationId: headAgentExchangeRoot
+      security: []
+      responses:
+        '200':
+          description: Agent Exchange landing headers
+    options:
+      operationId: optionsAgentExchangeRoot
+      security: []
+      responses:
+        '204':
+          description: CORS preflight response
+  /{path=**}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        type: string
+    get:
+      operationId: getAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange response
+    post:
+      operationId: postAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange response
+    put:
+      operationId: putAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange response
+    patch:
+      operationId: patchAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange response
+    delete:
+      operationId: deleteAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange response
+    head:
+      operationId: headAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange headers
+    options:
+      operationId: optionsAgentExchangePath
+      security: []
+      responses:
+        default:
+          description: Agent Exchange CORS response
