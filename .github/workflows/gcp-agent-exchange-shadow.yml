@@ -35,7 +35,7 @@ jobs:
       IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/agent-exchange-shadow:git-${{ github.event.workflow_run.head_sha }}-${{ github.run_id }}
     steps:
       - name: Check out the exact successful CI commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
