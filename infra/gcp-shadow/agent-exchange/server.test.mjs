@@ -17,7 +17,7 @@ async function request(port, path, method = "GET", body, headers = {}) {
     }, (response) => {
       const chunks = [];
       response.on("data", (chunk) => chunks.push(chunk));
-      response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString() }));
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString() }));
     });
     req.on("error", reject);
     req.end(payload);
@@ -44,6 +44,30 @@ test("Cloud Run adapter serves Agent Exchange health through the Lambda handler"
     });
     assert.equal(result.status, 200);
     assert.equal(JSON.parse(result.body).status, "ok");
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("Cloud Run adapter serves bundled wallet transaction modules", async () => {
+  process.env.AGENT_EXCHANGE_TEST_MODE = "true";
+  process.env.AGENT_EXCHANGE_ALLOW_TEST_STORAGE = "true";
+  process.env.AGENT_EXCHANGE_STORAGE_PROVIDER = "firestore";
+  const { createServer } = await import("./server.mjs");
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    for (const path of [
+      "/assets/browser/solana-web3.mjs",
+      "/assets/browser/spl-token.mjs",
+      "/assets/browser/8004-solana.mjs",
+    ]) {
+      const result = await request(port, path);
+      assert.equal(result.status, 200, `${path} ${result.body.slice(0, 120)}`);
+      assert.match(result.headers["content-type"], /^text\/javascript; charset=utf-8$/, path);
+      assert.match(result.body, /(?:export|class|function)/, path);
+    }
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

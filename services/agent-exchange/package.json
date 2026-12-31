@@ -11,6 +11,7 @@
     "test:browser": "AGENT_EXCHANGE_TEST_MODE=true AGENT_EXCHANGE_MCP_FETCH_FIXTURE=true AGENT_EXCHANGE_RPC_FIXTURE=true node test/e2e/browser-seller.mjs",
     "test": "AGENT_EXCHANGE_TEST_MODE=true AGENT_EXCHANGE_ALLOW_TEST_STORAGE=true AGENT_EXCHANGE_MCP_FETCH_FIXTURE=true AGENT_EXCHANGE_RPC_FIXTURE=true node --test --test-concurrency=1 test/*.mjs && npm run test:elliptic-cve",
     "test:elliptic-cve": "node scripts/test-elliptic-cve.mjs",
+    "build:browser-assets": "mkdir -p assets/browser && esbuild scripts/browser/solana-web3-entry.mjs --bundle --minify --format=esm --platform=browser --target=es2020 --outfile=assets/browser/solana-web3.mjs && esbuild scripts/browser/spl-token-entry.mjs --bundle --minify --format=esm --platform=browser --target=es2020 --outfile=assets/browser/spl-token.mjs && esbuild scripts/browser/8004-solana-entry.mjs --bundle --minify --format=esm --platform=browser --target=es2020 --external:crypto --external:node:fs --external:fs/promises --outfile=assets/browser/8004-solana.mjs",
     "smoke": "AGENT_EXCHANGE_TEST_MODE=true AGENT_EXCHANGE_ALLOW_TEST_STORAGE=true AGENT_EXCHANGE_MCP_FETCH_FIXTURE=true AGENT_EXCHANGE_RPC_FIXTURE=true node test/smoke.mjs",
     "verify:live-surface": "node scripts/verify-live-surface.mjs",
     "verify:deployment-workflow": "node scripts/verify-deployment-workflow.mjs",

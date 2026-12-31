@@ -84,10 +84,19 @@ jobs:
           test -n "$REVISION" && test -n "$URL" && test "$PERCENT" = "0"
           TOKEN="${{ steps.probe-auth.outputs.id_token }}"
           test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/api/health")" = "200"
+          for ASSET in solana-web3 spl-token 8004-solana; do
+            HEADERS="$(mktemp)"
+            BODY="$(mktemp)"
+            STATUS="$(curl -sS -D "$HEADERS" -o "$BODY" -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/assets/browser/$ASSET.mjs")"
+            test "$STATUS" = "200"
+            grep -qi '^content-type: text/javascript; charset=utf-8' "$HEADERS"
+            grep -Eq '(export|class|function)' "$BODY"
+            rm -f "$HEADERS" "$BODY"
+          done
           RESPONSE="$(curl -sS -w $'\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Idempotency-Key: 0f6d1ae5-810d-4bb8-bdf2-47d04dcf886c' --data '{"service_id":"verify.basic","input":{"record":{"claim":"github-candidate-write-fence"}}}' "$URL/api/jobs")"
           test "${RESPONSE##*$'\n'}" = "503"
           test "$(jq -r '.error // empty' <<< "${RESPONSE%$'\n'*}")" = "shadow_read_only"
-          printf '### Agent Exchange candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n- Write fence: `503 shadow_read_only`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Agent Exchange candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health and browser wallet modules: `200`\n- Write fence: `503 shadow_read_only`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy and promote the verified Agent Exchange image to GCP production
         if: vars.GCP_PRODUCTION_ENABLED == 'true'
         run: |
