@@ -92,7 +92,8 @@ jobs:
         if: vars.GCP_PRODUCTION_ENABLED == 'true'
         run: |
           set -euo pipefail
-          PRODUCTION_TAG="prod-g${SOURCE_SHA:0:8}"
+          # Cloud Run caps service-name + traffic-tag at 46 characters.
+          PRODUCTION_TAG="p${SOURCE_SHA:0:7}"
           gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
             --service-account="$RUNTIME_SERVICE_ACCOUNT" --revision-suffix="p${GITHUB_RUN_ID: -10}" \
             --tag="$PRODUCTION_TAG" --no-traffic --no-allow-unauthenticated \
