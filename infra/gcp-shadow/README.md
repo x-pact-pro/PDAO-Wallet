@@ -32,7 +32,7 @@ an `allUsers` Cloud Run grant.
 | `pdao-wallet-api-shadow` | `pdao-wallet-api-shadow-00012-lap` | 100% shadow traffic, read-only; `pdao-wallet-api-shadow-lineage-r4` is a verified 0% candidate |
 | `pdao-wallet-ai-shadow` | `pdao-wallet-ai-shadow-canonical-r1` | 100% Gemini traffic; prior revisions remain tagged at 0% |
 | `pdao-wallet-agent-shadow` | `pdao-wallet-agent-shadow-00002-huc` | Agent identity/config parity target |
-| `pdao-wallet-agent-exchange-shadow` | `pdao-wallet-agent-exchange-shadow-00003-liw` | read-only public Gateway surfaces; `pdao-wallet-agent-exchange-shadow-journal-r9` is the verified `jr9` 0% candidate |
+| `pdao-wallet-agent-exchange-shadow` | `pdao-wallet-agent-exchange-shadow-00003-liw` | read-only public Gateway surfaces; `pdao-wallet-agent-exchange-shadow-r2921987089` is the verified `gb31a4a8e29` 0% candidate |
 | `pdao-wallet-agent-exchange-canary` | `pdao-wallet-agent-exchange-canary-journal-r9` | private isolated free-write and unfunded paid-quote canary; no Gateway or production traffic |
 | `pdao-wallet-web-shadow` | `pdao-wallet-web-shadow-00002-sjc` | private origin behind the preview Gateway; `pdao-wallet-web-shadow-repro-r1` is a verified 0% candidate |
 
@@ -41,14 +41,33 @@ The current Agent Exchange image uses Google Gemini model
 stored in source or returned by the provider-status endpoint. Bedrock is disabled
 in this migration revision.
 
+The committed GitHub-to-GCP workflow run `52921987089` built main commit
+`b31a4a8e29b5f45094e07b0e9d806ba65799635a` in Cloud Build
+`9865ccdc-a892-4b66-90be-13c33754925e` and deployed image digest
+`sha256:1d7b261379f32249cbb03b4865672f83a819c9ef2425205358c88d34fc0ec687`
+as revision `pdao-wallet-agent-exchange-shadow-r2921987089`, tag
+`gb31a4a8e29`, at `0%` traffic. The authenticated workflow probe returned
+health `200` and rejected a job write as `503 shadow_read_only`.
+
+That revision declares Firestore as the storage provider, keeps proxy-header
+trust disabled, disables Bedrock, enables Gemini, and sets
+`AGENT_EXCHANGE_TELEMETRY_DISABLED=true`. Its seven runtime secret bundles are
+references to named Secret Manager versions; no secret value is stored in the
+workflow or this document.
+
 ## Data protection and replication
 
 - Firestore database `pdao-wallet-shadow`: delete protection and point-in-time
   recovery enabled.
 - Isolated write-test database `pdao-wallet-cutover-test`: delete protection and
   point-in-time recovery enabled.
-- The 13 Agent Exchange DynamoDB tables were compared after the exact-copy pass:
-  `78,856/78,856` records matched.
+- The 13 Agent Exchange DynamoDB tables were compared with consistent AWS reads
+  after the latest mirror drain: `78,953/78,953` record IDs matched exactly.
+  This includes `76,845/76,845` Telemetry records. Six synthetic direct-probe
+  Telemetry documents created earlier by the GCP shadow were validated as
+  `sourceAuthority: gcp`, removed by exact document ID, and are recoverable
+  within the enabled seven-day point-in-time recovery window. A repeat query
+  found zero remaining GCP-authority Telemetry documents.
 - The four Wallet DynamoDB tables were compared after the exact-copy pass:
   `4/4` records matched.
 - The compliance-evidence mirror currently has exact current-key parity at
@@ -250,8 +269,9 @@ shutdown mechanism.
    payment/settlement execution journal, and atomic completion transaction are
    verified. Verify authenticated funded provider flows and recovery drills;
    keep the public shadow read-only fence until those gates pass.
-3. Commit and activate the prepared GCP candidate CI/CD, then add monitoring,
-   budgets, alerting, and tested rollback before enabling production writes.
+3. Candidate CI/CD, monitoring, sustained-outage alerting, and the read-only
+   rollback boundary are active. Complete the production write-authority
+   rollback drill and billing-budget permissions before enabling GCP writes.
 4. Rebuild clients with the final GCP origin and test Android, Chrome, Edge,
    Firefox, Linux, Huawei, Samsung, and Solana Mobile candidates.
 5. Perform final AWS write freeze, stream drain, exact parity check, GCP write
