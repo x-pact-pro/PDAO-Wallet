@@ -320,6 +320,16 @@ def production_custom_headers(config_path: Path = Path("customHttp.yml")) -> tup
         for entry in headers
         for item in entry["headers"]
     }
+    supply_headers = next(
+        (entry["headers"] for entry in headers if entry["pattern"] == "api/supply/*.txt"),
+        None,
+    )
+    if not supply_headers or not any(
+        item["key"].lower() == "content-type"
+        and item["value"].lower() == "text/plain; charset=utf-8"
+        for item in supply_headers
+    ):
+        raise RuntimeError("Production supply endpoints must declare UTF-8 plain-text responses.")
     if configured.get("x-frame-options", "").upper() != "SAMEORIGIN":
         raise RuntimeError("Production headers must allow same-origin Help Center frames.")
     if "frame-ancestors 'self'" not in configured.get("content-security-policy", "").lower():
