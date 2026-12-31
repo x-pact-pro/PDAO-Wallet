@@ -150,7 +150,7 @@ const server = http.createServer(async (req, res) => {
     isBase64Encoded: false,
     requestContext: {
       domainName: publicApiHostname,
-      http: { method, sourceIp: trustedGatewayClientIp(req.headers['x-forwarded-for']) },
+      http: { method, sourceIp: trustedGatewayClientIp(req.headers['x-forwarded-for'], req.headers.forwarded) },
       ...(claims ? { authorizer: { jwt: { claims } } } : {}),
     },
   };
