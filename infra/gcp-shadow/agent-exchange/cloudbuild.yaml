@@ -4,6 +4,9 @@ steps:
     args: ["ci", "--prefix", "services/agent-exchange", "--ignore-scripts", "--no-audit", "--no-fund"]
   - name: node:24.23.0-slim
     entrypoint: npm
+    args: ["run", "build:browser-assets", "--prefix", "services/agent-exchange"]
+  - name: node:24.23.0-slim
+    entrypoint: npm
     args: ["test", "--prefix", "services/agent-exchange"]
   - name: node:24.23.0-slim
     entrypoint: node
