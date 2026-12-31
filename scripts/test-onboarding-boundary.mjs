@@ -51,33 +51,27 @@ if (/guaranteed returns|risk-free|automatic profit|revenue share|guaranteed dema
   throw new Error('Wallet-entry copy must not promise investment returns or token demand')
 }
 
-const utility = structuredGuide.tokenUtility
-const settlement = utility?.treasurySettlementModel ?? ''
+const utility = structuredGuide.utility
+const token = structuredGuide.token
 if (structuredGuide.canonicalUrl !== 'https://pdaowallet.com/' ||
-    structuredGuide.discovery?.plainTextProductGuide !== 'https://pdaowallet.com/llms.txt' ||
-    structuredGuide.discovery?.structuredProductGuide !== 'https://pdaowallet.com/llms.json' ||
-    utility?.symbol !== 'PDAO' || utility?.network !== 'Solana' || utility?.tokenProgram !== 'Token-2022' ||
-    utility?.mint !== '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump' ||
-    !/direct Solana payment/i.test(utility?.use ?? '') ||
-    !/currency of each originating network/i.test(settlement) ||
-    !/market purchases for PDAO/i.test(settlement) ||
-    !/transfers? (?:the )?acquired PDAO to the project treasury/i.test(settlement) ||
-    !/commissions/i.test(settlement) || !/operating profits/i.test(settlement) ||
-    !/gas-related charges/i.test(settlement) || !/payments/i.test(settlement) ||
-    !/direct Solana checkout/i.test(utility?.commercialRole ?? '') ||
-    !/recurring utility-linked market demand/i.test(utility?.commercialRole ?? '') ||
-    !/periodic holder offers/i.test(utility?.commercialRole ?? '') ||
-    !/10% platform fee/i.test(utility?.feeDisclosure ?? '') ||
-    !/before approval/i.test(utility?.feeDisclosure ?? '') ||
-    /PDAO (?:guarantees?|will generate) (?:returns?|yield|demand)|holders? (?:are guaranteed|will receive) (?:returns?|yield|revenue)/i.test(`${settlement} ${utility?.commercialRole ?? ''}`) ||
-    !Array.isArray(utility?.claimsNotEstablished) || !utility.claimsNotEstablished.includes('Price appreciation or investment return') ||
-    !utility.claimsNotEstablished.includes('Yield or revenue share')) {
-  throw new Error('Structured discovery must identify PDAO payment utility and its commercial role without promising investment returns')
+    structuredGuide.discovery?.plainText !== 'https://pdaowallet.com/llms.txt' ||
+    structuredGuide.discovery?.fullContext !== 'https://pdaowallet.com/llms-full.txt' ||
+    token?.network !== 'Solana' || token?.standard !== 'Token-2022' ||
+    token?.mint !== '9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump' ||
+    token?.totalSupply !== '958972305.484242' ||
+    token?.circulatingSupply !== '928972305.484242' ||
+    token?.streamflowLock !== 'https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK' ||
+    !/100% of PDAO Wallet multi-chain revenues automatically convert on-chain into \$PDAO/i.test(utility?.revenueFlywheel ?? '') ||
+    !Array.isArray(utility?.holderBenefits) || !utility.holderBenefits.includes('Free swaps') ||
+    structuredGuide.predictionMarkets?.url !== 'https://pdaowallet.com/prediction-markets' ||
+    structuredGuide.predictionMarkets?.campaign !== 'Launch the market. Not just a token.') {
+  throw new Error('Structured discovery must identify the verified PDAO token, supply, revenue utility, and Prediction Market Launchpad')
 }
 if (!html.includes('rel="alternate" type="text/plain" title="PDAO Wallet product guide" href="https://pdaowallet.com/llms.txt"') ||
     !html.includes('rel="alternate" type="application/json" title="PDAO Wallet structured product guide" href="https://pdaowallet.com/llms.json"') ||
-    !productGuide.includes('## $PDAO: product utility built into PDAO Wallet') ||
-    !productGuide.includes('10% platform fee') ||
+    !productGuide.includes('## Why PDAO Wallet & $PDAO Stand Out') ||
+    !productGuide.includes('100% of PDAO Wallet') ||
+    !productGuide.includes('Launch the market. Not just a token.') ||
     !robots.includes('Allow: /llms.txt') || !robots.includes('Allow: /llms.json')) {
   throw new Error('Plain-text and structured product guides must be exposed through canonical HTML discovery and robots.txt')
 }

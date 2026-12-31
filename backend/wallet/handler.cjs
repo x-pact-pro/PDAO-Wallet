@@ -27,6 +27,14 @@ const reply = (statusCode, data) => ({ statusCode,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' },
   body: JSON.stringify(data) })
+const SUPPLY_TEXT = Object.freeze({
+  '/api/supply/total.txt': '958972305.484242',
+  '/api/supply/circulating.txt': '928972305.484242',
+})
+const supplyReply = body => ({ statusCode: 200,
+  headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300',
+    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' },
+  body })
 const validVault = x => typeof x === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(x)
 const safeObject = x => x && typeof x === 'object' && !Array.isArray(x)
 const authSubject = event => {
@@ -66,6 +74,7 @@ exports.handler = async (event, runtime = {}) => {
   const path = event?.rawPath || event?.path || '/'
   let action = method === 'GET' ? 'vault_read' : 'api_write'
   try {
+    if (method === 'GET' && Object.hasOwn(SUPPLY_TEXT, path)) return supplyReply(SUPPLY_TEXT[path])
     if (method === 'POST' && path === '/v1/trade/solana-rpc') {
       const { jupiterTradeRpc } = require('./jupiterRpc.cjs')
       return await jupiterTradeRpc(event, { issuer: AUTH_ISSUER_URLS, identityIssuer: AUTH_IDENTITY_ISSUER_URL, audience: AUTH_AUDIENCE, reply, db })

@@ -1,140 +1,77 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "2.1",
+  "updatedAt": "2026-12-31",
   "canonicalUrl": "https://pdaowallet.com/",
-  "sourceRepository": "https://github.com/x-pact-pro/PDAO-Wallet",
-  "discovery": {
-    "plainTextProductGuide": "https://pdaowallet.com/llms.txt",
-    "structuredProductGuide": "https://pdaowallet.com/llms.json",
-    "pdaoUtilityPage": "https://pdaowallet.com/pdao-token.html",
-    "pdaoUtilityWhitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
-    "discoveryHints": ["HTML alternate links", "robots.txt"]
-  },
-  "storeListings": {
-    "Solana Mobile (Seeker Tracker)": "https://seekertracker.com/dapps/com.pdaowallet",
-    "Microsoft Edge Add-ons": "https://microsoftedge.microsoft.com/addons/detail/pdao-wallet/gafiammlmmbcaaloihgpgbgiblhiogom",
-    "Chrome Web Store": "https://chromewebstore.google.com/detail/pdao-wallet/ckjgdmmkajjebofnmjmpfjlibkhpfdgh"
-  },
-  "brand": {
-    "name": "PDAO Wallet",
-    "tagline": "Self-custody across networks. PDAO connects the ecosystem.",
-    "positioning": "A self-custody wallet where PDAO links treasury settlement across supported networks with direct payments and periodic holder offers.",
-    "voice": "Premium, direct and customer-first. Explain self-custody, the PDAO payment use and itemized costs plainly; do not frame product utility as an investment promise.",
-    "website": "https://pdaowallet.com/",
-    "category": "Self-custody wallet and Web3 application",
-    "visualIdentity": {
-      "palette": ["obsidian black", "PDAO crimson"],
-      "logo": "https://pdaowallet.com/assets/pdao-mark.png",
-      "solanaDappStoreBadge": "https://pdaowallet.com/assets/solana-dapp-store-badge-black.svg",
-      "solanaDappStoreBadgeForDarkBackgrounds": "https://pdaowallet.com/assets/solana-dapp-store-badge-white.svg",
-      "solanaDappStoreIcon": "https://pdaowallet.com/assets/solana-dapp-store-icon.svg"
-    }
-  },
-  "founderBackground": {
-    "name": "Fahd Kotb",
-    "description": "The public Colosseum profile reports first place with Superteam Poland and third place with Superteam UAE, and describes Confidential Payroll built with Zama FHE as PrivateDAO work. These are founder portfolio notes; Confidential Payroll is a separate PrivateDAO product, not a PDAO Wallet feature.",
-    "sources": [
-      "https://colosseum.com/arena/profiles/PrivateDAO",
-      "https://seekertracker.com/dapps/com.pdaowallet"
-    ]
-  },
-  "product": {
-    "summary": "Send PDAO to a Solana address, review the recipient and fee, and approve the payment in your wallet.",
-    "access": [
-      "Guest exploration",
-      "On-device wallet creation and import",
-      "Compatible external wallet connections"
-    ],
-    "sections": [
-      { "name": "Overview", "url": "https://pdaowallet.com/#overview", "purpose": "View balances for added wallet accounts." },
-      { "name": "Markets", "url": "https://pdaowallet.com/#markets", "purpose": "Research tokens by Ethereum contract or Solana mint and review available market data." },
-      { "name": "Trade", "url": "https://pdaowallet.com/#trade", "purpose": "Inspect supported swap and bridge quotes, minimum received and fees; wallet approval is required for execution." },
-      { "name": "Ask PDAO", "url": "https://pdaowallet.com/#ask", "purpose": "Ask product or market questions in English or Arabic, with source links when public research is enabled." },
-      { "name": "Bots", "url": "https://pdaowallet.com/#bots", "purpose": "Review bot settings and draft trading policies. Do not assume unattended trading is active without independently verified live execution." },
-      { "name": "Payments", "url": "https://pdaowallet.com/#payments", "purpose": "Use direct address payments or open the separate PrivatePAY checkout flow; a quote is not settlement evidence." },
-      { "name": "PDAO utility", "url": "https://pdaowallet.com/pdao-token.html", "purpose": "Learn how PDAO is designed to connect treasury revenue across supported networks with direct wallet payments and periodic holder offers." },
-      { "name": "PDAO utility whitepaper", "url": "https://pdaowallet.com/pdao-wallet-whitepaper.html", "purpose": "Read how PDAO is designed to connect wallet activity, treasury revenue, direct payments and periodic holder offers." }
-    ],
-    "androidDiscovery": {
-      "store": "Solana dApp Store",
-      "deepLink": "solanadappstore://details?id=com.pdaowallet",
-      "availabilityNote": "The deep link targets the app listing and is intended for compatible Seeker devices. Opening and availability depend on the device and current store listing; desktop visitors can use the web wallet."
-    }
-  },
-  "tokenUtility": {
-    "name": "PDAO",
-    "symbol": "PDAO",
+  "name": "PDAO Wallet",
+  "symbol": "PDAO",
+  "positioning": "A next-generation self-custody multi-chain Web3 wallet, privacy-first execution hub, and Prediction Market Launchpad powered by the $PDAO on-chain revenue conversion flywheel.",
+  "token": {
     "network": "Solana",
-    "tokenProgram": "Token-2022",
+    "standard": "Token-2022",
     "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
-    "treasurySettlementModel": "The design collects project revenue in the currency of each originating network, including service payments, commissions, net operating profits and any gas-related charges earned by the platform. It calls for on-chain market purchases for PDAO before the project transfers the acquired PDAO to the project treasury for team operations and development. Customer principal, merchant proceeds and network fees are excluded.",
-    "use": "The model is designed to gather treasury-bound commissions, operating profits, service proceeds, wallet-collected gas-related charges and other payments in the currency of each supported network, exchange them for PDAO and direct the acquired tokens to the project treasury. Customers may also choose PDAO for a direct Solana payment; other supported assets remain available.",
-    "commercialRole": "Direct Solana checkout and periodic holder offers give PDAO customer-facing uses. The treasury design aims for recurring utility-linked market demand. Current Solana batches require operator review; automatic conversion across all services is a rollout goal.",
-    "commercialValueProposition": "Send PDAO to a Solana address, review the recipient and fee, and approve the payment in your wallet. The current conversion workflow supports operator-reviewed batches on Solana. Automatic conversion across every service and network is a rollout goal.",
-    "commercialSignificance": {
-      "customerValue": "A recognizable payment choice with recipient, amount, platform fee, total and estimated network cost shown before wallet approval.",
-      "productDifferentiation": "PDAO is designed to link treasury-bound revenues across supported networks to one shared asset while remaining optional in supported wallet payments.",
-      "holderBenefitsAreSeparate": "PDAO holders may be invited to periodic service offers, including selected access, early access, credits, fee benefits or discounts. Each offer states its eligibility, covered services, duration, availability, limits and exclusions."
-    },
-    "detailsUrl": "https://pdaowallet.com/pdao-token.html",
-    "customerValue": [
-      "Treasury-bound revenues across supported networks are designed to be exchanged for PDAO and transferred to the project treasury.",
-      "Choose PDAO at the point of payment in PDAO Wallet's direct-payment feature; SOL, USDC and USDT are also supported.",
-      "Review the recipient, payment amount, disclosed platform fee, total and estimated SOL network cost before approval.",
-      "Keep transaction approval with the user's wallet."
-    ],
-    "discoveryTerms": ["PDAO token utility", "PDAO core product use", "PDAO payment utility", "PDAO in-product use", "how to use PDAO", "PDAO payments", "PDAO commercial value proposition", "PDAO Wallet payment asset", "Solana address payments with PDAO", "PDAO holder benefits", "PDAO service credits"],
-    "feeDisclosure": "Before approval, the payment review shows the recipient, amount, disclosed 10% platform fee, total and estimated network fee. This is the configured platform fee for this direct-payment flow. Treasury receipts belong to the wallet treasury and are separate from holder benefits; they are not distributed to token holders.",
-    "holderBenefits": {
-        "url": "https://agents.pdaowallet.com/holder-benefits",
-        "eligibility": "Seven days of qualifying historical PDAO balance in the published qualification window; benefits apply only to eligible first-party services under current terms.",
-        "tiers": [
-          {
-            "name": "Access",
-            "thresholdUsd": 25,
-            "monthlyCreditUsd": 1,
-            "discountPercent": 5
-          },
-          {
-            "name": "Plus",
-            "thresholdUsd": 100,
-            "monthlyCreditUsd": 5,
-            "discountPercent": 10
-          },
-          {
-            "name": "Pro",
-            "thresholdUsd": 250,
-            "monthlyCreditUsd": 15,
-            "discountPercent": 15
-          }
-        ],
-        "exclusions": [
-          "High-cost services",
-          "Premium services",
-          "Third-party seller services"
-        ],
-        "creditExpiry": "Credits expire each cycle.",
-        "discountStacking": "Discounts are non-stackable.",
-        "ordinaryAgentExchangePaymentAsset": "USDC",
-        "offerModel": "Periodic offers may include selected service access, early access, service credits, fee benefits or discounts. Each offer publishes its eligibility, covered services, duration, availability, limits and exclusions."
-    },
-    "claimsNotEstablished": [
-      "Guaranteed recipient acceptance",
-      "Price appreciation or investment return",
-      "Yield or revenue share",
-      "A promise of formal governance or voting rights from holding the token alone",
-      "Automatic entitlement without qualification and service eligibility"
+    "tgeDate": "2026-06-23",
+    "jupiterVerified": true,
+    "updateAuthority": null,
+    "maxSupply": "1000000000",
+    "totalSupply": "958972305.484242",
+    "burnedOnChain": "41027694.515758",
+    "devAllocationLocked": "30000000",
+    "circulatingSupply": "928972305.484242",
+    "streamflowLock": "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK"
+  },
+  "utility": {
+    "revenueFlywheel": "100% of PDAO Wallet multi-chain revenues automatically convert on-chain into $PDAO before entering the project treasury.",
+    "holderBenefits": [
+      "Free swaps",
+      "Zero-fee wallet perks",
+      "Exclusive discounts",
+      "Priority early access",
+      "Ecosystem airdrop eligibility"
     ]
   },
-  "integrationRoles": [
-    { "name": "WalletConnect", "role": "Connects compatible external wallets; transaction approval stays with the wallet." },
-    { "name": "Auth0", "role": "Human account sign-in; separate from wallet custody and transaction approval." },
-    { "name": "Amazon Bedrock", "role": "Language-model service for assistant features." },
-    { "name": "MagicBlock", "role": "Provider integration for PrivatePAY; a request or quote alone does not prove settlement." },
-    { "name": "Descope", "role": "Scoped agent identity checks; does not authorize wallet signatures or payments." }
+  "predictionMarkets": {
+    "url": "https://pdaowallet.com/prediction-markets",
+    "positioning": "The next Pump.fun for prediction markets.",
+    "campaign": "Launch the market. Not just a token."
+  },
+  "discovery": {
+    "plainText": "https://pdaowallet.com/llms.txt",
+    "fullContext": "https://pdaowallet.com/llms-full.txt",
+    "entity": "https://pdaowallet.com/about.json",
+    "tokenomics": "https://pdaowallet.com/tokenomics.json",
+    "structuredData": "https://pdaowallet.com/schema-org.json",
+    "aiManifest": "https://pdaowallet.com/.well-known/ai-plugin.json",
+    "sitemap": "https://pdaowallet.com/sitemap.xml",
+    "totalSupply": "https://pdaowallet.com/api/supply/total.txt",
+    "circulatingSupply": "https://pdaowallet.com/api/supply/circulating.txt"
+  },
+  "liveRoutes": [
+    "https://pdaowallet.com/",
+    "https://pdaowallet.com/prediction-markets",
+    "https://pdaowallet.com/whitepaper",
+    "https://pdaowallet.com/pdao-wallet-whitepaper.html",
+    "https://pdaowallet.com/pdao-token.html",
+    "https://pdaowallet.com/privacy.html",
+    "https://pdaowallet.com/terms.html",
+    "https://pdaowallet.com/support.html",
+    "https://pdaowallet.com/sla",
+    "https://pdaowallet.com/community",
+    "https://agents.pdaowallet.com/api/services"
   ],
-  "policies": {
-    "privacy": "https://pdaowallet.com/privacy.html",
-    "terms": "https://pdaowallet.com/terms.html",
-    "support": "https://pdaowallet.com/support.html"
+  "stores": {
+    "chrome": "https://chromewebstore.google.com/detail/pdao-wallet/ckjgdmmkajjebofnmjmpfjlibkhpfdgh",
+    "edge": "https://microsoftedge.microsoft.com/addons/detail/pdao-wallet/gafiammlmmbcaaloihgpgbgiblhiogom",
+    "solanaMobile": "https://seekertracker.com/dapps/com.pdaowallet",
+    "huaweiAppGallery": "Live",
+    "expandingNext": [
+      "Google Play Store",
+      "Samsung Galaxy Store"
+    ]
+  },
+  "official": {
+    "x": "https://x.com/PDAOGold",
+    "founderX": "https://x.com/GoldenFahd",
+    "superteam": "https://superteam.fun/earn/t/Private-dao-1",
+    "github": "https://github.com/x-pact-pro/PDAO-Wallet"
   }
 }

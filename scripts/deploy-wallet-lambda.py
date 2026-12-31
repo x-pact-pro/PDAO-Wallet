@@ -47,6 +47,7 @@ def allowed_change_set(
     allow_evm_rpc_route: bool = False,
     allow_market_top_prices_route: bool = False,
     allow_public_jupiter_trade: bool = False,
+    allow_supply_routes: bool = False,
     allow_retired_amplify_cors_pruning: bool = False,
 ) -> bool:
     """Allow Lambda Code, its direct API URI, and explicitly reviewed route additions.
@@ -75,6 +76,11 @@ def allowed_change_set(
         allowed_route_ids.update({
             "PostJupiterTradeRpcPublicRoute",
             "PostJupiterApiPublicRoute",
+        })
+    if allow_supply_routes:
+        allowed_route_ids.update({
+            "GetPdaoTotalSupplyRoute",
+            "GetPdaoCirculatingSupplyRoute",
         })
     allowed_resources = expected_resources | allowed_route_ids
     if allow_public_jupiter_trade:
@@ -360,6 +366,25 @@ def has_expected_public_jupiter_trade(template: dict) -> bool:
     return True
 
 
+def has_expected_supply_routes(template: dict) -> bool:
+    """Require the two public CoinGecko endpoints to share the Wallet integration."""
+    resources = template.get("Resources", {})
+    target = {"Fn::Join": ["", ["integrations/", {"Ref": "WalletIntegration"}]]}
+    expected = {
+        "GetPdaoTotalSupplyRoute": "GET /api/supply/total.txt",
+        "GetPdaoCirculatingSupplyRoute": "GET /api/supply/circulating.txt",
+    }
+    return all(resources.get(logical_id) == {
+        "Type": "AWS::ApiGatewayV2::Route",
+        "Properties": {
+            "ApiId": {"Ref": "WalletHttpApi"},
+            "RouteKey": route_key,
+            "Target": target,
+            "AuthorizationType": "NONE",
+        },
+    } for logical_id, route_key in expected.items())
+
+
 def has_only_public_jupiter_trade_template_delta(current: dict, desired: dict) -> bool:
     """Require the deployed template to differ only by the validated Jupiter feature."""
     if not has_expected_public_jupiter_trade(desired):
@@ -411,6 +436,21 @@ def has_only_public_jupiter_trade_template_delta(current: dict, desired: dict) -
     stripped.pop("Description", None)
     baseline.pop("Description", None)
     return stripped == baseline
+
+
+def has_only_supply_route_template_delta(current: dict, desired: dict) -> bool:
+    """Allow the exact public supply routes on top of either reviewed baseline."""
+    if not has_expected_supply_routes(desired):
+        return False
+    stripped = copy.deepcopy(desired)
+    for key in ("GetPdaoTotalSupplyRoute", "GetPdaoCirculatingSupplyRoute"):
+        if key not in stripped.get("Resources", {}):
+            return False
+        stripped["Resources"].pop(key)
+    return (
+        has_exact_deployed_template_match(current, stripped)
+        or has_only_public_jupiter_trade_template_delta(current, stripped)
+    )
 
 
 def has_exact_deployed_template_match(current: dict, desired: dict) -> bool:
@@ -477,6 +517,8 @@ def main(archive_path: Path, template_path: Path) -> None:
         raise SystemExit("Alchemy top prices must use the existing JWT authorizer and Wallet Lambda integration.")
     if not has_expected_public_jupiter_trade(decoded_template):
         raise SystemExit("Public Jupiter routes must use the reviewed IP rate-limit table and narrowly scoped IAM policy.")
+    if not has_expected_supply_routes(decoded_template):
+        raise SystemExit("CoinGecko supply routes must be public GET routes on the reviewed Wallet Lambda integration.")
 
     cloudformation = boto3.client("cloudformation", region_name=REGION)
     s3 = boto3.client("s3", region_name=REGION)
@@ -499,9 +541,10 @@ def main(archive_path: Path, template_path: Path) -> None:
     if not isinstance(deployed_template, dict) or not (
         has_exact_deployed_template_match(deployed_template, decoded_template)
         or has_only_public_jupiter_trade_template_delta(deployed_template, decoded_template)
+        or has_only_supply_route_template_delta(deployed_template, decoded_template)
     ):
         raise SystemExit(
-            "Refusing the release: the desired backend template must differ from the deployed template only by the reviewed public Jupiter routes and rate-limit resources."
+            "Refusing the release: the desired backend template must differ from the deployed template only by the reviewed public Jupiter resources and exact public supply routes."
         )
     current_parameters = {
         row["ParameterKey"]: row["ParameterValue"]
@@ -581,11 +624,12 @@ def main(archive_path: Path, template_path: Path) -> None:
         allow_evm_rpc_route=True,
         allow_market_top_prices_route=True,
         allow_public_jupiter_trade=True,
+        allow_supply_routes=True,
         allow_retired_amplify_cors_pruning=allow_cors_pruning,
     ):
         cloudformation.delete_change_set(StackName=STACK_NAME, ChangeSetName=change_set_id)
         raise SystemExit(
-            "Refusing the change set: only WalletFunction code, its direct API Gateway integration, reviewed route additions, retired-origin CORS pruning, and the exact Jupiter public rate-limit resources may change without replacement. "
+            "Refusing the change set: only WalletFunction code, its direct API Gateway integration, reviewed route additions, retired-origin CORS pruning, the exact Jupiter public rate-limit resources, and the exact public supply routes may change without replacement. "
             "Safe change summary: "
             + json.dumps(summarize_changes(changes), sort_keys=True)
         )

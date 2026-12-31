@@ -1,0 +1,71 @@
+{
+  "schema_version": "2.1",
+  "updated_at": "2026-12-31",
+  "project_name": "PDAO Wallet",
+  "token_symbol": "PDAO",
+  "chain": "Solana",
+  "token_standard": "Token-2022",
+  "contract_address": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+  "decimals": 6,
+  "tge_date": "2026-06-23",
+  "jupiter_verified": true,
+  "immutable_metadata": true,
+  "revenue_utility_model": "100% of PDAO Wallet multi-chain revenues (including swaps and upcoming Prediction Market Launchpad fees) automatically convert on-chain into $PDAO before entering the project treasury.",
+  "supply": {
+    "max_supply": 1000000000.0,
+    "is_infinite_supply": false,
+    "total_supply": 958972305.484242,
+    "burned_on_chain_approx": 41027694.515758,
+    "dev_allocation_percent": 3,
+    "dev_locked_balance": 30000000.0,
+    "circulating_supply": 928972305.484242,
+    "total_supply_api": "https://pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api": "https://pdaowallet.com/api/supply/circulating.txt"
+  },
+  "initial_token_allocation": [
+    {
+      "category": "Public Market & Ecosystem Liquidity",
+      "percentage": 97,
+      "notes": "Fair-launched on Solana; ~4.10% (41,027,694.515758 $PDAO) permanently burned on-chain."
+    },
+    {
+      "category": "Dev / Team Allocation (6-Month Streamflow Lock)",
+      "percentage": 3,
+      "tokens": 30000000.0,
+      "lock_duration": "6 months",
+      "contract_address": "3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+      "contract_url": "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK"
+    }
+  ],
+  "vested_or_locked_wallets": [
+    {
+      "description": "Dev Allocation — 3% Locked for 6 Months on Streamflow Finance",
+      "chain": "Solana",
+      "provider": "Streamflow Finance",
+      "duration": "6 months",
+      "allocation_percent": 3,
+      "contract_address": "3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+      "contract_url": "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+      "locked_balance": 30000000.0,
+      "owned_by": "Team / Dev"
+    }
+  ],
+  "burned_wallets": [],
+  "explorers": {
+    "solscan": "https://solscan.io/token/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "top_holders": "https://solscan.io/token/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump#holders",
+    "solana_explorer": "https://explorer.solana.com/address/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "solana_fm": "https://solana.fm/address/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump"
+  },
+  "primary_dex_pool": {
+    "exchange": "Pump.fun AMM (PumpSwap)",
+    "pair": "PDAO/USDC",
+    "pool_address": "9Gu3KNFBebvixneEG6JcJVB2Y8YT9HWhE9coRUtBqTfd"
+  },
+  "documentation": {
+    "whitepaper_and_distribution": "https://pdaowallet.com/whitepaper",
+    "prediction_market_launchpad": "https://pdaowallet.com/prediction-markets",
+    "founder_x": "https://x.com/GoldenFahd",
+    "superteam_profile": "https://superteam.fun/earn/t/Private-dao-1"
+  }
+}

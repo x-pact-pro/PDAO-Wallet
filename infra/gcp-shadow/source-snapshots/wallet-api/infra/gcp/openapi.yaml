@@ -1,7 +1,7 @@
 swagger: '2.0'
 info:
   title: PDAO Wallet API Gateway (GCP shadow)
-  description: Parallel GCP shadow gateway for the 19 Wallet API routes currently
+  description: Parallel GCP shadow gateway for the 21 Wallet API routes currently
     served by the AWS HTTP API. It is not a production cutover. AI and Agent Identity
     routes are intentionally excluded until their separate GCP backends and authentication
     flows are ready.
@@ -25,6 +25,30 @@ x-google-backend:
   jwt_audience: https://pdao-wallet-api-shadow-zfmwgvwzmq-ue.a.run.app
   path_translation: APPEND_PATH_TO_ADDRESS
 paths:
+  /api/supply/total.txt:
+    get:
+      operationId: getPdaoTotalSupply
+      summary: CoinGecko-compatible PDAO total supply
+      produces:
+      - text/plain
+      security: []
+      responses:
+        '200':
+          description: Raw PDAO total supply
+          schema:
+            type: string
+  /api/supply/circulating.txt:
+    get:
+      operationId: getPdaoCirculatingSupply
+      summary: CoinGecko-compatible PDAO circulating supply
+      produces:
+      - text/plain
+      security: []
+      responses:
+        '200':
+          description: Raw PDAO circulating supply
+          schema:
+            type: string
   /health:
     get:
       operationId: shadowHealth

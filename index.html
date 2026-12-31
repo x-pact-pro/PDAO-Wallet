@@ -9,12 +9,15 @@
     <link rel="manifest" href="%BASE_URL%site.webmanifest" />
     <link rel="canonical" href="https://pdaowallet.com/" />
     <link rel="alternate" type="text/plain" title="PDAO Wallet product guide" href="https://pdaowallet.com/llms.txt" />
+    <link rel="alternate" type="text/plain" title="PDAO Wallet investor and ecosystem knowledge base" href="https://pdaowallet.com/llms-full.txt" />
     <link rel="alternate" type="application/json" title="PDAO Wallet structured product guide" href="https://pdaowallet.com/llms.json" />
+    <link rel="alternate" type="application/json" title="PDAO Wallet entity metadata" href="https://pdaowallet.com/about.json" />
+    <link rel="alternate" type="application/json" title="PDAO tokenomics" href="https://pdaowallet.com/tokenomics.json" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#130e11" />
-    <meta property="og:title" content="PDAO Wallet" />
+    <meta property="og:title" content="PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad" />
     <meta property="og:site_name" content="PDAO Wallet" />
-    <meta property="og:description" content="PDAO Wallet brings PDAO into direct Solana payments as an optional, customer-facing choice. Review the recipient, amount, disclosed fee and estimated network cost before approval." />
+    <meta property="og:description" content="PDAO Wallet is the next-generation multi-chain self-custody wallet and Prediction Market Launchpad powered by $PDAO, with 100% of wallet revenues auto-converted on-chain before entering treasury." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pdaowallet.com/" />
     <meta property="og:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg" />
@@ -23,35 +26,116 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="PDAO Wallet. Self-custody on Ethereum and Solana. A glossy red P sits inside a burgundy ring of light." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="PDAO Wallet" />
-    <meta name="twitter:description" content="PDAO Wallet brings PDAO into direct Solana payments as an optional, customer-facing choice. Review the recipient, amount, disclosed fee and estimated network cost before approval." />
+    <meta name="twitter:title" content="PDAO Wallet | Launch the market. Not just a token." />
+    <meta name="twitter:description" content="Multi-chain self-custody, built-in transaction protection, live multi-store distribution, and the upcoming Prediction Market Launchpad powered by $PDAO." />
     <meta name="twitter:image" content="https://pdaowallet.com/assets/pdao-share-cover.jpg" />
     <meta name="twitter:image:alt" content="PDAO Wallet. Self-custody on Ethereum and Solana. A glossy red P sits inside a burgundy ring of light." />
-    <meta name="description" content="PDAO Wallet is self-custody for Solana and Ethereum, with PDAO integrated as an optional choice in direct Solana payments. Review the full cost before approval." />
-    <meta name="keywords" content="PDAO Wallet, PDAO token utility, how to use PDAO, PDAO payments, PDAO product utility, Solana wallet, Solana payments, self-custody wallet" />
-    <title>PDAO Wallet | Self-custody for Solana and Ethereum</title>
+    <meta name="description" content="PDAO Wallet is a next-generation multi-chain self-custody wallet, privacy-first execution hub, and Prediction Market Launchpad powered by the $PDAO on-chain revenue flywheel." />
+    <meta name="keywords" content="PDAO Wallet, PDAO, Solana Token-2022, prediction market launchpad, self-custody wallet, multi-chain wallet, free swaps, built-in transaction protection, Jupiter Verified" />
+    <title>PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "PDAO Wallet",
-        "url": "https://pdaowallet.com/",
-        "applicationCategory": "FinanceApplication",
-        "operatingSystem": "Web, Android",
-        "description": "A self-custody wallet for Solana and Ethereum with market research, transaction review and direct Solana payments. PDAO is an optional payment choice in this core customer-facing feature, alongside SOL, USDC and USDT. Its in-product role differentiates the wallet's payment experience, while customers review the recipient, disclosed platform fee, total and estimated network cost before approving.",
-        "featureList": [
-          "Self-custody wallet access",
-          "Solana and Ethereum market exploration",
-          "Direct Solana address payment with SOL, USDC, USDT, or PDAO",
-          "Published PDAO holder benefits for eligible first-party services, subject to qualification and exclusions",
-          "Solana dApp Store link for Seeker-compatible devices"
-        ],
-        "about": {
-          "@type": "Thing",
-          "name": "PDAO utility token",
-          "identifier": "Solana Token-2022 mint 9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
-          "description": "PDAO is integrated into a core PDAO Wallet payment feature as an optional asset for direct Solana address payments. This connects the token to a clear customer action and gives the wallet a recognizable, differentiated payment experience. The wallet shows the recipient, amount, disclosed 10% platform fee and estimated SOL network cost before approval. Eligible holders may separately qualify for published first-party service benefits. Checkout fees are not holder revenue share, and the product utility does not promise investment return or governance rights."
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://pdaowallet.com/#organization",
+            "name": "PDAO Wallet",
+            "url": "https://pdaowallet.com",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
+              "width": 512,
+              "height": 512
+            },
+            "founder": {
+              "@type": "Person",
+              "sameAs": [
+                "https://x.com/GoldenFahd",
+                "https://superteam.fun/earn/t/Private-dao-1"
+              ]
+            },
+            "sameAs": [
+              "https://x.com/PDAOGold",
+              "https://x.com/GoldenFahd",
+              "https://superteam.fun/earn/t/Private-dao-1",
+              "https://t.me/PrivateDAOO",
+              "https://github.com/x-pact-pro/PDAO-Wallet",
+              "https://solscan.io/token/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+              "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK"
+            ],
+            "award": [
+              "Superteam Poland Award Winner",
+              "Superteam UAE Award Winner",
+              "Google Quantum Certifications"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://pdaowallet.com/#website",
+            "url": "https://pdaowallet.com",
+            "name": "PDAO Wallet",
+            "publisher": {
+              "@id": "https://pdaowallet.com/#organization"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://pdaowallet.com/#app",
+            "name": "PDAO Wallet",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Chrome, Microsoft Edge, Android (Solana Mobile Seeker, Huawei AppGallery)",
+            "url": "https://pdaowallet.com",
+            "image": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
+            "description": "Self-custody multi-chain Web3 wallet and upcoming Prediction Market Launchpad powered by Alchemy, Helius, MagicBlock, AWS HSM, Descope, Auth0, and MongoDB, with 100% of multi-chain revenues auto-converted on-chain into $PDAO.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "publisher": {
+              "@id": "https://pdaowallet.com/#organization"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://pdaowallet.com/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Why is $PDAO considered a high-conviction utility token?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "100% of PDAO Wallet's multi-chain revenues automatically convert on-chain into $PDAO before entering treasury. Combined with free swaps, zero-fee perks, early access to the Prediction Market Launchpad, 41.03M tokens permanently burned on-chain, and a 3% Dev allocation (30M $PDAO) locked for 6 months on Streamflow Finance, $PDAO ties real product adoption directly to on-chain token demand."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does PDAO Wallet's Prediction Market Launchpad work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Positioned as the next Pump.fun wave for prediction markets, PDAO Prediction Market Launchpad lets any creator or community launch private or community prediction markets directly inside PDAO Wallet with custom rules and clear payout splits, driving continuous fee volume into the $PDAO on-chain revenue conversion engine."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What infrastructure, security, and partnerships back PDAO Wallet?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "PDAO Wallet is built with Alchemy, Helius privacy/RPC infrastructure, MagicBlock, AWS (including HSM hardware security), Descope, Auth0, MongoDB, Atlassian, AMD, and IBM, backed by Google Quantum certifications, Superteam Poland and Superteam UAE awards, Jupiter Verified token status, and MetaLeX institutional fundraising registration."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where can I verify the $PDAO contract, TGE date, and 6-month Streamflow lock?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "$PDAO launched on 2026-06-23 on Solana (Token-2022 mint: 9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump). The 3% Dev allocation (30,000,000 $PDAO) is locked for 6 months on Streamflow Finance at https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
     <link rel="stylesheet" href="%BASE_URL%wallet-intro.css" />
@@ -62,7 +146,7 @@
       <main class="wallet-intro">
         <img src="%BASE_URL%assets/pdao-mark.png" width="64" height="64" alt="" />
         <h1>PDAO Wallet</h1>
-        <p>PDAO Wallet is self-custody for Ethereum and Solana, with PDAO integrated as an optional choice in core direct Solana payments. Review the recipient, disclosed fee and estimated network cost before approving with your wallet.</p>
+        <p>PDAO Wallet unifies multi-chain self-custody, built-in transaction protection, private execution, and the upcoming Prediction Market Launchpad in one ambitious product powered by $PDAO.</p>
         <a class="wallet-intro-store" href="solanadappstore://details?id=com.pdaowallet">
           <img src="%BASE_URL%assets/solana-dapp-store-badge-white.svg" width="190" alt="Get it on the Solana dApp Store" />
         </a>
@@ -72,8 +156,8 @@
           <li>Track balances for your accounts and look up tokens by their Ethereum contract or Solana mint.</li>
           <li>Compare swap quotes, check fees and set the minimum amount you want to receive.</li>
           <li>Ask PDAO Agent to explain a quote in your language or research a market question with sources.</li>
-          <li>Use PDAO as a payment asset for a direct Solana address payment, with the platform fee, total and network cost shown before approval.</li>
-          <li>Review published PDAO holder benefits for eligible first-party services, subject to balance-history requirements and exclusions.</li>
+          <li>Use $PDAO across wallet utility, free swaps, zero-fee perks, exclusive discounts, priority early access, and ecosystem airdrop eligibility.</li>
+          <li>Launch and participate in custom prediction markets through the upcoming PDAO Prediction Market Launchpad.</li>
         </ul>
         <nav aria-label="Wallet information">
           <a href="%BASE_URL%llms.txt">Wallet product guide</a>
