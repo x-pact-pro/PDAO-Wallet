@@ -18,10 +18,15 @@ steps:
     args: ["tsc", "-b", "--pretty", "false"]
   - name: node:24.23.0-slim
     entrypoint: npx
+    env: ["PDAO_BUILD_SURFACE=web"]
     args: ["vite", "build"]
   - name: node:24.23.0-slim
     entrypoint: node
     args: ["scripts/test-agent-login-discovery.mjs", "--dist"]
+  - name: node:24.23.0-slim
+    entrypoint: node
+    env: ["PDAO_BUILD_SURFACE=web"]
+    args: ["scripts/check-web-tag-manager-build.mjs", "dist/index.html"]
   - name: node:24.23.0-slim
     entrypoint: node
     args: ["--test", "infra/gcp-shadow/web/server.test.mjs"]

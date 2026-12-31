@@ -16,7 +16,7 @@ frontend:
         - npm run provider:gate -- --surface web
     build:
       commands:
-        - npm run build
+        - npm run build:web
         - node scripts/android-assetlinks.mjs
   artifacts:
     baseDirectory: dist
