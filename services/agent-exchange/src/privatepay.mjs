@@ -10,37 +10,6 @@ import { readPdaoBalance, readPdaoPrice } from "./pdao-entitlement.mjs";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createBurnCheckedInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "./spl-token.mjs";
 import { readRpc } from "./solana.mjs";
 
-import { DynamoDBClient, GetItemCommand, PutItemCommand } from "@aws-sdk/client-dynamodb";
-
-const dynamoDbClient = new DynamoDBClient({});
-
-async function getQuoteFromDynamoDB(quoteId) {
-  if (!process.env.AGENT_EXCHANGE_QUOTES_TABLE) return undefined;
-  const command = new GetItemCommand({
-    TableName: process.env.AGENT_EXCHANGE_QUOTES_TABLE,
-    Key: { id: { S: quoteId } },
-  });
-  const response = await dynamoDbClient.send(command);
-  return response.Item;
-}
-
-async function storeQuoteInDynamoDB(quote) {
-  const tableName = process.env.AGENT_EXCHANGE_QUOTES_TABLE;
-  if (!tableName) return;
-  const paymentId = String(quote?.payment_id || quote?.id || "").trim();
-  if (!PRIVATEPAY_ID.test(paymentId)) return;
-  const command = new PutItemCommand({
-    TableName: tableName,
-    Item: {
-      id: { S: paymentId },
-      quoteId: { S: paymentId },
-      createdAt: { S: new Date().toISOString() },
-    },
-  });
-  await dynamoDbClient.send(command);
-}
-
-
 const PRIVATEPAY_SERVICE_ID = "privatepay.x402";
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -54,6 +23,18 @@ const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfc
 
 function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+async function persistPrivatePayCheckoutReference(storage, quote) {
+  if (storage == null) return;
+  if (typeof storage.put !== "function") throw new TypeError("PrivatePAY checkout storage must implement put().");
+  const paymentId = String(quote?.payment_id || quote?.id || "").trim();
+  if (!PRIVATEPAY_ID.test(paymentId)) return;
+  await storage.put("Quotes", paymentId, {
+    id: paymentId,
+    quoteId: paymentId,
+    createdAt: new Date().toISOString(),
+  });
 }
 
 const SOLANA_MAINNET_CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -928,7 +909,7 @@ export async function createPrivatePayCheckout(config, input = {}, fetchImpl = f
   if (!response.ok)
     throw providerRejectedError("MagicBlock rejected checkout creation", "PRIVATEPAY_CHECKOUT_REJECTED", response, payload);
   const quote = checkoutResponseBody(payload, response.status);
-  await storeQuoteInDynamoDB(quote);
+  await persistPrivatePayCheckoutReference(options.storage, quote);
   return quote;
 }
 

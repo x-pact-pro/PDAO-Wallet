@@ -3871,6 +3871,7 @@ async function createExternalJob(serviceId, input = {}, access = null, paymentMo
     let privatePayment;
     try {
       privatePayment = await createPrivatePayJobChallenge({
+        storage,
         jobId: job.id,
         serviceId: service.id,
         payer: payingWallet,
@@ -4745,6 +4746,7 @@ async function createJob(serviceId, input, admin = false, currency = "USDC", met
       let privatePayment;
       try {
         privatePayment = await createPrivatePayJobChallenge({
+          storage,
           jobId: job.id,
           serviceId,
           payer: payingWallet,
@@ -4867,7 +4869,7 @@ function privatePayCheckoutMismatchFields(providerRequirements, localRequirement
   return checks.filter(([, providerValue, localValue]) => providerValue !== localValue).map(([field]) => field);
 }
 
-async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_base_units, pdao_benefits = false, onCheckout }) {
+async function createPrivatePayJobChallenge({ storage, jobId, serviceId, payer, amount_base_units, pdao_benefits = false, onCheckout }) {
   const resource = `https://${config.domain}/api/jobs/${jobId}/privatepay`;
   const liveStatus = await privatePayReadiness();
   const localPayment = await createPrivatePayRequirements(config, {
@@ -4888,7 +4890,7 @@ async function createPrivatePayJobChallenge({ jobId, serviceId, payer, amount_ba
     amount_base_units,
     description: `PrivateDAO Agent Exchange service ${serviceId}`,
     external_reference: `privatepay-job-${jobId}`,
-  });
+  }, fetch, { storage });
   if (typeof onCheckout === "function") await onCheckout({ localRequirements: localPayment, checkout });
   if (checkout.status === "pending") {
     return {
@@ -6955,7 +6957,7 @@ async function handle(e) {
           description: x402Input.description || "PrivateDAO Agent Exchange service payment",
           external_reference: externalReference,
           expires_in_seconds: x402Input.expires_in_seconds,
-        });
+        }, fetch, { storage: checkoutStore });
       }
       const localExpiry = checkout.expires_at || new Date(Date.now() + Math.min(86400, Math.max(60, Number(x402Input.expires_in_seconds || 3600))) * 1000).toISOString();
       let nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: localExpiry, state: "checkout_created", updated_at: now() };
@@ -6987,7 +6989,7 @@ async function handle(e) {
             description: x402Input.description || "PrivateDAO Agent Exchange service payment",
             external_reference: externalReference,
             expires_in_seconds: x402Input.expires_in_seconds,
-          });
+          }, fetch, { storage: checkoutStore });
           const retryExpiry = checkout.expires_at || new Date(Date.now() + Math.min(86400, Math.max(60, Number(x402Input.expires_in_seconds || 3600))) * 1000).toISOString();
           nextBinding = { ...checkoutBinding, payment_id: checkout.payment_id, external_reference: externalReference, checkout_expires_at: retryExpiry, state: "checkout_created", updated_at: now() };
           await checkoutStore.put("Payments", `privatepay_checkout_${checkout.payment_id}`, nextBinding);
@@ -7138,7 +7140,10 @@ async function handle(e) {
       return json(await createPrivatePayPaymentLinkCheckout(config, { ...body, idempotency_key: requestHeader(e, "idempotency-key") }));
     if (phase === "challenge")
       return json(await requestPrivatePayCheckoutChallenge(config, body));
-    return json(await createPrivatePayCheckout(config, body, fetch, { preflightPayerDelegation: privatePayBalancePreflightEnabled() }));
+    return json(await createPrivatePayCheckout(config, body, fetch, {
+      preflightPayerDelegation: privatePayBalancePreflightEnabled(),
+      storage: await store(),
+    }));
   }
   if (method === "POST" && path === "/api/privatepay/x402/prepare") {
     const phase = String(body.phase || "transfer").trim().toLowerCase();
@@ -8035,7 +8040,10 @@ async function mcp(request, privatePayOnly = false) {
       else if (name === "privatepay_checkout") {
         const phase = String(a.phase || "create").trim().toLowerCase();
         if (phase === "challenge") result = await requestPrivatePayCheckoutChallenge(config, a);
-        else result = await createPrivatePayCheckout(config, a, fetch, { preflightPayerDelegation: privatePayBalancePreflightEnabled() });
+        else result = await createPrivatePayCheckout(config, a, fetch, {
+          preflightPayerDelegation: privatePayBalancePreflightEnabled(),
+          storage: await store(),
+        });
       }
       else if (name === "privatepay_prepare") {
         const phase = String(a.phase || "transfer").trim().toLowerCase();

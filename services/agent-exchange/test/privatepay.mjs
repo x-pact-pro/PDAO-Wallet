@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { assertPrivatePayPaymentPayload, auditPrivatePayTrace, auditPreparedPrivatePayTransfer, buildPrivatePayPdaoFeeTransaction, createPrivatePayChallenge, createPrivatePayCheckout, createPrivatePayPaymentLinkCheckout, createPrivatePayRequirements, decodePrivatePaySignature, preparePrivatePayDeposit, preparePrivatePayTransfer, preparePrivatePayWithdrawal, privatePayFacilitatorRequest, privatePayMagicBlockFacilitatorRequest, privatePayStatus, probePrivatePayMerchantDelegation, probePrivatePayRail, probePrivatePayStealthHandle, publicPrivatePayFacilitatorResult, requestPrivatePayCheckoutChallenge } from "../src/privatepay.mjs";
 import { assertPrivatePayNetworkAdapter } from "../src/privatepay-networks.mjs";
+import { MemoryStore } from "../src/storage.mjs";
 
 const TEST_CONFIDENTIAL_MINT = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
 const TEST_TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -216,33 +216,19 @@ test("MagicBlock checkout trims payer before its delegation preflight", async ()
   assert.match(calls[0], /\/v1\/spl\/balance\?/);
 });
 
-test("MagicBlock checkout writes the Quotes table's id partition key", async () => {
-  const originalTable = process.env.AGENT_EXCHANGE_QUOTES_TABLE;
-  const originalSend = DynamoDBClient.prototype.send;
-  const commands = [];
-  process.env.AGENT_EXCHANGE_QUOTES_TABLE = "fixture-quotes";
-  DynamoDBClient.prototype.send = async function (command) {
-    commands.push(command);
-    return {};
-  };
-  try {
-    const result = await createPrivatePayCheckout(magicBlockCheckoutConfig(), {
-      payer: TEST_PAYER,
-      amount_base_units: "1000",
-      resource: "https://agents.example/api/service/verify",
-      external_reference: "job_fixture_dynamodb_key",
-    }, async () => response(201, { id: TEST_PAYMENT_ID, status: "created" }));
-    assert.equal(result.payment_id, TEST_PAYMENT_ID);
-    assert.equal(commands.length, 1);
-    assert.equal(commands[0].input.TableName, "fixture-quotes");
-    assert.deepEqual(commands[0].input.Item.id, { S: TEST_PAYMENT_ID });
-    assert.deepEqual(commands[0].input.Item.quoteId, { S: TEST_PAYMENT_ID });
-    assert.equal(commands[0].input.Item.createdAt.S.length > 0, true);
-  } finally {
-    DynamoDBClient.prototype.send = originalSend;
-    if (originalTable === undefined) delete process.env.AGENT_EXCHANGE_QUOTES_TABLE;
-    else process.env.AGENT_EXCHANGE_QUOTES_TABLE = originalTable;
-  }
+test("MagicBlock checkout persists its reference through the supplied storage provider", async () => {
+  const storage = new MemoryStore();
+  const result = await createPrivatePayCheckout(magicBlockCheckoutConfig(), {
+    payer: TEST_PAYER,
+    amount_base_units: "1000",
+    resource: "https://agents.example/api/service/verify",
+    external_reference: "job_fixture_provider_neutral_key",
+  }, async () => response(201, { id: TEST_PAYMENT_ID, status: "created" }), { storage });
+  assert.equal(result.payment_id, TEST_PAYMENT_ID);
+  const saved = await storage.get("Quotes", TEST_PAYMENT_ID);
+  assert.equal(saved.id, TEST_PAYMENT_ID);
+  assert.equal(saved.quoteId, TEST_PAYMENT_ID);
+  assert.match(saved.createdAt, /^\d{4}-\d{2}-\d{2}T/);
 });
 
 test("MagicBlock checkout create is attempted once when its response is uncertain", async () => {
