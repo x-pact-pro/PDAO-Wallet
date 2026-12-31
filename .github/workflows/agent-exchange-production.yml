@@ -33,6 +33,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
+        vars.GCP_PRODUCTION_ENABLED != 'true' &&
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&

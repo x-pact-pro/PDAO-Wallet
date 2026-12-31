@@ -3,6 +3,9 @@
 The verified GCP candidate workflows remain the release gate. Setting the
 repository variable `GCP_PRODUCTION_ENABLED=true` makes each workflow promote
 its exact successful candidate image after its health and write-fence checks.
+While that variable is true, automatic AWS Amplify and Agent Exchange releases
+stay disabled so AWS remains a stable rollback target. The Agent Exchange AWS
+workflow remains available through its approval-gated manual dispatch.
 
 Production services are in `project-52027130-6ebb-40a9-b1a`, region
 `us-east1`. The global external managed load balancer uses IPv4
