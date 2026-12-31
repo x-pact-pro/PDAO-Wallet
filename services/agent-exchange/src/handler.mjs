@@ -58,6 +58,7 @@ import { commercePricingForExistingQuote } from "./commerce-pricing.mjs";
 import { persistPrivatePayCheckoutPaid, persistPrivatePayCheckoutPending, persistPrivatePayCheckoutState, readPrivatePayCheckoutStatus } from "./privatepay-status.mjs";
 import { createPublicTradeApi } from "./public-trade.mjs";
 import { authorizeRstDistribution, createRstDistributionPreview, prepareRstDistributionSettlement } from "./rst-distribution.mjs";
+import { executeRstAtomicBatch, readRstAtomicBatch } from "./rst-batch-settlement.mjs";
 
 const config = getConfig();
 const privatePayReadiness = () => process.env.AGENT_EXCHANGE_TEST_MODE === "true"
@@ -1142,6 +1143,8 @@ function openapi() {
     "/api/rst/distributions/preview": { post: { operationId: "rstDistributionPreview", summary: "Calculate and review an RST distribution", description: "Validate an RST v1 USDC distribution, calculate conserved recipient amounts and return the exact short-lived message the payer may authorise.", responses: { "200": { description: "Deterministic RST execution plan and signing challenge" }, "422": { description: "Rule or conservation check rejected" } } } },
     "/api/rst/distributions/authorize": { post: { operationId: "rstDistributionAuthorize", summary: "Authorise an exact RST distribution", description: "Verify the payer's detached Ed25519 signature over the exact RST rule hash, execution-plan hash, nonce and expiry, then issue an RST authorisation receipt. This route never moves funds.", responses: { "201": { description: "Verified RST authorisation receipt" }, "401": { description: "Signature rejected" }, "409": { description: "Challenge expired or changed" } } } },
     "/api/rst/distributions/prepare": { post: { operationId: "rstDistributionPrepare", summary: "Prepare RST PrivatePAY settlement", description: "Requires a stored RST authorisation and fails closed when the current official PrivatePAY provider contract cannot express the requested settlement shape.", responses: { "200": { description: "Provider-backed unsigned settlement operation" }, "422": { description: "Atomic multi-recipient provider contract unavailable" } } } },
+    "/api/rst/distributions/execute-batch": { post: { operationId: "rstDistributionExecuteBatch", summary: "Prepare, submit or reconcile one atomic RST batch", description: "Validates an exact wallet-authorised RST execution plan, creates one Solana transaction containing every recipient transfer, accepts only the matching payer-signed transaction, journals its signature before broadcast, and returns a receipt only after finalized on-chain verification. Private mode remains fail-closed until an official Mainnet private batch provider is active.", responses: { "200": { description: "Existing or settled idempotent batch" }, "201": { description: "Atomic batch prepared for wallet signature" }, "202": { description: "Submitted or indeterminate batch under reconciliation" }, "409": { description: "Idempotency, execution-plan or receipt conflict" }, "422": { description: "Unsupported private provider or invalid settlement" } } } },
+    "/api/rst/distributions/batches/{idempotencyKey}": { get: { operationId: "rstDistributionBatchStatus", summary: "Read one RST batch journal", description: "Returns the saved idempotent batch state without returning signed or unsigned transaction bytes.", responses: { "200": { description: "Saved batch status or receipt" }, "404": { description: "Batch not found" } } } },
     "/api/privatepay/x402/status": { get: { operationId: "privatePayCheckoutStatus", summary: "Read a payer-authorized PrivatePAY checkout status", description: "Read the Exchange-owned checkout record using a recent detached Solana wallet message signature. This endpoint never contacts a payment provider or changes payment state.", parameters: [{ name: "request_id", in: "query", required: true, schema: { type: "string", pattern: "^pp_[a-f0-9]{32}$" } }, { name: "payment_id", in: "query", required: true, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } }, { name: "Authorization", in: "header", required: true, schema: { type: "string", description: "PrivatePAY-Status payer.timestamp.base64Ed25519Signature" } }], responses: { "200": { description: "Matching checkout state and receipt reference" }, "202": { description: "Checkout is still pending" }, "401": { description: "Payer signature is invalid or stale" }, "404": { description: "Checkout does not match the signed payer and request" } } } },
     "/api/privatepay/private-auth-challenge": { get: { operationId: "privatePayWalletChallenge", summary: "Request signed MagicBlock wallet authorization", description: "Return a fresh Mainnet Private TEE challenge for the supplied public wallet. The wallet signs locally; no transaction or payment is authorized.", parameters: [{ name: "wallet", in: "query", required: true, schema: { type: "string", pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$" } }], responses: { "200": { description: "Wallet-bound challenge and message" } } } },
     "/api/privatepay/private-balance": { post: { operationId: "privatePayPrivateBalance", summary: "Read wallet-authorized shielded USDC", description: "Exchange the signed MagicBlock challenge for a short-lived provider login inside the backend, then read the exact Mainnet private balance. No bearer token is returned or stored. Payments require a separate wallet transaction signature.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { wallet: { type: "string" }, challenge: { type: "string" }, signature: { type: "string", description: "Base64 Ed25519 wallet signature" } }, required: ["wallet", "challenge", "signature"], additionalProperties: false } } } }, responses: { "200": { description: "Authenticated shielded USDC amount" }, "422": { description: "MagicBlock rejected the private-account balance query; reconcile existing delegation" } } } },
@@ -7167,8 +7170,12 @@ async function handle(e) {
     return json({
       protocol: "RST", version: "1.0", operation: "distribution", network: "solana-mainnet-beta", asset: config.usdcMint,
       rule_calculation: "live", wallet_authorisation: "live", receipt: "live",
-      settlement: { provider: "PDAO_PrivatePay", atomic_multi_recipient: false, status: "awaiting_provider_batch_contract" },
-      routes: { preview: "/api/rst/distributions/preview", authorize: "/api/rst/distributions/authorize", prepare: "/api/rst/distributions/prepare" },
+      settlement: {
+        provider: "PDAO_PrivatePay", atomic_multi_recipient: true, status: "live",
+        execution_mode: "public_atomic", privacy: "public_solana",
+        private_batch: { status: "awaiting_official_mainnet_provider", fail_closed: true },
+      },
+      routes: { preview: "/api/rst/distributions/preview", authorize: "/api/rst/distributions/authorize", prepare: "/api/rst/distributions/prepare", execute_batch: "/api/rst/distributions/execute-batch" },
     });
   if (method === "POST" && path === "/api/rst/distributions/preview") {
     const preview = createRstDistributionPreview(body.rule ?? body, { origin: `https://${config.domain}` });
@@ -7204,6 +7211,12 @@ async function handle(e) {
     const authorization = await (await store()).get("Registry", String(body.authorization_id || ""));
     return json(prepareRstDistributionSettlement(authorization));
   }
+  if (method === "POST" && path === "/api/rst/distributions/execute-batch") {
+    const result = await executeRstAtomicBatch(await runtimeConfig(), await store(), body);
+    return json(result.body, result.statusCode);
+  }
+  if (method === "GET" && path.startsWith("/api/rst/distributions/batches/"))
+    return json(await readRstAtomicBatch(await store(), decodeURIComponent(path.slice("/api/rst/distributions/batches/".length))));
   if (method === "GET" && path === "/api/providers/status")
     return json({ providers: [intelProviderStatus(config), ibmProviderStatus(config), geminiProviderStatus(config), bedrockProviderStatus(config), mongoProviderStatus(config), accountProviderStatus(config), githubProviderStatus(config)] });
   if (method === "GET" && path === "/api/acquisition") {

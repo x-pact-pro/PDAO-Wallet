@@ -13,7 +13,7 @@ describe('RST distribution rule', () => {
     expect(rule.input.amount).toBe('100000000')
     expect(rule.recipients[0].allocation).toEqual({ operator: 'scale', value: 8000 })
     expect(rule.recipients[1].allocation).toEqual({ operator: 'complement' })
-    expect(rule.settlement).toEqual({ provider: 'PDAO_PrivatePay', mode: 'private', atomic: true })
+    expect(rule.settlement).toEqual({ provider: 'PDAO_PrivatePay', mode: 'public_atomic', atomic: true })
     expect(rule.authorisation).toEqual({ required: true, signer: 'PDAO_WALLET' })
   })
 
