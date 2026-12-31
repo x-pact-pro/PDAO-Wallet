@@ -124,7 +124,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, { ...corsHeaders(req), 'cache-control': 'no-store' });
     return res.end();
   }
-  if (!pathname.startsWith('/v1/')) return sendJson(res, 404, { error: 'Not found' }, req);
+  const isSupplyPath = pathname === '/api/supply/total.txt' ||
+    pathname === '/api/supply/circulating.txt';
+  if (!pathname.startsWith('/v1/') && !isSupplyPath)
+    return sendJson(res, 404, { error: 'Not found' }, req);
   let body = '';
   try { body = await readBody(req); }
   catch (error) { return sendJson(res, error.statusCode || 400, { error: error.statusCode === 413 ? 'Request body too large' : 'Invalid request body' }, req); }

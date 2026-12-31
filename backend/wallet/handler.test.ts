@@ -76,6 +76,23 @@ function syntheticWallet(sub: string, vaultId = 'v'.repeat(48)) {
   }
 }
 describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traffic)', () => {
+  it('serves CoinGecko supply values as exact public plain text', async () => {
+    const { handler, send } = loadHandler()
+    const total = await handler(makeEvent('GET', '/api/supply/total.txt'))
+    expect(total).toMatchObject({
+      statusCode: 200,
+      body: '958972305.484242',
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
+    const circulating = await handler(makeEvent('GET', '/api/supply/circulating.txt'))
+    expect(circulating).toMatchObject({
+      statusCode: 200,
+      body: '928972305.484242',
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('requires a JWT owner subject for both operations', async () => {
     const { handler } = loadHandler()
     const record = syntheticWallet('auth0|A')

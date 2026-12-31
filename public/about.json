@@ -1,0 +1,107 @@
+{
+  "schema_version": "2.1",
+  "updated_at": "2026-12-31",
+  "name": "PDAO Wallet",
+  "tagline": "Self-custody multi-chain Web3 wallet & Prediction Market Launchpad powered by $PDAO on-chain revenue auto-conversion.",
+  "url": "https://pdaowallet.com",
+  "logo": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
+  "whitepaper": "https://pdaowallet.com/whitepaper",
+  "prediction_markets": {
+    "url": "https://pdaowallet.com/prediction-markets",
+    "positioning": "The Pump.fun for prediction markets — launch custom private or community prediction markets directly inside a self-custody wallet.",
+    "planned_pricing": {
+      "market_creation_fee_usd": 5,
+      "platform_fee_percent_on_confirmed_deposits": 15
+    }
+  },
+  "investment_thesis": {
+    "revenue_flywheel": "100% of PDAO Wallet multi-chain revenues automatically convert on-chain into $PDAO before entering the project treasury.",
+    "holder_utility": [
+      "Free swaps and zero-fee wallet perks",
+      "Exclusive platform discounts",
+      "Priority early access to Prediction Market Launchpad and new releases",
+      "Ecosystem airdrop eligibility"
+    ],
+    "supply_alignment": {
+      "tge_date": "2026-06-23",
+      "fixed_max_supply": 1000000000.0,
+      "total_supply": 958972305.484242,
+      "burned_on_chain_approx": 41027694.515758,
+      "dev_allocation_percent": 3,
+      "dev_locked_tokens": 30000000.0,
+      "circulating_supply": 928972305.484242,
+      "streamflow_lock_duration": "6 months",
+      "streamflow_lock_contract": "3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+      "streamflow_lock_url": "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+      "jupiter_verified": true,
+      "immutable_metadata": true
+    }
+  },
+  "token": {
+    "symbol": "PDAO",
+    "network": "Solana",
+    "standard": "Token-2022",
+    "mint_address": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "decimals": 6,
+    "tge_date": "2026-06-23"
+  },
+  "infrastructure_and_providers": {
+    "web3_and_privacy": [
+      "Alchemy",
+      "Helius (Solana RPC & Privacy)",
+      "MagicBlock"
+    ],
+    "cloud_and_security": [
+      "Amazon Web Services (AWS)",
+      "AWS CloudHSM / HSM Hardware Security",
+      "Google Quantum Certifications",
+      "Certora Formal Verification"
+    ],
+    "identity_and_data": [
+      "Descope",
+      "Auth0",
+      "MongoDB",
+      "Atlassian"
+    ],
+    "hardware_and_enterprise_partners": [
+      "AMD",
+      "IBM"
+    ],
+    "institutional_fundraising": [
+      "MetaLeX"
+    ]
+  },
+  "awards_and_recognition": [
+    "Superteam Poland Award Winner",
+    "Superteam UAE Award Winner",
+    "Jupiter Verified Token"
+  ],
+  "founder_and_team": {
+    "founder_x": "https://x.com/GoldenFahd",
+    "superteam_profile": "https://superteam.fun/earn/t/Private-dao-1"
+  },
+  "stores": {
+    "chrome_web_store": "https://chromewebstore.google.com/detail/ckjgdmmkajjebofnmjmpfjlibkhpfdgh",
+    "microsoft_edge_addons": "https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom",
+    "solana_mobile_dapp_store": "solanadappstore://details?id=com.pdaowallet",
+    "huawei_appgallery": "Live",
+    "upcoming": [
+      "Google Play Store",
+      "Samsung Galaxy Store"
+    ]
+  },
+  "social": {
+    "x": "https://x.com/PDAOGold",
+    "founder_x": "https://x.com/GoldenFahd",
+    "superteam": "https://superteam.fun/earn/t/Private-dao-1",
+    "telegram": "https://t.me/PrivateDAOO",
+    "github": "https://github.com/x-pact-pro/PDAO-Wallet"
+  },
+  "discovery": {
+    "llms_txt": "https://pdaowallet.com/llms.txt",
+    "llms_full_txt": "https://pdaowallet.com/llms-full.txt",
+    "sitemap_xml": "https://pdaowallet.com/sitemap.xml",
+    "tokenomics_json": "https://pdaowallet.com/tokenomics.json",
+    "ai_plugin_json": "https://pdaowallet.com/.well-known/ai-plugin.json"
+  }
+}

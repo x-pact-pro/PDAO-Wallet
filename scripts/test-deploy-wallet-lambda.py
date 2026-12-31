@@ -374,6 +374,30 @@ class WalletLambdaReleaseGuardTests(unittest.TestCase):
         unencrypted_table["Resources"]["JupiterPublicRateLimitTable"]["Properties"]["SSESpecification"]["SSEEnabled"] = False
         self.assertFalse(DEPLOY.has_expected_public_jupiter_trade(unencrypted_table))
 
+    def test_public_supply_routes_are_exact_and_unauthed(self):
+        template_path = MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json"
+        desired = json.loads(template_path.read_text())
+        self.assertTrue(DEPLOY.has_expected_supply_routes(desired))
+
+        protected = copy.deepcopy(desired)
+        protected["Resources"]["GetPdaoTotalSupplyRoute"]["Properties"]["AuthorizationType"] = "JWT"
+        self.assertFalse(DEPLOY.has_expected_supply_routes(protected))
+
+        wrong_path = copy.deepcopy(desired)
+        wrong_path["Resources"]["GetPdaoCirculatingSupplyRoute"]["Properties"]["RouteKey"] = "GET /supply"
+        self.assertFalse(DEPLOY.has_expected_supply_routes(wrong_path))
+
+    def test_supply_routes_can_be_the_only_addition_to_reviewed_baselines(self):
+        desired = json.loads((MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json").read_text())
+        current = copy.deepcopy(desired)
+        current["Resources"].pop("GetPdaoTotalSupplyRoute")
+        current["Resources"].pop("GetPdaoCirculatingSupplyRoute")
+        self.assertTrue(DEPLOY.has_only_supply_route_template_delta(current, desired))
+
+        unrelated = copy.deepcopy(current)
+        unrelated["Resources"]["WalletFunction"]["Properties"]["Timeout"] = 90
+        self.assertFalse(DEPLOY.has_only_supply_route_template_delta(unrelated, desired))
+
     def test_public_jupiter_template_must_be_the_only_deployed_template_delta(self):
         desired = json.loads((MODULE_PATH.parent.parent / "infra/stacks/pdao-wallet-beta-backend.template.json").read_text())
         self.assertTrue(DEPLOY.has_exact_deployed_template_match(desired, desired))

@@ -1,6 +1,65 @@
+# PDAO Wallet — Search Engine, GEO & AI Crawler Policy
+# Official Domain: https://pdaowallet.com
+
 User-agent: *
 Allow: /
-Allow: /llms.txt
-Allow: /llms.json
 
+# Search Engines
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+# AI Search, Answer Engines & LLM Fetchers
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Meta-ExternalAgent
+Allow: /
+
+User-agent: Amazonbot
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+# Sitemaps & Machine-Readable Discovery
 Sitemap: https://pdaowallet.com/sitemap.xml
+# LLMs Index: https://pdaowallet.com/llms.txt
+# Full Investor & AI Knowledge Base: https://pdaowallet.com/llms-full.txt
+# Entity & Ecosystem Metadata: https://pdaowallet.com/about.json
+# Tokenomics & Streamflow Lock Metadata: https://pdaowallet.com/tokenomics.json
+
+
+# Explicit discovery-file access
+User-agent: *
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llms.json
+Allow: /about.json
+Allow: /tokenomics.json
