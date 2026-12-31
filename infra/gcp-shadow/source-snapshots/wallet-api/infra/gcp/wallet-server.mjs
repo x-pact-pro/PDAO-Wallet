@@ -1,17 +1,14 @@
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { Firestore } from '@google-cloud/firestore';
 import { trustedGatewayClientIp } from './trusted-client-ip.mjs';
 
 const require = createRequire(import.meta.url);
 const { handler } = require('../../backend/wallet/handler.cjs');
 const { FirestoreDynamoClient } = require('./wallet/firestore-dynamodb.cjs');
 const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-const databaseId = process.env.PDAO_WALLET_FIRESTORE_DATABASE || 'pdao-wallet-shadow';
 if (process.env.PDAO_STORAGE_BACKEND !== 'firestore' || !projectId) throw new Error('Wallet shadow storage is not configured');
 const storage = new FirestoreDynamoClient({
-  firestore: new Firestore({ projectId, databaseId }),
   readOnly: process.env.PDAO_API_SHADOW_READ_ONLY === 'true',
 });
 const issuers = [...new Set([process.env.AUTH_ISSUER || '', ...(process.env.AUTH_ISSUER_ALIASES || '').split(',')]
@@ -140,6 +137,16 @@ const server = http.createServer(async (req, res) => {
   delete headers.authorization;
   delete headers['x-forwarded-authorization'];
   if (typeof clientAuthorization === 'string') headers.authorization = clientAuthorization;
+  const sourceIp = trustedGatewayClientIp(
+    req.headers['x-forwarded-for'], req.headers.forwarded, req.headers['x-pdao-client-ip'],
+  );
+  if (pathname === '/v1/trade/solana-rpc/public' && !sourceIp) {
+    console.warn('PDAO_PUBLIC_TRADE_CLIENT_IP_UNAVAILABLE', {
+      edgeHeaderPresent: typeof req.headers['x-pdao-client-ip'] === 'string',
+      forwardedPresent: typeof req.headers.forwarded === 'string',
+      xForwardedForPresent: typeof req.headers['x-forwarded-for'] === 'string',
+    });
+  }
   const event = {
     rawPath: pathname,
     path: pathname,
@@ -150,7 +157,10 @@ const server = http.createServer(async (req, res) => {
     isBase64Encoded: false,
     requestContext: {
       domainName: publicApiHostname,
-      http: { method, sourceIp: trustedGatewayClientIp(req.headers['x-forwarded-for']) },
+      http: {
+        method,
+        sourceIp,
+      },
       ...(claims ? { authorizer: { jwt: { claims } } } : {}),
     },
   };

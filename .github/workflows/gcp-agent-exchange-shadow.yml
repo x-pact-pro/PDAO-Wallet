@@ -88,3 +88,24 @@ jobs:
           test "${RESPONSE##*$'\n'}" = "503"
           test "$(jq -r '.error // empty' <<< "${RESPONSE%$'\n'*}")" = "shadow_read_only"
           printf '### Agent Exchange candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n- Write fence: `503 shadow_read_only`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy and promote the verified Agent Exchange image to GCP production
+        if: vars.GCP_PRODUCTION_ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          PRODUCTION_TAG="prod-g${SOURCE_SHA:0:8}"
+          gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
+            --service-account="$RUNTIME_SERVICE_ACCOUNT" --revision-suffix="p${GITHUB_RUN_ID: -10}" \
+            --tag="$PRODUCTION_TAG" --no-traffic --no-allow-unauthenticated \
+            --update-env-vars="AGENT_DOMAIN=agents.pdaowallet.com,AGENT_EXCHANGE_STORAGE_PROVIDER=firestore,AGENT_EXCHANGE_FIRESTORE_PROJECT_ID=$PROJECT_ID,AGENT_EXCHANGE_FIRESTORE_DATABASE=pdao-wallet-shadow,AGENT_EXCHANGE_FIRESTORE_COLLECTION=agentExchangeItems,AGENT_EXCHANGE_SHADOW_READ_ONLY=false,AGENT_EXCHANGE_TELEMETRY_DISABLED=false,AGENT_EXCHANGE_TRUST_PROXY_HEADERS=false,AGENT_EXCHANGE_PAYOUT_BATCH_LIMIT=20,BEDROCK_ENABLED=false,PDAO_GEMINI_ENABLED=true,PDAO_AI_GEMINI_MODEL_ID=gemini-3.1-flash-lite,PDAO_AI_GEMINI_TIMEOUT_MS=20000" \
+            --update-secrets="AGENT_EXCHANGE_SOLANA_RPC_SECRET=pdao-agent-exchange-solana-rpc:latest,AGENT_EXCHANGE_ADMIN_SECRET=pdao-agent-exchange-admin:latest,AGENT_EXCHANGE_GITHUB_SECRET=pdao-agent-exchange-github:latest,AGENT_EXCHANGE_MONGODB_SECRET=pdao-agent-exchange-mongodb:latest,AGENT_EXCHANGE_PAYOUT_SECRET=pdao-agent-exchange-payout:latest,AGENT_EXCHANGE_PRIVATEPAY_SECRET=pdao-agent-exchange-privatepay:latest,PDAO_AI_GEMINI_API_KEY=pdao-wallet-gemini-api-key:latest" \
+            --quiet
+          SERVICE_JSON="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)"
+          REVISION="$(jq -r --arg tag "$PRODUCTION_TAG" '.status.traffic[] | select(.tag == $tag) | .revisionName' <<< "$SERVICE_JSON")"
+          URL="$(jq -r --arg tag "$PRODUCTION_TAG" '.status.traffic[] | select(.tag == $tag) | .url' <<< "$SERVICE_JSON")"
+          test -n "$REVISION" && test -n "$URL"
+          TOKEN="${{ steps.probe-auth.outputs.id_token }}"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/api/health")" = "200"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/api/services")" = "200"
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
+            --to-revisions="$REVISION=100" --quiet
+          printf '### Agent Exchange production\n- Revision: `%s`\n- Traffic: `100%%`\n- Health and catalog gates: passed\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"

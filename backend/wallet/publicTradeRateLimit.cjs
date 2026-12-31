@@ -11,6 +11,14 @@ async function consumePublicTradeRateLimit(event, now = Date.now(), clientOverri
   const tableName = process.env.JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME
   const sourceIp = event?.requestContext?.http?.sourceIp
   if (!tableName || typeof sourceIp !== 'string' || !sourceIp || sourceIp.length > 64 || !Number.isSafeInteger(now)) {
+    console.warn(JSON.stringify({
+      type: 'PDAO_PUBLIC_TRADE_RATE_LIMIT_DIAGNOSTIC',
+      reason: 'invalid_context',
+      tableNamePresent: typeof tableName === 'string' && tableName.length > 0,
+      sourceIpType: typeof sourceIp,
+      sourceIpLength: typeof sourceIp === 'string' ? sourceIp.length : null,
+      safeTimestamp: Number.isSafeInteger(now),
+    }))
     return { state: 'unavailable' }
   }
   const window = Math.floor(now / WINDOW_MS)
@@ -33,6 +41,10 @@ async function consumePublicTradeRateLimit(event, now = Date.now(), clientOverri
     return { state: 'allowed' }
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') return { state: 'limited' }
+    console.warn(JSON.stringify({
+      type: 'PDAO_PUBLIC_TRADE_RATE_LIMIT_DIAGNOSTIC',
+      reason: typeof error?.name === 'string' ? error.name : 'Error',
+    }))
     return { state: 'unavailable' }
   }
 }

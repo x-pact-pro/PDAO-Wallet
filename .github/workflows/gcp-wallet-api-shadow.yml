@@ -96,3 +96,25 @@ jobs:
           test "${RESPONSE##*$'\n'}" = "409"
           test "$(jq -r '.error // empty' <<< "${RESPONSE%$'\n'*}")" = "wallet_api_shadow_read_only"
           printf '### Wallet API candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n- Write fence: `409 wallet_api_shadow_read_only`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy and promote the verified Wallet API image to GCP production
+        if: vars.GCP_PRODUCTION_ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          PRODUCTION_TAG="prod-g${SOURCE_SHA:0:8}"
+          gcloud run deploy "$SERVICE" \
+            --project="$PROJECT_ID" --region="$REGION" --image="$IMAGE" \
+            --service-account="$RUNTIME_SERVICE_ACCOUNT" \
+            --revision-suffix="p${GITHUB_RUN_ID: -10}" --tag="$PRODUCTION_TAG" \
+            --update-env-vars="AUTH_ISSUER=https://auth.pdaowallet.com/,AUTH_AUDIENCE=https://wallet.privatedao.org/api,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,PDAO_WALLET_FIRESTORE_DATABASE=pdao-wallet-shadow,PDAO_STORAGE_BACKEND=firestore,PDAO_SECRET_BACKEND=google,PDAO_API_SHADOW_READ_ONLY=false,TABLE_NAME=pdao-wallet-beta,JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME=pdao-wallet-beta-public-trade-limits,ALCHEMY_RPC_SECRET_ID=pdao-wallet-alchemy-rpc,JUPITER_API_SECRET_ID=pdao-wallet-jupiter-api,LIFI_API_SECRET_ID=pdao-wallet-lifi-api-key,HELIUS_SPR_SECRET_ID=pdao-wallet-helius-spr,PDAO_WALLET_API_ORIGIN=https://api.pdaowallet.com" \
+            --no-traffic --no-allow-unauthenticated --quiet
+          SERVICE_JSON="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)"
+          REVISION="$(jq -r --arg tag "$PRODUCTION_TAG" '.status.traffic[] | select(.tag == $tag) | .revisionName' <<< "$SERVICE_JSON")"
+          URL="$(jq -r --arg tag "$PRODUCTION_TAG" '.status.traffic[] | select(.tag == $tag) | .url' <<< "$SERVICE_JSON")"
+          test -n "$REVISION" && test -n "$URL"
+          TOKEN="${{ steps.probe-auth.outputs.id_token }}"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/health")" = "200"
+          test "$(curl -sS --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/api/supply/total.txt")" = "958972305.484242"
+          test "$(curl -sS --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/api/supply/circulating.txt")" = "928972305.484242"
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
+            --to-revisions="$REVISION=100" --quiet
+          printf '### Wallet API production\n- Revision: `%s`\n- Traffic: `100%%`\n- Health and supply gates: passed\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"

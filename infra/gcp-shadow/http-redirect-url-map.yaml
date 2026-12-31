@@ -1,0 +1,6 @@
+name: pdao-wallet-http-redirect
+description: Redirect PDAO Wallet production HTTP traffic to HTTPS without changing the host, path, or query string.
+defaultUrlRedirect:
+  httpsRedirect: true
+  redirectResponseCode: MOVED_PERMANENTLY_DEFAULT
+  stripQuery: false

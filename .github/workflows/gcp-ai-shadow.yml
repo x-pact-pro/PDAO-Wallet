@@ -82,3 +82,15 @@ jobs:
           TOKEN="${{ steps.probe-auth.outputs.id_token }}"
           test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/health")" = "200"
           printf '### AI candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Promote the verified AI revision to GCP production
+        if: vars.GCP_PRODUCTION_ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          SERVICE_JSON="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)"
+          REVISION="$(jq -r --arg tag "$CANDIDATE_TAG" '.status.traffic[] | select(.tag == $tag) | .revisionName' <<< "$SERVICE_JSON")"
+          test -n "$REVISION"
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
+            --to-revisions="$REVISION=100" --quiet
+          TOKEN="${{ steps.probe-auth.outputs.id_token }}"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$PROBE_AUDIENCE/health")" = "200"
+          printf '### AI production\n- Revision: `%s`\n- Traffic: `100%%`\n- Health: `200`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
