@@ -33,6 +33,10 @@ async function consumePublicTradeRateLimit(event, now = Date.now(), clientOverri
     return { state: 'allowed' }
   } catch (error) {
     if (error?.name === 'ConditionalCheckFailedException') return { state: 'limited' }
+    console.warn(JSON.stringify({
+      type: 'PDAO_PUBLIC_TRADE_RATE_LIMIT_DIAGNOSTIC',
+      reason: typeof error?.name === 'string' ? error.name : 'Error',
+    }))
     return { state: 'unavailable' }
   }
 }
