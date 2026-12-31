@@ -4,13 +4,13 @@ steps:
     args: ["ci", "--prefix", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
   - name: node:24-slim
     entrypoint: node
-    args: ["--test", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet/firestore-dynamodb.test.cjs", "infra/gcp-shadow/source-snapshots/wallet-api/backend/wallet/coinbaseConfig.test.cjs"]
+    args: ["--test", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet/firestore-dynamodb.test.cjs", "infra/gcp-shadow/ai/trusted-client-ip.test.mjs"]
   - name: node:24-slim
     entrypoint: npm
     args: ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
   - name: node:24-slim
     entrypoint: npx
-    args: ["vitest", "run", "backend/wallet/evmMarket.test.mjs", "backend/wallet/jupiterApi.test.mjs"]
+    args: ["vitest", "run", "backend/wallet/coinbaseConfig.test.mjs", "backend/wallet/handler.test.ts", "backend/wallet/publicTradeRateLimit.test.mjs", "backend/wallet/evmMarket.test.mjs", "backend/wallet/jupiterApi.test.mjs", "backend/wallet/jupiterRpc.test.mjs", "backend/wallet/sprPackaging.test.mjs"]
   - name: node:24-slim
     entrypoint: node
     args: ["--check", "backend/wallet/evmMarket.cjs"]
@@ -20,6 +20,9 @@ steps:
   - name: node:24-slim
     entrypoint: node
     args: ["--check", "backend/wallet/coinbaseOAuth.cjs"]
+  - name: node:24-slim
+    entrypoint: node
+    args: ["--check", "infra/gcp-shadow/source-snapshots/wallet-api/infra/gcp/wallet-server.mjs"]
   - name: node:24-slim
     entrypoint: node
     args: ["--check", "infra/gcp-shadow/wallet-api/wallet-cutover-probe.cjs"]

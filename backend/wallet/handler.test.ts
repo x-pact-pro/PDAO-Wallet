@@ -29,11 +29,16 @@ function loadHandler(stored = new Map<string, Item>()) {
   class DynamoDBClient {
     send = send
   }
-  const exports: { handler?: (event: unknown) => Promise<{ statusCode: number; body: string }> } = {}
+  const exports: { handler?: (event: unknown, runtime?: unknown) => Promise<{ statusCode: number; body: string }> } = {}
   const source = bundleWalletBackend(fileURLToPath(new URL('./handler.cjs', import.meta.url)))
   runInNewContext(source, {
     exports,
-    process: { env: { TABLE_NAME: 'synthetic-test-only', AUTH_ISSUER: 'https://issuer.example/', AUTH_AUDIENCE: 'https://wallet.privatedao.org/api' } },
+    process: { env: {
+      TABLE_NAME: 'synthetic-test-only',
+      JUPITER_PUBLIC_RATE_LIMIT_TABLE_NAME: 'synthetic-public-trade-limits',
+      AUTH_ISSUER: 'https://issuer.example/',
+      AUTH_AUDIENCE: 'https://wallet.privatedao.org/api',
+    } },
     console,
     require: (name: string) => {
       if (name === '@aws-sdk/client-dynamodb') return { DynamoDBClient, PutItemCommand, GetItemCommand }
@@ -150,6 +155,12 @@ describe('owner-bound encrypted backup API (pure in-memory contract, no AWS traf
     expect(JSON.parse(first.body)).toEqual({ received: true })
     expect(first.body).toBe(second.body)
     expect(first.body).not.toContain('synthetic@example.org')
+  })
+
+  it('wires both anonymous trading routes to the injected storage adapter', () => {
+    const handlerSource = readFileSync(new URL('./handler.cjs', import.meta.url), 'utf8')
+    expect(handlerSource).toMatch(/jupiterTradeRpc\(event, \{[^\n]+allowAnonymous: true, db \}\)/)
+    expect(handlerSource).toMatch(/proxy\(event, \{[^\n]+allowAnonymous: true, db \}\)/)
   })
 
 })
