@@ -79,7 +79,7 @@
     "elliptic": "file:vendor/elliptic",
     "cross-spawn": "7.1.2",
     "tar": "8.0.5",
-    "ws": "8.23.0"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",

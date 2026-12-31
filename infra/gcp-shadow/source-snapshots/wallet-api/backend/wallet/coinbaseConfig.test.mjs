@@ -1,7 +1,8 @@
-'use strict'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { test } from 'vitest'
 
-const assert = require('node:assert/strict')
-const test = require('node:test')
+const require = createRequire(import.meta.url)
 const { coinbaseSecretReference, validateCoinbaseConfig } = require('./coinbaseConfig.cjs')
 
 test('Coinbase GCP configuration accepts only a Secret Manager identifier and bounded fields', () => {
