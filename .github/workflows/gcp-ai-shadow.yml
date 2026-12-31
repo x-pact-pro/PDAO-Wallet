@@ -31,6 +31,7 @@ jobs:
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
       RUNTIME_SERVICE_ACCOUNT: pdao-wallet-ai-shadow-runtime@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
       BUILD_SERVICE_ACCOUNT: projects/project-52027130-6ebb-40a9-b1a/serviceAccounts/pdao-wallet-web-build@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+      PROBE_AUDIENCE: https://pdao-wallet-ai-shadow-zfmwgvwzmq-ue.a.run.app
       IMAGE: us-east1-docker.pkg.dev/project-52027130-6ebb-40a9-b1a/pdao-wallet-migration/ai:git-${{ github.event.workflow_run.head_sha }}-${{ github.run_id }}
     steps:
       - name: Check out the exact successful CI commit
@@ -50,13 +51,10 @@ jobs:
         with:
           project_id: ${{ env.PROJECT_ID }}
       - name: Build and test the Gemini image in Cloud Build
-        run: >-
-          gcloud builds submit https://github.com/x-pact-pro/PDAO-Wallet.git
-          --git-source-revision="$SOURCE_SHA"
-          --project="$PROJECT_ID" --region="$REGION"
-          --service-account="$BUILD_SERVICE_ACCOUNT"
-          --config=infra/gcp-shadow/ai/cloudbuild.yaml
-          --substitutions="_IMAGE=$IMAGE"
+        run: |
+          infra/gcp-shadow/submit-build.sh \
+            "$SOURCE_SHA" "$PROJECT_ID" "$REGION" "$BUILD_SERVICE_ACCOUNT" \
+            infra/gcp-shadow/ai/cloudbuild.yaml "_IMAGE=$IMAGE"
       - name: Deploy a zero-traffic private candidate
         run: |
           set -euo pipefail
@@ -65,6 +63,14 @@ jobs:
             --service-account="$RUNTIME_SERVICE_ACCOUNT" --revision-suffix="r${GITHUB_RUN_ID: -10}" \
             --tag="$CANDIDATE_TAG" --no-traffic --no-allow-unauthenticated --quiet
           echo "CANDIDATE_TAG=$CANDIDATE_TAG" >> "$GITHUB_ENV"
+      - name: Mint a short-lived candidate probe identity token
+        id: probe-auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/795688438784/locations/global/workloadIdentityPools/pdao-wallet-github/providers/pdao-wallet-ai
+          service_account: pdao-wallet-github-deployer@project-52027130-6ebb-40a9-b1a.iam.gserviceaccount.com
+          token_format: id_token
+          id_token_audience: ${{ env.PROBE_AUDIENCE }}
       - name: Verify readiness, zero traffic, and health
         run: |
           set -euo pipefail
@@ -73,6 +79,6 @@ jobs:
           URL="$(jq -r --arg tag "$CANDIDATE_TAG" '.status.traffic[] | select(.tag == $tag) | .url' <<< "$SERVICE_JSON")"
           PERCENT="$(jq -r --arg revision "$REVISION" '[.status.traffic[] | select(.revisionName == $revision) | (.percent // 0)] | add // 0' <<< "$SERVICE_JSON")"
           test -n "$REVISION" && test -n "$URL" && test "$PERCENT" = "0"
-          TOKEN="$(gcloud auth print-identity-token)"
+          TOKEN="${{ steps.probe-auth.outputs.id_token }}"
           test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" "$URL/health")" = "200"
           printf '### AI candidate\n- Revision: `%s`\n- Traffic: `0%%`\n- Health: `200`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
