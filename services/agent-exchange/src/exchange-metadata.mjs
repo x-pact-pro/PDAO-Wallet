@@ -51,6 +51,7 @@ export const INTEGRATIONS = Object.freeze([
   { id: "github", name: "GitHub", eyebrow: "GitHub Developer Program", value: "Repository provenance", status: "Public API evidence", source_url: "https://docs.github.com/en/rest", note: "Repository evidence is read-only and provenance-labeled." },
   { id: "mcp-clients", name: "ChatGPT · Claude · Grok · OpenClaw", eyebrow: "Agent interoperability", value: "One MCP endpoint", status: "Client-level interoperability tested", note: "Testing does not imply partnership, certification or directory placement." },
   { id: "kernel", name: "PrivateDAO Kernel", eyebrow: "Execution foundation", value: "Policy-controlled routing", status: "PrivateDAO runtime boundary", note: "The Kernel is the internal routing and lifecycle boundary; it is not a separate vendor claim." },
+  { id: "rst", name: "RST · Relational State Transformation", eyebrow: "Programmable distributions", value: "Deterministic allocation rules and wallet-bound authorisation", status: "Authorisation adapter live", source_url: "https://www.rst.codes", note: "PDAO Wallet authorises the exact RST rule and calculated plan. PrivatePAY settlement remains fail-closed until the official provider exposes the requested atomic multi-recipient contract." },
 ]);
 
 export function integrationDirectory() {

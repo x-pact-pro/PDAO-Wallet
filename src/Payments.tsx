@@ -15,6 +15,7 @@ import VerificationInputEditor from './VerificationInputEditor'
 import ServiceInputEditor from './ServiceInputEditor'
 import PrivatePayBalance from './PrivatePayBalance'
 import ExternalPrivatePay from './ExternalPrivatePay'
+import RstDistribution from './RstDistribution'
 import { isWalletConnectPayEntryLink, type PaymentEntryIntent } from './lib/paymentEntryIntent'
 import './DirectMerchantPayment.css'
 
@@ -227,6 +228,7 @@ export default function Payments({ onToast, onNavigate, connectedWallets, servic
         <DirectMerchantPayment wallets={wallets} connectedWallets={connectedWallets} onOpenWallets={() => onNavigate('wallet')} />
       </Suspense>
     </div>
+    <RstDistribution payer={payer} localPayer={localPayer} externalPayer={externalPayer} onOpenWallets={() => onNavigate('wallet')} onToast={onToast} />
     <section className="payment-form card-surface">
       <div className="payment-form-head">
         <span className="payment-form-title">Pay for a PDAO service</span>

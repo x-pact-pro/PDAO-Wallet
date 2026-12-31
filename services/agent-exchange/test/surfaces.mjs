@@ -256,10 +256,11 @@ test("human root is HTML while machine surfaces remain available", async () => {
   assert.ok(JSON.parse(providers.body).providers.some((provider) => provider.provider === "github"));
   const integrations = await request("/api/integrations");
   assert.equal(integrations.statusCode, 200);
-  assert.equal(JSON.parse(integrations.body).integrations.length, 9);
+  assert.equal(JSON.parse(integrations.body).integrations.length, 10);
     const integrationDirectory = JSON.parse(integrations.body).integrations;
     assert.ok(integrationDirectory.some((item) => item.id === "cloudflare-workers-ai" && item.status === "Endpoint required" && item.source_url === "https://developers.cloudflare.com/workers-ai/"));
     assert.ok(integrationDirectory.some((item) => item.id === "microsoft-azure-ai" && item.status === "Endpoint required" && item.source_url === "https://learn.microsoft.com/azure/ai-services/"));
+    assert.ok(integrationDirectory.some((item) => item.id === "rst" && item.status === "Authorisation adapter live" && item.source_url === "https://www.rst.codes"));
     for (const id of ["github", "mongodb", "intel-openvino", "amd-ai"]) {
       const item = integrationDirectory.find((entry) => entry.id === id);
       assert.ok(item?.source_url?.startsWith("https://"), `${id} must carry an official source URL`);
