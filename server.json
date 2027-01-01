@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "com.pdaowallet/agent-exchange",
+  "description": "PDAO Wallet and PrivateDAO Agent Exchange MCP for discovery and agents.",
+  "version": "1.7.6",
+  "websiteUrl": "https://pdaowallet.com",
+  "repository": {
+    "url": "https://github.com/x-pact-pro/PDAO-Wallet",
+    "source": "github",
+    "id": "1460681150",
+    "subfolder": "services/agent-exchange"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://agents.privatedao.org/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://agents.pdaowallet.com/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "brand": "PDAO Wallet",
+      "token": "PDAO",
+      "mint": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+      "openapi": "https://agents.pdaowallet.com/openapi.json",
+      "publicOpenApi": "https://pdaowallet.com/openapi-pdao-public.json",
+      "docs": "https://pdaowallet.com/llms.txt"
+    }
+  }
+}

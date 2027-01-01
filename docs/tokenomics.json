@@ -1,0 +1,36 @@
+{
+  "schema_version": "2.2",
+  "updated_at": "2027-01-01",
+  "canonical": "https://pdaowallet.com/tokenomics.json",
+  "project_name": "PDAO Wallet",
+  "token_symbol": "PDAO",
+  "chain": "Solana",
+  "token_standard": "Token-2022",
+  "contract_address": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+  "decimals": 6,
+  "tge_date": "2026-06-23",
+  "jupiter_verified": true,
+  "immutable_metadata": true,
+  "revenue_utility_model": "100% of PDAO Wallet multi-chain revenues automatically convert on-chain into $PDAO before entering treasury.",
+  "supply": {
+    "max_supply": 1000000000,
+    "total_supply": 958972305.484242,
+    "burned_on_chain": 41027694.515758,
+    "dev_allocation_percent": 3,
+    "dev_locked_balance": 30000000,
+    "circulating_supply": 928972305.484242,
+    "total_supply_api": "https://api.pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api": "https://api.pdaowallet.com/api/supply/circulating.txt",
+    "total_supply_api_site": "https://pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api_site": "https://pdaowallet.com/api/supply/circulating.txt"
+  },
+  "streamflow": {
+    "duration": "6 months",
+    "contract_address": "3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK",
+    "contract_url": "https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK"
+  },
+  "explorers": {
+    "solscan": "https://solscan.io/token/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "top_holders": "https://solscan.io/token/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump#holders"
+  }
+}

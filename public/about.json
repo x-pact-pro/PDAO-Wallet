@@ -1,6 +1,6 @@
 {
   "schema_version": "2.1",
-  "updated_at": "2026-12-31",
+  "updated_at": "2027-01-01",
   "name": "PDAO Wallet",
   "tagline": "Self-custody multi-chain Web3 wallet & Prediction Market Launchpad powered by $PDAO on-chain revenue auto-conversion.",
   "url": "https://pdaowallet.com",
@@ -85,6 +85,8 @@
     "microsoft_edge_addons": "https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom",
     "solana_mobile_dapp_store": "solanadappstore://details?id=com.pdaowallet",
     "huawei_appgallery": "Live",
+    "solana_mobile_seeker_version": "v1.0.777",
+    "jetbrains_marketplace": "https://plugins.jetbrains.com/plugin/38066-pdao-wallet",
     "upcoming": [
       "Google Play Store",
       "Samsung Galaxy Store"
@@ -102,6 +104,11 @@
     "llms_full_txt": "https://pdaowallet.com/llms-full.txt",
     "sitemap_xml": "https://pdaowallet.com/sitemap.xml",
     "tokenomics_json": "https://pdaowallet.com/tokenomics.json",
-    "ai_plugin_json": "https://pdaowallet.com/.well-known/ai-plugin.json"
+    "ai_plugin_json": "https://pdaowallet.com/.well-known/ai-plugin.json",
+    "mcp": "https://agents.pdaowallet.com/mcp",
+    "mcp_registry_alias": "https://agents.privatedao.org/mcp",
+    "docs_hub": "https://docs.pdaowallet.com",
+    "total_supply_api": "https://api.pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api": "https://api.pdaowallet.com/api/supply/circulating.txt"
   }
 }

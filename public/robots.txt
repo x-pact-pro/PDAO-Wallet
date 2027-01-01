@@ -63,3 +63,4 @@ Allow: /llms-full.txt
 Allow: /llms.json
 Allow: /about.json
 Allow: /tokenomics.json
+Allow: /openapi-pdao-public.json

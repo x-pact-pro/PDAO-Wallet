@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.1",
-  "updatedAt": "2026-12-31",
+  "updatedAt": "2027-01-01",
   "canonicalUrl": "https://pdaowallet.com/",
   "name": "PDAO Wallet",
   "symbol": "PDAO",
@@ -42,8 +42,10 @@
     "structuredData": "https://pdaowallet.com/schema-org.json",
     "aiManifest": "https://pdaowallet.com/.well-known/ai-plugin.json",
     "sitemap": "https://pdaowallet.com/sitemap.xml",
-    "totalSupply": "https://pdaowallet.com/api/supply/total.txt",
-    "circulatingSupply": "https://pdaowallet.com/api/supply/circulating.txt"
+    "totalSupply": "https://api.pdaowallet.com/api/supply/total.txt",
+    "circulatingSupply": "https://api.pdaowallet.com/api/supply/circulating.txt",
+    "mcp": "https://agents.pdaowallet.com/mcp",
+    "docsHub": "https://docs.pdaowallet.com"
   },
   "liveRoutes": [
     "https://pdaowallet.com/",
@@ -63,6 +65,8 @@
     "edge": "https://microsoftedge.microsoft.com/addons/detail/pdao-wallet/gafiammlmmbcaaloihgpgbgiblhiogom",
     "solanaMobile": "https://seekertracker.com/dapps/com.pdaowallet",
     "huaweiAppGallery": "Live",
+    "jetbrainsMarketplace": "https://plugins.jetbrains.com/plugin/38066-pdao-wallet",
+    "solanaMobileSeekerVersion": "v1.0.777",
     "expandingNext": [
       "Google Play Store",
       "Samsung Galaxy Store"

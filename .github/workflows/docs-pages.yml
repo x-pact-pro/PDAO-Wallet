@@ -1,0 +1,51 @@
+name: PDAO Wallet Docs Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/index.html"
+      - "docs/styles.css"
+      - "docs/robots.txt"
+      - "docs/sitemap.xml"
+      - "docs/llms.txt"
+      - "docs/about.json"
+      - "docs/tokenomics.json"
+      - "docs/.nojekyll"
+      - "docs/_headers"
+      - ".github/workflows/docs-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: docs-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble discovery hub
+        run: |
+          mkdir -p _site
+          cp docs/index.html docs/styles.css docs/robots.txt docs/sitemap.xml docs/llms.txt docs/about.json docs/tokenomics.json docs/.nojekyll docs/_headers _site/
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
