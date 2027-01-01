@@ -7,7 +7,10 @@
   "url": "https://pdaowallet.com",
   "docs_hub": "https://docs.pdaowallet.com",
   "logo": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
-  "whitepaper": "https://pdaowallet.com/whitepaper",
+  "title": "PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad",
+  "whitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
+  "whitepaper_short_route": "https://pdaowallet.com/whitepaper",
+  "whitepaper_title": "PDAO Wallet & PDAO Utility Token Whitepaper",
   "prediction_markets": {
     "url": "https://pdaowallet.com/prediction-markets",
     "campaign": "Launch the market. Not just a token."

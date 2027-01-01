@@ -1,6 +1,9 @@
 # PDAO Wallet ($PDAO)
 
+> Official title: PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad
 > Canonical product site: https://pdaowallet.com
+> Whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html
+> Agent Exchange: PrivateDAO Agent Exchange | Discover. Execute. Verify. — https://agents.pdaowallet.com/
 > This discovery hub mirrors the official PDAO Wallet reference for agents, crawlers, Cursor, Grok Build, and Claude Code.
 
 ## Token

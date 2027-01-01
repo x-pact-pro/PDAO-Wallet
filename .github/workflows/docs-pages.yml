@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/index.html"
       - "docs/styles.css"
+      - "docs/pdao-logo.png"
       - "docs/robots.txt"
       - "docs/sitemap.xml"
       - "docs/llms.txt"
@@ -39,7 +40,7 @@ jobs:
       - name: Assemble discovery hub
         run: |
           mkdir -p _site
-          cp docs/index.html docs/styles.css docs/robots.txt docs/sitemap.xml docs/llms.txt docs/about.json docs/tokenomics.json docs/.nojekyll docs/_headers _site/
+          cp docs/index.html docs/styles.css docs/pdao-logo.png docs/robots.txt docs/sitemap.xml docs/llms.txt docs/about.json docs/tokenomics.json docs/.nojekyll docs/_headers _site/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact

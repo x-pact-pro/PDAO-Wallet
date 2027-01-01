@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>PDAO Wallet ($PDAO) | Developer and Investor Discovery Hub</title>
-    <meta name="description" content="PDAO Wallet discovery hub for $PDAO tokenomics, store listings, MCP setup, and PrivateDAO Agent Exchange. Canonical product site: https://pdaowallet.com." />
+    <title>PDAO Wallet | Multi-Chain Self-Custody &amp; Prediction Market Launchpad</title>
+    <meta name="description" content="PDAO Wallet institutional reference for $PDAO, store listings, and PrivateDAO Agent Exchange. Canonical product site: https://pdaowallet.com." />
     <link rel="canonical" href="https://pdaowallet.com/" />
+    <link rel="icon" type="image/png" href="pdao-logo.png" />
     <link rel="alternate" type="text/plain" title="PDAO Wallet llms.txt" href="https://pdaowallet.com/llms.txt" />
     <link rel="alternate" type="application/json" title="PDAO Wallet about.json" href="https://pdaowallet.com/about.json" />
     <link rel="stylesheet" href="styles.css" />
@@ -18,11 +19,14 @@
             "@id": "https://pdaowallet.com/#organization",
             "name": "PDAO Wallet",
             "url": "https://pdaowallet.com",
+            "logo": "https://pdaowallet.com/icons/pdao-512.png",
             "sameAs": [
               "https://x.com/PDAOGold",
               "https://x.com/GoldenFahd",
               "https://superteam.fun/earn/t/Private-dao-1",
-              "https://github.com/x-pact-pro/PDAO-Wallet"
+              "https://github.com/x-pact-pro/PDAO-Wallet",
+              "https://github.com/x-pact-pro/PrivateDAO",
+              "https://github.com/x-pact-pro/PrivateDAO-Agent-Exchange"
             ]
           },
           {
@@ -34,38 +38,88 @@
           },
           {
             "@type": "WebAPI",
-            "name": "PrivateDAO Agent Exchange MCP",
+            "name": "PrivateDAO Agent Exchange",
             "url": "https://agents.pdaowallet.com/mcp",
-            "documentation": "https://pdaowallet.com/llms.txt"
+            "documentation": "https://agents.pdaowallet.com/openapi.json"
           }
         ]
       }
     </script>
   </head>
   <body>
-    <header>
-      <p class="eyebrow">PDAO Wallet · $PDAO</p>
-      <h1>Developer and investor discovery hub</h1>
+    <header class="site-header">
+      <div class="brand-row">
+        <img src="pdao-logo.png" width="56" height="56" alt="PDAO Wallet" />
+        <div>
+          <p class="eyebrow">Institutional reference</p>
+          <p class="brand-name">PDAO Wallet</p>
+        </div>
+      </div>
+      <h1>Multi-chain self-custody and Prediction Market Launchpad</h1>
       <p class="lead">
-        High-authority reference for PDAO Wallet, $PDAO, and PrivateDAO Agent Exchange.
-        Canonical product origin:
+        Official reference for PDAO Wallet, the $PDAO Token-2022 mint, and
+        PrivateDAO Agent Exchange. Canonical product site:
         <a href="https://pdaowallet.com">https://pdaowallet.com</a>.
       </p>
-      <nav>
+      <nav aria-label="Reference sections">
+        <a href="#identity">Identity</a>
         <a href="#token">Token</a>
-        <a href="#stores">Stores</a>
-        <a href="#mcp">MCP</a>
-        <a href="#discovery">Discovery files</a>
+        <a href="#stores">Distribution</a>
+        <a href="#mcp">Agent Exchange</a>
+        <a href="#ecosystem">Ecosystem</a>
         <a href="https://pdaowallet.com/prediction-markets">Prediction markets</a>
       </nav>
     </header>
+
     <main>
+      <section id="identity">
+        <h2>Published titles</h2>
+        <table>
+          <thead>
+            <tr><th>Surface</th><th>Official title</th><th>Canonical URL</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Product</td>
+              <td>PDAO Wallet | Multi-Chain Self-Custody &amp; Prediction Market Launchpad</td>
+              <td><a href="https://pdaowallet.com/">https://pdaowallet.com/</a></td>
+            </tr>
+            <tr>
+              <td>Whitepaper</td>
+              <td>PDAO Wallet &amp; PDAO Utility Token Whitepaper</td>
+              <td><a href="https://pdaowallet.com/pdao-wallet-whitepaper.html">https://pdaowallet.com/pdao-wallet-whitepaper.html</a></td>
+            </tr>
+            <tr>
+              <td>Whitepaper short route</td>
+              <td>PDAO Wallet &amp; PDAO Utility Token Whitepaper</td>
+              <td><a href="https://pdaowallet.com/whitepaper">https://pdaowallet.com/whitepaper</a></td>
+            </tr>
+            <tr>
+              <td>PrivateDAO</td>
+              <td>PrivateDAO | Private decisions. Verifiable outcomes.</td>
+              <td><a href="https://privatedao.org/">https://privatedao.org/</a></td>
+            </tr>
+            <tr>
+              <td>Agent Exchange</td>
+              <td>PrivateDAO Agent Exchange | Discover. Execute. Verify.</td>
+              <td><a href="https://agents.pdaowallet.com/">https://agents.pdaowallet.com/</a></td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          PrivateDAO is a separate organization product. PDAO Wallet is the
+          self-custody wallet and $PDAO product. Both publish through the
+          <a href="https://github.com/x-pact-pro">x-pact-pro</a> repositories.
+        </p>
+      </section>
+
       <section id="token">
         <h2>$PDAO tokenomics</h2>
         <p>
           Solana Token-2022 mint
           <code>9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump</code>.
           Jupiter Verified, immutable metadata, TGE <code>2026-06-23</code>.
+          On-chain metadata name <code>PrivateDAO</code>, symbol <code>PDAO</code>.
         </p>
         <table>
           <thead>
@@ -103,18 +157,20 @@
           <div class="card"><strong>Chrome Web Store</strong><br /><a href="https://chromewebstore.google.com/detail/ckjgdmmkajjebofnmjmpfjlibkhpfdgh">ckjgdmmkajjebofnmjmpfjlibkhpfdgh</a></div>
           <div class="card"><strong>Microsoft Edge</strong><br /><a href="https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom">gafiammlmmbcaaloihgpgbgiblhiogom</a></div>
           <div class="card"><strong>Solana Mobile Seeker</strong><br /><code>v1.0.777</code></div>
-          <div class="card"><strong>Huawei AppGallery</strong><br />Live</div>
+          <div class="card"><strong>Huawei AppGallery</strong><br />Live listing</div>
           <div class="card"><strong>JetBrains Marketplace</strong><br /><a href="https://plugins.jetbrains.com/plugin/38066-pdao-wallet">plugin/38066-pdao-wallet</a></div>
         </div>
       </section>
 
       <section id="mcp">
-        <h2>MCP and agent setup</h2>
+        <h2>PrivateDAO Agent Exchange</h2>
         <p>
-          Live Streamable HTTP endpoint:
+          Live marketplace title: PrivateDAO Agent Exchange | Discover. Execute. Verify.
+          Canonical host:
+          <a href="https://agents.pdaowallet.com/">https://agents.pdaowallet.com/</a>.
+          Streamable HTTP MCP:
           <a href="https://agents.pdaowallet.com/mcp">https://agents.pdaowallet.com/mcp</a>.
-          Official MCP Registry remote:
-          <a href="https://agents.privatedao.org/mcp">https://agents.privatedao.org/mcp</a>.
+          OpenAPI title: PrivateDAO Agent Exchange.
         </p>
         <pre>{
   "mcpServers": {
@@ -125,9 +181,10 @@
   }
 }</pre>
         <p>
-          Manifests: <code>server.json</code>, <code>openapi-pdao-public.json</code>,
-          Cursor skill <code>.cursor/skills/pdao-wallet/SKILL.md</code>,
-          Grok Build / Claude Code skill <code>skills/pdao-wallet/SKILL.md</code>.
+          Registry alias recorded for plugin metadata:
+          <a href="https://agents.privatedao.org/mcp">https://agents.privatedao.org/mcp</a>.
+          <code>https://agent.pdaowallet.com/</code> serves the same marketplace and declares
+          <code>https://agents.pdaowallet.com/</code> as canonical.
         </p>
       </section>
 
@@ -143,6 +200,29 @@
         </p>
       </section>
 
+      <section id="ecosystem">
+        <h2>Repositories</h2>
+        <table>
+          <thead>
+            <tr><th>Repository</th><th>Role</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="https://github.com/x-pact-pro/PDAO-Wallet">x-pact-pro/PDAO-Wallet</a></td>
+              <td>Canonical wallet source and consolidated Agent Exchange service</td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/x-pact-pro/PrivateDAO">x-pact-pro/PrivateDAO</a></td>
+              <td>PrivateDAO organization product, public repository</td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/x-pact-pro/PrivateDAO-Agent-Exchange">x-pact-pro/PrivateDAO-Agent-Exchange</a></td>
+              <td>Standalone Agent Exchange Lambda repository</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
       <section id="discovery">
         <h2>Machine-readable discovery</h2>
         <ul>
@@ -155,9 +235,10 @@
         </ul>
       </section>
     </main>
+
     <footer>
-      Canonical site: <a href="https://pdaowallet.com">https://pdaowallet.com</a>.
-      This hub is ready for GitHub Pages and Cloudflare Pages at <code>docs.pdaowallet.com</code>.
+      <p>PDAO Wallet · <a href="https://pdaowallet.com">https://pdaowallet.com</a></p>
+      <p>PrivateDAO · <a href="https://privatedao.org">https://privatedao.org</a> · Official X <a href="https://x.com/PDAOGold">@PDAOGold</a></p>
     </footer>
   </body>
 </html>

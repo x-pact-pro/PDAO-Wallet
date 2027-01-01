@@ -1,4 +1,6 @@
-# PrivateDAO Agent Exchange Lambda
+# PrivateDAO Agent Exchange
+
+Official marketplace title: **PrivateDAO Agent Exchange | Discover. Execute. Verify.** Canonical host: [https://agents.pdaowallet.com/](https://agents.pdaowallet.com/).
 
 [![PrivateDAO Agent Exchange MCP connector – tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/io.github.X-PACT/pdao-agent-exchange/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.X-PACT/pdao-agent-exchange)
 

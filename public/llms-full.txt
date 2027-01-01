@@ -77,7 +77,7 @@ PDAO Wallet is engineered on institutional-grade infrastructure supported by top
   - SolanaFM: https://solana.fm/address/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump
 - **Official Links**:
   - Website: https://pdaowallet.com
-  - Whitepaper: https://pdaowallet.com/whitepaper
+  - Whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html (short route https://pdaowallet.com/whitepaper)
   - Prediction Markets: https://pdaowallet.com/prediction-markets
   - Official X: https://x.com/PDAOGold
   - Founder X: https://x.com/GoldenFahd

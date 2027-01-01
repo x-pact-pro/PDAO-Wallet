@@ -5,7 +5,7 @@
   "tagline": "Self-custody multi-chain Web3 wallet & Prediction Market Launchpad powered by $PDAO on-chain revenue auto-conversion.",
   "url": "https://pdaowallet.com",
   "logo": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
-  "whitepaper": "https://pdaowallet.com/whitepaper",
+  "whitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
   "prediction_markets": {
     "url": "https://pdaowallet.com/prediction-markets",
     "positioning": "The Pump.fun for prediction markets — launch custom private or community prediction markets directly inside a self-custody wallet.",

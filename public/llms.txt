@@ -12,7 +12,7 @@
 ## Core Pages & Product Links
 - [PDAO Wallet Home](https://pdaowallet.com/): Self-custody multi-chain wallet with built-in transaction protection and seamless swaps.
 - [Prediction Market Launchpad](https://pdaowallet.com/prediction-markets): Launch custom community prediction markets directly inside PDAO Wallet.
-- [Whitepaper & $PDAO Utility](https://pdaowallet.com/whitepaper): Full architecture, revenue conversion model, and holder benefits.
+- [PDAO Wallet & PDAO Utility Token Whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): Full architecture, revenue conversion model, and holder benefits. Short route: https://pdaowallet.com/whitepaper.
 
 ## $PDAO Token & On-Chain Proof
 - **Symbol**: `$PDAO` (Solana Token-2022, Jupiter Verified)

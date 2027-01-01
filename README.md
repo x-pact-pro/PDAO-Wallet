@@ -9,7 +9,9 @@
 [![JetBrains](https://img.shields.io/badge/JetBrains-Marketplace-000000)](https://plugins.jetbrains.com/plugin/38066-pdao-wallet)
 [![MCP](https://img.shields.io/badge/MCP-Agent%20Exchange-111111)](https://agents.pdaowallet.com/mcp)
 
-**PDAO Wallet** is the primary brand for a self-custody multi-chain wallet, Prediction Market Launchpad, and PrivateDAO Agent Exchange. Canonical product home: **[https://pdaowallet.com](https://pdaowallet.com)**.
+**PDAO Wallet** is the primary brand for a self-custody multi-chain wallet and Prediction Market Launchpad. The live product title is **PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad**. Canonical product home: **[https://pdaowallet.com](https://pdaowallet.com)**.
+
+PrivateDAO is a separate organization product at [https://privatedao.org](https://privatedao.org), titled **PrivateDAO | Private decisions. Verifiable outcomes.** PrivateDAO Agent Exchange is the agent marketplace at [https://agents.pdaowallet.com](https://agents.pdaowallet.com), titled **PrivateDAO Agent Exchange | Discover. Execute. Verify.**
 
 This repository is the selected wallet source. One React and TypeScript application feeds the web app, Linux browser install, Chrome and Firefox extensions, and the Android Capacitor app. The static discovery hub lives in [`docs/`](docs/index.html) and is ready for GitHub Pages and Cloudflare Pages (`docs.pdaowallet.com`).
 
@@ -19,12 +21,14 @@ This repository is the selected wallet source. One React and TypeScript applicat
 | --- | --- |
 | Product | [https://pdaowallet.com](https://pdaowallet.com) |
 | Prediction Market Launchpad | [https://pdaowallet.com/prediction-markets](https://pdaowallet.com/prediction-markets) |
-| Whitepaper | [https://pdaowallet.com/whitepaper](https://pdaowallet.com/whitepaper) |
+| Whitepaper | [https://pdaowallet.com/pdao-wallet-whitepaper.html](https://pdaowallet.com/pdao-wallet-whitepaper.html) |
+| Whitepaper short route | [https://pdaowallet.com/whitepaper](https://pdaowallet.com/whitepaper) |
 | Token utility | [https://pdaowallet.com/pdao-token.html](https://pdaowallet.com/pdao-token.html) |
 | AI discovery (`llms.txt`) | [https://pdaowallet.com/llms.txt](https://pdaowallet.com/llms.txt) |
 | Full knowledge base | [https://pdaowallet.com/llms-full.txt](https://pdaowallet.com/llms-full.txt) |
 | Entity metadata | [https://pdaowallet.com/about.json](https://pdaowallet.com/about.json) |
 | Tokenomics | [https://pdaowallet.com/tokenomics.json](https://pdaowallet.com/tokenomics.json) |
+| PrivateDAO | [https://privatedao.org](https://privatedao.org) |
 | Agent Exchange | [https://agents.pdaowallet.com](https://agents.pdaowallet.com) |
 | MCP (live Streamable HTTP) | [https://agents.pdaowallet.com/mcp](https://agents.pdaowallet.com/mcp) |
 | MCP registry alias | [https://agents.privatedao.org/mcp](https://agents.privatedao.org/mcp) |
