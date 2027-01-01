@@ -1,6 +1,6 @@
 {
   "schema_version": "2.1",
-  "updated_at": "2026-12-31",
+  "updated_at": "2027-01-01",
   "project_name": "PDAO Wallet",
   "token_symbol": "PDAO",
   "chain": "Solana",
@@ -19,8 +19,10 @@
     "dev_allocation_percent": 3,
     "dev_locked_balance": 30000000.0,
     "circulating_supply": 928972305.484242,
-    "total_supply_api": "https://pdaowallet.com/api/supply/total.txt",
-    "circulating_supply_api": "https://pdaowallet.com/api/supply/circulating.txt"
+    "total_supply_api": "https://api.pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api": "https://api.pdaowallet.com/api/supply/circulating.txt",
+    "total_supply_api_site": "https://pdaowallet.com/api/supply/total.txt",
+    "circulating_supply_api_site": "https://pdaowallet.com/api/supply/circulating.txt"
   },
   "initial_token_allocation": [
     {
@@ -63,7 +65,7 @@
     "pool_address": "9Gu3KNFBebvixneEG6JcJVB2Y8YT9HWhE9coRUtBqTfd"
   },
   "documentation": {
-    "whitepaper_and_distribution": "https://pdaowallet.com/whitepaper",
+    "whitepaper_and_distribution": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
     "prediction_market_launchpad": "https://pdaowallet.com/prediction-markets",
     "founder_x": "https://x.com/GoldenFahd",
     "superteam_profile": "https://superteam.fun/earn/t/Private-dao-1"

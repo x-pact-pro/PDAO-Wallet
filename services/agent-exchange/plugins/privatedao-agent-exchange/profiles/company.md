@@ -10,6 +10,6 @@
 
 **Official website:** https://privatedao.org/
 
-**Official repository:** https://github.com/X-PACT/PrivateDAO
+**Official repository:** https://github.com/x-pact-pro/PrivateDAO
 
 **Location shown on the public site:** Warsaw, Poland.

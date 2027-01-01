@@ -1,0 +1,47 @@
+# PDAO Wallet ($PDAO)
+
+> Official title: PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad
+> Canonical product site: https://pdaowallet.com
+> Whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html
+> Agent Exchange: PrivateDAO Agent Exchange | Discover. Execute. Verify. — https://agents.pdaowallet.com/
+> This discovery hub mirrors the official PDAO Wallet reference for agents, crawlers, Cursor, Grok Build, and Claude Code.
+
+## Token
+- Brand: PDAO Wallet ($PDAO)
+- Mint: 9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump (Solana Token-2022, Jupiter Verified, immutable metadata)
+- TGE: 2026-06-23
+- Max supply: 1,000,000,000
+- Total supply: 958,972,305.484242 (41,027,694.515758 burned on-chain)
+- Dev: 3% (30,000,000) locked 6 months on Streamflow Finance — https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK
+- Circulating: 928,972,305.484242
+- Total supply API: https://api.pdaowallet.com/api/supply/total.txt
+- Circulating supply API: https://api.pdaowallet.com/api/supply/circulating.txt
+
+## Utility
+- 100% of PDAO Wallet multi-chain revenues automatically convert on-chain into $PDAO before entering treasury
+- Free swaps, zero-fee perks, early access to https://pdaowallet.com/prediction-markets, and ecosystem airdrops
+
+## Stores
+- Chrome: https://chromewebstore.google.com/detail/ckjgdmmkajjebofnmjmpfjlibkhpfdgh
+- Edge: https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom
+- Solana Mobile Seeker: v1.0.777
+- Huawei AppGallery: live
+- JetBrains: https://plugins.jetbrains.com/plugin/38066-pdao-wallet
+
+## MCP
+- Live: https://agents.pdaowallet.com/mcp
+- Registry alias: https://agents.privatedao.org/mcp
+- OpenAPI: https://agents.pdaowallet.com/openapi.json
+
+## Canonical discovery
+- https://pdaowallet.com/llms.txt
+- https://pdaowallet.com/llms-full.txt
+- https://pdaowallet.com/about.json
+- https://pdaowallet.com/tokenomics.json
+- https://pdaowallet.com/sitemap.xml
+
+## Channels
+- X: https://x.com/PDAOGold
+- Founder: https://x.com/GoldenFahd
+- Superteam: https://superteam.fun/earn/t/Private-dao-1
+- GitHub: https://github.com/x-pact-pro/PDAO-Wallet

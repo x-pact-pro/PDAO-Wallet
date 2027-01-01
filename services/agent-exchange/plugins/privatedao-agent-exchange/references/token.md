@@ -1,9 +1,7 @@
 # PDAO Token Profile
 
-Use the official token page for current facts: https://privatedao.org/token/
+Use the official token page for current facts: https://pdaowallet.com/pdao-token.html
 
-The safe commercial description is:
+The published page title is **PDAO Utility Token | PDAO Wallet**. `$PDAO` is the PDAO Wallet utility token. The former PrivateDAO `/token/` route returns HTTP 410 and is not the current token surface.
 
-**PDAO is the official community asset associated with the PrivateDAO ecosystem. The token page records current facts and links; it does not promise price appreciation, profit, liquidity, exchange listings, or investment returns. PrivateDAO products remain the focus of the ecosystem.**
-
-The token page currently identifies Solana as the network and provides the current contract, supply, lock, and official market links. Do not hardcode changing market data into the plugin; direct users to the official page.
+The token page records the Solana Token-2022 mint, published supply figures, Streamflow lock, and official market links. Direct users to that page for current facts.

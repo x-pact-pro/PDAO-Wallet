@@ -48,7 +48,7 @@
       "@id": "https://pdaowallet.com/#app",
       "name": "PDAO Wallet",
       "applicationCategory": "FinanceApplication",
-      "operatingSystem": "Chrome, Microsoft Edge, Android (Solana Mobile Seeker, Huawei AppGallery)",
+      "operatingSystem": "Chrome, Microsoft Edge, Android (Solana Mobile Seeker, Huawei AppGallery), JetBrains IDEs",
       "url": "https://pdaowallet.com",
       "image": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
       "description": "Self-custody multi-chain Web3 wallet and upcoming Prediction Market Launchpad powered by Alchemy, Helius, MagicBlock, AWS HSM, Descope, Auth0, and MongoDB, with 100% of multi-chain revenues auto-converted on-chain into $PDAO.",

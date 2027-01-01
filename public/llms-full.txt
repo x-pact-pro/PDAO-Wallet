@@ -52,7 +52,11 @@ PDAO Wallet is engineered on institutional-grade infrastructure supported by top
   - **Microsoft Edge Add-ons**: https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom
   - **Solana Mobile dApp Store (Seeker)**: `solanadappstore://details?id=com.pdaowallet` (v1.0.777, Guardian App: https://solscan.io/account/9fgPvjCL4ss6131ZomXoErpLzoD9Bg8ndb7oqs7gvnGs)
   - **Huawei AppGallery**: Published and live
+  - **JetBrains Marketplace**: https://plugins.jetbrains.com/plugin/38066-pdao-wallet
+  - **Solana Mobile Seeker version**: `v1.0.777`
 - **Next Distribution Milestones**: Google Play Store & Samsung Galaxy Store.
+- **MCP**: https://agents.pdaowallet.com/mcp (registry alias https://agents.privatedao.org/mcp)
+- **Supply APIs**: https://api.pdaowallet.com/api/supply/total.txt · https://api.pdaowallet.com/api/supply/circulating.txt
 
 ## 5. $PDAO Tokenomics & On-Chain Verification Links
 - **Token Name**: PDAO Wallet (`$PDAO`)
@@ -73,7 +77,7 @@ PDAO Wallet is engineered on institutional-grade infrastructure supported by top
   - SolanaFM: https://solana.fm/address/9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump
 - **Official Links**:
   - Website: https://pdaowallet.com
-  - Whitepaper: https://pdaowallet.com/whitepaper
+  - Whitepaper: https://pdaowallet.com/pdao-wallet-whitepaper.html (short route https://pdaowallet.com/whitepaper)
   - Prediction Markets: https://pdaowallet.com/prediction-markets
   - Official X: https://x.com/PDAOGold
   - Founder X: https://x.com/GoldenFahd

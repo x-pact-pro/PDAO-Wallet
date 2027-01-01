@@ -12,8 +12,8 @@ Official pages:
 
 - Website: https://privatedao.org/
 - Thesis: https://privatedao.org/thesis/
-- Token: https://privatedao.org/token/
-- GitHub: https://github.com/X-PACT/PrivateDAO
+- Token: https://pdaowallet.com/pdao-token.html
+- GitHub: https://github.com/x-pact-pro/PrivateDAO
 
 ### Agent Exchange
 

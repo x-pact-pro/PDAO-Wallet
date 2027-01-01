@@ -1,0 +1,138 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PDAO Wallet Public Discovery API",
+    "version": "1.0.0",
+    "description": "Read-only discovery endpoints for PDAO Wallet ($PDAO), tokenomics, supply, and PrivateDAO Agent Exchange catalog metadata. Canonical product origin: https://pdaowallet.com."
+  },
+  "servers": [
+    { "url": "https://pdaowallet.com", "description": "PDAO Wallet canonical site" },
+    { "url": "https://api.pdaowallet.com", "description": "PDAO Wallet public API" },
+    { "url": "https://agents.pdaowallet.com", "description": "PrivateDAO Agent Exchange" }
+  ],
+  "paths": {
+    "/about.json": {
+      "get": {
+        "operationId": "getAbout",
+        "summary": "PDAO Wallet entity metadata",
+        "servers": [{ "url": "https://pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Structured entity metadata",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/tokenomics.json": {
+      "get": {
+        "operationId": "getTokenomics",
+        "summary": "Published $PDAO tokenomics",
+        "servers": [{ "url": "https://pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Tokenomics and Streamflow lock metadata",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLlmsTxt",
+        "summary": "AI discovery guide",
+        "servers": [{ "url": "https://pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Plain-text product and token guide",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/llms-full.txt": {
+      "get": {
+        "operationId": "getLlmsFullTxt",
+        "summary": "Full investor and ecosystem knowledge base",
+        "servers": [{ "url": "https://pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Extended plain-text knowledge base",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/api/supply/total.txt": {
+      "get": {
+        "operationId": "getTotalSupply",
+        "summary": "Published total supply",
+        "servers": [
+          { "url": "https://api.pdaowallet.com" },
+          { "url": "https://pdaowallet.com" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plain-text total supply",
+            "content": { "text/plain": { "schema": { "type": "string", "example": "958972305.484242" } } }
+          }
+        }
+      }
+    },
+    "/api/supply/circulating.txt": {
+      "get": {
+        "operationId": "getCirculatingSupply",
+        "summary": "Published circulating supply",
+        "servers": [
+          { "url": "https://api.pdaowallet.com" },
+          { "url": "https://pdaowallet.com" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plain-text circulating supply",
+            "content": { "text/plain": { "schema": { "type": "string", "example": "928972305.484242" } } }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getAgentExchangeHealth",
+        "summary": "Agent Exchange health",
+        "servers": [{ "url": "https://agents.pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Service health payload",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/services": {
+      "get": {
+        "operationId": "listAgentExchangeServices",
+        "summary": "Agent Exchange service catalog",
+        "servers": [{ "url": "https://agents.pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Public service catalog",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getAgentExchangeOpenApi",
+        "summary": "Full Agent Exchange OpenAPI",
+        "servers": [{ "url": "https://agents.pdaowallet.com" }],
+        "responses": {
+          "200": {
+            "description": "Agent Exchange OpenAPI document",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    }
+  }
+}

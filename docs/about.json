@@ -1,0 +1,55 @@
+{
+  "schema_version": "2.2",
+  "updated_at": "2027-01-01",
+  "canonical": "https://pdaowallet.com",
+  "name": "PDAO Wallet",
+  "tagline": "Self-custody multi-chain Web3 wallet and Prediction Market Launchpad powered by $PDAO on-chain revenue auto-conversion.",
+  "url": "https://pdaowallet.com",
+  "docs_hub": "https://docs.pdaowallet.com",
+  "logo": "https://raw.githubusercontent.com/x-pact-pro/PDAO-Wallet/brand-assets/assets/pdao-logo.png",
+  "title": "PDAO Wallet | Multi-Chain Self-Custody & Prediction Market Launchpad",
+  "whitepaper": "https://pdaowallet.com/pdao-wallet-whitepaper.html",
+  "whitepaper_short_route": "https://pdaowallet.com/whitepaper",
+  "whitepaper_title": "PDAO Wallet & PDAO Utility Token Whitepaper",
+  "prediction_markets": {
+    "url": "https://pdaowallet.com/prediction-markets",
+    "campaign": "Launch the market. Not just a token."
+  },
+  "utility": {
+    "revenue_flywheel": "100% of PDAO Wallet multi-chain revenues automatically convert on-chain into $PDAO before entering treasury.",
+    "holder_utility": [
+      "Free swaps",
+      "Zero-fee perks",
+      "Early access to Prediction Market Launchpad",
+      "Ecosystem airdrops"
+    ]
+  },
+  "token": {
+    "symbol": "PDAO",
+    "network": "Solana",
+    "standard": "Token-2022",
+    "mint_address": "9isGuumtaqvJeJeyLF44fvfskk2cv5mYsopexMBfpump",
+    "decimals": 6,
+    "tge_date": "2026-06-23",
+    "jupiter_verified": true,
+    "immutable_metadata": true
+  },
+  "mcp": {
+    "live": "https://agents.pdaowallet.com/mcp",
+    "registry_alias": "https://agents.privatedao.org/mcp",
+    "openapi": "https://agents.pdaowallet.com/openapi.json"
+  },
+  "stores": {
+    "chrome_web_store": "https://chromewebstore.google.com/detail/ckjgdmmkajjebofnmjmpfjlibkhpfdgh",
+    "microsoft_edge_addons": "https://microsoftedge.microsoft.com/addons/detail/gafiammlmmbcaaloihgpgbgiblhiogom",
+    "solana_mobile_seeker": "v1.0.777",
+    "huawei_appgallery": "Live",
+    "jetbrains_marketplace": "https://plugins.jetbrains.com/plugin/38066-pdao-wallet"
+  },
+  "social": {
+    "x": "https://x.com/PDAOGold",
+    "founder_x": "https://x.com/GoldenFahd",
+    "superteam": "https://superteam.fun/earn/t/Private-dao-1",
+    "github": "https://github.com/x-pact-pro/PDAO-Wallet"
+  }
+}

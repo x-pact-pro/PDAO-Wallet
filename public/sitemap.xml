@@ -18,4 +18,7 @@
   <url><loc>https://pdaowallet.com/support.html</loc><lastmod>2026-12-31</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://pdaowallet.com/sla</loc><lastmod>2026-12-31</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://pdaowallet.com/community</loc><lastmod>2026-12-31</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://api.pdaowallet.com/api/supply/total.txt</loc><lastmod>2027-01-01</lastmod><changefreq>daily</changefreq><priority>0.85</priority></url>
+  <url><loc>https://api.pdaowallet.com/api/supply/circulating.txt</loc><lastmod>2027-01-01</lastmod><changefreq>daily</changefreq><priority>0.85</priority></url>
+  <url><loc>https://agents.pdaowallet.com/mcp</loc><lastmod>2027-01-01</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
 </urlset>

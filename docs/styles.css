@@ -1,0 +1,82 @@
+:root {
+  --bg: #100c0e;
+  --panel: #1a1317;
+  --ink: #f7f1ea;
+  --muted: #cbbfb6;
+  --line: #3d2c33;
+  --accent: #e0b13a;
+  --brand: #e23b5c;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(226, 59, 92, 0.16), transparent 32rem),
+    var(--bg);
+  color: var(--ink);
+  line-height: 1.6;
+}
+a { color: var(--accent); }
+.site-header, main, footer { width: min(1120px, calc(100% - 2rem)); margin: 0 auto; }
+.site-header { padding: 2.4rem 0 1.2rem; }
+.brand-row { display: flex; align-items: center; gap: 0.9rem; }
+.brand-row img { border-radius: 14px; }
+.eyebrow {
+  margin: 0;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brand);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.brand-name { margin: 0.15rem 0 0; font-size: 1.15rem; font-weight: 700; }
+h1 {
+  font-size: clamp(2rem, 4.6vw, 3.3rem);
+  line-height: 1.08;
+  margin: 1.1rem 0 0.8rem;
+  max-width: 22ch;
+}
+.lead { color: var(--muted); max-width: 46rem; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.3rem; }
+nav a {
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  color: var(--ink);
+}
+nav a:hover { border-color: var(--accent); }
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1.3rem 1.4rem;
+  margin: 1rem 0;
+}
+h2 { margin: 0 0 0.8rem; font-size: 1.35rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.65rem 0.45rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+code, pre { font-family: "Cascadia Code", Consolas, monospace; }
+code { overflow-wrap: anywhere; word-break: break-word; }
+html, body { overflow-x: hidden; }
+pre {
+  overflow: auto;
+  background: #0c090b;
+  padding: 0.95rem;
+  border-radius: 12px;
+}
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; }
+.card { border: 1px solid var(--line); border-radius: 14px; padding: 0.95rem; background: #140f12; }
+footer { color: var(--muted); padding: 1.4rem 0 2.6rem; }
+footer p { margin: 0.25rem 0; }
+@media (max-width: 720px) {
+  h1 { max-width: none; }
+  table, thead, tbody, th, td, tr { display: block; }
+  thead { display: none; }
+  td { border-bottom: 0; padding: 0.2rem 0; }
+  tr { border-bottom: 1px solid var(--line); padding: 0.7rem 0; }
+}

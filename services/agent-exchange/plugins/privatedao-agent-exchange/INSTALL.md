@@ -10,7 +10,7 @@ Website and token metadata are included in each compatible manifest:
 
 - Website: `https://privatedao.org/`
 - Token: `$PDAO`
-- Token page: `https://privatedao.org/token/`
+- Token page: `https://pdaowallet.com/pdao-token.html`
 
 ## ChatGPT
 

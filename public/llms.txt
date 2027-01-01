@@ -5,14 +5,14 @@
 ## Why PDAO Wallet & $PDAO Stand Out
 - **Real On-Chain Revenue Flywheel**: 100% of PDAO Wallet's multi-chain revenues auto-convert on-chain into `$PDAO` before entering treasury, creating continuous, verifiable buy-side demand backed by real product usage.
 - **The Next Pump.fun — Built for Prediction Markets**: Through the upcoming [PDAO Prediction Market Launchpad](https://pdaowallet.com/prediction-markets) ("Launch the market. Not just a token."), any creator or community can spin up custom prediction markets with transparent payout splits directly inside a self-custody wallet ($5 planned creation fee, 15% platform fee on confirmed market deposits), funneling high-velocity market volume directly into the `$PDAO` revenue engine.
-- **Live Multi-Platform Distribution**: Already live on Google Chrome Web Store, Microsoft Edge Add-ons, Solana Mobile dApp Store for Seeker, and Huawei AppGallery — expanding next to Google Play Store and Samsung Galaxy Store.
-- **Enterprise-Grade Infrastructure & Security**: Built with **Alchemy**, **Helius** (Solana RPC & privacy infrastructure), **MagicBlock** (sub-second execution & confidential settlement), **AWS (KMS / CloudHSM hardware security)**, **Descope**, **Auth0**, **MongoDB**, **Atlassian**, **AMD**, and **IBM**, backed by **Google Quantum certifications** and **Certora** formal verification.
+- **Live Multi-Platform Distribution**: Already live on Google Chrome Web Store, Microsoft Edge Add-ons, Solana Mobile dApp Store for Seeker (`v1.0.777`), Huawei AppGallery, and JetBrains Marketplace (`https://plugins.jetbrains.com/plugin/38066-pdao-wallet`) — expanding next to Google Play Store and Samsung Galaxy Store.
+- **Enterprise-Grade Infrastructure & Security**: Built with **Google Cloud (GCP Production)**, **Alchemy**, **Helius** (Solana RPC & privacy infrastructure), **MagicBlock** (sub-second execution & confidential settlement), **AWS (Startup Program + KMS / CloudHSM hardware security)**, **Descope**, **Auth0**, **MongoDB**, **Atlassian**, **AMD**, and **IBM**, backed by **Google Quantum certifications** and **Certora** formal verification.
 - **Verified Trust & 6-Month Dev Lock**: **Superteam Poland & Superteam UAE Award Winner** ([Superteam Profile](https://superteam.fun/earn/t/Private-dao-1)), **Jupiter Verified** token, immutable on-chain metadata (`updateAuthority: null`), `41,027,694.515758` `$PDAO` permanently burned on-chain, **3% Dev allocation (30,000,000 $PDAO) locked for 6 months on Streamflow Finance** ([Verify Contract](https://app.streamflow.finance/contract/solana/mainnet/3s5gg6upQXd4USTUQKdrWPBexEa2sZwzoD4P3HLA4tUK)), and registered on **MetaLeX** for institutional fundraising rounds.
 
 ## Core Pages & Product Links
 - [PDAO Wallet Home](https://pdaowallet.com/): Self-custody multi-chain wallet with built-in transaction protection and seamless swaps.
 - [Prediction Market Launchpad](https://pdaowallet.com/prediction-markets): Launch custom community prediction markets directly inside PDAO Wallet.
-- [Whitepaper & $PDAO Utility](https://pdaowallet.com/whitepaper): Full architecture, revenue conversion model, and holder benefits.
+- [PDAO Wallet & PDAO Utility Token Whitepaper](https://pdaowallet.com/pdao-wallet-whitepaper.html): Full architecture, revenue conversion model, and holder benefits. Short route: https://pdaowallet.com/whitepaper.
 
 ## $PDAO Token & On-Chain Proof
 - **Symbol**: `$PDAO` (Solana Token-2022, Jupiter Verified)
@@ -30,9 +30,15 @@
 - [Full Investor & Ecosystem Context](https://pdaowallet.com/llms-full.txt)
 - [Structured Entity Metadata (JSON)](https://pdaowallet.com/about.json)
 - [Tokenomics & Lock Metadata (JSON)](https://pdaowallet.com/tokenomics.json)
-- [Total Supply API](https://pdaowallet.com/api/supply/total.txt)
-- [Circulating Supply API](https://pdaowallet.com/api/supply/circulating.txt)
+- [Total Supply API](https://api.pdaowallet.com/api/supply/total.txt)
+- [Circulating Supply API](https://api.pdaowallet.com/api/supply/circulating.txt)
+- [Site Total Supply API](https://pdaowallet.com/api/supply/total.txt)
+- [Site Circulating Supply API](https://pdaowallet.com/api/supply/circulating.txt)
 - [AI Auto-Discovery Manifest](https://pdaowallet.com/.well-known/ai-plugin.json)
+- [Public OpenAPI](https://pdaowallet.com/openapi-pdao-public.json)
+- [MCP](https://agents.pdaowallet.com/mcp)
+- [MCP Registry Alias](https://agents.privatedao.org/mcp)
+- [Discovery Hub](https://docs.pdaowallet.com)
 
 ## Official Channels & Founder
 - **Official X (Twitter)**: https://x.com/PDAOGold
