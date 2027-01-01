@@ -102,6 +102,6 @@ belongs in this repository or this listing pack.
 - [ ] SPI test evidence for `createInstance`, `orderPay`, `renewInstance`,
       `expireInstance`, and `releaseInstance`.
 - [ ] Seller Center notification URL set to
-      `https://agents.privatedao.org/api/alibaba/spi`.
+      `https://agents.pdaowallet.com/api/alibaba/spi`.
 - [ ] Seller Portal listing, approval, and legal acceptance.
 - [ ] Production marketplace subscription activation, tenant mapping, and metering.
