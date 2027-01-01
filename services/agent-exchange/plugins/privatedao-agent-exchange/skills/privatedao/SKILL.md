@@ -11,7 +11,7 @@ Use the live MCP endpoint at `https://agents.pdaowallet.com/mcp`.
 
 - Website: `https://privatedao.org/`
 - Thesis: `https://privatedao.org/thesis/`
-- Official token surface: `https://privatedao.org/token/`
+- Official token surface: `https://pdaowallet.com/pdao-token.html`
 - Token symbol: `$PDAO`
 - Agent Exchange: `https://agents.pdaowallet.com/`
 - PrivatePAY x402: `https://privatedao.org/privatepay`

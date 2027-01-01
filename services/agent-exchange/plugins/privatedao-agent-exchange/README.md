@@ -21,11 +21,11 @@ This portable plugin package gives an AI assistant:
 
 - Website: https://privatedao.org/
 - Thesis: https://privatedao.org/thesis/
-- PDAO: https://privatedao.org/token/
+- PDAO: https://pdaowallet.com/pdao-token.html
 - Agent Exchange: https://agents.pdaowallet.com/
 - MCP: https://agents.pdaowallet.com/mcp
 - PrivatePAY: https://privatedao.org/privatepay
-- GitHub: https://github.com/X-PACT/PrivateDAO
+- GitHub: https://github.com/x-pact-pro/PrivateDAO
 
 ## MCP connection fields
 

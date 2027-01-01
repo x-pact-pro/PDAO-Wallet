@@ -22,8 +22,9 @@ quote-first job and x402 surfaces covered by the integration tests in `test/`.
   local and CI toolchain pin `24.23.0`
 - Handler: `src/handler.handler`
 - Release: `1.7.6` (main is deployed automatically after same-commit CI checks pass)
-- Domains: `agents.pdaowallet.com` and `agents.privatedao.org`, both mapped to
-  the Virginia HTTP API
+- Domains: canonical `agents.pdaowallet.com`; `agent.pdaowallet.com` serves the
+  same marketplace and declares `https://agents.pdaowallet.com/` as canonical.
+  `agents.privatedao.org` remains the registry alias.
 - AWS region: `us-east-1` (Virginia)
 - Production execution network: Solana Mainnet
 - Mainnet read-only intelligence: Ethereum Mainnet, Base Mainnet, and Arbitrum One
